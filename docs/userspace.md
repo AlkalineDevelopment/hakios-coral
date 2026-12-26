@@ -1,6 +1,6 @@
 # What starts on the Pixel
 
-**Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30](gallery.md#ios-272-volume-reads--run-30) that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. The handset has yet to execute Apple's iOS launchd.
+**Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. The handset has yet to execute Apple's iOS launchd.
 
 **Apple startup experiment.** On the Mac, a separate QEMU guest runs the ported XNU with an emulated CPU that implements pointer authentication. The first process mounts the complete set of three containers and replaces itself with Apple's unmodified `/sbin/launchd`. Both iOS 27.2 and 27.2.1 reached the Darwin Bootstrapper banner, attempted early boot tasks and stopped when `launchd_cache_loader` exited with `Unable to find AMFI`. There is no demonstrated lock screen, SpringBoard, Settings session or persistent iOS install.
 

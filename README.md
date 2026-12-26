@@ -4,11 +4,11 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on 
 
 Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. The [latest memory test](docs/memory.md) ran XNU with **5,119 MiB and all eight CPUs**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-**Development only.** The phone runs our open first process. In the [system volume test](docs/userspace.md), it switched to a read-only iOS 27.2 root and matched 15 files across three APFS containers. In a separate Mac VM, Apple's launchd ran early startup tasks until the cache loader reported `Unable to find AMFI`. SpringBoard and Settings have yet to start. XNU has no access to the phone's internal storage in these tests. Do not flash the timed image.
+**Development only.** The phone runs our open first process. The [system volume test](docs/userspace.md) mounted three read-only APFS containers and matched 15 files on both [iOS 27.2](docs/gallery.md#ios-272-volume-reads--run-30) and [iOS 27.2.1](docs/gallery.md#ios-2721-volume-reads--run-31). In a separate Mac VM, Apple's launchd ran early startup tasks until the cache loader reported `Unable to find AMFI`. SpringBoard and Settings have yet to start. XNU has no access to the phone's internal storage in these tests. Do not flash the timed image.
 
-| QEMU · stock volume reads | Pixel 4 XL · run 30 |
+| QEMU · iOS 27.2.1 volume reads | Pixel 4 XL · run 31 |
 | :---: | :---: |
-| <img src="docs/system-24B119-qemu.png" height="430" alt="QEMU matching 15 iOS files from read-only mounts"> | <img src="docs/photos/system-30.png" height="430" alt="Pixel 4 XL showing APFS READ PASS, 15 files matched, and CPU feature masks"> |
+| <img src="docs/system-24B156-qemu.png" height="430" alt="QEMU matching 15 iOS files from read-only mounts"> | <img src="docs/photos/system-31.png" height="430" alt="Pixel 4 XL showing APFS READ PASS, 15 files matched, and CPU feature masks"> |
 
 See the [camera gallery](docs/gallery.md) and [hardware results](docs/hardware.md) for the earlier [button](docs/buttons.md), display and input milestones.
 

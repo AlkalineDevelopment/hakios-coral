@@ -205,3 +205,11 @@ The [direct handoff](smp.md#performance-first-boot) left all eight CPUs availabl
 | <img src="system-24B119-qemu.png" height="470" alt="QEMU checking three mounts and fifteen original iOS files"> | <img src="photos/system-30.png" height="470" alt="Pixel display showing APFS READ PASS for 24B119, 15 matches, core 7 and two zero PAC masks"> |
 
 The [open first process](../user/volumes.c) read the full contents of 15 files after changing the root mount. The camera photo shows the same results as the emulator, including both zero CPU feature masks. A faint horizontal reflection crosses the error line. The separate [launchd experiment](userspace.md) uses another VM with a different CPU model.
+
+## iOS 27.2.1 volume reads · run 31
+
+| QEMU · Coral firmware fixture | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="system-24B156-qemu.png" height="470" alt="QEMU showing APFS READ PASS for iOS 27.2.1 build 24B156"> | <img src="photos/system-31.png" height="470" alt="Pixel 4 XL showing three read-only mounts, 15 matches and zero errors on 24B156"> |
+
+The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 15 file sizes and CRC32 values matched the Mac copies. Stock Android returned automatically after 90 seconds.

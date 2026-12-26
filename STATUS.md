@@ -45,3 +45,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 29](docs/gallery.md#starting-on-the-performance-core--run-29) started XNU on physical core 7. All eight CPUs ran the load test using the default scheduler. The Pixel returned to Android after 89 seconds.
 
 [Run 30](docs/gallery.md#ios-272-volume-reads--run-30) switched XNU to a read-only iOS 27.2 System root in RAM, mounted both Cryptexes and matched 15 file transfers on the handset. No core reported ISAR1 address or generic pointer authentication. A [separate Mac VM](docs/userspace.md) started Apple's launchd and stopped at `launchd_cache_loader` with `Unable to find AMFI`. There is no SpringBoard result.
+
+[Run 31](docs/gallery.md#ios-2721-volume-reads--run-31) repeated the three read-only mounts and 15 file checks on the Pixel with iOS 27.2.1 build 24B156. All 15 matched. The phone returned to stock Android on slot A after 90 seconds.

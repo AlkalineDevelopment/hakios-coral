@@ -285,3 +285,12 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `cb62d520c806ca29177e2b667773fcf4c7e920f890a60d16f4c2dbb96de4d39e`
 * Image SHA-256 `92598c316711e6e934a6d875a2cb6381f9e0ad4935ae07ab359c70f0c92aef25`
 * Android v2 container SHA-256 `5f7373850a629670b054235de80b7e33c761fbf6e17904828d52096a1034bb14`
+
+## 2026-12-26 · Run 31 · iOS 27.2.1 system volume reads
+
+[Source 8c54659](https://github.com/AlkalineDevelopment/hakios-coral/commit/8c546596a0c41017f274bb5981f31cb6ccd3f5bb), `system` profile. The 46,954,920-byte Image ran from RAM with build 24B156. [The phone and QEMU](gallery.md#ios-2721-volume-reads--run-31) showed three read-only mounts, 15 matching files and zero errors. XNU started on core 7. The sampled CPU mask was 255 and both ISAR1 pointer authentication masks were zero. The open first process read the files without executing Apple programs. Both emulators produced the same frame and reset. Fastboot finished at 23:05:54 UTC. ADB confirmed stock Android on the same build and slot A at 23:07:24 UTC, 90 seconds later.
+
+* XNU SHA-256 `6c1daa960cede09b1af357a184f22b594eff4576a0eacfce396dec5ba219ada4`
+* APFS SHA-256 `794734c98e5d291faae2d50f5d3e29046e3be74b5185559cc8af3ce65a78d650`
+* Image SHA-256 `618cf2a18b298393a71e5cfaa1df4725ccaf3ee24845c1832dede2e09d086dd9`
+* Android v2 container SHA-256 `c9fc83545054d20171864e511e8ed23651009bb4acc30bf7a2d8b7a91386544d`
