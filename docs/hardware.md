@@ -2,7 +2,7 @@
 
 ## 2026-12-26 · Pixel 4 XL · display probe 01
 
-**Passed on a handset.** A temporary boot showed the diagnostic. The phone restarted automatically and reached the stock Android welcome screen. The bootloader had been unlocked using Google's procedure, including a factory reset, before this test. No boot partition was flashed and the slot was unchanged. A private photograph was checked against the [simulator reference](display.md). The measurements below are transcribed from the handset.
+**Passed on a handset.** A temporary boot showed the diagnostic. The phone restarted automatically and reached the stock Android welcome screen. The bootloader had been unlocked using Google's procedure, including a factory reset, before this test. No boot partition was flashed and the slot was unchanged. A [crop of the original photo](gallery.md) accompanies the [simulator reference](display.md). The measurements below are transcribed from the handset.
 
 | Input | Value |
 | --- | --- |
@@ -84,3 +84,15 @@ The expected result was a green screen from the test client and a return to stoc
 Times have two-second polling resolution. ADB checked the product, build, slot, device-tree selections, bootloader state and Android boot completion. Stock Android reported a watchdog boot reason after run 03. The observed restart timing matched the requested delay. There is no serial record of the final PSCI call on hardware. No host reboot request occurred after the temporary image started. The [QEMU run](direct.md) records the reset request via serial and exits on the reset.
 
 No storage driver was enabled for these three boots. During run 04's bootloader preflight, the stock firmware returned sizes for all 15 partition names mapped to `sda` in Android. This is an independent reference for a future LUN 0 metadata check. It says nothing about DMA from this port.
+
+## 2026-12-26 · Registers and camera verification
+
+[Run 06](storage.md) checked the UFS controller registers in isolation. Runs 07 and 08 repeated the exact run 03 XNU container with the same expected result, firmware and arguments. Each reached XNU OK through the user process, the graphics result and the 45-second reset message. The phone returned to Android automatically. The [photo from run 08](gallery.md) has less glare.
+
+| Run | Test | Fastboot completed UTC | Android complete UTC | Elapsed | Slot |
+| --- | --- | --- | --- | --- | --- |
+| 06 | Registers | 20:06:11 | 20:07:36 | 85 s | A |
+| 07 | XNU | 20:10:35 | 20:12:31 | 116 s | A |
+| 08 | XNU | 20:16:04 | 20:18:02 | 118 s | A |
+
+The next storage experiment compares primary GPT metadata against the independent partition-size inventory.

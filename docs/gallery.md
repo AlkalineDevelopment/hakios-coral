@@ -1,0 +1,31 @@
+# Coral boot photographs
+
+The left column shows a QEMU framebuffer. The right column shows light from the Pixel 4 XL display. Click an image for the full resolution. The [hardware record](hardware.md) lists the software versions, checksums and outcomes.
+
+## 01 · Bootloader handoff
+
+| QEMU · fixture | Pixel 4 XL · run 01 |
+| :---: | :---: |
+| <img src="marker.png" width="240" alt="Emulated display probe"> | <img src="photos/display-01.png" width="240" alt="Pixel showing FDT checked and RAM map clear"> |
+
+The first [display test](display.md) drew inside the 36 MiB splash reservation and checked a 1 GiB window for XNU. The base address, pitch and map verdict agreed. Firmware reservations on a real phone can differ from the synthetic fixture.
+
+## 02 · First XNU console
+
+<img src="photos/console-02.png" width="660" alt="Pixel console showing PID 1, APFS, a child process and CORAL RAM TEST PASS">
+
+The child exited successfully. The next sleep stalled, so this run needed a manual restart. Reproducing the stall in QEMU helped isolate the virtual timer interrupt. The [timer correction](direct.md) allowed the graphics test to run.
+
+## 03 · XNU graphics and timed reset
+
+| QEMU · Cortex-A76 | Pixel 4 XL · run 08 |
+| :---: | :---: |
+| <img src="xnu-qemu.png" width="240" alt="QEMU IOSurface result"> | <img src="photos/xnu-08.png" width="240" alt="Pixel photographed in Photo Booth showing XNU OK with a child exit of zero"> |
+
+The open test program presented an IOSurface after XNU started PID 1 on an APFS RAM root. The stage number on the screen identifies the graphics test. Runs 03–05, 07 and 08 used the same image. This test has no iOS home screen.
+
+## Camera notes
+
+The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.
+
+We used macOS sips for the crops and rotation, then Image I/O to omit personal metadata and check decoded pixel equality. No retouching, compositing or generative edits. Raw photographs and device logs stay outside the repository.

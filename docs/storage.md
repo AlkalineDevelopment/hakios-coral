@@ -28,3 +28,12 @@ The address and sampling set follow the Google tree and the [Coral register prob
 ### What the VM checks
 
 The local emulator aliases one PCI window over the virtual flash region at the SM8150 controller address. Only this test attaches QEMU's UFS model, with an ephemeral, read-only raw fixture as LUN 0. A separate [VM-only entry stub](../tests/ufs_entry.S) enables the PCI device, starts its link and supplies an idle queue, then gives control to the audited Image. No PCI configuration code is included in the phone build. The trace must show exactly the four expected fixture writes followed by two ordered sets of ten reads and zero requests. The disabled-controller and wrong-phone tests must show zero accesses from the probe. Memory guards around the viewport and kernel window are checked in every case. The VM cannot reproduce Qualcomm power, PHY, address translation or firmware state.
+
+### Pixel register observation · run 06
+
+Temporary boot of [bb30673](https://github.com/AlkalineDevelopment/hakios-coral/tree/bb306738fc41e6eb83e6f6606557d9795316fb87) on the same MP phone and Android build as the [XNU runs](hardware.md), LLVM 23.1.8, Android v2 packaging, `console=null`, no kernel or RAM filesystem. The live display read IDLE / READY, UFSHCI 3.0, enable 1, status 0x10f, transfer run 1, task run 0, both doorbells 0. The two samples agreed. The queue base was nonzero and aligned. Do not hardcode firmware buffer addresses.
+
+* ARM64 Image SHA-256 `72b90e419783635743719a078213ba7fcd19c854f04f4e1130f38753ed567339`
+* Boot container SHA-256 `0603aae841f30d6dca2ae0f85f5da8dd7eb94a67fcd23aa9253fdc520cdd0302`
+
+As expected the phone restarted itself and ADB verified stock Android on A after 85 seconds. A separate media test is needed for GPT evidence.

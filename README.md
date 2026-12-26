@@ -6,6 +6,12 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on 
 
 **Development only.** The test root contains two open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. The RAM configuration leaves storage and other optional drivers off. Do not flash the timed test image.
 
+| QEMU · emulated framebuffer | Pixel 4 XL · camera photo |
+| :---: | :---: |
+| <img src="docs/xnu-qemu.png" width="234" alt="QEMU running the open XNU graphics test"> | <img src="docs/photos/xnu-08.png" width="234" alt="Photo of a real Pixel 4 XL showing XNU OK, APFS and exit code zero"> |
+
+[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md)
+
 ## Build the board into HakiOS
 
 Use a Mac with full Xcode, an iPhoneOS SDK and Homebrew. Keep downloaded sources, build products and private logs outside this checkout.

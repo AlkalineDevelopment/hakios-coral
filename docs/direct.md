@@ -39,7 +39,7 @@ The second emulator receives exactly `artifacts/xnu/Image.audited` with a synthe
 
 <img src="xnu-qemu.png" width="310" alt="QEMU screenshot showing the XNU test client's APFS, CPU, process and graphics results">
 
-This is an emulator capture, with a matching screen observed on the phone. The kernel's APFS implementation mounts md0. XNU looks for `/sbin/launchd`, so the two open test executables use that name and `/sbin/coral-check`. Neither is Apple's launchd. The parent asks the HakiOS IOKit services for a 1440 × 3040 IOSurface, paints a CPU-rendered result, swaps it into view, waits 45 seconds and requests a reset. There is no GPU acceleration or iOS system UI in this test.
+See the [side-by-side Pixel photograph](gallery.md) for the same test on hardware. The kernel's APFS implementation mounts md0. XNU looks for `/sbin/launchd`, so the two open test executables use that name and `/sbin/coral-check`. Neither is Apple's launchd. The parent asks the HakiOS IOKit services for a 1440 × 3040 IOSurface, paints a CPU-rendered result, swaps it into view, waits 45 seconds and requests a reset. There is no GPU acceleration or iOS system UI in this test.
 
 ## Limits
 
