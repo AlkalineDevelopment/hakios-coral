@@ -6,6 +6,7 @@
 * Built the unmodified kernel with Xcode 27.3 on Apple Silicon and with LLVM 19 in local ARM64 Docker. The Mac kernel reached the open APFS root in QEMU with a 6 GiB guest. Under TCG, PID 1 spawned two children which both exited 0. Under HVF the first child received signal 10. Use TCG for now.
 * Upstream `make check` fails on this revision. The Mac's system Bash lacks `mapfile`. Linux lint reports stale Metal paths and a ShellCheck warning. The generated boot-argument reference also differs from the checked-in copy. Run the individual targets to see independent results.
 * The external Coral package passes upstream board validation and header generation. Its SoC file describes the interrupt controller, CPU layout and PSCI. The boot path is Google's Android boot image v2 protocol. The generic UEFI loader alone is insufficient.
-* A stock Android 13 Pixel 4 XL reported SM8150 and 1440 × 3040. The live boot-time RAM map and scanout stride remain unconfirmed. No unlock, device boot, slot change or storage write has been attempted.
+* The built-in QEMU platform booted our board-enabled kernel through UEFI. The open test root ran a child that returned zero. Both this and the stock Linux build reached a console on the Mac.
+* [Display probe 01](docs/hardware.md) ran on a real Pixel 4 XL. The live map cleared the candidate window and Android came back after the timed restart. This image did not contain XNU.
 
-Next local test is `bash lab/common.sh smoke` after building the Coral kernel. Keep the first hardware test separate from kernel testing and review it with a recovery path before use.
+Reproduce the display test locally with the [QEMU instructions](docs/display.md). The next milestone is one-core XNU with a RAM disk through the direct Android bootloader entry.
