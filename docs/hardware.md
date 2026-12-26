@@ -251,3 +251,10 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `f083de8d3edf33be75386c63ccdb5560bf9fa6b34be29220091d0849e6762be0`
 * Image SHA-256 `5e5a9df05be5d0e9e39d7736e5f4731260f9b14d11a3e0992b59028837e63621`
 * Android v2 container SHA-256 `27d34bd6d09030493e5ff5455463fa6c7b7dda85f3758a9303a0343e62470c3e`
+
+## 2026-12-26 · Run 27 · Inherited panel cadence
+
+[Source 44996ed](https://github.com/AlkalineDevelopment/hakios-coral/commit/44996ed84582b9bbce561bea128b4896c2daa830), `panel` profile. Same Pixel, build, slot and toolchain. Standalone Android v2 image with `console=null`. Expected a 60 or 90 Hz pulse train if the bootloader left the primary TE input active. The [camera](photos/te-27.png) recorded two DSC modes, GPIO 8 mux 1, output disabled, 49 rising edges, 16,686 µs median, 16,684 µs minimum, 16,689 µs maximum, all 48 periods in band and **60 HZ SIGNAL**. Last line `RESET AFTER 30 S`. The stock build returned on slot A after 72 seconds. There was no panel programming. A later 90 Hz test must measure the changed cadence separately.
+
+* Image SHA-256 `32e96210ffa4a2ffb7c6fd74144c5063c5597efd3f1015627fade7ab3268f1f6`
+* Android v2 container SHA-256 `f13e0104493a451ba90306ac6d7434a11ffa3a9233cbf7c68ab68b35490178d4`

@@ -173,3 +173,11 @@ The [bank checker](memory.md) found room for all eight dynamic requests in the l
 | <img src="five-qemu.png" height="474" alt="Virtual Pixel map giving XNU 5119 MiB"> | <img src="photos/five-26.png" height="474" alt="Pixel showing 5119 MiB, eight active CPUs and SCHEDULER OK"> |
 
 The kernel and APFS RAM disk now start in the [5 GiB upper bank](memory.md). The lower bank stays outside XNU's general-purpose allocator.
+
+## Display timing · run 27
+
+| QEMU · synthetic 90 Hz | Pixel 4 XL · inherited 60 Hz |
+| :---: | :---: |
+| <img src="te-qemu.png" height="450" alt="QEMU generated 90 Hz pulses"> | <img src="photos/te-27.png" height="450" alt="The Pixel panel produced 48 stable periods at 60 Hz, median 16686 microseconds"> |
+
+The [measurement](display.md#read-only-te-measurement) distinguishes two pulse rates. The two columns intentionally show different inputs. The phone used the bootloader's existing mode.
