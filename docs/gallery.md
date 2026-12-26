@@ -69,3 +69,11 @@ The loader now checks a 2816 MiB window on every boot. The kernel sees 2815 MiB 
 The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.
 
 We used macOS sips for the crops and rotation, then Image I/O to omit personal metadata and check decoded pixel equality. No retouching, compositing or generative edits. Raw photographs and device logs stay outside the repository.
+
+## PM8150 · run 14
+
+| QEMU · three simulated presses | Pixel 4 XL · live polling |
+| :---: | :---: |
+| <img src="keys-qemu.png" width="240" alt="QEMU reporting three tested keys and six delivered events"> | <img src="photos/keys-14-late.png" width="240" alt="Pixel with three idle keys, 5348 reads, zero events and one second before reboot"> |
+
+The camera caught the [earlier reading of 1,250](photos/keys-14.png) and the final second above. Each number on the right comes from a live XNU driver. [How the key test works](buttons.md) explains why emulated presses and a real idle phone have different results.

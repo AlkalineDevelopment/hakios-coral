@@ -114,3 +114,18 @@ No storage driver was enabled for these three boots. During run 04's bootloader 
 The serial VM reported 174,499 free pages at VM bootstrap. Both VMs confirmed reset. Giving the phone Image a synthetic reservation in the last page of the proposed window prevented XNU entry without changing the panel or the RAM guards.
 
 Fastboot completed at 20:36:48 UTC, Android on slot A at 20:38:30 UTC (102 seconds, 28.7 °C). No host intervention. The next test targets the keys on the PM8150.
+
+## 2026-12-26 · Run 14 · PM8150 keys
+
+[Source 76fe361](https://github.com/AlkalineDevelopment/hakios-coral/commit/76fe361b865e16301687bbdd9919b141e8a3e2de) added a [read-only key profile](buttons.md) to the run 13 platform. Same Pixel, MP overlay 10, TP1A.221005.002.B2, slot A, bootloader c2f2-0.5-8906123, Xcode 27.3 and LLVM 23. XNU boot arguments were `-v debug=0x8 cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5`. The profile has no UFS driver.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| XNU | `148ae53b3485c16664804ee3111f8bfa0c57b958bcdb8fd6b91d6a879ff4e671` |
+| RAM root | `713ad038b189c99734fe2a0c9688cc51a723d77ea3a6bdbfdd24e938c2a7b416` |
+| Image | `a9ed69c26098350edde95d1d8eb9accd215b5c0317fba7477c267c022c8f945d` |
+| Android v2 container | `0dc58ffd8fd424bc3763af3ebd31d15f0fe7527a21d5d1b1ec979fd990af59fa` |
+
+Before USB, 67 upstream scenarios and the new generation-2 and nonblocking queue tests passed under ASan and UBSan. Both local VMs produced the run 13 graphics result. With this exact Image, the Pixel VM showed stage 4 and zero reads when the observer denied transfers, stage 5 and no events when idle, and six events including all three releases when stimulated. It reset after 47.6 host seconds in the last case.
+
+The camera showed XNU OK, then all three inputs ready, released and polling. [With 36 seconds left](photos/keys-14.png) there were 1,250 successful transfers. [With one second left](photos/keys-14-late.png) there were 5,348, no bus error and zero input events. This confirms live sampling on the handset. Presses and releases still need physical validation. Fastboot completed at 20:51:00 UTC. ADB confirmed Android ready on the same build and slot at 20:52:42 UTC (102 seconds, 27.2 °C). Next, check the touchscreen supplies, pin mux and clocks.
