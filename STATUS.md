@@ -20,4 +20,4 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 
 [Board runs 11–12](docs/platform.md) found a clear 4 GiB span. The indexed device-tree scan saved 17.2 seconds on hardware. [Run 13](docs/hardware.md) passed the same XNU graphics and child tests with 2815 MiB of kernel-visible RAM and returned to Android automatically in 102 seconds.
 
-[Run 14](docs/buttons.md) polled all three PM8150 inputs on the Pixel through 5,348 successful reads. The [photos](docs/gallery.md) show live polling and no key events. The six down/up records in QEMU came from simulated inputs. Physical presses remain to be tested.
+[Run 14](docs/buttons.md) polled all three PM8150 inputs on the Pixel through 5,348 successful reads. The [photos](docs/gallery.md) show live polling and no key events. The six down/up records in QEMU came from simulated inputs. [Run 15](docs/hardware.md) repeated the identical image and verified all three physical buttons through the XNU queue. Each produced one press and one release.

@@ -10,6 +10,8 @@ Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and 
 | :---: | :---: |
 | <img src="docs/xnu-13-qemu.png" width="234" alt="QEMU running the open XNU graphics test"> | <img src="docs/photos/xnu-13.png" width="234" alt="Photo of a real Pixel 4 XL showing XNU OK, APFS and exit code zero"> |
 
+All three [physical buttons](docs/buttons.md) delivered press and release events to PID 1 on the handset.
+
 [Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md)
 
 ## Build the board into HakiOS

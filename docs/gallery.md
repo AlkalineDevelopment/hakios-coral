@@ -77,3 +77,11 @@ We used macOS sips for the crops and rotation, then Image I/O to omit personal m
 | <img src="keys-qemu.png" width="240" alt="QEMU reporting three tested keys and six delivered events"> | <img src="photos/keys-14-late.png" width="240" alt="Pixel with three idle keys, 5348 reads, zero events and one second before reboot"> |
 
 The camera caught the [earlier reading of 1,250](photos/keys-14.png) and the final second above. Each number on the right comes from a live XNU driver. [How the key test works](buttons.md) explains why emulated presses and a real idle phone have different results.
+
+## Three button presses · run 15
+
+| QEMU · synthetic inputs | Pixel 4 XL · physical inputs |
+| :---: | :---: |
+| <img src="keys-qemu.png" height="455" alt="The emulator records six simulated edges"> | <img src="photos/keys-15.png" height="455" alt="The real Pixel records six edges and shows Power, Volume Up and Volume Down as seen"> |
+
+Each key was pressed and released once. Both runs used the same ARM64 Image and delivered exactly six records to PID 1. The phone photo has a tighter crop to limit reflected light from the laptop. No screen content was redrawn.

@@ -128,4 +128,12 @@ Fastboot completed at 20:36:48 UTC, Android on slot A at 20:38:30 UTC (102 secon
 
 Before USB, 67 upstream scenarios and the new generation-2 and nonblocking queue tests passed under ASan and UBSan. Both local VMs produced the run 13 graphics result. With this exact Image, the Pixel VM showed stage 4 and zero reads when the observer denied transfers, stage 5 and no events when idle, and six events including all three releases when stimulated. It reset after 47.6 host seconds in the last case.
 
-The camera showed XNU OK, then all three inputs ready, released and polling. [With 36 seconds left](photos/keys-14.png) there were 1,250 successful transfers. [With one second left](photos/keys-14-late.png) there were 5,348, no bus error and zero input events. This confirms live sampling on the handset. Presses and releases still need physical validation. Fastboot completed at 20:51:00 UTC. ADB confirmed Android ready on the same build and slot at 20:52:42 UTC (102 seconds, 27.2 °C). Next, check the touchscreen supplies, pin mux and clocks.
+The camera showed XNU OK, then all three inputs ready, released and polling. [With 36 seconds left](photos/keys-14.png) there were 1,250 successful transfers. [With one second left](photos/keys-14-late.png) there were 5,348, no bus error and zero input events. This confirms live sampling on the handset. Run 15 below tests presses and releases. Fastboot completed at 20:51:00 UTC. ADB confirmed Android ready on the same build and slot at 20:52:42 UTC (102 seconds, 27.2 °C). Next, check the touchscreen supplies, pin mux and clocks.
+
+## 2026-12-26 · Run 15 · Three physical buttons
+
+**Passed on hardware.** A second temporary boot reused run 14's exact image, source, hashes, arguments, setup and tools. The only change was a person pressing and releasing each key, one at a time, with the phone still in its dock.
+
+The camera showed volume up held, then both volume keys seen with four events. Power completed the set. [The saved photo](photos/keys-15.png) shows `3 KEYS TESTED`, all three seen, six queue events and 5,000 successful reads with four seconds remaining. This demonstrates handoff from PM8150 through the kernel's debouncer and devfs into PID 1, which refreshed the IOSurface. No key was stuck down. This run did not test the touchscreen or iOS applications.
+
+Fastboot completed at 20:58:07 UTC and ADB confirmed the same Android build, slot A and boot-completed flag at 20:59:48 UTC (101 seconds, 27.5 °C).

@@ -28,3 +28,7 @@ bash lab/phone-vm.sh buttons keys
 ```
 
 The [QEMU fixture](../tests/pmic.inc) maps two synthetic observer channels. It rejects commands outside the small set of expected register reads. It can deny both channels, leave all levels idle or change one input at a time. These inputs pass through the kernel driver, devfs, PID 1 and IOSurface. The VM test decodes stage, read count and event count from the displayed pixels and checks memory guards. A press in QEMU establishes the software path only. No simulated input code is linked into the phone image.
+
+## Hardware outcome
+
+[Runs 14 and 15](hardware.md) used the same temporary image. Run 14 established an idle baseline. During run 15 the operator pressed and released volume up, volume down and power on the handset. [The physical result](photos/keys-15.png) shows the same six-event count as the simulated run.
