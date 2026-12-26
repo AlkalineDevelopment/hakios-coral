@@ -276,3 +276,12 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `82b1a288d89e6687bc9438846cbdb5ee6a5e48013240f5d1fdcc729ab1a04a50`
 * Image SHA-256 `7bfe6fe55252e11dfe55a58cfb5909b0dbb10d63e6b2a94f2744708bc2d6c7c0`
 * Android v2 container SHA-256 `ca0514a3a7b444356dce55e026342c466d9790dbabdacc722504c6254ddbb021`
+
+## 2026-12-26 · Run 30 · iOS 27.2 system volume reads
+
+[Source 8c54659](https://github.com/AlkalineDevelopment/hakios-coral/commit/8c546596a0c41017f274bb5981f31cb6ccd3f5bb), `system` profile. The 46,922,152-byte Image ran from RAM. [Photo and reference](gallery.md#ios-272-volume-reads--run-30). The open first process switched to the stock System root and mounted both Cryptexes read-only. All 15 file sizes and CRC32 values matched the Mac. ISAR1 sampled mask 255, both pointer authentication masks zero. The first process executed no Apple programs. Fastboot finished at 22:58:48 UTC and Android boot completed at 23:00:18 on the same build and slot A. Both local simulations reset, their full frame digests matched and the real phone needed no intervention.
+
+* XNU SHA-256 `6c1daa960cede09b1af357a184f22b594eff4576a0eacfce396dec5ba219ada4`
+* APFS SHA-256 `cb62d520c806ca29177e2b667773fcf4c7e920f890a60d16f4c2dbb96de4d39e`
+* Image SHA-256 `92598c316711e6e934a6d875a2cb6381f9e0ad4935ae07ab359c70f0c92aef25`
+* Android v2 container SHA-256 `5f7373850a629670b054235de80b7e33c761fbf6e17904828d52096a1034bb14`

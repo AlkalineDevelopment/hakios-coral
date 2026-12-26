@@ -12,7 +12,7 @@
 * [XNU test 02](docs/hardware.md) through the direct Android bootloader entry ran the APFS, PID 1 and child checks on the Pixel. It stopped at the first timed sleep. The same image stalled on the same line in QEMU after correcting the timer wiring to match SM8150. Stock Android returned after a manual restart.
 
 * [XNU tests 03–05](docs/hardware.md) passed on the Pixel with the timer on INTID 19. Each boot reached the IOSurface result, then returned to stock Android on the same slot after the timed restart. Both QEMU variants rendered the same frame and reset. The GIC fake-kernel suite passed seven upstream scenarios and thirteen new timer cases.
-* Checked both iPhone 11 restore manifests and SHA-256 digests for 24B119 and 24B156. Both contain AEA1 archives for OS and Cryptex1,SystemOS. A restore package is not a mountable root. No Apple userspace was installed or published.
+* Checked both iPhone 11 restore manifests and SHA-256 digests for 24B119 and 24B156. macOS Disk Utility opened the original OS and Cryptex1,SystemOS images read-only. The [local workflow](docs/userspace.md) keeps both releases separate and excludes Apple files from this repository.
 
 * [Storage run 10](docs/storage.md) compared the first logical unit's primary GPT on the Pixel with independent Android and bootloader observations. Both CRCs passed, all 15 partition names and lengths matched, and the firmware queue was restored. ADB confirmed all 68 by-name mappings after the restart. This probe is separate from XNU.
 
@@ -43,3 +43,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 28](docs/smp.md#worker-dispatch) observed work on all eight CPUs and verified 2 GiB in user space. [Reference ports](docs/comparison.md) use different CPU startup strategies.
 
 [Run 29](docs/gallery.md#starting-on-the-performance-core--run-29) started XNU on physical core 7. All eight CPUs ran the load test using the default scheduler. The Pixel returned to Android after 89 seconds.
+
+[Run 30](docs/gallery.md#ios-272-volume-reads--run-30) switched XNU to a read-only iOS 27.2 System root in RAM, mounted both Cryptexes and matched 15 file transfers on the handset. No core reported ISAR1 address or generic pointer authentication. A [separate Mac VM](docs/userspace.md) started Apple's launchd and stopped at `launchd_cache_loader` with `Unable to find AMFI`. There is no SpringBoard result.

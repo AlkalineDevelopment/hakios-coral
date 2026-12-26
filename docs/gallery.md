@@ -197,3 +197,11 @@ The upper [mask](smp.md#worker-dispatch) counts the logical CPUs sampled in user
 | <img src="prime-qemu.png" height="470" alt="QEMU booted on core 7 and verified 2 GiB"> | <img src="photos/prime-29.png" height="470" alt="Pixel reporting BOOT CORE 7, all eight active, both masks 255 and zero bad pages"> |
 
 The [direct handoff](smp.md#performance-first-boot) left all eight CPUs available to applications with the default Edge scheduler. The processor on which firmware started rejoined under XNU.
+
+## iOS 27.2 volume reads · run 30
+
+| QEMU · Coral firmware fixture | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="system-24B119-qemu.png" height="470" alt="QEMU checking three mounts and fifteen original iOS files"> | <img src="photos/system-30.png" height="470" alt="Pixel display showing APFS READ PASS for 24B119, 15 matches, core 7 and two zero PAC masks"> |
+
+The [open first process](../user/volumes.c) read the full contents of 15 files after changing the root mount. The camera photo shows the same results as the emulator, including both zero CPU feature masks. A faint horizontal reflection crosses the error line. The separate [launchd experiment](userspace.md) uses another VM with a different CPU model.

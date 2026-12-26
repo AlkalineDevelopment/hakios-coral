@@ -35,37 +35,60 @@ def verify(root, build):
     version = KNOWN[build][0]
     info = plistlib.loads((root / VERSION).read_bytes())
     if (info["ProductName"], info["ProductVersion"], info["ProductBuildVersion"]) != (
-        "iPhone OS", version, build
+        "iPhone OS",
+        version,
+        build,
     ):
         raise ValueError("SystemVersion.plist differs from expected build")
     verify_cmd = ["/usr/bin/codesign", "--verify", "--strict"]
     for path in PROGRAMS:
         subprocess.run([*verify_cmd, root / path], check=True)
     for path in PLISTS:
-        subprocess.run([*verify_cmd, "--detached", root / (path + ".sig"), root / path], check=True)
+        subprocess.run(
+            [*verify_cmd, "--detached", root / (path + ".sig"), root / path], check=True
+        )
     daemons = plistlib.loads((root / PLISTS[0]).read_bytes())["LaunchDaemons"]
-    if "/System/Library/LaunchDaemons/com.apple.MobileFileIntegrity.plist" not in daemons:
+    if (
+        "/System/Library/LaunchDaemons/com.apple.MobileFileIntegrity.plist"
+        not in daemons
+    ):
         raise ValueError("Missing MobileFileIntegrity job")
-    print(f"Mac checked {len(PROGRAMS)} executables and two lists. {len(daemons)} launch daemons.")
+    print(
+        f"Mac checked {len(PROGRAMS)} executables and two lists. {len(daemons)} launch daemons."
+    )
 
 
 def checks(mount, build):
     verify(mount / "root", build)
     version = KNOWN[build][0]
-    text = [f'#define IOS_RELEASE "{version} / {build}"', 'static const struct file_check files[] = {']
+    text = [
+        f'#define IOS_RELEASE "{version} / {build}"',
+        "static const struct file_check files[] = {",
+    ]
     size = 0
-    for part, paths in (("root", READS), ("os", (CACHE,)), ("app", ("usr/libexec/webinspectord",))):
+    for part, paths in (
+        ("root", READS),
+        ("os", (CACHE,)),
+        ("app", ("usr/libexec/webinspectord",)),
+    ):
         base = (mount / part).resolve(strict=True)
         for path in paths:
             file = base / path
-            if file.resolve(strict=True) != file or not 0 < file.stat().st_size < 16 << 20:
+            if (
+                file.resolve(strict=True) != file
+                or not 0 < file.stat().st_size < 16 << 20
+            ):
                 raise ValueError(f"Invalid test file {path}")
             data = file.read_bytes()
             if path == CACHE and not data.startswith(b"dyld_v1  arm64e\0"):
                 raise ValueError("Unexpected system cache")
             size += len(data)
-            text.append(f'    {{"{PREFIXES[part]}{path}", {len(data)}u, 0x{zlib.crc32(data):08x}u}},')
-    print(f"iOS {version} {build}, {len(text) - 2} files ({size} bytes) for transfer checks")
+            text.append(
+                f'    {{"{PREFIXES[part]}{path}", {len(data)}u, 0x{zlib.crc32(data):08x}u}},'
+            )
+    print(
+        f"iOS {version} {build}, {len(text) - 2} files ({size} bytes) for transfer checks"
+    )
     return "\n".join([*text, "};", ""])
 
 

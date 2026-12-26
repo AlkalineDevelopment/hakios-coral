@@ -116,7 +116,9 @@ def assemble(disk, traces, stage, output, *, extra=()):
             path.replace(output)
         finally:
             path.unlink(missing_ok=True)
-    print(f"Checked {len(ordered)} of {total} blocks, {output.stat().st_size} bytes in RAM")
+    print(
+        f"Checked {len(ordered)} of {total} blocks, {output.stat().st_size} bytes in RAM"
+    )
     return len(ordered)
 
 

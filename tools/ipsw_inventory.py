@@ -54,6 +54,7 @@ def inventory(file):
                     print(
                         f"  {role:<18} {name} {z.getinfo(name).file_size} bytes ({kind})"
                     )
+    return build
 
 
 if __name__ == "__main__":
