@@ -3,10 +3,11 @@
 #include <init.h>
 #include "../loader/profile.h"
 #include <stdbool.h>
-#include <board/input.h>
+#include "../drivers/coral_report.h"
 #include "keys.h"
 
 bool show_result(unsigned child, unsigned memory, const char *release);
+bool show_engine(const struct coral_report *v);
 
 static bool read_value(const char *name, void *p, size_t room)
 {
@@ -148,7 +149,10 @@ void start(void)
     int64_t deadline = now_us() + 45000000;
     sleep_us(5000000);
     uint32_t state = 0;
-    if (display && read_value("kern.hakios.button_state", &state, sizeof(state)) && state)
+    struct coral_report v = {0};
+    if (display && read_value("kern.hakios.coral_fts", &v, sizeof(v)) && v.mode)
+        show_engine(&v);
+    else if (display && read_value("kern.hakios.button_state", &state, sizeof(state)) && state)
         watch_keys(state, deadline);
     int64_t left = deadline - now_us();
     if (left > 0 && left <= 40000000) sleep_us(left);

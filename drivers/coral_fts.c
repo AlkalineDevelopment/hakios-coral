@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: APSL-2.0
+// Coral adaptation of ios-flame's GENI SE4 and RPMh bring-up (patches
+// 0062, 0085 and 0086), the ios-flame contributors, 2026. See NOTICE.md.
+// This file, 2026-12-26: opt-in XNU driver with a read-only status ABI.
+#include <kern/clock.h>
+#include <kern/locks.h>
+#include <kern/thread.h>
+#include <libkern/libkern.h>
+#include <mach/mach_types.h>
+#include <machine/machine_routines.h>
+#include <pexpert/pexpert.h>
+#include <sys/board/input.h>
+#include <sys/sysctl.h>
+#include <sys/systm.h>
+#include "board.h"
+#include "kernel.h"
+#include "coral_report.h"
+#include "coral_vrm.h"
+
+#define CORAL_SE4_VOTE (1u<<14)
+#define CORAL_WRAP0_VOTES (15u<<6)
+#define CORAL_VOTE_REG 0x5200c
+#define CORAL_SOUTH 0x03d00000u
+#define CORAL_TCS 0xd00u
+
+static struct {
+    vm_offset_t gpio, gcc, rsc, se, locator, db;
+    struct coral_rails rails;
+    struct coral_report report;
+    bool clock_added;
+} ft;
+static struct coral_report published;
+static LCK_GRP_DECLARE(fts_lck_grp,"coral-fts");
+static LCK_SPIN_DECLARE(fts_lock,&fts_lck_grp);
+
+static void publish(void)
+{
+    lck_spin_lock(&fts_lock);
+    published=ft.report;
+    lck_spin_unlock(&fts_lock);
+}
+
+static int sysctl_fts SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    struct coral_report value;
+    lck_spin_lock(&fts_lock);
+    value=published;
+    lck_spin_unlock(&fts_lock);
+    return SYSCTL_OUT(req,&value,sizeof(value));
+}
+
+SYSCTL_DECL(_kern_hakios);
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_fts, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
+    NULL,0,sysctl_fts,"S,coral_report","Coral touch bring-up");
+
+static inline uint32_t read32(uintptr_t base, unsigned off)
+{
+    uint32_t v=*(volatile uint32_t *)(base+off);
+    __asm__ volatile("dmb oshld" ::: "memory");
+    return v;
+}
+
+static inline void write32(uintptr_t base, unsigned off, uint32_t v)
+{
+    __asm__ volatile("dmb oshst" ::: "memory");
+    *(volatile uint32_t *)(base+off)=v;
+    __asm__ volatile("dsb osh" ::: "memory");
+}
+
+static unsigned check_platform(void)
+{
+    struct coral_report *r=&ft.report;
+    r->stage=FTS_MAP;
+    ft.locator=ml_io_map(0xc3f000c,8);
+    ft.gcc=ml_io_map(0x100000,0x53000);
+    ft.rsc=ml_io_map(0x18220000,0x4000);
+    ft.gpio=ml_io_map(CORAL_SOUTH,0x81000);
+    ft.se=ml_io_map(0x890000,0x4000);
+    if (!ft.locator || !ft.gcc || !ft.rsc || !ft.gpio || !ft.se) return 1;
+    r->stage=FTS_DATABASE;
+    uint32_t db=read32(ft.locator,0), bytes=read32(ft.locator,4);
+    if (db!=0x85f20000 || bytes!=0x1148 || !coral_db_range(db,bytes)) return 2;
+    ft.db=ml_io_map(db,bytes);
+    if (!ft.db) return 3;
+    unsigned error=coral_lookup(ft.db,bytes,read32,&ft.rails);
+    if (error) return 10+error;
+    if (ft.rails.digital!=0x42100 || ft.rails.analog!=0x41300) return 4;
+    r->rsc=read32(ft.rsc,0);
+    r->slots=read32(ft.rsc,12);
+    if (r->rsc!=0x10700 || r->slots!=0x800c8104) return 5;
+    static const uint8_t pins[]={51,52,53,54,122,126,127,128};
+    for (unsigned i=0;i<sizeof(pins);++i) {
+        uint32_t cfg=read32(ft.gpio,pins[i]*4096);
+        if (cfg & 0x23c) r->pins|=1u<<i; // another mux function or output enabled
+    }
+    if (r->pins) return 6;
+    return 0;
+}
+
+static unsigned check_engine(void)
+{
+    struct coral_report *r=&ft.report;
+    r->stage=FTS_CLOCK;
+    uint32_t prev=read32(ft.gcc,CORAL_VOTE_REG);
+    r->vote=prev & (CORAL_WRAP0_VOTES|CORAL_SE4_VOTE);
+    if (r->vote!=CORAL_WRAP0_VOTES) return 20;
+    if (read32(ft.gcc,0x1761c)!=0x21) return 21;
+    r->source=read32(ft.gcc,0x17624);
+    if (r->source!=1) return 22;
+    write32(ft.gcc,CORAL_VOTE_REG,prev|CORAL_SE4_VOTE);
+    ft.clock_added=true;
+    uint32_t vote=read32(ft.gcc,CORAL_VOTE_REG);
+    r->vote=vote & (CORAL_WRAP0_VOTES|CORAL_SE4_VOTE);
+    if (vote!=(prev|CORAL_SE4_VOTE)) return 23;
+    // Hardware-controlled slave AHB can look halted while idle.
+    static const uint32_t branch[]={0x17004,0x17008,0x17604};
+    for (unsigned i=0;i<3;++i) {
+        uint32_t v=0;
+        for (unsigned us=0;us<2000;us++) {
+            v=read32(ft.gcc,branch[i]);
+            if (!(v>>31) || (i==1 && (v&2))) break;
+            delay(1);
+        }
+        r->branches=(r->branches<<8)|((v>>31)<<7)|(v&3);
+        if (v==0xffffffff || ((v>>31) && !(i==1 && (v&2)))) return 24+i;
+    }
+    r->stage=FTS_ENGINE;
+    r->protocol=read32(ft.se,0x68);
+    r->status=read32(ft.se,0x40);
+    r->tx=read32(ft.se,0xe24);
+    r->rx=read32(ft.se,0xe28);
+    if (((r->protocol>>8)&255)!=1 || (read32(ft.se,0x64)&1)) return 30;
+    if (((r->tx>>24)&63)!=32 || ((r->rx>>24)&63)!=32 ||
+        ((r->tx>>16)&63)<4 || ((r->rx>>16)&63)<4) return 31;
+    if (r->status & 0x1001) return 32;
+    if ((read32(ft.se,0x800)&0xfffffff) || (read32(ft.se,0x804)&0x1ffffff)) return 33;
+    return 0;
+}
+
+static void probe(void *arg, wait_result_t result)
+{
+#pragma unused(arg,result)
+    unsigned err=check_platform();
+    if (!err) err=check_engine();
+    if (ft.clock_added) {
+        uint32_t v=read32(ft.gcc,CORAL_VOTE_REG);
+        if (v==0xffffffff) err=34;
+        else {
+            write32(ft.gcc,CORAL_VOTE_REG,v&~CORAL_SE4_VOTE);
+            if (read32(ft.gcc,CORAL_VOTE_REG)&CORAL_SE4_VOTE) err=35;
+        }
+    }
+    ft.report.error=err;
+    publish();
+    thread_terminate(current_thread());
+}
+
+void coral_fts_init(void);
+void coral_fts_init(void)
+{
+    const struct hakios_board *b=hakios_board();
+    uint32_t mode=0;
+    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || mode!=1 ||
+        !b || strcmp(b->name,"coral") || strcmp(b->soc,"sm8150")) return;
+    ft.report.mode=mode;
+    publish();
+    thread_t thread;
+    if (kernel_thread_start(probe,NULL,&thread)==KERN_SUCCESS) thread_deallocate(thread);
+    else {
+        ft.report.error=99;
+        publish();
+    }
+}

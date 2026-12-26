@@ -39,3 +39,21 @@ The [phone photo](photos/touch-map-16.png) shows these values, read once after A
 | DB CHECK | 00000000 | Header and both lookups valid |
 
 The addresses differ from the simulated ones. A later active probe must recheck both live resources and clock state before using them.
+
+## XNU clock and firmware test
+
+The [Coral driver](../drivers/coral_fts.c) is compiled as a separate XNU translation unit. The kernel build stages only the overlay source files and verifies them against the assembled tree. The unmodified upstream checkout remains separate. Rebuild the [RAM kernel, root, serial VM and local QEMU](direct.md) when switching revisions.
+
+```sh
+bash lab/arm64.sh se4
+python3 tools/bootimg.py --kind se4
+bash lab/verify.sh se4
+for model in foreign mux halted wrong busy; do
+  bash lab/phone-vm.sh se4 "$model" --quick || exit 1
+done
+bash lab/phone-vm.sh se4 se4
+```
+
+The `se4` profile opts in with `coral_fts=1`. It checks the map again, including the precise database size and addresses from run 16. It leaves the pins, supplies and clock source unchanged. The sole control is bit 14 of the clock vote at 0x0015200c. After bounded checks of the branches, firmware protocol, FIFO widths, depths and occupancy, it drops the vote it added. The number on screen is the vote sampled while active. PID 1 reads `kern.hakios.coral_fts` to render these fields. SPI protocol 1 with empty FIFOs is a necessary step toward communicating with the controller. This test sends no SPI command.
+
+The QEMU test checks for the expected error on a different regulator address (4), existing pin mux (6), SE4 halt (26), different protocol (30) or busy serial engine (32). The first two must finish without a clock write. Every other case must request and release the clock while preserving unrelated vote bits. The VM captures the actual IOSurface, decodes its numbers and tests the reset path.

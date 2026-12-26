@@ -16,11 +16,19 @@ if [[ ${1:-} == buttons ]]; then
         keys|idle|denied) if [[ $# -gt 0 ]]; then shift; fi ;;
         *) echo 'Choose keys, idle or denied' >&2; exit 2 ;;
     esac
+elif [[ ${1:-} == se4 ]]; then
+    kind=se4
+    shift
+    fixture=${1:-se4}
+    case "$fixture" in
+        se4|halted|busy|wrong|foreign|mux) if [[ $# -gt 0 ]]; then shift; fi ;;
+        *) echo 'Choose se4, halted, busy, wrong, foreign or mux' >&2; exit 2 ;;
+    esac
 fi
 out="$lab/artifacts/$kind"
 image="$out/Image.audited"
 suffix=""
-if [[ "$kind" == buttons ]]; then suffix="-$fixture"; fi
+if [[ "$kind" != xnu ]]; then suffix="-$fixture"; fi
 tree="$lab/private/google/coral10-fixture.dtb"
 frame="$lab/artifacts/virt/xnu.png"
 expected=$(ffmpeg -v error -i "$frame" -f rawvideo -pix_fmt bgra pipe:1 | shasum -a 256 | cut -d' ' -f1)
@@ -32,7 +40,7 @@ for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$out/symbols.txt"
     docker cp "$f" "$name:$wd/"
 done
 rc=0
-docker exec -w "$wd" "$name" python3 pixel_vm.py Image.audited coral10-fixture.dtb "$expected" frame.bgra --pmic "$fixture" "$@" \
+docker exec -w "$wd" "$name" python3 pixel_vm.py Image.audited coral10-fixture.dtb "$expected" frame.bgra --fixture "$fixture" "$@" \
     | tee "$lab/logs/pixel-vm$suffix.log" || rc=$?
 if docker exec "$name" test -f "$wd/frame.bgra"; then
     docker cp "$name:$wd/frame.bgra" "$out/frame$suffix.bgra"

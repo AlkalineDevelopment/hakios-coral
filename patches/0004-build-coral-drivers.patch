@@ -1,0 +1,37 @@
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+index 742dbe46..70f5d96f 100644
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -35,2 +35,3 @@ extern void hakios_imu_init(void);              /* bsd/dev/board/imu.c */
+ extern void hakios_rtc_init(void);              /* bsd/dev/board/rtc.c */
++extern void coral_fts_init(void);               /* bsd/dev/board/coral_fts.c */
+
+@@ -92,2 +93,3 @@ hakios_drivers_init(void)
+ 	}
++	coral_fts_init();
+ 	touch_controller_init();        /* boot-arg touchscreen=1: the touch screen, by the driver of the controller the board lists */
+diff --git a/kernel/lib.sh b/kernel/lib.sh
+index 9fa1ff1c..b2c42bb7 100644
+--- a/kernel/lib.sh
++++ b/kernel/lib.sh
+@@ -33,2 +33,7 @@ OVERLAY_PLACES=(
+
++# External Coral driver sources in an isolated sibling of the worktree.
++if [ -n "${CORAL_DRIVERS:-}" ]; then
++    OVERLAY_PLACES+=("$CORAL_DRIVERS:bsd/dev/board")
++fi
++
+ # overlay_view DIR: every file of the overlay at its path in the kernel's tree, as a link to the repository's file
+diff --git a/kernel/patches/0001-build.patch b/kernel/patches/0001-build.patch
+index 5309a3cc..2aacdef2 100644
+--- a/kernel/patches/0001-build.patch
++++ b/kernel/patches/0001-build.patch
+@@ -84,3 +84,3 @@ diff --git a/bsd/conf/files b/bsd/conf/files
+ +++ b/bsd/conf/files
+-@@ -108,6 +108,61 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
++@@ -108,6 +108,62 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
+  bsd/dev/unix_startup.c			standard
+@@ -101,2 +101,3 @@ diff --git a/bsd/conf/files b/bsd/conf/files
+ +bsd/dev/board/fts.c	standard
+++bsd/dev/board/coral_fts.c	standard
+ +bsd/dev/board/ft5x06.c	standard

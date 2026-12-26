@@ -3,6 +3,7 @@
 #include <iokit.c>
 #include "../loader/pixels.h"
 #include "keys.h"
+#include "../drivers/coral_report.h"
 
 static void metric(uint32_t *pixels, unsigned y, const char *key, unsigned value)
 {
@@ -125,5 +126,43 @@ bool show_keys(const struct keys *k, unsigned seconds)
     if (k->queue) label(surface, SIDE, 2580, 11, tone, "INPUT QUEUE OPEN");
     else metric(surface, 2580, "INPUT ERR", k->fault);
     metric(surface, 2780, "RESET SEC", seconds);
+    return swap_display();
+}
+
+static void hex_result(unsigned y, const char *key, uint32_t v)
+{
+    char s[9];
+    for (unsigned i=0; i<8; ++i) {
+        s[7-i]="0123456789ABCDEF"[v & 15];
+        v >>= 4;
+    }
+    s[8]=0;
+    label(surface,SIDE,y,11,MUTED,key);
+    label(surface,760,y,12,WHITE,s);
+}
+
+bool show_engine(const struct coral_report *r)
+{
+    bool ok = r->stage == FTS_ENGINE && !r->error;
+    uint32_t c = ok ? MINT : AMBER;
+    fill(surface,0,0,WIDTH,HEIGHT,DARK);
+    fill(surface,0,0,WIDTH,26,c);
+    fill(surface,0,HEIGHT-26,WIDTH,26,c);
+    label(surface,SIDE,140,12,c,"HAKIOS / CORAL");
+    label(surface,SIDE,337,25,WHITE,"GENI SPI");
+    fill(surface,SIDE,685,WIDTH-2*SIDE,160,c);
+    label(surface,SIDE+44,720,13,DARK,ok ? "SE4 READY" : "CHECK SE4");
+    metric(surface,980,"STAGE",r->stage);
+    metric(surface,1140,"ERROR",r->error);
+    fill(surface,SIDE,1310,WIDTH-2*SIDE,4,MUTED);
+    hex_result(1420,"VOTE",r->vote);
+    hex_result(1580,"BRANCHES",r->branches);
+    hex_result(1740,"SOURCE",r->source);
+    hex_result(1900,"FIRMWARE",r->protocol);
+    hex_result(2060,"STATUS",r->status);
+    hex_result(2220,"FIFO TX",r->tx);
+    hex_result(2380,"FIFO RX",r->rx);
+    hex_result(2540,"PIN MASK",r->pins);
+    label(surface,SIDE,2810,10,c,"RESET PENDING");
     return swap_display();
 }

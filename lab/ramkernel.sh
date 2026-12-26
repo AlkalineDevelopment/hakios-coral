@@ -33,6 +33,10 @@ if [[ -n $(git ls-files --others --exclude-standard) ]]; then
     exit 1
 fi
 mkdir -p "$lab/artifacts" "$lab/logs"
+stage=$(mktemp -d "$lab/coral-drivers.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+export CORAL_DRIVERS="../${stage##*/}"
+cp "$repo"/drivers/*.[ch] "$stage/"
 cp "$repo/coral/ram.config" "$lab/ram.config"
 export KCONFIG_FRAGMENTS="$lab/ram.config" HAKIOS_DEVICES="$repo"
 export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}
@@ -44,7 +48,8 @@ kernel/build.sh "-j$JOBS" 2>&1 | tee "$lab/logs/ram-kernel.log"
 grep -q '\.name = "coral"' "$XNU_SRC/bsd/dev/board/board_table.h"
 cmp "$XNU_SRC/iokit/Kernel/GenericARMPE.cpp" drivers/iokit/GenericARMPE.cpp
 cmp "$XNU_SRC/osfmk/arm64/gic_v3_irq.c" arch/arm64/kernel/gic_v3_irq.c
-for src in buttons.c input.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "drivers/board/$src"; done
+for src in "$stage"/*.[ch]; do cmp "$XNU_SRC/bsd/dev/board/${src##*/}" "$src"; done
+for src in buttons.c input.c drivers.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "drivers/board/$src"; done
 for key in QCOM_SPMI QCOM_BUTTONS; do
     grep -qx "#define CONFIG_$key 1" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done

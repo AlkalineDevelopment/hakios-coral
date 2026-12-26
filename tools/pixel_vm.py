@@ -146,9 +146,57 @@ def check_buttons(m, output, mode):
     raise RuntimeError(f"missing button result for {mode}")
 
 
-def run(image, tree, expected, output, quick, pmic):
-    if pmic != "none":
-        os.environ["CORAL_TEST_PMIC"] = pmic
+ENGINE = {
+    "se4": (4, 0),
+    "foreign": (2, 4),
+    "mux": (2, 6),
+    "halted": (3, 26),
+    "wrong": (4, 30),
+    "busy": (4, 32),
+}
+
+
+def check_engine(m, output, mode):
+    deadline = time.monotonic() + 21
+    while time.monotonic() < deadline:
+        if m.read(FB + (720 * 1440 + 121) * 4, 4) in (AMBER, MINT):
+            time.sleep(0.3)
+            break
+        time.sleep(0.25)
+    m.cmd("stop")
+    try:
+        frame = m.read(FB, FRAME)
+        output.write_bytes(frame)
+        stage, error = metric(frame, 980), metric(frame, 1140)
+        trace = Path("clock.trace")
+        clocks = trace.read_text() if trace.exists() else ""
+        expected = ENGINE[mode]
+        require(
+            (stage, error) == expected,
+            f"{mode} stage {stage}, error {error}, clock {clocks!r}",
+        )
+        require(
+            frame[:4] == frame[-4:] == (MINT if not error else AMBER),
+            "wrong result band",
+        )
+        require(clocks == ("+-" if stage >= 3 else ""), "SE4 clock lifetime")
+        for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+            require(
+                m.read(address, GUARD) == b"\xa5" * GUARD, "engine test crossed guard"
+            )
+        print(
+            f"PASS: simulated {mode}, stage {stage}, error {error}, SE4 {clocks or 'untouched'}",
+            flush=True,
+        )
+    finally:
+        m.cmd("cont")
+
+
+def run(image, tree, expected, output, quick, fixture):
+    if fixture in ENGINE:
+        os.environ["CORAL_TEST_TOUCH"] = fixture
+    elif fixture != "none":
+        os.environ["CORAL_TEST_PMIC"] = fixture
     print(f"Testing {image} sha256={sha(image.read_bytes())}", flush=True)
     verify_conflict(image, tree)
     with tempfile.TemporaryDirectory() as tmp:
@@ -176,8 +224,10 @@ def run(image, tree, expected, output, quick, pmic):
                 "PASS: the phone Image produced the same frame as the serial-checked kernel",
                 flush=True,
             )
-            if pmic != "none":
-                check_buttons(m, output, pmic)
+            if fixture in ENGINE:
+                check_engine(m, output, fixture)
+            elif fixture != "none":
+                check_buttons(m, output, fixture)
             if not quick:
                 result = m.p.wait(timeout=85)
                 elapsed = time.monotonic() - started
@@ -199,7 +249,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument(
-        "--pmic", choices=("keys", "idle", "denied", "none"), default="none"
+        "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE), default="none"
     )
     args = parser.parse_args()
-    run(args.image, args.tree, args.expected, args.output, args.quick, args.pmic)
+    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture)
