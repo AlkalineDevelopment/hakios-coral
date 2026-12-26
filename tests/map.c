@@ -14,11 +14,11 @@ int main(int argc, char **argv)
     fclose(file);
     struct report r;
     bool ok = inspect(tree, n, &r);
-    bool timer = ok && kernel_timer(tree);
-    bool storage = ok && storage_node(tree);
+    bool timer = ok && r.timer;
+    bool storage = ok && r.storage;
     if (argc==3) {
         printf("%llu %d %d %d\n",(unsigned long long)r.available,
-               ok && cpu_nodes(tree),ok && button_nodes(tree),ok && touch_nodes(tree));
+               ok && r.cpus,ok && r.buttons,ok && r.touch);
         free(tree);
         return 0;
     }

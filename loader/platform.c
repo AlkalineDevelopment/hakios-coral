@@ -70,10 +70,10 @@ void coral_main(const void *tree)
     d.banks = r.banks;
     d.fixed = r.fixed;
     d.pools = r.dynamic;
-    d.timer = kernel_timer(tree) ? 16 + CORAL_VTIMER_PPI : 0;
-    d.cpus = cpu_nodes(tree) ? 8 : 0;
-    d.keys = button_nodes(tree) ? 3 : 0;
-    d.touch = touch_nodes(tree);
+    d.timer = r.timer ? 16 + CORAL_VTIMER_PPI : 0;
+    d.cpus = r.cpus ? 8 : 0;
+    d.keys = r.buttons ? 3 : 0;
+    d.touch = r.touch;
     d.lse = (READ(id_aa64isar0_el1) >> 20) & 15;
     d.ms = (uint32_t)((counter()-start)/(FREQ/1000));
     display((volatile uint32_t *)r.framebuffer,&d);

@@ -93,6 +93,32 @@ class MapTests(unittest.TestCase):
             with self.subTest(edits=edits):
                 self.assertEqual(self.profile(*edits)[0], expected)
 
+    def test_named_memory_bank(self):
+        path = Path(self.tmp.name) / "named.dtb"
+        path.write_bytes(self.good)
+        subprocess.run(["fdtput", "-c", path, "/memory@80000000"], check=True)
+        subprocess.run(
+            [
+                "fdtput",
+                "-tx",
+                path,
+                "/memory@80000000",
+                "reg",
+                "0",
+                "80000000",
+                "0",
+                "3cc00000",
+                "0",
+                "c0000000",
+                "1",
+                "40000000",
+            ],
+            check=True,
+        )
+        self.check(1, data=path.read_bytes())
+        subprocess.run(["fdtput", "-r", path, "/memory"], check=True)
+        self.check(0, data=path.read_bytes())
+
     def test_wiring(self):
         st = "/soc/spi@890000/touchscreen@0"
         for index, changes in enumerate(

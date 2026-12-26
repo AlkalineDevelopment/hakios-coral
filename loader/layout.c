@@ -33,45 +33,91 @@ static bool on(const void *tree, int node)
     return is(tree, node, "status", "ok") || is(tree, node, "status", "okay");
 }
 
-static bool match(const void *fdt, const char *path, const char *key, const char *s)
+struct nodes {
+    int memory, psci, chosen, cpus, rm, soc;
+    int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
+    int panel, mode, splash, dump;
+};
+
+static int child_of(const void *tree, int parent, const char *unit)
 {
-    return is(fdt,fdt_path_offset(fdt,path),key,s);
+    return parent < 0 ? -1 : fdt_subnode_offset(tree,parent,unit);
 }
 
-static bool cells(const void *fdt, const char *path, const char *key,
-                  const uint32_t *want, unsigned count)
+// The full libfdt structural check still precedes this pass. With the MMU
+// off, looking up /soc/... from the root for every field took >20 s on Coral.
+// Keep only offsets into this one tree, on this call's stack.
+static bool locate(const void *fdt, struct nodes *n)
 {
-    return words(fdt,fdt_path_offset(fdt,path),key,want,(int)count);
+    memset(n, 0xff, sizeof(*n));
+    int depth = 0, pos = 0, parent = -1;
+    while ((pos = fdt_next_node(fdt,pos,&depth)) >= 0 && depth >= 0) {
+        if (depth == 1) parent = pos;
+        else if (depth != 2 || parent != n->soc) continue;
+        int len;
+        const char *s = fdt_get_name(fdt,pos,&len);
+        if (!s || len <= 0) return false;
+#define FIND(member,unit) \
+        if (len==(int)sizeof(unit)-1 && !memcmp(s,unit,sizeof(unit)-1)) { \
+            if (n->member>=0) return false; \
+            n->member=pos; \
+            continue; \
+        }
+        if (depth==1) {
+            // Some firmware names the RAM bank memory@<unit-address>.
+            if (len > 7 && !memcmp(s,"memory@",7)) {
+                if (n->memory>=0) return false;
+                n->memory=pos;
+                continue;
+            }
+            FIND(memory,"memory")
+            FIND(chosen,"chosen")
+            FIND(psci,"psci")
+            FIND(soc,"soc")
+            FIND(cpus,"cpus")
+            FIND(rm,"reserved-memory")
+        } else {
+            FIND(route,"qcom,msm-pcm-routing")
+            FIND(timer,"timer")
+            FIND(intc,"interrupt-controller@17a00000")
+            FIND(ufs,"ufshc@1d84000")
+            FIND(pinctrl,"pinctrl@03000000")
+            FIND(spi,"spi@890000")
+            FIND(spmi,"qcom,spmi@c440000")
+            FIND(keys,"gpio_keys")
+            FIND(mdp,"qcom,mdss_mdp@ae00000")
+        }
+#undef FIND
+    }
+    if (pos<0 || depth!=-1 || n->memory<0 || n->chosen<0 || n->rm<0 || n->soc<0)
+        return false;
+    n->splash = child_of(fdt,n->rm,"cont_splash_region");
+    n->dump = child_of(fdt,n->rm,"disp_rdump_region");
+    n->panel = child_of(fdt,n->mdp,"qcom,mdss_dsi_s6e3hc2");
+    int modes = child_of(fdt,n->panel,"qcom,mdss-dsi-display-timings");
+    n->mode = child_of(fdt,modes,"timing@0");
+    return true;
 }
 
-#define CELLS(path, key, ...) cells(fdt, path, key, (const uint32_t[]){__VA_ARGS__}, \
-                                     sizeof((const uint32_t[]){__VA_ARGS__}) / sizeof(uint32_t))
-#define INTC "/soc/interrupt-controller@17a00000"
-#define PANEL "/soc/qcom,mdss_mdp@ae00000/qcom,mdss_dsi_s6e3hc2"
-#define MODE PANEL "/qcom,mdss-dsi-display-timings/timing@0"
-#define RM "/reserved-memory"
-#define SPLASH RM "/cont_splash_region"
-#define DUMP RM "/disp_rdump_region"
-
-static bool platform(const void *fdt)
+static bool platform(const void *fdt, const struct nodes *n)
 {
-    // The root board-id can remain zero when the overlay is applied. Use an actual
-    // per-board property in the merged tree. Flame has the very same splash range.
-    return match(fdt, "/soc/qcom,msm-pcm-routing", "qcom,msm-pcm-config", "coral") &&
-           match(fdt, "/psci", "method", "smc") &&
-           match(fdt, INTC, "compatible", "arm,gic-v3") &&
-           CELLS(INTC, "reg", 0x17a00000, 0x10000, 0x17a60000, 0x100000) &&
-           CELLS(INTC, "redistributor-stride", 0, 0x20000) &&
-           CELLS("/soc/timer", "clock-frequency", 19200000) &&
-           CELLS("/soc", "#address-cells", 1) && CELLS("/soc", "#size-cells", 1) &&
-           CELLS("/soc", "ranges", 0, 0, 0, 0xffffffff) &&
-           match(fdt, PANEL, "qcom,mdss-dsi-panel-type", "dsi_cmd_mode") &&
-           CELLS(MODE, "qcom,mdss-dsi-panel-width", WIDTH) &&
-           CELLS(MODE, "qcom,mdss-dsi-panel-height", HEIGHT) &&
-           CELLS("/", "#address-cells", 2) && CELLS("/", "#size-cells", 2) &&
-           CELLS(RM, "#address-cells", 2) && CELLS(RM, "#size-cells", 2) &&
-           CELLS(SPLASH, "reg", 0, CORAL_FB, 0, CORAL_FB_BYTES) &&
-           CELLS(DUMP, "reg", 0, CORAL_FB, 0, CORAL_FB_BYTES);
+    // The root board-id can remain zero after the overlay. Flame and Coral
+    // share a splash range, so also require the XL audio and panel definitions.
+    return is(fdt,n->route,"qcom,msm-pcm-config","coral") &&
+           is(fdt,n->psci,"method","smc") &&
+           is(fdt,n->intc,"compatible","arm,gic-v3") &&
+           WORDS(n->intc,"reg",0x17a00000,0x10000,0x17a60000,0x100000) &&
+           WORDS(n->intc,"redistributor-stride",0,0x20000) &&
+           WORDS(n->timer,"clock-frequency",19200000) &&
+           WORDS(n->soc,"#address-cells",1) && WORDS(n->soc,"#size-cells",1) &&
+           WORDS(n->soc,"ranges",0,0,0,0xffffffff) &&
+           is(fdt,n->panel,"qcom,mdss-dsi-panel-type","dsi_cmd_mode") &&
+           WORDS(n->mode,"qcom,mdss-dsi-panel-width",WIDTH) &&
+           WORDS(n->mode,"qcom,mdss-dsi-panel-height",HEIGHT) &&
+           WORDS(0,"#address-cells",2) && WORDS(0,"#size-cells",2) &&
+           WORDS(n->rm,"#address-cells",2) && WORDS(n->rm,"#size-cells",2) &&
+           WORDS(n->splash,"reg",0,CORAL_FB,0,CORAL_FB_BYTES) &&
+           WORDS(n->dump,"reg",0,CORAL_FB,0,CORAL_FB_BYTES);
 }
 
 static uint64_t read64(const fdt32_t *p)
@@ -99,10 +145,10 @@ static bool exclude(struct report *r, uint64_t start, uint64_t size, bool alias,
     return alias || pool || !overlaps(start, size, CORAL_FB, CORAL_FB_BYTES);
 }
 
-static bool banks(const void *fdt, struct report *r)
+static bool banks(const void *fdt, struct report *r, int memory)
 {
     int n;
-    const fdt32_t *p = fdt_getprop(fdt, fdt_path_offset(fdt, "/memory"), "reg", &n);
+    const fdt32_t *p = fdt_getprop(fdt, memory, "reg", &n);
     if (!p || n <= 0 || n % 16 || n > 16 * 32) return false;
     bool splash = false;
     for (int i = 0; i < n / 4; i += 4) {
@@ -117,11 +163,11 @@ static bool banks(const void *fdt, struct report *r)
     return splash;
 }
 
-static bool reservations(const void *fdt, struct report *r)
+static bool reservations(const void *fdt, struct report *r, const struct nodes *nodes)
 {
-    int rm = fdt_path_offset(fdt, RM), n, node;
+    int rm = nodes->rm, n, node;
     if (!fdt_getprop(fdt, rm, "ranges", &n) || n != 0) return false;
-    int splash = fdt_path_offset(fdt, SPLASH), dump = fdt_path_offset(fdt, DUMP);
+    int splash = nodes->splash, dump = nodes->dump;
     fdt_for_each_subnode(node, fdt, rm) {
         if (fdt_first_subnode(fdt, node) != -FDT_ERR_NOTFOUND) return false;
         const fdt32_t *reg = fdt_getprop(fdt, node, "reg", &n);
@@ -150,7 +196,7 @@ static bool reservations(const void *fdt, struct report *r)
         ++r->reserved;
     }
     // An Android ramdisk is often external to the image.
-    int chosen = fdt_path_offset(fdt, "/chosen");
+    int chosen = nodes->chosen;
     if (chosen < 0) return false;
     int ns, ne;
     const fdt32_t *start = fdt_getprop(fdt, chosen, "linux,initrd-start", &ns);
@@ -164,48 +210,33 @@ static bool reservations(const void *fdt, struct report *r)
     return true;
 }
 
-bool inspect(const void *fdt, size_t available, struct report *result)
-{
-    *result = (struct report){0};
-    struct report r = {0};
-    if (!fdt || ((uintptr_t)fdt & 7) || available > FDT_MAX ||
-        fdt_check_full(fdt, available) || !platform(fdt) || !banks(fdt, &r) ||
-        !reservations(fdt, &r)) return false;
-    r.framebuffer = CORAL_FB;
-    r.capacity = CORAL_FB_BYTES;
-    r.arena_free = r.available >= ARENA_BYTES;
-    *result = r;
-    return true;
-}
-
 // The third tuple is CNTV. GIC PPI 3 maps to INTID 19 on SM8150.
-bool kernel_timer(const void *fdt)
+static bool kernel_timer(const void *fdt, int timer)
 {
-    return CELLS("/soc/timer", "interrupts", 1, 1, 0xf08, 1, 2, 0xf08,
+    return WORDS(timer, "interrupts", 1, 1, 0xf08, 1, 2, 0xf08,
                  1, CORAL_VTIMER_PPI, 0xf08, 1, 0, 0xf08);
 }
 
-#define UFS "/soc/ufshc@1d84000"
-bool storage_node(const void *fdt)
+static bool storage_node(const void *fdt, const struct nodes *n)
 {
+    int ufs = n->ufs;
 #ifdef CORAL_GPT
     // This diagnostic has no IOMMU driver. Do not guess a translated DMA map.
-    int ufs = fdt_path_offset(fdt, UFS), soc = fdt_path_offset(fdt, "/soc");
+    int soc = n->soc;
     if (ufs < 0 || soc < 0 || fdt_getprop(fdt, ufs,"iommus",NULL) ||
         fdt_getprop(fdt, ufs,"iommu-map",NULL) || fdt_getprop(fdt, soc,"iommu-map",NULL) ||
         fdt_getprop(fdt, ufs,"dma-ranges",NULL) || fdt_getprop(fdt, soc,"dma-ranges",NULL))
         return false;
 #endif
-    return match(fdt, UFS, "compatible", "qcom,ufshc") &&
-           (match(fdt, UFS, "status", "ok") || match(fdt, UFS, "status", "okay")) &&
-           CELLS(UFS, "reg", CORAL_UFS_BASE, 0x2500) &&
-           CELLS(UFS, "interrupts", 0, 0x109, 0) &&
-           CELLS(UFS, "lanes-per-direction", 2);
+    return is(fdt, ufs, "compatible", "qcom,ufshc") &&
+           (is(fdt, ufs, "status", "ok") || is(fdt, ufs, "status", "okay")) &&
+           WORDS(ufs, "reg", CORAL_UFS_BASE, 0x2500) &&
+           WORDS(ufs, "interrupts", 0, 0x109, 0) &&
+           WORDS(ufs, "lanes-per-direction", 2);
 }
 
-bool cpu_nodes(const void *fdt)
+static bool cpu_nodes(const void *fdt, int cpus)
 {
-    int cpus = fdt_path_offset(fdt, "/cpus");
     if (!WORDS(cpus, "#address-cells", 2) || !WORDS(cpus, "#size-cells", 0)) return false;
     int child;
     unsigned mask = 0;
@@ -223,9 +254,9 @@ bool cpu_nodes(const void *fdt)
     return child == -FDT_ERR_NOTFOUND && mask == 255;
 }
 
-bool button_nodes(const void *fdt)
+static bool button_nodes(const void *fdt, const struct nodes *n)
 {
-    int arb = fdt_path_offset(fdt, "/soc/qcom,spmi@c440000");
+    int arb = n->spmi;
     if (!is(fdt,arb,"compatible","qcom,spmi-pmic-arb") || !WORDS(arb,"qcom,ee",0) ||
         !WORDS(arb,"reg",0x0c440000,0x1100,0x0c600000,0x02000000,0x0e600000,0x100000,
                0x0e700000,0xa0000,0x0c40a000,0x26000)) return false;
@@ -237,7 +268,7 @@ bool button_nodes(const void *fdt)
         !is(fdt,pins,"compatible","qcom,spmi-gpio")) return false;
     int power = fdt_subnode_offset(fdt,pon,"qcom,pon_1");
     int down = fdt_subnode_offset(fdt,pon,"qcom,pon_2");
-    int up = fdt_path_offset(fdt, "/soc/gpio_keys/vol_up");
+    int up = child_of(fdt,n->keys,"vol_up");
     uint32_t ph = fdt_get_phandle(fdt,pins);
     return ph && ph != UINT32_MAX &&
            WORDS(power,"qcom,pon-type",0) && WORDS(power,"linux,code",116) &&
@@ -245,13 +276,13 @@ bool button_nodes(const void *fdt)
            WORDS(up,"linux,code",115) && WORDS(up,"gpios",ph,6,1);
 }
 
-bool touch_nodes(const void *fdt)
+static bool touch_nodes(const void *fdt, const struct nodes *n)
 {
-    int io = fdt_path_offset(fdt, "/soc/pinctrl@03000000");
+    int io = n->pinctrl;
     if (!is(fdt,io,"compatible","qcom,sm8150-pinctrl") ||
         !WORDS(io,"reg",0x03000000,0xdc2000,0x17c000f0,0x60)) return false;
     uint32_t ph = fdt_get_phandle(fdt,io);
-    int spi = fdt_path_offset(fdt,"/soc/spi@890000");
+    int spi = n->spi;
     if (!ph || ph==UINT32_MAX || !is(fdt,spi,"compatible","qcom,spi-geni") ||
         !on(fdt,spi) || !WORDS(spi,"reg",0x890000,0x4000)) return false;
     int st = fdt_subnode_offset(fdt,spi,"touchscreen@0");
@@ -259,4 +290,24 @@ bool touch_nodes(const void *fdt)
            WORDS(st,"spi-max-frequency",10000000) && WORDS(st,"interrupt-parent",ph) &&
            WORDS(st,"interrupts",122,8) && WORDS(st,"st,irq-gpio",ph,122,0) &&
            WORDS(st,"st,switch_gpio",ph,126,0) && WORDS(st,"st,reset-gpio",ph,127,0);
+}
+
+bool inspect(const void *fdt, size_t available, struct report *result)
+{
+    *result = (struct report){0};
+    struct report r = {0};
+    struct nodes n;
+    if (!fdt || ((uintptr_t)fdt & 7) || available > FDT_MAX ||
+        fdt_check_full(fdt, available) || !locate(fdt,&n) || !platform(fdt,&n) ||
+        !banks(fdt,&r,n.memory) || !reservations(fdt,&r,&n)) return false;
+    r.framebuffer = CORAL_FB;
+    r.capacity = CORAL_FB_BYTES;
+    r.arena_free = r.available >= ARENA_BYTES;
+    r.timer = kernel_timer(fdt,n.timer);
+    r.storage = storage_node(fdt,&n);
+    r.cpus = cpu_nodes(fdt,n.cpus);
+    r.buttons = button_nodes(fdt,&n);
+    r.touch = touch_nodes(fdt,&n);
+    *result = r;
+    return true;
 }

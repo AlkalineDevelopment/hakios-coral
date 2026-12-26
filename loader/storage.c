@@ -95,7 +95,7 @@ void coral_main(const void *tree)
     struct report map;
     if (!inspect(tree, FDT_MAX, &map)) return;
     reset_on_fault();
-    bool allowed = map.arena_free && storage_node(tree) && kernel_timer(tree) &&
+    bool allowed = map.arena_free && map.storage && map.timer &&
                    READ(cntfrq_el0) == FREQ && !(READ(mpidr_el1) & 0xff00ffffffULL);
     struct ufs_regs first = {0}, second = {0};
     if (allowed) {
