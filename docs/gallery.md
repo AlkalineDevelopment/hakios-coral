@@ -24,6 +24,14 @@ The child exited successfully. The next sleep stalled, so this run needed a manu
 
 The open test program presented an IOSurface after XNU started PID 1 on an APFS RAM root. The stage number on the screen identifies the graphics test. Runs 03–05, 07 and 08 used the same image. This test has no iOS home screen.
 
+## UFS controller · runs 06 and 09
+
+| QEMU · UFSHCI 4.0 | Pixel 4 XL · run 09 · UFSHCI 3.0 |
+| :---: | :---: |
+| <img src="registers-qemu.png" width="240" alt="Emulated controller and a synthetic list address"> | <img src="photos/registers-09.png" width="240" alt="Pixel controller reporting idle with both doorbells clear"> |
+
+The [register probe](storage.md) shows the differences between an emulated controller and the one Google firmware left running. Each display reports two stable samples and no pending commands. The list addresses are observations specific to these boots.
+
 ## Camera notes
 
 The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.

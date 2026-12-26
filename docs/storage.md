@@ -37,3 +37,5 @@ Temporary boot of [bb30673](https://github.com/AlkalineDevelopment/hakios-coral/
 * Boot container SHA-256 `0603aae841f30d6dca2ae0f85f5da8dd7eb94a67fcd23aa9253fdc520cdd0302`
 
 As expected the phone restarted itself and ADB verified stock Android on A after 85 seconds. A separate media test is needed for GPT evidence.
+
+[Run 09](gallery.md) repeated the run 06 container. The photo confirms CAP 0x1587031f, VER 0x300, HCE 1, HCS 0x10f, an aligned list below 4 GiB, transfer run 1, task run 0 and both doorbells clear. Boot completed at 20:19:31 UTC on December 26. Android returned on A at 20:20:57 UTC (86 seconds, 29.1 °C). The matching emulator trace recorded 20 reads and zero probe writes, then a reset after 30.1 seconds.
