@@ -10,7 +10,7 @@
 #define PATTERN_PAGES (WORKING_MIB * 1048576u / PAGE_BYTES)
 
 struct load_result {
-    uint32_t observed, workers, pages, mismatches, error;
+    uint32_t observed, workers, pages, mismatches, error, first;
 };
 extern struct load_result load_result;
 bool run_load(void);

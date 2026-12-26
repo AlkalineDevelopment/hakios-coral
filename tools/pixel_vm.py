@@ -255,7 +255,7 @@ def check_contacts(m, output, mode):
     raise RuntimeError(f"missing {mode} contact result {values}")
 
 
-SMP = {"smp2": 2, "smp4": 4, "smp8": 8}
+SMP = {"smp2": 2, "smp4": 4, "smp8": 8, "prime": 8}
 
 
 def check_absent_cpu(image, tree, cpus):
@@ -311,7 +311,8 @@ def run(image, tree, expected, output, quick, fixture, load=False):
             if load:
                 rows = (1200, 1350, 1500, 1650, 1800, 2040, 2190, 2340, 2490)
                 values = tuple(metric(frame, y) for y in rows)
-                require(values == (8, 255, 131072, 0, 0, 8, 8, 255, m.mib - 1),
+                boot = 7 if fixture == "prime" else 0
+                require(values == (8, 255, 131072, 0, 0, boot, 8, 255, m.mib - 1),
                         f"unexpected load result {values}")
                 print(f"PASS: Aff1 eight-worker load {values}", flush=True)
             elif fixture in SMP:
@@ -351,6 +352,6 @@ if __name__ == "__main__":
     )
     parser.add_argument("--load", action="store_true")
     args = parser.parse_args()
-    if args.load and args.fixture != "smp8":
-        parser.error("--load requires the smp8 fixture")
+    if args.load and args.fixture not in ("smp8", "prime"):
+        parser.error("--load requires smp8 or prime")
     run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture, args.load)

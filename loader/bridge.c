@@ -20,6 +20,10 @@ static void jump(uint64_t entry, uint64_t args)
     __builtin_unreachable();
 }
 
+#ifdef CORAL_PRIME
+#include "prime.h"
+#endif
+
 void coral_main(const void *tree)
 {
     uintptr_t image = (uintptr_t)image_start, end = (uintptr_t)image_end;
@@ -60,5 +64,9 @@ void coral_main(const void *tree)
     if (!plan_payload(payload_start, end-payload, &p)) return;
     if (!materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) return;
     marker((volatile uint32_t *)r.framebuffer, &r, 2, 1, granule, freq/100000);
+#ifdef CORAL_PRIME
+    launch_prime(CORAL_XNU_BASE+p.entry,CORAL_XNU_BASE+p.args,freq);
+#else
     jump(CORAL_XNU_BASE + p.entry, CORAL_XNU_BASE + p.args);
+#endif
 }

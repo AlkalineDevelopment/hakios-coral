@@ -36,7 +36,7 @@ static void result(uint32_t *pixels, unsigned child, unsigned memory, const char
         metric(pixels,1650,"BAD PAGES",load_result.mismatches);
         metric(pixels,1800,"ERROR",load_result.error);
         fill(pixels,SIDE,1950,WIDTH-2*SIDE,4,MUTED);
-        metric(pixels,2040,"CPU COUNT",cpus);
+        metric(pixels,2040,"BOOT CORE",load_result.first);
         metric(pixels,2190,"ACTIVE",active);
         metric(pixels,2340,"JOIN MASK",mask);
         metric(pixels,2490,"MEMORY MIB",memory);

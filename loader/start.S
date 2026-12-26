@@ -67,6 +67,35 @@ probe_reset:
     mov x1, xzr
     mov x2, xzr
     mov x3, xzr
+#ifdef CORAL_VIRT
+    hvc #0
+#else
     smc #0
+#endif
     b stop
+#endif
+#ifdef CORAL_PRIME
+// PSCI x0 is the transfer context. Do not clear BSS or use core 0's stack.
+.balign 64
+.global prime_start
+prime_start:
+    msr daifset, #15
+    mrs x1, CurrentEL
+    cmp x1, #4
+    b.ne probe_reset
+    msr spsel, #1
+    adr x1, recovery_vectors
+    msr vbar_el1, x1
+    isb
+    mrs x1, sctlr_el1
+    tst x1, #1
+    b.ne probe_reset
+    tbnz x1, #2, probe_reset
+    adr x1, prime_stack_top
+    mov sp, x1
+    b prime_accept
+.bss
+.balign 64
+    .space 16384
+prime_stack_top:
 #endif

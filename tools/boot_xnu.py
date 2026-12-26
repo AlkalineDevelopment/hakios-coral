@@ -83,8 +83,8 @@ def screenshot(m, out):
         m.cmd("cont")
 
 
-def run(quick, cpus=1, load=False):
-    root = LAB / "artifacts" / ("virt" if cpus == 1 else f"virt{cpus}")
+def run(quick, cpus=1, load=False, prime=False):
+    root = LAB / "artifacts" / ("vprime" if prime else "virt" if cpus == 1 else f"virt{cpus}")
     log = LAB / "logs/direct-virt.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_bytes(b"")
@@ -108,6 +108,7 @@ def run(quick, cpus=1, load=False):
                 )
                 time.sleep(0.20)
             verify_serial(lines, m.mib, cpus, load)
+            require(f"CORAL BOOT CORE={7 if prime else 0}\n" in lines, "wrong physical boot CPU")
             time.sleep(0.5)
             screenshot(m, root / "xnu.png")
             if not quick:
@@ -136,7 +137,10 @@ if __name__ == "__main__":
     )
     parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1)
     parser.add_argument("--load", action="store_true", help="check the 2 GiB eight-worker RAM root")
+    parser.add_argument("--prime", action="store_true", help="expect a handoff to physical CPU 7")
     args = parser.parse_args()
+    if args.prime and args.cpus != 8:
+        parser.error("--prime requires --cpus 8")
     if args.load and args.cpus != 8:
         parser.error("--load requires --cpus 8")
-    run(args.quick, args.cpus, args.load)
+    run(args.quick, args.cpus, args.load, args.prime)

@@ -67,3 +67,25 @@ bash lab/phone-vm.sh smp8 --load
 ```
 
 Rebuild the root with `bash lab/ramroot.sh standard` before using the other test clients.
+
+## Performance-first boot
+
+The [reference loaders](comparison.md) support starting on a different core. The direct `prime` profile has no resident UEFI service. The [handoff](../loader/prime.h) uses [Arm PSCI](https://documentation-service.arm.com/static/6703a8b8d7e4b739d817e10d) to transfer control to physical core 7.
+
+* Core 0 finishes the payload, starts core 7 with a separate stack and waits for acknowledgement.
+* Core 7 checks its affinity, exception level, translation state and counter frequency. Core 0 calls CPU_OFF only after core 7 has acknowledged. The transfer has timeouts and requests a reset on failure.
+* Core 7 checks that every other CPU is off, then enters XNU. The device tree maps logical 0–7 to physical 7–0, retaining the correct E and P identities. XNU restarts core 0 as logical CPU 7.
+* The kernel compares each CPU's MPIDR with the generated table. It also reports the observed physical boot CPU. The `coral_first=7` argument specifies the expected ID. This profile omits `coral_spill`, using XNU's default performance-to-efficiency policy.
+
+```sh
+bash lab/ramkernel.sh
+bash lab/ramroot.sh load
+bash lab/arm64.sh vprime
+python3 tools/boot_xnu.py --cpus 8 --prime --load
+bash lab/arm64.sh prime
+python3 tools/bootimg.py --kind prime
+bash lab/verify.sh prime
+bash lab/phone-vm.sh prime --load
+```
+
+The updated workload panel shows the observed boot core in the lower block. The prior panel showed the configured CPU count there. An eight-core launch followed by a worker mask of 255 requires core 0 to have rejoined. Performance and energy comparisons need physical measurements. TCG timings cannot predict the difference between the Pixel's core types.

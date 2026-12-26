@@ -67,7 +67,9 @@ static void end(struct writer *w)
 #define UART_HANDLE 0x75617274
 #define STRING_INNER(x) #x
 #define STRING(x) STRING_INNER(x)
-#if CORAL_CORES == 8
+#ifdef CORAL_PRIME
+#define POLICY " coral_first=7"
+#elif CORAL_CORES == 8
 #define POLICY " coral_spill=1"
 #else
 #define POLICY ""
@@ -187,13 +189,18 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     begin(w, "cpus");
     for (unsigned i=0; i<CORAL_CORES; ++i) {
         char name[]={'c','p','u',(char)('0'+i),0};
+#ifdef CORAL_PRIME
+        unsigned physical=7-i;
+#else
+        unsigned physical=i;
+#endif
         begin(w,name);
         string(w,"device_type","cpu");
         string(w,"state",i ? "waiting" : "running");
 #ifdef CORAL_VIRT
-        u32(w,"reg",mpidr+i);
+        u32(w,"reg",mpidr+physical);
 #else
-        u32(w,"reg",mpidr+(i<<8));
+        u32(w,"reg",mpidr+(physical<<8));
 #endif
         u32(w,"cpu-id",i);
         u64(w,"timebase-frequency",clock);
@@ -203,7 +210,7 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
         u64(w,"bus-frequency",100000000);
         u64(w,"memory-frequency",100000000);
         u64(w,"peripheral-frequency",24000000);
-        if (CORAL_CORES==8 && i<4) {
+        if (CORAL_CORES==8 && physical<4) {
             u32(w,"small-core",1);
             u32(w,"cluster-type",'E');
         } else u32(w,"cluster-type",'P');

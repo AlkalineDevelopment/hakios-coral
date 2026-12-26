@@ -10,11 +10,18 @@ void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr)
 {
     uint64_t actual=mpidr & 0xff00ffffffULL;
     uint32_t flags;
-    if (cpu>=8 || actual!=expected || (actual!=cpu && actual!=(cpu<<8))) {
+    // Validate either the original or reversed physical ordering. MPIDR 0
+    // occurs at opposite ends of the two lists and is valid in both encodings.
+    unsigned physical=actual<8 ? (unsigned)actual : (unsigned)(actual>>8);
+    if (cpu>=8 || actual!=expected || physical>=8 ||
+        (actual!=physical && actual!=(physical<<8)) ||
+        (physical!=cpu && physical!=7-cpu)) {
         flags=1u<<31;
     } else {
         flags=1u<<cpu;
-        if (actual==(cpu<<8)) flags|=1u<<(8+cpu);
+        if (actual==(physical<<8)) flags|=1u<<(8+physical);
+        if (cpu==0) flags|=physical<<24;
+        flags|=physical==cpu ? 1u<<27 : 1u<<28;
     }
     __atomic_fetch_or(&coral_cpu_bits,flags,__ATOMIC_RELEASE);
 }
@@ -25,6 +32,10 @@ static int sysctl_coral_cpu SYSCTL_HANDLER_ARGS
     uint32_t count=0;
     (void)PE_parse_boot_argn("cpus",&count,sizeof(count));
     uint32_t v=__atomic_load_n(&coral_cpu_bits,__ATOMIC_ACQUIRE);
+    uint32_t first=0;
+    (void)PE_parse_boot_argn("coral_first",&first,sizeof(first));
+    if ((first!=0 && first!=7) || ((v>>24)&7)!=first ||
+        ((v>>27)&3)!=(first ? 2 : 1) || (first && count!=8)) v|=1u<<31;
     v|=(count&0xff)<<16;
     return SYSCTL_OUT(req,&v,sizeof(v));
 }

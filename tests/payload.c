@@ -71,9 +71,14 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
     if (cpu>=0) {
         char unit[16];
         snprintf(unit,sizeof(unit),"cpu%d",cpu);
-        bool little=CORAL_CORES==8 && cpu<4;
+#ifdef CORAL_PRIME
+        unsigned physical=7-(unsigned)cpu;
+#else
+        unsigned physical=(unsigned)cpu;
+#endif
+        bool little=CORAL_CORES==8 && physical<4;
         assert(!strcmp(name,unit) && children==0 && state);
-        assert(id==(unsigned)cpu && reg==(id<<8) && timebase==19200000);
+        assert(id==(unsigned)cpu && reg==(physical<<8) && timebase==19200000);
         assert(!strcmp(state,cpu?"waiting":"running"));
         assert(small==little && cluster==(little?'E':'P'));
     }
@@ -169,7 +174,11 @@ int main(int argc, char **argv)
 #if CORAL_CORES > 1
     char command[128];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
+#ifdef CORAL_PRIME
+             CORAL_CORES," coral_first=7");
+#else
              CORAL_CORES,CORAL_CORES==8 ? " coral_spill=1" : "");
+#endif
     assert(!strcmp(a->commandLine,command));
 #elif CORAL_FTS == 3
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"));

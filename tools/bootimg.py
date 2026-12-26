@@ -203,6 +203,7 @@ if __name__ == "__main__":
             "smp2",
             "smp4",
             "smp8",
+            "prime",
             "touch",
             "registers",
             "gpt",

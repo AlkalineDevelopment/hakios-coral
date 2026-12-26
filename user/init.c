@@ -175,6 +175,8 @@ void start(void)
     say("CORAL SMP target="); say_number(target); say(" joined="); say_number(joined);
     say(" aff1="); say_number(physical); say(" active="); say_number(active);
     say(" mismatch="); say_number(state_cpu>>31); say("\n");
+    unsigned first=(state_cpu>>24)&7;
+    say("CORAL BOOT CORE="); say_number(first); say("\n");
     unsigned expected=target<=8 ? (1u<<target)-1 : 0;
     bool online=target && target<=8 && cpus==target && active==target &&
         joined==expected && (physical==expected || physical==1) && !(state_cpu>>31);
@@ -186,6 +188,7 @@ void start(void)
     if (ok && child && online) {
         say("CORAL RAM TEST PASS\n");
 #ifdef CORAL_LOAD
+        load_result.first=first;
         bool checked=cpus==WORKER_COUNT && run_load();
         say("CORAL LOAD workers="); say_number(load_result.workers);
         say(" observed="); say_number(load_result.observed);

@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -55,6 +55,8 @@ elif [[ $mode != probe ]]; then
     flags+=(-I"$boot/src" -I"$out")
     case $mode in
         virt) flags+=(-DCORAL_VIRT) ;;
+        vprime) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
+        prime) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
         virt[248]) flags+=(-DCORAL_VIRT "-DCORAL_CORES=${mode#virt}") ;;
         smp[248]) flags+=(-DCORAL_TIMED "-DCORAL_CORES=${mode#smp}") ;;
     esac

@@ -18,6 +18,7 @@ python3 tests/test_map.py -v
 kind=${1:-xnu}
 case "$kind" in
     xnu) flags=(-DCORAL_XNU) ;;
+    prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;
     smp[248]) flags=("-DCORAL_CORES=${kind#smp}") ;;
     buttons) flags=(-DCORAL_BUTTONS) ;;
     se4) flags=(-DCORAL_FTS=1) ;;
