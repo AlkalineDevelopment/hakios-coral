@@ -157,3 +157,16 @@ Fastboot completed at 20:58:07 UTC and ADB confirmed the same Android build, slo
 * Android v2 container SHA-256 `926da318fe4763eccb6c03ca2dfb24fac03da4727790df89fe39c4fc4b1ee482`
 
 [The photo](gallery.md#spi-controller--run-17) shows SE4 READY, stage 4, error 0. XNU requested and released its clock bit. No regulator, pin or SPI command was issued. Fastboot completed at 21:07:52 UTC. ADB confirmed Android boot-completed on slot A at 21:09:34 UTC (102 seconds, 27.9 °C).
+
+## 2026-12-26 · Run 18 · ST FTM5 identity
+
+[Source 81370d9](https://github.com/AlkalineDevelopment/hakios-coral/commit/81370d97ffe1093ccfd95d10148298650747b09a), XNU with `coral_fts=2`. The reference VM and both positive plus six negative Pixel VM cases passed.
+
+* XNU SHA-256 `cfd9c7cc05b4a195217db6aaf7af215b21d2823580c8712d07b4c23673df63e6`
+* APFS SHA-256 `8e4c60845984261aadca6577dc1995c87e70b6aadedf868ff87f5666e20730f4`
+* Image SHA-256 `437ed8c8591508e03d1dffacefc0dd9700798523337ba98bc1a5a92ac6c638ec`
+* Android v2 container SHA-256 `67dc1f0ca1fc5c4210fe5760c07d2591c76b9d3f04ca756af2be182ca2523017`
+
+[The photograph](photos/ftm5-18.png) shows stage 5, error 0, both requests acknowledged and the chip ID `3639`. This verifies the SPI link up to a physical ID read. The program left finger scanning disabled.
+
+Fastboot completed at 21:18:20 UTC. Android returned at 21:20:02 UTC (102 seconds, slot A, 27.6 °C). The stock `fts` input device again reported 0–1439 and 0–3039 as its coordinate ranges.

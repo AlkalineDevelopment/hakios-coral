@@ -84,3 +84,7 @@ bash lab/phone-vm.sh ftm5 ftm5
 5. Return the GPIO configuration and SE4 vote to their previous state. The timed boot uses a system reset to reinitialize the board. It does not attempt to return an active display or a complete serial engine context to another running OS.
 
 The emulator validates both slot choices, the voltage and command order, transfer bytes, clock lifetime, GPIO restoration and reported counters. It also injects a conflicting supply (41), stale completion (49), SPI timeout and abort (65), controller error (70), no ready event (71) and a foreign chip ID (73). A programmed response in the simulator only exercises this state machine.
+
+### Pixel readings · run 18
+
+The phone reported two successful regulator requests, controller-ready event `03`, and **`36 39 03 00`** in wire order over SPI. The four packet count includes three FIFO reads and one ID read. The final SE4 interrupt sample was `0x0c000081`. All setup and cleanup checks returned success. The VM deliberately returns a different tail, `12 34`, and delivers the ready event a read earlier.

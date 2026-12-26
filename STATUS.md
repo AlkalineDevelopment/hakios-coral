@@ -25,3 +25,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 16](docs/touch.md) identified the two touchscreen supply addresses, clock state and pin mux on the Pixel. The probe was passive.
 
 [Run 17](docs/touch.md#pixel-readings--run-17) verified the QUP0 SE4 clock vote, SPI firmware and empty FIFOs under XNU on the Pixel. Android returned on slot A in 102 seconds.
+
+[Run 18](docs/gallery.md#st-ftm5-identification--run-18) verified both regulator acknowledgements, the controller-ready event and the physical FTM5 chip ID under XNU. ADB found the Android `fts` device with the expected axes after reset.

@@ -101,3 +101,11 @@ The [register guide](touch.md) decodes the differences. Both command database ch
 | <img src="se4-qemu.png" width="240" alt="XNU reports SE4 ready in QEMU"> | <img src="photos/se4-17-title.png" width="284" alt="GENI SPI, SE4 ready"><br><img src="photos/se4-17-info.png" width="284" alt="Stage 4, error 0, request 43C0"><br><img src="photos/se4-17-fw.png" width="284" alt="Clock branches 8200, source 1, firmware 100"><br><img src="photos/se4-17-fifos.png" width="284" alt="Status zero, TX 20102964, RX 20104900 and pin mask zero"> |
 
 The right column shows four separate rectangular crops from one handheld photograph. The camera angle changes how wide each row is. These crops exclude the desk and preserve the pixels without perspective correction. See the [SE4 check](touch.md) for what the numbers measure.
+
+## ST FTM5 identification · run 18
+
+| QEMU · simulated ST controller | Pixel 4 XL · Photo Booth |
+| :---: | :---: |
+| <img src="ftm5-qemu.png" width="240" alt="Emulator returns 3639 with synthetic data 1234 after three packets"> | <img src="photos/ftm5-18.png" width="240" alt="Physical FTM5 reports chip ID 3639, data 0300, four transfers and zero errors"> |
+
+On the right, the thin horizontal band is a screen reflection. The requested ID matches the emulator, but the remaining register bytes, transfer count and interrupt status differ. The phone answered the [SPI identity test](touch.md#chip-identity-in-xnu) before any scan request.
