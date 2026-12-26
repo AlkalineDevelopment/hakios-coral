@@ -27,3 +27,14 @@ The [hardware setup](hardware.md) ran the [db221c0 build](https://github.com/Alk
 * Boot container SHA-256 `7bdced29366d3a20755243bba085583b67a848370a749a14e84a79d8bd3f6bb9`
 
 Fastboot finished at 20:29:58 UTC. Android returned to slot A at 20:31:26 UTC (88 seconds, 28.6 °C). The next test will measure the same information with fewer device-tree traversals.
+
+## Run 12 · Indexing the same tree
+
+[697b521](https://github.com/AlkalineDevelopment/hakios-coral/tree/697b5219e73b74bfc26814c77c86715eaa9526a4) checks the full tree with libfdt and indexes the selected nodes in one traversal. It keeps the index on the stack for one invocation. It rejects duplicate memory descriptions and accepts the unit-address form of the RAM node. The head-to-head measurements below include all board checks and exclude the subsequent drawing.
+
+| Environment | Run 11 | Run 12 | Time saved |
+| --- | ---: | ---: | ---: |
+| Pixel 4 XL | 20,646 ms | 3,452 ms | 17,194 ms |
+| Local ARM64 QEMU | 143 ms | 27 ms | 116 ms |
+
+All reported fields agreed across the two firmware runs. The same toolchain and boot arguments produced Image SHA-256 `697a5c02e61c9b12b47f3e3f49d93e7ec1ca635eaf1e678c57fbb04028074fbb` and boot container SHA-256 `7680bcf6cc3b8a71c78d69462e5f12ccd33b1977cd1acc163a96259cea4a8468`. Fastboot finished at 20:33:52 UTC, stock Android on A at 20:35:03 UTC (71 s, 28.6 °C). The VM reset after 30.0 s. The next test gives XNU a larger contiguous window.

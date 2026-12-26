@@ -48,6 +48,14 @@ Both runs matched all 15 entries against the Android and fastboot inventory. The
 
 The [board probe](platform.md) calculated the contiguous span beginning at 4 GiB and identified the input devices from firmware descriptions. The scan times show the cost of parsing the tree on uncached hardware. The probe did not exercise the additional RAM, CPU cores or inputs.
 
+## Faster board scan · run 12
+
+| QEMU · indexed scan | Pixel 4 XL · run 12 |
+| :---: | :---: |
+| <img src="board-index-qemu.png" width="240" alt="QEMU measurement after indexing nodes"> | <img src="photos/board-12.png" width="240" alt="Same Pixel measurements after indexing, scan time 3452 ms"> |
+
+The same board checks now save 17.2 seconds on this phone. Compare SCAN MS above and below the [indexing change](platform.md).
+
 ## Camera notes
 
 The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.
