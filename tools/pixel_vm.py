@@ -270,7 +270,7 @@ def check_absent_cpu(image, tree, cpus):
             m.close()
 
 
-def run(image, tree, expected, output, quick, fixture):
+def run(image, tree, expected, output, quick, fixture, load=False):
     cpus = SMP.get(fixture, 1)
     if fixture in SMP:
         os.environ["CORAL_TEST_AFF1"] = "1"
@@ -308,7 +308,13 @@ def run(image, tree, expected, output, quick, fixture):
                 "PASS: the phone Image produced the same frame as the serial-checked kernel",
                 flush=True,
             )
-            if fixture in SMP:
+            if load:
+                rows = (1200, 1350, 1500, 1650, 1800, 2040, 2190, 2340, 2490)
+                values = tuple(metric(frame, y) for y in rows)
+                require(values == (8, 255, 131072, 0, 0, 8, 8, 255, m.mib - 1),
+                        f"unexpected load result {values}")
+                print(f"PASS: Aff1 eight-worker load {values}", flush=True)
+            elif fixture in SMP:
                 values = tuple(metric(frame, y) for y in (1690, 1840, 1990, 2140, 2290, 2440))
                 require(values == (cpus, cpus, (1 << cpus) - 1, m.mib - 1, 2, 0),
                         f"unexpected scheduler, memory or child metrics {values}")
@@ -343,5 +349,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE, *CONTACT, *SMP), default="none"
     )
+    parser.add_argument("--load", action="store_true")
     args = parser.parse_args()
-    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture)
+    if args.load and args.fixture != "smp8":
+        parser.error("--load requires the smp8 fixture")
+    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture, args.load)

@@ -168,7 +168,8 @@ int main(int argc, char **argv)
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
 #if CORAL_CORES > 1
     char command[128];
-    snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0",CORAL_CORES);
+    snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
+             CORAL_CORES,CORAL_CORES==8 ? " coral_spill=1" : "");
     assert(!strcmp(a->commandLine,command));
 #elif CORAL_FTS == 3
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"));

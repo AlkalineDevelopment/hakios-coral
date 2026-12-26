@@ -5,6 +5,9 @@
 #include <stdbool.h>
 #include "../drivers/coral_report.h"
 #include "keys.h"
+#ifdef CORAL_LOAD
+#include "load.h"
+#endif
 #include "contact.h"
 
 bool show_result(unsigned child, unsigned memory, const char *release, unsigned cpus, unsigned active, unsigned mask);
@@ -182,6 +185,15 @@ void start(void)
     bool display = false;
     if (ok && child && online) {
         say("CORAL RAM TEST PASS\n");
+#ifdef CORAL_LOAD
+        bool checked=cpus==WORKER_COUNT && run_load();
+        say("CORAL LOAD workers="); say_number(load_result.workers);
+        say(" observed="); say_number(load_result.observed);
+        say(" pages="); say_number(load_result.pages);
+        say(" bad="); say_number(load_result.mismatches);
+        say(" error="); say_number(load_result.error);
+        say(checked ? " PASS\n" : " FAILED\n");
+#endif
         sleep_us(1500000);
         if (show_result(child, (unsigned)(memory >> 20), release, cpus, active, joined)) {
             display = true;

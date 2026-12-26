@@ -67,9 +67,14 @@ static void end(struct writer *w)
 #define UART_HANDLE 0x75617274
 #define STRING_INNER(x) #x
 #define STRING(x) STRING_INNER(x)
+#if CORAL_CORES == 8
+#define POLICY " coral_spill=1"
+#else
+#define POLICY ""
+#endif
 #ifdef CORAL_VIRT
 #define CONDUIT "hvc"
-#define ARGS "-v debug=0x8 serial=3 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0"
+#define ARGS "-v debug=0x8 serial=3 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0" POLICY
 #else
 #define CONDUIT "smc"
 #if CORAL_FTS == 3
@@ -81,7 +86,7 @@ static void end(struct writer *w)
 #elif defined(CORAL_BUTTONS)
 #define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5"
 #else
-#define ARGS "-v debug=0x8 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0"
+#define ARGS "-v debug=0x8 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0" POLICY
 #endif
 #endif
 

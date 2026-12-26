@@ -28,12 +28,24 @@ CHECKS = (
 )
 
 
-def verify_serial(log, mib, cpus=1):
+def verify_serial(log, mib, cpus=1, load=False):
     joined = (1 << cpus) - 1
     smp = f"CORAL SMP target={cpus} joined={joined} aff1=1 active={cpus} mismatch=0"
     for message in (*CHECKS, smp, f"CORAL CPU={cpus} MiB={mib - 1}\n"):
         require(message in log, f"missing {message}")
     require("panic(" not in log and "FAILED" not in log, "kernel or test failed")
+    if load:
+        require(cpus == 8 and "CORAL LOAD workers=8 observed=255 pages=131072 bad=0 error=0 PASS" in log,
+                "incomplete 2 GiB workload")
+        records = re.findall(r"^CORAL worker=(\d+) cpus=(\d+)$", log, re.MULTILINE)
+        require(len(records) == 8 and sorted(int(i) for i, _ in records) == list(range(8)),
+                "missing worker masks")
+        observed = 0
+        for _, mask in records:
+            require(0 < int(mask) <= 255, "out-of-range CPU mask")
+            observed |= int(mask)
+        require(observed == 255, "some CPUs were never sampled")
+        print("PASS: 8 workers, all 8 CPUs observed, 131072 pages checked")
     child = re.search(r"^CORAL CHILD EXEC pid=([0-9]+) parent=1$", log, re.MULTILINE)
     require(
         child and int(child[1]) > 1 and f"CORAL WAIT pid={child[1]} exit=0" in log,
@@ -71,7 +83,7 @@ def screenshot(m, out):
         m.cmd("cont")
 
 
-def run(quick, cpus=1):
+def run(quick, cpus=1, load=False):
     root = LAB / "artifacts" / ("virt" if cpus == 1 else f"virt{cpus}")
     log = LAB / "logs/direct-virt.log"
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +107,7 @@ def run(quick, cpus=1):
                     f"boot failed: {log}\n{lines[-500:]}",
                 )
                 time.sleep(0.20)
-            verify_serial(lines, m.mib, cpus)
+            verify_serial(lines, m.mib, cpus, load)
             time.sleep(0.5)
             screenshot(m, root / "xnu.png")
             if not quick:
@@ -123,5 +135,8 @@ if __name__ == "__main__":
         help="stop at the first frame without testing reset",
     )
     parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1)
+    parser.add_argument("--load", action="store_true", help="check the 2 GiB eight-worker RAM root")
     args = parser.parse_args()
-    run(args.quick, args.cpus)
+    if args.load and args.cpus != 8:
+        parser.error("--load requires --cpus 8")
+    run(args.quick, args.cpus, args.load)

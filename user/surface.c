@@ -3,6 +3,9 @@
 #include <iokit.c>
 #include "../loader/pixels.h"
 #include "keys.h"
+#ifdef CORAL_LOAD
+#include "load.h"
+#endif
 #include "../drivers/coral_report.h"
 
 static void metric(uint32_t *pixels, unsigned y, const char *key, unsigned value)
@@ -22,6 +25,26 @@ static void result(uint32_t *pixels, unsigned child, unsigned memory, const char
     label(pixels, SIDE, 360, 33, WHITE, "XNU OK");
     label(pixels, SIDE, 716, 16, MUTED, release);
     fill(pixels, SIDE, 950, WIDTH-2*SIDE, 156, MINT);
+#ifdef CORAL_LOAD
+    if (cpus==WORKER_COUNT) {
+        uint32_t c=load_result.error ? AMBER : MINT;
+        fill(pixels, SIDE, 950, WIDTH-2*SIDE, 156, c);
+        label(pixels,SIDE+44,985,13,DARK,load_result.error ? "CHECK LOAD" : "2 GIB VERIFIED");
+        metric(pixels,1200,"WORKERS",load_result.workers);
+        metric(pixels,1350,"CPU MASK",load_result.observed);
+        metric(pixels,1500,"PAGES",load_result.pages);
+        metric(pixels,1650,"BAD PAGES",load_result.mismatches);
+        metric(pixels,1800,"ERROR",load_result.error);
+        fill(pixels,SIDE,1950,WIDTH-2*SIDE,4,MUTED);
+        metric(pixels,2040,"CPU COUNT",cpus);
+        metric(pixels,2190,"ACTIVE",active);
+        metric(pixels,2340,"JOIN MASK",mask);
+        metric(pixels,2490,"MEMORY MIB",memory);
+        label(pixels,SIDE,2700,12,c,load_result.error ? "LOAD INCOMPLETE" : "LOAD PASS");
+        label(pixels,SIDE,2860,9,MUTED,"RESET AFTER 45 S");
+        return;
+    }
+#endif
     label(pixels, SIDE+44, 985, 13, DARK, "03  USER SPACE");
     label(pixels, SIDE, 1250, 14, WHITE, "APFS / MD0");
     label(pixels, SIDE, 1410, 10, MUTED, cpus==1 ? "RAM ROOT / ONE CORE" : "RAM ROOT / SMP");

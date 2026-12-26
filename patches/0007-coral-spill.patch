@@ -1,0 +1,19 @@
+diff --git a/kernel/patches/0004-mach.patch b/kernel/patches/0004-mach.patch
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -608 +608,15 @@
+      struct kern_work_interval_workload_id_args *workload_id_args);
++diff --git a/osfmk/kern/sched_clutch.c b/osfmk/kern/sched_clutch.c
++--- a/osfmk/kern/sched_clutch.c
+++++ b/osfmk/kern/sched_clutch.c
++@@ -6362,3 +6362,9 @@
++ 	/* E -> P */
++-	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] = no_spill;
+++	/* HakiOS Coral, 2026-12-26. The boot pset is E and the test root has
+++	 * no cluster policy service. Permit load-driven migration in both
+++	 * directions on this profile. Keep the separate realtime defaults. */
+++	uint32_t coral_spill = 0;
+++	PE_parse_boot_argn("coral_spill", &coral_spill, sizeof(coral_spill));
+++	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] =
+++	    (coral_spill == 1 && sched_boot_pset->pset_type == PSET_AMP_E) ? weighted_spill : no_spill;
++ #if HAS_MCORE

@@ -41,3 +41,29 @@ Both two-core VMs passed with a frame SHA-256 of `8a57b6dfd7dd53c5f6672ed0ed8113
 | 8 | pass | pass | [run 23](photos/smp8-23.png) | 255 |
 
 Each guest booted the open APFS test root, launched a child that exited zero and displayed all requested CPUs as active. The [run log](hardware.md) records checksums and recovery details. The two, four and eight CPU comparisons used 2,815 MiB in XNU.
+
+## Worker dispatch
+
+Joining all eight CPUs is necessary but insufficient. The `load` root asks eight BSD threads to fill disjoint 256 MiB segments of an anonymous 2 GiB mapping. A barrier prevents verification until the last store is published. Each thread checks a different worker's data in reverse page order. All 268,435,456 words have index-dependent values. Workers sample the logical CPU field of TPIDR_EL0 at each page, as defined by the pinned [XNU machine headers](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/osfmk/arm64/machine_machdep.h). The observed mask is a union across workers and time. It does not count simultaneous execution, verify the entire physical bank or establish sustained performance.
+
+| Mac QEMU test | CPU join mask | Worker mask | Bad pages |
+| --- | ---: | ---: | ---: |
+| Stock Edge policy, E/P groups, CPU 0 boot | 255 | 15 | 0 |
+| P-only topology control | 255 | 255 | 0 |
+| E/P groups and `coral_spill=1` | 255 | 255 | 0 |
+
+A separate experiment omitting cluster type failed before the first serial checkpoint. The generic kernel is built with AMP enabled. The one-group control was a temporary diagnostic. The two-group test retains the four efficiency and four performance CPUs. The [opt-in policy](../patches/0007-coral-spill.patch) permits weighted migration and work stealing from the efficiency group to the performance group on an efficiency-first boot. The existing performance-to-efficiency rule and real-time policy stay unchanged.
+
+```sh
+bash lab/ramkernel.sh
+bash lab/ramroot.sh load
+bash lab/arm64.sh virt8
+python3 tests/test_load.py
+python3 tools/boot_xnu.py --cpus 8 --load
+bash lab/arm64.sh smp8
+python3 tools/bootimg.py --kind smp8
+bash lab/verify.sh smp8
+bash lab/phone-vm.sh smp8 --load
+```
+
+Rebuild the root with `bash lab/ramroot.sh standard` before using the other test clients.
