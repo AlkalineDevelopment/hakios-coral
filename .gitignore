@@ -1,0 +1,26 @@
+# Local handoff and lab outputs
+/HakiOS-Coral-Plan.md
+/.local/
+/out/
+/build/
+/logs/
+/private/
+.DS_Store
+__pycache__/
+*.py[cod]
+*.log
+*.ipsw
+*.dmg
+*.img
+*.zip
+*.dtb
+*.dtbo
+*.efi
+*.bin
+*.elf
+*.o
+*.a
+*.pem
+*.key
+*.p12
+.env*

@@ -1,0 +1,14 @@
+/dts-v1/;
+
+// HakiOS external board package. ABL supplies an FDT, not a UEFI GOP.
+// No "loader" key: a splash address alone cannot distinguish Flame from Coral.
+/ {
+    name = "coral";
+    description = "Google Pixel 4 XL";
+    soc = "sm8150";
+    features = <>;
+
+    backlight {
+        type = "soft";
+    };
+};
