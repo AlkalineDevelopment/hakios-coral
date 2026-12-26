@@ -14,4 +14,6 @@
 * [XNU tests 03–05](docs/hardware.md) passed on the Pixel with the timer on INTID 19. Each boot reached the IOSurface result, then returned to stock Android on the same slot after the timed restart. Both QEMU variants rendered the same frame and reset. The GIC fake-kernel suite passed seven upstream scenarios and thirteen new timer cases.
 * Checked both iPhone 11 restore manifests and SHA-256 digests for 24B119 and 24B156. Both contain AEA1 archives for OS and Cryptex1,SystemOS. A restore package is not a mountable root. No Apple userspace was installed or published.
 
+* [Storage run 10](docs/storage.md) compared the first logical unit's primary GPT on the Pixel with independent Android and bootloader observations. Both CRCs passed, all 15 partition names and lengths matched, and the firmware queue was restored. ADB confirmed all 68 by-name mappings after the restart. This probe is separate from XNU.
+
 Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tests](docs/direct.md) locally. [UFS register sampling](docs/storage.md) showed an idle controller on the handset. The [photo gallery](docs/gallery.md) includes the first console and run 08, a fifth timed XNU success.

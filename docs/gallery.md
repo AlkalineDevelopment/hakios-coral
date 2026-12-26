@@ -32,6 +32,14 @@ The open test program presented an IOSurface after XNU started PID 1 on an APFS 
 
 The [register probe](storage.md) shows the differences between an emulated controller and the one Google firmware left running. Each display reports two stable samples and no pending commands. The list addresses are observations specific to these boots.
 
+## Partition metadata · run 10
+
+| QEMU · synthetic LUN 0 | Pixel 4 XL · run 10 |
+| :---: | :---: |
+| <img src="gpt-qemu.png" width="240" alt="QEMU with a four-block synthetic entry array"> | <img src="photos/gpt-10.png" width="240" alt="Pixel showing 15 of 15 GPT entries matched, CRCs passed and queue restored"> |
+
+Both runs matched all 15 entries against the Android and fastboot inventory. The device needed four commands, including only two disk reads. QEMU issued an extra readiness check and read a longer entry array. The different capacities and command counts are expected. [Read the test design and limits](storage.md).
+
 ## Camera notes
 
 The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.

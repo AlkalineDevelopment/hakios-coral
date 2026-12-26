@@ -95,4 +95,4 @@ No storage driver was enabled for these three boots. During run 04's bootloader 
 | 07 | XNU | 20:10:35 | 20:12:31 | 116 s | A |
 | 08 | XNU | 20:16:04 | 20:18:02 | 118 s | A |
 
-The next storage experiment compares primary GPT metadata against the independent partition-size inventory.
+[Run 09 and run 10](storage.md) checked the controller again, then verified the primary GPT on LUN 0. All 15 entries matched. The phone returned to stock Android after both temporary boots.

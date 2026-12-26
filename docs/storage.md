@@ -65,3 +65,17 @@ bash lab/ufs-vm.sh gpt
 The host sanitizer tests mutate every bit of the request descriptor, command area and PRDT for each of the seven steps (31,360 changes). They cover response errors, DMA bounds, all 736 single-bit primary header corruptions, malformed lengths, table checksums, duplicate IDs and overlaps. The VM uses a sparse read-only synthetic disk. It checks the SCSI opcode, direction, length, tag and LBA, backend byte ranges, complete sequence of controller writes, framebuffer guards and reset timing. QEMU itself can read 512 bytes before PCI setup. The probe issues no LBA 0 read.
 
 The wrong board, disabled node, DMA translation and unexpected timer cases must show no probe MMIO. A bad header CRC or displaced table must stop after the header. A bad entry CRC and a one-block change in the size of userdata produce distinct results. A short valid table reads only its declared block. The VM can check the transaction sequence and guard regions, but cannot prove physical DMA routing or firmware recovery.
+
+### Pixel GPT observation · run 10
+
+On December 26, 2026 the same MP handset, firmware, slot, LLVM 23.1.8, Android header and empty ramdisk as run 06 ran [920149d](https://github.com/AlkalineDevelopment/hakios-coral/tree/920149dfb05da5038dca4c52414830d082f4ab73) from RAM. The expected match appeared on the [photographed display](gallery.md).
+
+* ARM64 Image SHA-256 `ae671875cd517357432849f760ed336351c42ca6f8cdac48c7b4b66b6874126f`
+* Boot container SHA-256 `9b0d9c6ee98f7d8c8585926bdb3a47f168508e126dbcf7444862656f9860b4ec`
+* LUN 0 reported a last LBA of 0x01dc37ff and 4096 bytes per block (127,833,997,312 bytes total).
+* Result 0, final step 3, four commands. Both CRCs passed, 15 entries were in use, all 15 matched and queue restoration read back successfully. Steps 2 and 3 read 8192 bytes total at LBAs 1 and 2.
+* The emulator's 128 GiB fixture used a longer table and one initial UNIT ATTENTION retry. All 11 VM scenarios passed. The successful case reset after 30.1 s.
+
+The full transaction trace is available in the emulator only. The physical result is the diagnostic's own report. It does not validate the other five logical units, a persistent XNU storage driver, the backup table or filesystem contents.
+
+Fastboot finished at 20:24:06 UTC. Android returned on slot A at 20:25:34 UTC (88 s, 29.2 °C). A fresh ADB check of the 68 by-name mappings to sd partitions across all six logical units matched the original inventory exactly. This checks the mapping, not the contents of those partitions.
