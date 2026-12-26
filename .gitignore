@@ -24,3 +24,5 @@ __pycache__/
 *.key
 *.p12
 .env*
+
+.ruff_cache/

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Freestanding Linux arm64 Image. No ADB, fastboot or phone operations.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/.."
+lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
+if [[ $(uname -s) == Darwin ]]; then
+    PATH="$(brew --prefix llvm)/bin:$PATH"
+fi
+fdt="$lab/refs/dtc/libfdt"
+out="$lab/artifacts/probe"
+mkdir -p "$out"
+python3 -c 'import sys; sys.path.insert(0, "tools"); import inputs; inputs.verify()'
+flags=(--target=aarch64-none-elf -march=armv8-a -O2 -ffreestanding -fno-builtin
+       -fno-stack-protector -fpie -fvisibility=hidden -mstrict-align -mgeneral-regs-only -fno-jump-tables
+       -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Iloader/include
+       -I"$fdt" -Wall -Wextra -Werror)
+objects=()
+for src in loader/{start.S,main.c,layout.c,marker.c,string.c} "$fdt"/{fdt.c,fdt_ro.c,fdt_check.c}; do
+    obj="$out/$(basename "${src%.*}").o"
+    clang "${flags[@]}" -c "$src" -o "$obj"
+    objects+=("$obj")
+done
+llvm-readelf -r "${objects[@]}" > "$out/relocations.txt"
+if grep -E "R_AARCH64_(ABS|.*GOT)" "$out/relocations.txt" | grep -vE "^0+10 .* R_AARCH64_ABS64 +0+ image_end \+ 0$"; then
+    echo "absolute relocation in position-independent code" >&2
+    exit 1
+fi
+ld.lld -nostdlib -T loader/image.ld --gc-sections --no-undefined --build-id=none \
+    -Map="$out/Image.map" -o "$out/Image.elf" "${objects[@]}"
+llvm-objcopy -O binary "$out/Image.elf" "$out/Image"
+llvm-nm -n "$out/Image.elf" > "$out/symbols.txt"
+python3 - "$out" <<'PY'
+import pathlib, struct, sys
+out = pathlib.Path(sys.argv[1])
+image = (out / "Image").read_bytes()
+end, = [int(line.split()[0],16) for line in (out / "symbols.txt").read_text().splitlines()
+        if line.endswith(" image_end")]
+if not len(image) <= end <= 0x4000000 or struct.unpack_from("<QQQ", image, 8) != (0x80000, end, 10):
+    raise SystemExit("invalid Linux Image size or flags")
+(out / "Image").write_bytes(image.ljust(end, b"\0"))
+print("Image", end, "bytes")
+PY

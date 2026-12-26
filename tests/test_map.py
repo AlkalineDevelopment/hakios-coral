@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Check the same reservation code the ABL image executes, with ASan and UBSan."""
+
+import os
+import struct
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+LAB = Path(os.environ.get("CORAL_LAB", "~/Developer/coral-lab")).expanduser().resolve()
+ROOT = Path(__file__).resolve().parents[1]
+GOOGLE = LAB / "private/google"
+
+
+class MapTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        lib = LAB / "refs/dtc/libfdt"
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.binary = Path(cls.tmp.name) / "map"
+        subprocess.run(
+            [
+                "clang",
+                "-std=gnu11",
+                "-O1",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=all",
+                f"-I{lib}",
+                ROOT / "tests/map.c",
+                ROOT / "loader/layout.c",
+                lib / "fdt.c",
+                lib / "fdt_ro.c",
+                lib / "fdt_check.c",
+                "-o",
+                cls.binary,
+            ],
+            check=True,
+        )
+        cls.good = (GOOGLE / "coral10-fixture.dtb").read_bytes()
+
+    def check(self, expected, data=None, edits=()):
+        path = Path(self.tmp.name) / "case.dtb"
+        path.write_bytes(self.good if data is None else data)
+        for edit in edits:
+            flag, node, key, *vals = edit.split()
+            subprocess.run(["fdtput", flag, path, node, key, *vals], check=True)
+        r = subprocess.run([self.binary, path], check=False, capture_output=True, text=True)
+        self.assertEqual(r.stderr, "")
+        self.assertEqual(r.returncode, expected, r.stdout)
+        if expected == 1:
+            self.assertEqual(
+                r.stdout.strip(), "accepted=0 banks=0 fixed=0 pools=0 memreserve=0 arena=0 fb=0"
+            )
+        return r.stdout.strip()
+
+    def test_google_and_synthetic_trees(self):
+        self.assertEqual(
+            self.check(0), "accepted=1 banks=2 fixed=26 pools=8 memreserve=0 arena=1 fb=9c400000"
+        )
+        for name in ("coral10", "flame11-fixture", "sm8150-v2", "sm8150"):
+            with self.subTest(name=name):
+                self.check(1, (GOOGLE / f"{name}.dtb").read_bytes())
+
+    def test_board_and_geometry(self):
+        timing = (
+            "/soc/qcom,mdss_mdp@ae00000/qcom,mdss_dsi_s6e3hc2/qcom,mdss-dsi-display-timings/timing@0"
+        )
+        for change in [
+            "-ts /soc/qcom,msm-pcm-routing qcom,msm-pcm-config flame",
+            "-ts /psci method hvc",
+            "-tx /soc/timer clock-frequency 1",
+            "-tx /soc/interrupt-controller@17a00000 reg 17a00000 10000 17a60000 1000",
+            "-tx /reserved-memory #address-cells 1",
+            "-tx /reserved-memory/cont_splash_region reg 0 9c000000 0 2400000",
+            "-tx /reserved-memory/cont_splash_region reg 0 9c400000 0 1000000",
+            "-tx /reserved-memory/disp_rdump_region reg 0 9c400000 0 ffffffff",
+            f"-tx {timing} qcom,mdss-dsi-panel-width 438",
+            f"-tx {timing} qcom,mdss-dsi-panel-height 8e8",
+        ]:
+            with self.subTest(change=change):
+                self.check(1, edits=[change])
+
+    def test_bad_ram_map(self):
+        for change in [
+            "-tx /memory reg ffffffff fffff000 0 2000",
+            "-tx /memory reg 0 0 0 0",
+            "-tx /memory reg 0 80000000 0 40000000 0 a0000000 0 100000",
+            "-tx /memory reg 0 80000000 0 1000000",
+            "-tx /reserved-memory/hyp_mem reg 0 9c400000 0 1000",
+            "-tx /reserved-memory/hyp_mem reg 0 9c400000 0",
+            "-d /reserved-memory/adsp_region alloc-ranges",
+            "-tx /reserved-memory/adsp_region alloc-ranges ffffffff ffff0000 0 20000",
+            "-tx /chosen linux,initrd-start 0 82000000",
+            "-tx /reserved-memory ranges 1",
+        ]:
+            with self.subTest(change=change):
+                self.check(1, edits=[change])
+
+    def test_map_blocks_arena_but_can_report(self):
+        for changes in [
+            ["-tx /memory reg 0 80000000 0 3cc00000"],
+            ["-tx /reserved-memory/adsp_region alloc-ranges 0 ffffffff 0 1000"],
+            ["-tx /reserved-memory/hyp_mem reg 1 3fffffff 0 200"],
+            ["-tx /chosen linux,initrd-start 1 10000", "-tx /chosen linux,initrd-end 1 20000"],
+        ]:
+            with self.subTest(changes=changes):
+                self.check(3, edits=changes)
+
+    def test_half_open_reservations(self):
+        self.check(0, edits=["-tx /reserved-memory/hyp_mem reg 1 40000000 0 1000"])
+        self.check(0, edits=["-tx /reserved-memory/hyp_mem reg 0 fffff000 0 1000"])
+
+    def test_bad_header_and_truncation(self):
+        for n in (0, 1, 4, 17, 38, 40, len(self.good) - 1):
+            self.check(1, self.good[:n])
+        for offset in (0, 4, 8, 12, 16, 32, 36):
+            case = bytearray(self.good)
+            struct.pack_into(">I", case, offset, 0xFFFFFFFF)
+            self.check(1, case)
+
+
+if __name__ == "__main__":
+    unittest.main()
