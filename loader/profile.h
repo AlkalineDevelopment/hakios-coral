@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-// The XNU profile must fit the physical FDT and both 6 GiB VM address spaces.
-// Leave 256 MiB above it in the smaller of the three mappings for guard tests.
-#define CORAL_XNU_MIB 2816
+// The contiguous upper bank ends at 0x200000000 on the test phone.
+// Every boot must validate the entire requested range against the live FDT.
+#define CORAL_XNU_MIB 4096
 #ifndef CORAL_CORES
 #define CORAL_CORES 1
 #endif

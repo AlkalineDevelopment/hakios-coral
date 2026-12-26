@@ -71,6 +71,18 @@ class MapTests(unittest.TestCase):
             map(int, subprocess.check_output([self.binary, path, "profile"]).split())
         )
 
+    def test_upper_bank_boundary(self):
+        end = 1 << 32
+        for edits, expected in [
+            (["-tx /reserved-memory/hyp_mem reg 1 fffff000 0 1000"], end - 4096),
+            (["-tx /reserved-memory/hyp_mem reg 2 0 0 1000"], end),
+            (["-tx /chosen linux,initrd-start 1 fff00000",
+              "-tx /chosen linux,initrd-end 2 0"], end - 1048576),
+            (["-tx /memory reg 0 80000000 0 3cc00000 0 c0000000 1 3fffffff"], end - 1),
+        ]:
+            with self.subTest(edits=edits):
+                self.assertEqual(self.profile(*edits)[0], expected)
+
     def test_capacity(self):
         self.assertEqual(self.profile(), (1 << 32, 1, 1, 1))
         for edits, expected in [

@@ -35,7 +35,7 @@ class Machine:
         require(cpus in (1, 2, 4, 8), 'unsupported CPU count')
         self.work = work
         self.mib = symbol(image, "xnu_window_mib") if xnu else 1024
-        require(1024 <= self.mib < 3072 and self.mib % 32 == 0, "invalid RAM window")
+        require(1024 <= self.mib <= 4096 and self.mib % 32 == 0, "invalid RAM window")
         self.arena_end = ARENA + (self.mib << 20)
         # MOVZ X0,#0x8450,LSL#16 / MOVZ X1,#0x8008,LSL#16 / BR X1
         (work / "entry").write_bytes(
@@ -56,7 +56,9 @@ class Machine:
             "-smp",
             str(cpus),
             "-m",
-            "6G",
+            # virt RAM starts at 1 GiB, the real phone's first bank at 2 GiB.
+            # Map up through the guard beyond the XNU window, even at 8 GiB PA.
+            f"{max(6144, (self.arena_end >> 20) - 1024 + 256)}M",
             "-accel",
             "tcg",
             "-nodefaults",
