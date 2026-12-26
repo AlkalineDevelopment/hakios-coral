@@ -2,7 +2,9 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. [On a real handset](docs/hardware.md), XNU 12377.121.6 mounted an APFS RAM disk, started our test program as PID 1 and ran a child that exited successfully.
 
-**Development only.** The first kernel boot stalled after the text test and needed a Power restart. The test root contains two small open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. The RAM configuration leaves storage and other optional drivers off.
+**Three consecutive boots** displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. [Reproduce the kernel and graphics tests locally](docs/direct.md).
+
+**Development only.** The test root contains two open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. The RAM configuration leaves storage and other optional drivers off. Do not flash the timed test image.
 
 ## Build the board into HakiOS
 

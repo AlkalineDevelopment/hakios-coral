@@ -11,4 +11,7 @@
 
 * [XNU test 02](docs/hardware.md) through the direct Android bootloader entry ran the APFS, PID 1 and child checks on the Pixel. It stopped at the first timed sleep. The same image stalled on the same line in QEMU after correcting the timer wiring to match SM8150. Stock Android returned after a manual restart.
 
-Reproduce the display test locally with the [QEMU instructions](docs/display.md). The next test checks the IOSurface swap and automatic restart with the timer on INTID 19.
+* [XNU tests 03–05](docs/hardware.md) passed on the Pixel with the timer on INTID 19. Each boot reached the IOSurface result, then returned to stock Android on the same slot after the timed restart. Both QEMU variants rendered the same frame and reset. The GIC fake-kernel suite passed seven upstream scenarios and thirteen new timer cases.
+* Checked both iPhone 11 restore manifests and SHA-256 digests for 24B119 and 24B156. Both contain AEA1 archives for OS and Cryptex1,SystemOS. A restore package is not a mountable root. No Apple userspace was installed or published.
+
+Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tests](docs/direct.md) locally. The next hardware check is UFS controller status without media commands.

@@ -6,7 +6,11 @@ src=/lab/qemu-src/qemu-10.0.13+ds
 mkdir -p /lab/qemu-src /lab/qemu-coral
 if [[ ! -d $src ]]; then
     cd /lab/qemu-src
-    apt-get source qemu=1:10.0.13+ds-0+deb13u1
+    if [[ -f /opt/coral-qemu/qemu_10.0.13+ds-0+deb13u1.dsc ]]; then
+        dpkg-source -x /opt/coral-qemu/qemu_10.0.13+ds-0+deb13u1.dsc
+    else
+        apt-get source qemu=1:10.0.13+ds-0+deb13u1
+    fi
 fi
 cd "$src"
 if [[ ! -e hw/arm/virt.c.coral-base ]]; then cp hw/arm/virt.c hw/arm/virt.c.coral-base; fi

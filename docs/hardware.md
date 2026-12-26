@@ -62,3 +62,25 @@ The log also warned about CPU topology and a missing swap file on the small RAM 
 The original emulator agreed with the original kernel on virtual timer INTID 27. That gave a false positive. The Google timer's third interrupt specifier is `<1 3 0xf08>`. A private peripheral interrupt starts at 16, so CNTV is wired to 19. The loader checked this exact tuple but failed to pass the value to XNU. Moving the emulated timer to 19 reproduced the same last line with the unchanged test 02 Image. The next experiment changes the GIC driver and supplies `virtual-timer-intid` in the Apple device tree. The stock virtual machine retains 27.
 
 The [Flame source](https://github.com/dimasmds/ios-flame/blob/b91463ab1ef083f81f6c3393593385aa996ceaf0/flame/mkadt.py) uses the same property. [Cepheus](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/board.dts) supplies it by boot argument. Here the value comes from the checked Coral configuration.
+
+## 2026-12-26 · XNU tests 03–05
+
+The same [timer-corrected image](https://github.com/AlkalineDevelopment/hakios-coral/tree/d5f8db508d7c919541392483037399290ba36818) reached the full-screen userspace marker on three consecutive temporary boots. Same hardware, Android build, v2 container type, XNU arguments, toolchain and RAM root as test 02. Only the GIC property and the kernel's handling of it changed in the boot path. Each new package gets fresh entropy.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| XNU development kernel | `7ceec53e29749f17fac9dc08c65c516f5e070be552c3c37014511d41b764fbda` |
+| ARM64 Image | `f8777518afa42734e4503e5495c172d4fd4e7daec510c6f92f5a081c44c30e21` |
+| Android boot container | `3b1f48b9dabb54ab0dd1bfc3587779181549cd31518046c530c53892cb5d34db` |
+
+The expected result was a green screen from the test client and a return to stock Android without pressing Power. The live camera showed XNU OK, release 12377.121.6, APFS / MD0, one core, 1023 MiB, init PID 1, child PID 2, exit 0, IOSurface / BGRA, 1440 × 3040 and RESET AFTER 45 S. This screen is reachable only after the PID, sysctl, mount, spawn, wait and graphics checks. The 45 seconds start after the frame, well into the temporary boot.
+
+| Run | Fastboot completed UTC | Android boot complete via ADB, UTC | Elapsed | Slot | Battery temperature on return |
+| --- | --- | --- | --- | --- | --- |
+| 03 | 19:53:55 | 19:55:51 | 116 s | A | 28.5 °C |
+| 04 | 19:56:34 | 19:58:30 | 116 s | A | 28.9 °C |
+| 05 | 19:58:55 | 20:00:51 | 116 s | A | 29.3 °C |
+
+Times have two-second polling resolution. ADB checked the product, build, slot, device-tree selections, bootloader state and Android boot completion. Stock Android reported a watchdog boot reason after run 03. The observed restart timing matched the requested delay. There is no serial record of the final PSCI call on hardware. No host reboot request occurred after the temporary image started. The [QEMU run](direct.md) records the reset request via serial and exits on the reset.
+
+No storage driver was enabled for these three boots. During run 04's bootloader preflight, the stock firmware returned sizes for all 15 partition names mapped to `sda` in Android. This is an independent reference for a future LUN 0 metadata check. It says nothing about DMA from this port.
