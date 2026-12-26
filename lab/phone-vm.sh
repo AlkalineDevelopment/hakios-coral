@@ -16,6 +16,14 @@ if [[ ${1:-} == buttons ]]; then
         keys|idle|denied) if [[ $# -gt 0 ]]; then shift; fi ;;
         *) echo 'Choose keys, idle or denied' >&2; exit 2 ;;
     esac
+elif [[ ${1:-} == ftm5 ]]; then
+    kind=ftm5
+    shift
+    fixture=${1:-ftm5}
+    case "$fixture" in
+        ftm5|other|conflict|stale|slot1|fault|stall|silent) if [[ $# -gt 0 ]]; then shift; fi ;;
+        *) echo 'Choose ftm5, other, conflict, stale, slot1, fault, stall or silent' >&2; exit 2 ;;
+    esac
 elif [[ ${1:-} == se4 ]]; then
     kind=se4
     shift

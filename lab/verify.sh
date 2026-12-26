@@ -11,6 +11,7 @@ case "$kind" in
     xnu) flags=(-DCORAL_XNU) ;;
     buttons) flags=(-DCORAL_BUTTONS) ;;
     se4) flags=(-DCORAL_FTS=1) ;;
+    ftm5) flags=(-DCORAL_FTS=2) ;;
     *) exit 2 ;;
 esac
 clang "${flags[@]}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \

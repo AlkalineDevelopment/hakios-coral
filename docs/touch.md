@@ -61,3 +61,26 @@ The QEMU test checks for the expected error on a different regulator address (4)
 ### Pixel readings · run 17
 
 With the clock requested, the masked vote went from `0x03c0` to `0x43c0`. The three branch bytes were `00 82 00`. The hardware-controlled AHB branch retained its idle flag while SE4 became active. Clock source 1, firmware `0x100`, status 0, TX `0x20102964`, RX `0x20104900` and pin mask 0 all passed. The firmware word describes the serial engine. Establishing the ST chip's identity requires a separate transaction.
+
+## Chip identity in XNU
+
+Build the [direct kernel and root](direct.md), the reference `virt` image, and the test QEMU with the updated synthetic controller. The `ftm5` profile selects `coral_fts=2`. It requires both the live board wiring and the exact SE4 readings from run 17.
+
+```sh
+bash lab/linux.sh qemu
+bash lab/arm64.sh ftm5
+python3 tools/bootimg.py --kind ftm5
+bash lab/verify.sh ftm5
+for fixture in conflict stale slot1 fault other stall silent; do
+  bash lab/phone-vm.sh ftm5 "$fixture" --quick || exit 1
+done
+bash lab/phone-vm.sh ftm5 ftm5
+```
+
+1. Hold the ST controller in reset. Select the application processor, configure GPIO 122 as input and leave the display rate line low.
+2. Under the board RPMh mutex, inspect both ACTIVE slots in the APPS DRV2 bank for a conflicting command. Use only an idle, empty slot. Request 1800 mV on L14 and 2856 mV on L17, with at least 1 ms between requests. Each request sets voltage, PMIC5 LDO mode and enable in order. See [Google's power sequencing](https://android.googlesource.com/kernel/msm-modules/fts_touch/+/48d36bbf61fcdc6addb02df2f625554c66dbfa11/fts.c) and the [Linux RPMh mode table](https://github.com/torvalds/linux/blob/v6.12/drivers/regulator/qcom-rpmh-regulator.c).
+3. Require fresh completion of all three commands per supply. Restore the command words and interrupt mask on success. An uncertain transaction ends the test. Never send an unsolicited request to turn a shared supply off. Acknowledgements count successful transactions, not independent voltage measurements.
+4. Set GPIO 51–54 to function 1, 6 mA. Configure SPI mode 0, CS0, 8 bits, polled FIFOs at 4.8 MHz. Release reset. Read the event FIFO with `87`, watch for `03`, then read four bytes at `0x20000000` using `fb`. Require `36 39` in wire order. There is no scan command, flash operation or controller firmware download in this profile.
+5. Return the GPIO configuration and SE4 vote to their previous state. The timed boot uses a system reset to reinitialize the board. It does not attempt to return an active display or a complete serial engine context to another running OS.
+
+The emulator validates both slot choices, the voltage and command order, transfer bytes, clock lifetime, GPIO restoration and reported counters. It also injects a conflicting supply (41), stale completion (49), SPI timeout and abort (65), controller error (70), no ready event (71) and a foreign chip ID (73). A programmed response in the simulator only exercises this state machine.

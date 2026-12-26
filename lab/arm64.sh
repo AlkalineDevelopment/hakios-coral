@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|xnu|buttons|se4|touch|registers|gpt|platform) ;;
-    *) echo "Usage: $0 [probe|virt|xnu|buttons|se4|touch|registers|gpt|platform]" >&2; exit 2 ;;
+    probe|virt|xnu|buttons|se4|ftm5|touch|registers|gpt|platform) ;;
+    *) echo "Usage: $0 [probe|virt|xnu|buttons|se4|ftm5|touch|registers|gpt|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -50,6 +50,7 @@ elif [[ $mode != probe ]]; then
     if [[ $mode == virt ]]; then flags+=(-DCORAL_VIRT); fi
     if [[ $mode == buttons ]]; then flags+=(-DCORAL_BUTTONS); fi
     if [[ $mode == se4 ]]; then flags+=(-DCORAL_FTS=1); fi
+    if [[ $mode == ftm5 ]]; then flags+=(-DCORAL_FTS=2); fi
 fi
 objects=()
 for src in loader/start.S "${entry[@]}" loader/{layout.c,marker.c,string.c} "$fdt"/{fdt.c,fdt_ro.c,fdt_check.c}; do

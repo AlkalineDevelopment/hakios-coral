@@ -197,6 +197,7 @@ if __name__ == "__main__":
             "xnu",
             "buttons",
             "se4",
+            "ftm5",
             "touch",
             "registers",
             "gpt",

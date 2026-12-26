@@ -146,7 +146,20 @@ def check_buttons(m, output, mode):
     raise RuntimeError(f"missing button result for {mode}")
 
 
+# Error, RPMh/SPI transaction trace, acknowledgements, ready flag, packets.
+CHIP = {
+    "ftm5": (0, "DARI", 2, 1, 3),
+    "slot1": (0, "DARI", 2, 1, 3),
+    "conflict": (41, "", 0, 0, 0),
+    "stale": (49, "D", 0, 0, 0),
+    "stall": (65, "DAX", 2, 0, 0),
+    "fault": (70, "DAR", 2, 0, 2),
+    "silent": (71, "DA", 2, 0, 200),
+    "other": (73, "DARI", 2, 1, 3),
+}
+
 ENGINE = {
+    **{mode: (5, row[0]) for mode, row in CHIP.items()},
     "se4": (4, 0),
     "foreign": (2, 4),
     "mux": (2, 6),
@@ -180,6 +193,11 @@ def check_engine(m, output, mode):
             "wrong result band",
         )
         require(clocks == ("+-" if stage >= 3 else ""), "SE4 clock lifetime")
+        if mode in CHIP:
+            trace = Path("chip.trace")
+            events = trace.read_text() if trace.exists() else ""
+            data = (error, events, *(metric(frame, y) for y in (1420, 1580, 2060)))
+            require(data == CHIP[mode], f"unexpected chip transactions or metrics {data}")
         for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
             require(
                 m.read(address, GUARD) == b"\xa5" * GUARD, "engine test crossed guard"

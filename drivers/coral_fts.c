@@ -5,6 +5,7 @@
 #include <kern/clock.h>
 #include <kern/locks.h>
 #include <kern/thread.h>
+#include <kern/sched_prim.h>
 #include <libkern/libkern.h>
 #include <mach/mach_types.h>
 #include <machine/machine_routines.h>
@@ -138,11 +139,111 @@ static unsigned check_engine(void)
     return 0;
 }
 
+#include "coral_power.h"
+#include "coral_geni.h"
+
+static void ft_wait(unsigned ms)
+{
+    uint64_t deadline;
+    clock_interval_to_deadline(ms,NSEC_PER_MSEC,&deadline);
+    (void)assert_wait_deadline((event_t)&ft,THREAD_UNINT,deadline);
+    thread_block(THREAD_CONTINUE_NULL);
+}
+
+enum { PIN_IRQ=122, PIN_SWITCH=126, PIN_RESET=127, PIN_RATE=128 };
+static const uint8_t ft_pins[]={PIN_RESET,PIN_IRQ,PIN_SWITCH,PIN_RATE,51,52,53,54};
+static struct { uint32_t cfg, latch; } ft_saved[sizeof(ft_pins)];
+static unsigned ft_owned;
+
+static bool pin_drive(unsigned pin, bool high)
+{
+    unsigned io=pin*4096+4;
+    uint32_t data=read32(ft.gpio,io);
+    if (data==0xffffffff) return false;
+    write32(ft.gpio,io,(data&~2u)|(high?2u:0u));
+    return (read32(ft.gpio,io)&2)==(high?2u:0u);
+}
+
+static bool pin_take(unsigned count)
+{
+    while (ft_owned<count) {
+        unsigned i=ft_owned, pin=ft_pins[i], off=pin*4096;
+        uint32_t v=read32(ft.gpio,off);
+        if (v&0x23c) return false;
+        ft_saved[i].cfg=v;
+        uint32_t cfg=pin<=54 ? 0x84 : (pin==PIN_IRQ ? 0 : 0x200);
+        ft_owned++;
+        if (cfg&0x200) {
+            ft_saved[i].latch=read32(ft.gpio,off+4)&2;
+            if (!pin_drive(pin,false)) return false;
+        }
+        write32(ft.gpio,off,(v&~0x3ffu)|cfg);
+        if ((read32(ft.gpio,off)&0x3ffu)!=cfg) return false;
+    }
+    return true;
+}
+
+static bool pin_restore(void)
+{
+    bool ok=true;
+    if (ft_owned && (read32(ft.gpio,PIN_RESET*4096)&0x200))
+        ok=pin_drive(PIN_RESET,false);
+    while (ft_owned) {
+        unsigned i=--ft_owned, pin=ft_pins[i], off=pin*4096;
+        write32(ft.gpio,off,ft_saved[i].cfg);
+        if (read32(ft.gpio,off)!=ft_saved[i].cfg) ok=false;
+        if (pin>=126 && !pin_drive(pin,ft_saved[i].latch!=0)) ok=false;
+    }
+    return ok;
+}
+
+static unsigned identify(void)
+{
+    struct coral_report *r=&ft.report;
+    r->stage=FTS_IDENTIFY;
+    if (r->vote!=0x43c0 || r->branches!=0x8200 || r->protocol!=0x100 ||
+        r->status || r->tx!=0x20102964 || r->rx!=0x20104900) return 36;
+    // Take reset low before requesting power. Keep the display rate select
+    // low and route the touchscreen to the application processor.
+    if (!pin_take(4)) return 37;
+    hakios_rpmh_lock();
+    unsigned err=tcs_request(false);
+    if (!err) {
+        ft_wait(1);
+        err=tcs_request(true);
+    }
+    hakios_rpmh_unlock();
+    if (err) return err;
+    ft_wait(5);
+    if (!pin_take(sizeof(ft_pins))) return 38;
+    err=se_configure();
+    if (err) return err;
+    ft_wait(10);
+    if (!pin_drive(PIN_RESET,true)) return 39;
+    ft_wait(10);
+    for (unsigned i=0; i<200; ++i) {
+        uint8_t event[8];
+        r->irq=read32(ft.gpio,PIN_IRQ*4096+4)&1;
+        err=read_event(event);
+        if (err) return err;
+        if (event[0]==3) {
+            r->ready=1;
+            break;
+        }
+        if (event[0]==0xf3) return 70;
+        ft_wait(5);
+    }
+    if (!r->ready) return 71;
+    return read_id();
+}
+
 static void probe(void *arg, wait_result_t result)
 {
 #pragma unused(arg,result)
     unsigned err=check_platform();
     if (!err) err=check_engine();
+    if (!err && ft.report.mode==2) err=identify();
+    if (ft_owned && !pin_restore() && !err) err=74;
     if (ft.clock_added) {
         uint32_t v=read32(ft.gcc,CORAL_VOTE_REG);
         if (v==0xffffffff) err=34;
@@ -161,7 +262,7 @@ void coral_fts_init(void)
 {
     const struct hakios_board *b=hakios_board();
     uint32_t mode=0;
-    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || mode!=1 ||
+    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || (mode!=1 && mode!=2) ||
         !b || strcmp(b->name,"coral") || strcmp(b->soc,"sm8150")) return;
     ft.report.mode=mode;
     publish();

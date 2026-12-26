@@ -143,26 +143,40 @@ static void hex_result(unsigned y, const char *key, uint32_t v)
 
 bool show_engine(const struct coral_report *r)
 {
-    bool ok = r->stage == FTS_ENGINE && !r->error;
+    bool chip = r->mode == 2;
+    bool ok = !r->error && (chip ? r->stage == FTS_IDENTIFY && r->ready && r->id == 0x3639 :
+                             r->stage == FTS_ENGINE);
     uint32_t c = ok ? MINT : AMBER;
     fill(surface,0,0,WIDTH,HEIGHT,DARK);
     fill(surface,0,0,WIDTH,26,c);
     fill(surface,0,HEIGHT-26,WIDTH,26,c);
     label(surface,SIDE,140,12,c,"HAKIOS / CORAL");
-    label(surface,SIDE,337,25,WHITE,"GENI SPI");
+    label(surface,SIDE,337,25,WHITE,chip ? "ST FTM5" : "GENI SPI");
     fill(surface,SIDE,685,WIDTH-2*SIDE,160,c);
-    label(surface,SIDE+44,720,13,DARK,ok ? "SE4 READY" : "CHECK SE4");
+    label(surface,SIDE+44,720,13,DARK,chip ? (ok ? "FTM5 FOUND" : "CHECK CHIP") :
+          ok ? "SE4 READY" : "CHECK SE4");
     metric(surface,980,"STAGE",r->stage);
     metric(surface,1140,"ERROR",r->error);
     fill(surface,SIDE,1310,WIDTH-2*SIDE,4,MUTED);
-    hex_result(1420,"VOTE",r->vote);
-    hex_result(1580,"BRANCHES",r->branches);
-    hex_result(1740,"SOURCE",r->source);
-    hex_result(1900,"FIRMWARE",r->protocol);
-    hex_result(2060,"STATUS",r->status);
-    hex_result(2220,"FIFO TX",r->tx);
-    hex_result(2380,"FIFO RX",r->rx);
-    hex_result(2540,"PIN MASK",r->pins);
+    if (chip) {
+        metric(surface,1420,"RAILS",r->rails);
+        metric(surface,1580,"READY",r->ready);
+        hex_result(1740,"CHIP ID",r->id);
+        hex_result(1900,"ID DATA",r->version);
+        metric(surface,2060,"PACKETS",r->packets);
+        hex_result(2220,"EVENT",r->last);
+        hex_result(2380,"SPI IRQ",r->spi_irq);
+        hex_result(2540,"SE STATE",r->status);
+    } else {
+        hex_result(1420,"VOTE",r->vote);
+        hex_result(1580,"BRANCHES",r->branches);
+        hex_result(1740,"SOURCE",r->source);
+        hex_result(1900,"FIRMWARE",r->protocol);
+        hex_result(2060,"STATUS",r->status);
+        hex_result(2220,"FIFO TX",r->tx);
+        hex_result(2380,"FIFO RX",r->rx);
+        hex_result(2540,"PIN MASK",r->pins);
+    }
     label(surface,SIDE,2810,10,c,"RESET PENDING");
     return swap_display();
 }
