@@ -33,6 +33,16 @@ TOUCH_CASES = {
 }
 
 
+BANK_CASES = {
+    "flame": None,
+    "high": "-tx /reserved-memory/hyp_mem reg 0 c0000000 0 1000",
+    "dma": "-tx /reserved-memory/hyp_mem reg 0 babff000 0 1000",
+    "name": "-ts /reserved-memory/adsp_region compatible other",
+    "small": "-tx /memory reg 0 80000000 0 3cc00000 0 c1000000 1 3f000000",
+    "ok": None,
+}
+
+
 SOC_CASES = {
     "flame": None,
     "cpu": CASES["cpu"],
@@ -45,7 +55,7 @@ SOC_CASES = {
 
 def run(scenario, quick, kind):
     touch, soc = kind == "touch", kind == "soc"
-    cases = TOUCH_CASES if touch else SOC_CASES if soc else CASES
+    cases = PROFILES[kind]
     os.environ.pop("CORAL_TEST_AFF1", None)
     if soc and scenario != "flat":
         os.environ["CORAL_TEST_AFF1"] = "1"
@@ -90,6 +100,19 @@ def run(scenario, quick, kind):
                     }
                     require(d[:5] == expected[scenario], "unexpected CPU affinities")
                     require(min(d[6:9]) > 0 and not d[9], "copy mismatch or missing timings")
+                elif kind == "banks":
+                    d = struct.unpack("<11I", m.read(addr, 44))
+                    print(scenario, *d)
+                    want = [972, 3072, 5120, 6092, 26, 8, 228, 255, 1, 1, 1]
+                    if scenario != "ok":
+                        want[9] = 0
+                        if scenario in ("high", "dma"):
+                            want[8] = 0
+                        elif scenario == "name":
+                            want[6:8] = [212, 254]
+                        elif scenario == "small":
+                            want[1:4] = [3088, 5104, 6076]
+                    require(d == tuple(want), "wrong bank accounting")
                 elif touch:
                     d = struct.unpack("<16I", m.read(addr, 64))
                     print(scenario, *(f"{v:x}" for v in d))
@@ -148,11 +171,13 @@ def run(scenario, quick, kind):
             m.close()
 
 
+PROFILES = {"touch": TOUCH_CASES, "soc": SOC_CASES, "platform": CASES, "banks": BANK_CASES}
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("platform", "touch", "soc"))
+    parser.add_argument("kind", choices=tuple(PROFILES))
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
     print("Image SHA-256", sha(IMAGE.read_bytes()))
-    for case in {"touch": TOUCH_CASES, "soc": SOC_CASES, "platform": CASES}[args.kind]:
+    for case in PROFILES[args.kind]:
         run(case, args.quick, args.kind)

@@ -1,5 +1,6 @@
 #include "../loader/layout.h"
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
 int main(int argc, char **argv)
@@ -16,6 +17,15 @@ int main(int argc, char **argv)
     bool ok = inspect(tree, n, &r);
     bool timer = ok && r.timer;
     bool storage = ok && r.storage;
+    if (argc==3 && !strcmp(argv[2],"banks")) {
+        const struct bank_plan *p=&r.ram;
+        printf("%llu %llu %llu %llu %u %d %d %d\n",
+               (unsigned long long)p->low_end,(unsigned long long)p->high_start,
+               (unsigned long long)p->high_end,(unsigned long long)p->pools,
+               p->mask,p->valid_pools,p->clear,p->ready);
+        free(tree);
+        return 0;
+    }
     if (argc==3) {
         printf("%llu %d %d %d\n",(unsigned long long)r.available,
                ok && r.cpus,ok && r.buttons,ok && r.touch);

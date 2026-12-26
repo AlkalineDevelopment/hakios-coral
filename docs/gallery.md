@@ -149,3 +149,11 @@ The camera view is cropped to the counters to omit a reflection above the CPU co
 | <img src="smp8-qemu.png" height="456" alt="Reference VM with 8 active cores"> | <img src="photos/smp8-23.png" height="456" alt="Pixel reporting 8 active cores, join mask 255 and child exit 0"> |
 
 The [CPU startup check](smp.md) ran on each core. XNU reported the same active count as the boot arguments requested, with no affinity errors.
+
+## Upper four GiB · run 24
+
+| QEMU · eight cores | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="upper-qemu.png" height="440" alt="QEMU reporting 4095 MiB"> | <img src="photos/upper-24.png" height="440" alt="The Pixel running XNU with 4095 MiB, eight cores, mask 255 and child exit zero"> |
+
+The memory count increased by 1,280 MiB over run 23. The difference between 4,096 and 4,095 MiB is the panic area.

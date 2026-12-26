@@ -1,0 +1,52 @@
+# Accounting for RAM on Coral
+
+[Google specifies 6 GB of LPDDR4x](https://support.google.com/pixelphone/answer/16043605?hl=en-AS) for the Pixel 4 XL. The installed memory, ranges ABL passes to an OS, kernel-managed RAM and free RAM are four different measurements.
+
+## Android measurements on this handset
+
+| Reading | Value | Meaning |
+| --- | ---: | --- |
+| `MemTotal` | 5,596,588 KiB | About 5,465 MiB managed by Linux on the stock build |
+| `CmaTotal` | 233,472 KiB | 228 MiB of contiguous allocation capacity |
+| `dumpsys meminfo` GPU | 227,600 and 226,360 KiB | Snapshots of Android's accounting, dependent on workload |
+| Splash range | 36 MiB | A fixed display reservation. One 1440 × 3040 BGRA viewport occupies 17,510,400 bytes |
+
+Do not sum these numbers. Some accounting overlaps, some memory can be reclaimed and some regions are already outside the managed total. The splash range has room for two raw viewports. The current display driver copies into one. This fact says nothing about hardware page flipping.
+
+## GPU allocation
+
+The stock Coral tree specifies four KGSL pools. Their initial requests amount to 64 MiB if fully populated.
+
+| Allocation granularity | Initial units | MiB | Extra allocation flag |
+| --- | ---: | ---: | --- |
+| 4 KiB | 2048 | 8 | yes |
+| 8 KiB | 1024 | 8 | yes |
+| 64 KiB | 256 | 16 | no |
+| 1 MiB | 32 | 32 | no |
+
+The Android 13 [KGSL allocation path](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/gpu/msm/kgsl_sharedmem.c) uses pages for normal user allocations with an MMU. Its [pool implementation](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/gpu/msm/kgsl_pool.c) obtains memory from the OS and can fall back to smaller allocations. A future native driver should map buffers on demand, track their owners, synchronize with the device and reclaim unused allocations. XNU here uses 16 KiB pages. Our driver will need its own allocation policy. Adreno acceleration remains off.
+
+## Boot policy
+
+The [Devicetree specification](https://devicetree-specification.readthedocs.io/en/latest/chapter3-devicenodes.html#reserved-memory-node) distinguishes a fixed `reg` reservation from a request for `size` bytes within `alloc-ranges`. The latter constrains placement. Treating the entire placement range as occupied excludes almost all RAM below 4 GiB.
+
+The `banks` probe inspects the live FDT. It writes only to the boot image's own working memory and the existing display. It checks whether a contiguous 5 GiB upper bank is available and whether all eight dynamic requests fit together below it. The table below is the candidate layout checked on every boot. Ends are exclusive.
+
+| Range | MiB | Policy |
+| --- | ---: | --- |
+| `80000000..bcc00000` | 972 | Lower bank, held outside XNU. Includes firmware, boot image, FDT, display, DMA room and gaps |
+| ↳ `ac800000..bac00000` | 228 | Space within the lower bank for the eight requests, in table order in [the map checker](../loader/layout.c) |
+| `bcc00000..c0000000` | 52 | Gap, always excluded |
+| `c0000000..200000000` | 5120 | Candidate contiguous bank, including 1 MiB for the panic area |
+
+Each requested DMA size is a multiple of 4 MiB. The proposed placement satisfies all supplied alignments. It leaves all of the lower bank outside general XNU allocations. The loader does not start DMA devices or program the pools. A later driver must negotiate actual buffer placement before use. Any unrecognized pool, reduced bank, conflict with a fixed range, external ramdisk or memreserve entry in either proposed area prevents the larger profile.
+
+```sh
+python3 tests/test_map.py -v
+bash lab/arm64.sh banks
+python3 tools/bootimg.py --kind banks
+python3 tools/bootimg.py --kind banks --check
+bash lab/board-vm.sh banks
+```
+
+The VM tests a wrong phone, two different reservation conflicts, an incompatible pool, a smaller bank and a clean map. A VM pass alone cannot authorize a range on a physical phone.

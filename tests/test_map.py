@@ -61,15 +61,49 @@ class MapTests(unittest.TestCase):
             )
         return r.stdout.strip()
 
-    def profile(self, *changes):
+    def profile(self, *changes, mode="profile"):
         path = Path(self.tmp.name) / "board.dtb"
         path.write_bytes(self.good)
         for change in changes:
             flag, *args = change.split()
             subprocess.run(["fdtput", flag, path, *args], check=True)
         return tuple(
-            map(int, subprocess.check_output([self.binary, path, "profile"]).split())
+            map(int, subprocess.check_output([self.binary, path, mode]).split())
         )
+
+    def test_both_banks(self):
+        expected = (0xBCC00000, 0xC0000000, 0x200000000, 228 << 20, 255, 1, 1, 1)
+        self.assertEqual(self.profile(mode="banks"), expected)
+        # Ordering is irrelevant. Half-open reservations may end at a bank boundary.
+        for edit in (
+            "-tx /memory reg 0 c0000000 1 40000000 0 80000000 0 3cc00000",
+            "-tx /reserved-memory/hyp_mem reg 0 ac700000 0 100000",
+            "-tx /reserved-memory/hyp_mem reg 0 bac00000 0 100000",
+        ):
+            self.assertEqual(self.profile(edit, mode="banks"), expected)
+        for edit in (
+            "-tx /memory reg 0 80000000 0 3b000000 0 c0000000 1 40000000",
+            "-tx /memory reg 0 80000000 0 3cc00000 0 c1000000 1 3f000000",
+            "-tx /memory reg 0 80000000 0 3cc00000 0 c0000000 1 3fffffff",
+            "-tx /reserved-memory/hyp_mem reg 0 ac700000 0 100001",
+            "-tx /reserved-memory/hyp_mem reg 0 babfffff 0 1",
+            "-tx /reserved-memory/hyp_mem reg 0 c0000000 0 1000",
+            "-tx /reserved-memory/hyp_mem reg 1 fffff000 0 1000",
+            "-tx /reserved-memory/adsp_region size 0 1400000",
+            "-tx /reserved-memory/linux,cma alignment 0 800000",
+            "-tx /reserved-memory/mem_dump_region alignment 0 800000",
+            "-tx /reserved-memory/adsp_region alloc-ranges 0 0 0 80000000",
+            "-tx /reserved-memory/adsp_region no-map",
+            "-d /reserved-memory/adsp_region reusable",
+            "-ts /reserved-memory/adsp_region compatible unknown",
+            "-tx /memory linux,usable-memory 1 0 0 2000000",
+            "-tx /chosen linux,usable-memory-range 1 0 0 2000000",
+        ):
+            with self.subTest(edit=edit):
+                self.assertEqual(self.profile(edit, mode="banks")[-1], 0)
+        self.assertEqual(self.profile("-tx /chosen linux,initrd-start 0 bfffffff",
+                                      "-tx /chosen linux,initrd-end 0 c0000001",
+                                      mode="banks")[-1], 0)
 
     def test_upper_bank_boundary(self):
         end = 1 << 32

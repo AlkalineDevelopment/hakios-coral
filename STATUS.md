@@ -33,3 +33,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 20](docs/platform.md#pixel-timings--run-20) verified that PSCI reported only CPU 0 running. On this phone the aligned loader copy took 30.1 ms per MiB against a 565.1 ms byte reference.
 
 [Runs 21–23](docs/smp.md) brought up two, four and eight CPUs under XNU on the Pixel. All three showed the expected CPU mask, a successful child process and automatic Android recovery on slot A.
+
+[Run 24](docs/gallery.md#upper-four-gib--run-24) increased the validated range to 4 GiB. XNU reported 4,095 MiB on eight CPUs and restarted the Pixel automatically.

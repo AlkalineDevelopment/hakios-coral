@@ -226,3 +226,12 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `543eb649798ed7c85f17e9bce1d2dcedcb3a7044207f05ab857bc77c1a58aa17`
 * Image SHA-256 `84ec3a7dfcfb0807b58bbbdf8b61d67d860051e8be5ec0ca2703a04c962be6a0`
 * Android v2 container SHA-256 `dc288fc06939b68ae55c7dfb17c76f581c6dc7bf2d832801523d5eaffcd5b7ce`
+
+## 2026-12-26 · Run 24 · The upper four GiB
+
+[Source cba7fe2](https://github.com/AlkalineDevelopment/hakios-coral/commit/cba7fe2a1c960085bfe8888ae761b0723cfe7513), `smp8` profile. Same hardware and toolchain as run 23, `-v debug=0x8 cpus=8 console_screen=1 rd=md0`. Increased only the RAM profile and the test's expected memory count. The [camera image](photos/upper-24.png) showed the expected 4,095 MiB, eight active CPUs, mask 255, child 2, exit zero and **SCHEDULER OK**. The last line was `RESET AFTER 45 S`. ADB verified stock Android on slot A 87 seconds after fastboot finished. Both QEMU paths produced the same viewport. The next step is to inspect the lower bank and dynamic DMA requests without accessing the proposed regions.
+
+* XNU SHA-256 `60d9452436cc06d4fb76ed487b4fb77a9954a53b81a475d2ca3fb11d73832be8`
+* APFS SHA-256 `0a45f73a6cfaae74a7b2d42baef004b8ce88dfb71382510d21f1043d59954f19`
+* Image SHA-256 `ec2360e036ff9682e0909a86daa34ccc665b2470331520ee9a82ebf17b5e505b`
+* Android v2 container SHA-256 `a37aa3d373f8302d9bf34dccef39aea949c0348cbcb448f8cc65de7767a80b21`

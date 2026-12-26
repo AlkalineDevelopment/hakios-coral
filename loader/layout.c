@@ -146,6 +146,9 @@ static bool exclude(struct report *r, uint64_t start, uint64_t size, bool alias,
     if (!valid(start, size)) return false;
     if (start+size > ARENA && start < ARENA+r->available)
         r->available = start <= ARENA ? 0 : start - ARENA;
+    if (!pool && (overlaps(start,size,CORAL_DMA,CORAL_DMA_SIZE) ||
+                  overlaps(start,size,CORAL_HI,CORAL_HI_END-CORAL_HI)))
+        r->ram.clear=false;
     // A pool describes where Linux may allocate later. It cannot allocate fixed
     // reservations, and the probe never starts Linux. It still excludes XNU RAM.
     return alias || pool || !overlaps(start, size, CORAL_FB, CORAL_FB_BYTES);
@@ -157,6 +160,8 @@ static bool banks(const void *fdt, struct report *r, int memory)
     const fdt32_t *p = fdt_getprop(fdt, memory, "reg", &n);
     if (!p || n <= 0 || n % 16 || n > 16 * 32) return false;
     bool splash = false;
+    r->ram.valid_pools=true;
+    r->ram.clear=true;
     for (int i = 0; i < n / 4; i += 4) {
         uint64_t start = read64(p+i), size = read64(p+i+2);
         if (!valid(start, size)) return false;
@@ -164,9 +169,47 @@ static bool banks(const void *fdt, struct report *r, int memory)
             if (overlaps(start, size, read64(p+j), read64(p+j+2))) return false;
         if (start <= CORAL_FB && CORAL_FB + CORAL_FB_BYTES <= start + size) splash = true;
         if (start <= ARENA && ARENA < start + size) r->available = start + size - ARENA;
+        if (start==CORAL_LO) r->ram.low_end=start+size;
+        if (start<=ARENA && ARENA<start+size) {
+            r->ram.high_start=start;
+            r->ram.high_end=start+size;
+        }
         ++r->banks;
     }
     return splash;
+}
+
+// An alloc-ranges tuple limits placement. It need not be reserved in full.
+// Recognize only the eight stock requests. Every accepted pool fits in the
+// lower bank in table order and every offset is naturally 4 MiB aligned.
+static bool dma_request(const void *fdt, int node, uint64_t size, struct bank_plan *ram)
+{
+    static const struct {
+        char name[24];
+        uint32_t mib;
+    } expected[] = {
+        {"adsp_region",16}, {"cdsp_region",4}, {"user_contig_region",16},
+        {"qseecom_ta_region",16}, {"sp_region",8}, {"secure_display_region",92},
+        {"mem_dump_region",36}, {"linux,cma",40},
+    };
+    int n;
+    const char *name=fdt_get_name(fdt,node,&n);
+    if (!name || n<1 || !is(fdt,node,"compatible","shared-dma-pool") ||
+        !WORDS(node,"alloc-ranges",0,0,0,0xffffffff) ||
+        !fdt_getprop(fdt,node,"reusable",&n) || n ||
+        fdt_getprop(fdt,node,"no-map",NULL) || (size & 0x3fffff)) return false;
+    for (unsigned i=0; i<sizeof(expected)/sizeof(*expected); ++i) {
+        if (strlen(name)!=strlen(expected[i].name) ||
+            memcmp(name,expected[i].name,strlen(name))) continue;
+        if ((ram->mask & (1u<<i)) || size!=((uint64_t)expected[i].mib<<20)) return false;
+        if (i==6) {
+            if (fdt_getprop(fdt,node,"alignment",NULL)) return false;
+        } else if (!WORDS(node,"alignment",0,0x400000)) return false;
+        ram->mask|=1u<<i;
+        ram->pools+=size;
+        return true;
+    }
+    return false;
 }
 
 static bool reservations(const void *fdt, struct report *r, const struct nodes *nodes)
@@ -181,6 +224,7 @@ static bool reservations(const void *fdt, struct report *r, const struct nodes *
         if (pool) {
             const fdt32_t *size = fdt_getprop(fdt, node, "size", &n);
             if (!size || n != 8 || !read64(size)) return false;
+            if (!dma_request(fdt,node,read64(size),&r->ram)) r->ram.valid_pools=false;
             reg = fdt_getprop(fdt, node, "alloc-ranges", &n);
             if (!reg) return false;
         }
@@ -341,6 +385,13 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     if (!fdt || ((uintptr_t)fdt & 7) || available > FDT_MAX ||
         fdt_check_full(fdt, available) || !locate(fdt,&n) || !platform(fdt,&n) ||
         !banks(fdt,&r,n.memory) || !reservations(fdt,&r,&n)) return false;
+    // No part of the bootloader, kernel or DMA region is touched to test it.
+    r.ram.ready = r.banks==2 && r.ram.low_end==CORAL_LO_END &&
+        r.ram.high_start==CORAL_HI && r.ram.high_end==CORAL_HI_END &&
+        r.ram.valid_pools && r.ram.mask==255 && r.dynamic==8 &&
+        r.ram.pools==CORAL_DMA_SIZE && r.ram.clear &&
+        !fdt_getprop(fdt,n.memory,"linux,usable-memory",NULL) &&
+        !fdt_getprop(fdt,n.chosen,"linux,usable-memory-range",NULL);
     r.framebuffer = CORAL_FB;
     r.capacity = CORAL_FB_BYTES;
     r.arena_free = r.available >= ARENA_BYTES;

@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -26,6 +26,9 @@ if [[ $mode == soc ]]; then
     flags+=(-DCORAL_TIMED)
 elif [[ $mode == touch ]]; then
     entry=(loader/touch.c)
+    flags+=(-DCORAL_TIMED)
+elif [[ $mode == banks ]]; then
+    entry=(loader/banks.c)
     flags+=(-DCORAL_TIMED)
 elif [[ $mode == platform ]]; then
     entry=(loader/platform.c)
