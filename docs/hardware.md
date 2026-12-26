@@ -137,3 +137,12 @@ The camera showed XNU OK, then all three inputs ready, released and polling. [Wi
 The camera showed volume up held, then both volume keys seen with four events. Power completed the set. [The saved photo](photos/keys-15.png) shows `3 KEYS TESTED`, all three seen, six queue events and 5,000 successful reads with four seconds remaining. This demonstrates handoff from PM8150 through the kernel's debouncer and devfs into PID 1, which refreshed the IOSurface. No key was stuck down. This run did not test the touchscreen or iOS applications.
 
 Fastboot completed at 20:58:07 UTC and ADB confirmed the same Android build, slot A and boot-completed flag at 20:59:48 UTC (101 seconds, 27.5 °C).
+
+## 2026-12-26 · Run 16 · FTM5 platform survey
+
+[Source c117be6](https://github.com/AlkalineDevelopment/hakios-coral/commit/c117be6b87bf8ae1f51efcb34f0fa8b295301aa3), LLVM 23, same handset, ABL, OS, slot and DTBO as run 14. A freestanding ARM64 test without XNU or kernel arguments. The local VM rejected Flame, invalid wiring, a shifted database extending outside the reservation and duplicate regulator names. With the positive fixture the timer reset it after 30.0 seconds.
+
+* Image SHA-256 `25cda7c64147759c6753278d87e132b68b83b9d4f560c58b13ec3e0bc59b333d`
+* Android v2 container SHA-256 `f905bf4382760c5cfb083a90f2957305ec3a509ca5809e281693decdc866b99d`
+
+[The hardware readings](touch.md) show an idle RPMh TCS, both VRM addresses, the SE4 clock off and the four SPI pins in GPIO mode. The last field, DB CHECK, was zero. Fastboot completed at 21:01:26 UTC, Android was fully booted at 21:02:37 UTC (71 seconds, 28.1 °C) on the same build and slot. Next step is a bounded SE4 clock and firmware check.

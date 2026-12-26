@@ -85,3 +85,11 @@ The camera caught the [earlier reading of 1,250](photos/keys-14.png) and the fin
 | <img src="keys-qemu.png" height="455" alt="The emulator records six simulated edges"> | <img src="photos/keys-15.png" height="455" alt="The real Pixel records six edges and shows Power, Volume Up and Volume Down as seen"> |
 
 Each key was pressed and released once. Both runs used the same ARM64 Image and delivered exactly six records to PID 1. The phone photo has a tighter crop to limit reflected light from the laptop. No screen content was redrawn.
+
+## Touch hardware survey · run 16
+
+| QEMU · artificial values | Pixel 4 XL · after ABL |
+| :---: | :---: |
+| <img src="touch-map-qemu.png" width="240" alt="Virtual clock, GPIO and RPMh registers"> | <img src="photos/touch-map-16.png" width="240" alt="Pixel reporting live FTM5 clock and regulator data"> |
+
+The [register guide](touch.md) decodes the differences. Both command database checks returned zero. This screen precedes sending any SPI commands to the touchscreen.
