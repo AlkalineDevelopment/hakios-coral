@@ -156,3 +156,11 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     *result = r;
     return true;
 }
+
+// The Cortex-A76 virtual timer uses PPI 11 (INTID 27). Require the Pixel's
+// complete standard interrupt list, including the edge/level flags, before XNU.
+bool kernel_timer(const void *fdt)
+{
+    return CELLS("/soc/timer", "interrupts", 1, 1, 0xf08, 1, 2, 0xf08,
+                 1, 3, 0xf08, 1, 0, 0xf08);
+}

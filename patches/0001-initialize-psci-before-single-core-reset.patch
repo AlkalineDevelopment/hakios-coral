@@ -1,0 +1,13 @@
+diff --git a/drivers/iokit/GenericARMPE.cpp b/drivers/iokit/GenericARMPE.cpp
+index e85d8eef..54f970d4 100644
+--- a/drivers/iokit/GenericARMPE.cpp
++++ b/drivers/iokit/GenericARMPE.cpp
+@@ -295,6 +295,8 @@ GenericARMPE::start(IOService * provider)
+ 	if (!super::start(provider)) {
+ 		return false;
+ 	}
++	/* The reset path also needs the PSCI conduit on machines that never start a second CPU. */
++	psci_smp_init();
+ 	IOLog("GenericARMPE: platform \"%s\"\n", provider->getName());
+ 	/*
+ 	 * The time of day is this platform expert's (getGMTTimeOfDay(): the loader's boot epoch), not an

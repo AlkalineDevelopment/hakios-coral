@@ -23,3 +23,5 @@ struct report {
 bool inspect(const void *tree, size_t available, struct report *result);
 void marker(volatile uint32_t *pixels, const struct report *r, unsigned stage,
             unsigned el, unsigned granule, unsigned mhz10);
+// Call only after inspect() validates the full tree.
+bool kernel_timer(const void *tree);

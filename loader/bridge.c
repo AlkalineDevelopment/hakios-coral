@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: MIT
+#include "bridge.h"
+
+#define READ(reg) ({ uint64_t v_; __asm__ volatile("mrs %0," #reg : "=r"(v_)); v_; })
+extern __attribute__((visibility("hidden"))) const uint8_t image_start[], payload_start[], image_end[];
+
+static void jump(uint64_t entry, uint64_t args)
+{
+    register uint64_t x0 __asm__("x0") = args;
+    // MMU and data cache are still off. Synchronize instruction fetch on the boot CPU.
+    __asm__ volatile("dsb sy; ic iallu; dsb sy; isb; mov x30, xzr; br %1"
+                     :: "r"(x0), "r"(entry) : "memory", "x30");
+    __builtin_unreachable();
+}
+
+void coral_main(const void *tree)
+{
+    uintptr_t image = (uintptr_t)image_start, end = (uintptr_t)image_end;
+    uintptr_t payload = (uintptr_t)payload_start;
+    if ((uintptr_t)tree != 0x84500000 || image < 0x80000000 || image > 0x80500000 ||
+        payload <= image || end <= payload || end - image > IMAGE_MAX ||
+        end > (uintptr_t)tree || (uintptr_t)tree + FDT_MAX > CORAL_FB) return;
+    struct report r;
+    if (!inspect(tree, FDT_MAX, &r) || !r.arena_free || !kernel_timer(tree)) return;
+    unsigned granule = (READ(id_aa64mmfr0_el1) >> 20) & 15;
+    uint64_t freq = READ(cntfrq_el0);
+    if ((granule != 1 && granule != 2) || (READ(mpidr_el1) & 0xff00ffffffULL) ||
+        READ(CurrentEL) != 4 || (READ(sctlr_el1) & 5)) return;
+#ifdef CORAL_VIRT
+    if (freq != 62500000) return;
+#else
+    if (freq != 19200000) return;
+#endif
+    struct plan p;
+    if (!plan_payload(payload_start, end-payload, &p)) return;
+    if (!materialize((uint8_t *)ARENA, &p, freq, 0)) return;
+    marker((volatile uint32_t *)r.framebuffer, &r, 2, 1, granule, freq/100000);
+    jump(ARENA + p.entry, ARENA + p.args);
+}

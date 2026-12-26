@@ -8,15 +8,36 @@ if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix llvm)/bin:$PATH"
 fi
 fdt="$lab/refs/dtc/libfdt"
-out="$lab/artifacts/probe"
+mode=${1:-probe}
+case "$mode" in
+    probe|virt|xnu) ;;
+    *) echo "Usage: $0 [probe|virt|xnu]" >&2; exit 2 ;;
+esac
+out="$lab/artifacts/$mode"
 mkdir -p "$out"
 python3 -c 'import sys; sys.path.insert(0, "tools"); import inputs; inputs.verify()'
 flags=(--target=aarch64-none-elf -march=armv8-a -O2 -ffreestanding -fno-builtin
        -fno-stack-protector -fpie -fvisibility=hidden -mstrict-align -mgeneral-regs-only -fno-jump-tables
        -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Iloader/include
        -I"$fdt" -Wall -Wextra -Werror)
+entry=(loader/main.c)
+if [[ $mode != probe ]]; then
+    # shellcheck source=lab/sources.env
+    . lab/sources.env
+    common=${HAKIOS:-"$lab/hakios-dev"}
+    boot="$common/arch/arm64/boot"
+    [[ $(git -C "$common" rev-parse HEAD) == "$COMMON_SHA" ]]
+    git -C "$common" diff --exit-code HEAD -- arch/arm64/boot/src arch/arm64/boot/mkpayload.py
+    kernel="$lab/artifacts/xnu-ram"
+    ramdisk="$lab/artifacts/coral-root.img"
+    python3 -c 'import os, sys; open(sys.argv[1], "wb").write(os.urandom(256))' "$out/seed"
+    python3 "$boot/mkpayload.py" -o "$out/payload.bin" kernel="$kernel" ramdisk="$ramdisk" seed="$out/seed"
+    entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
+    flags+=(-I"$boot/src" -I"$out")
+    if [[ $mode == virt ]]; then flags+=(-DCORAL_VIRT); fi
+fi
 objects=()
-for src in loader/{start.S,main.c,layout.c,marker.c,string.c} "$fdt"/{fdt.c,fdt_ro.c,fdt_check.c}; do
+for src in loader/start.S "${entry[@]}" loader/{layout.c,marker.c,string.c} "$fdt"/{fdt.c,fdt_ro.c,fdt_check.c}; do
     obj="$out/$(basename "${src%.*}").o"
     clang "${flags[@]}" -c "$src" -o "$obj"
     objects+=("$obj")

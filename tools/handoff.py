@@ -20,11 +20,16 @@ FB = 0x9C400000
 FRAME = 1440 * 3040 * 4
 GUARD = 4096
 ARENA = 0x100000000
-STOP = 0x94
+ARENA_END = ARENA + 0x40000000
+
+
+def symbol(image, name):
+    lines = (image.parent / "symbols.txt").read_text().splitlines()
+    return next(int(line.split()[0], 16) for line in lines if line.endswith(" " + name))
 
 
 class Machine:
-    def __init__(self, work, image, dtb, serial=None):
+    def __init__(self, work, image, dtb, serial=None, pixel=False):
         self.work = work
         # MOVZ X0,#0x8450,LSL#16 / MOVZ X1,#0x8008,LSL#16 / BR X1
         (work / "entry").write_bytes(
@@ -34,11 +39,11 @@ class Machine:
         )
         (work / "guard").write_bytes(b"\xa5" * GUARD)
         args = [
-            "qemu-system-aarch64",
+            "/lab/qemu-coral/qemu-system-aarch64" if pixel else "qemu-system-aarch64",
             "-M",
             "virt,gic-version=3",
             "-cpu",
-            "cortex-a76",
+            "cortex-a76,cntfrq=19200000" if pixel else "cortex-a76",
             "-smp",
             "1",
             "-m",
@@ -46,6 +51,8 @@ class Machine:
             "-accel",
             "tcg",
             "-nodefaults",
+            "-nic",
+            "none",
             "-no-reboot",
             "-display",
             "none",
@@ -63,6 +70,8 @@ class Machine:
             (FB - GUARD, work / "guard"),
             (FB + FRAME, work / "guard"),
             (ARENA, work / "guard"),
+            (ARENA - GUARD, work / "guard"),
+            (ARENA_END, work / "guard"),
             (TRAMPOLINE, work / "entry"),
         ]:
             args.extend(
@@ -140,6 +149,7 @@ def capture(frame, dest):
 
 
 def probe(image, dtb, expect_marker):
+    park = KERNEL + symbol(image, "stop") + 4
     with tempfile.TemporaryDirectory() as temp:
         m = Machine(Path(temp), image, dtb)
         try:
@@ -148,14 +158,14 @@ def probe(image, dtb, expect_marker):
             while time.monotonic() < deadline:
                 time.sleep(0.15)
                 if expect_marker:
-                    if m.read(FB + 2880 * 5760 + 110 * 4, 1024).find(bytes.fromhex("cbb99fff")) >= 0:
+                    if m.read(FB + (2935 * 1440 + 1000) * 4, 128).find(bytes.fromhex("cbb99fff")) >= 0:
                         break
-                elif f"PC={KERNEL + STOP + 4:016x}" in m.registers():
+                elif f"PC={park:016x}" in m.registers():
                     break
             m.cmd("stop")
             regs = m.registers()
             frame = m.read(FB, FRAME)
-            for address in (FB - GUARD, FB + FRAME, ARENA):
+            for address in (FB - GUARD, FB + FRAME, ARENA, ARENA - GUARD, ARENA_END):
                 require(m.read(address, GUARD) == b"\xa5" * GUARD, f"guard changed at {address:#x}")
             if expect_marker:
                 mint = bytes.fromhex("b8e657ff")
@@ -170,7 +180,7 @@ def probe(image, dtb, expect_marker):
                     capture(frame, LAB / "artifacts/probe/marker.png")
             else:
                 require(not any(frame), "wrong board was drawn to")
-                require(f"PC={KERNEL + STOP + 4:016x}" in regs, f"expected park loop, got {regs[:400]}")
+                require(f"PC={park:016x}" in regs, f"expected park loop, got {regs[:400]}")
                 print("PASS: Flame rejected, pristine viewport and guards")
             return frame
         finally:

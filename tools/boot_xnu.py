@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Boot XNU directly from the Coral shim on QEMU. No bootloader, disk, network or USB."""
+
+import argparse
+import os
+import re
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from handoff import ARENA, ARENA_END, FB, FRAME, GUARD, Machine, capture
+from inputs import GOOGLE, LAB, require, sha
+
+CHECKS = (
+    "Darwin Kernel Version 12377.121.6",
+    "BSD root: md0, major 1, minor 0",
+    "display 1440x3040 on a panel of 1440x3040 (5760 bytes per row)",
+    "board: coral (Google Pixel 4 XL, sm8150): no features listed",
+    "CORAL PID 1",
+    "kern.osrelease=12377.121.6",
+    "hw.board.name=coral",
+    "hw.board.soc=sm8150",
+    "CORAL CPU=1 MiB=1023",
+    "CORAL ROOT apfs root_device major=1 minor=0",
+    "CORAL RAM TEST PASS",
+    "(1440x3040 'BGRA')",
+    "CORAL IOSURFACE SWAP PASS",
+)
+
+
+def verify_serial(log):
+    for message in CHECKS:
+        require(message in log, f"missing {message}")
+    require("panic(" not in log and "FAILED" not in log, "kernel or test failed")
+    child = re.search(r"^CORAL CHILD EXEC pid=([0-9]+) parent=1$", log, re.MULTILINE)
+    require(
+        child and int(child[1]) > 1 and f"CORAL WAIT pid={child[1]} exit=0" in log,
+        "child exec or successful wait missing",
+    )
+    print(
+        f"PASS: XNU 12377.121.6, Coral / SM8150, md0 APFS, PID 1, child {child[1]} exited 0", flush=True
+    )
+
+
+def screenshot(m, out):
+    m.cmd("stop")
+    try:
+        frame = m.read(FB, FRAME)
+        if shutil.which("ffmpeg"):
+            capture(frame, out)
+        for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, ARENA_END):
+            require(m.read(address, GUARD) == b"\xa5" * GUARD, f"guard changed at {address:#x}")
+        mint = bytes.fromhex("b8e657ff")
+        require(
+            frame[:4] == frame[-4:] == mint and frame.count(mint) > 225000,
+            "no full-size IOSurface result",
+        )
+        print("PASS: IOSurface, viewport and RAM guards. Frame SHA-256", sha(frame), flush=True)
+        return frame
+    finally:
+        m.cmd("cont")
+
+
+def run(quick):
+    root = LAB / "artifacts/virt"
+    log = LAB / "logs/direct-virt.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_bytes(b"")
+    with tempfile.TemporaryDirectory() as tmp:
+        m = Machine(Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log)
+        try:
+            m.cmd("cont")
+            deadline = time.monotonic() + 45
+            while True:
+                lines = log.read_text(errors="replace").replace("\r", "")
+                if "CORAL IOSURFACE SWAP PASS" in lines:
+                    break
+                require(
+                    m.p.poll() is None
+                    and time.monotonic() < deadline
+                    and "panic(" not in lines
+                    and "FAILED" not in lines,
+                    f"boot failed: {log}\n{lines[-500:]}",
+                )
+                time.sleep(0.20)
+            verify_serial(lines)
+            time.sleep(0.5)
+            screenshot(m, root / "xnu.png")
+            if not quick:
+                start = time.monotonic()
+                require(m.p.wait(timeout=85) == 0, "QEMU exit status")
+                seconds = time.monotonic() - start
+                result = log.read_text(errors="replace")
+                require(
+                    "CORAL RESET REQUEST" in result
+                    and "FAILED" not in result
+                    and "panic(" not in result,
+                    "missing clean PSCI reset",
+                )
+                print(f"PASS: PSCI reset exited QEMU after {seconds:.1f} host seconds")
+        finally:
+            m.close()
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--quick", action="store_true", help="stop at the first frame without testing reset"
+    )
+    run(parser.parse_args().quick)

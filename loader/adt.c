@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+// Convert the verified Coral FDT facts into XNU's little-endian boot interface.
+#include "bridge.h"
+#include <string.h>
+
+#define str_len strlen
+#include <nvram.c> // pinned HakiOS helper, in-memory CHRP image only
+#undef str_len
+
+// XNU reads a count-prefixed tree. Emit each node's properties before any children.
+struct writer {
+    uint8_t *p, *end;
+    uint8_t *parent[6];
+    unsigned depth;
+    bool bad;
+};
+
+static void increment(uint8_t *p)
+{
+    uint32_t count;
+    memcpy(&count, p, 4);
+    ++count;
+    memcpy(p, &count, 4);
+}
+
+static void prop(struct writer *w, const char *name, const void *v, uint32_t len)
+{
+    size_t padded = ((size_t)len + 3) & ~(size_t)3;
+    size_t n = strlen(name);
+    if (w->bad || !w->depth || n >= 32 || (size_t)(w->end - w->p) < 36 + padded) {
+        w->bad = true;
+        return;
+    }
+    increment(w->parent[w->depth - 1]);
+    // The entire tree reservation was zeroed before the first node.
+    memcpy(w->p, name, n);
+    memcpy(w->p + 32, &len, 4);
+    memcpy(w->p + 36, v, len);
+    w->p += 36 + padded;
+}
+
+static void string(struct writer *w, const char *name, const char *s)
+{
+    prop(w, name, s, (uint32_t)strlen(s)+1);
+}
+static void u32(struct writer *w, const char *name, uint32_t v) { prop(w, name, &v, 4); }
+static void u64(struct writer *w, const char *name, uint64_t v) { prop(w, name, &v, 8); }
+
+static void begin(struct writer *w, const char *name)
+{
+    if (w->bad || w->depth >= 6 || (size_t)(w->end - w->p) < 8) {
+        w->bad = true;
+        return;
+    }
+    if (w->depth) increment(w->parent[w->depth-1] + 4);
+    w->parent[w->depth++] = w->p;
+    w->p += 8;
+    string(w, "name", name);
+}
+
+static void end(struct writer *w)
+{
+    if (!w->depth) w->bad = true;
+    else --w->depth;
+}
+
+#define UART_HANDLE 0x75617274
+#ifdef CORAL_VIRT
+#define CONDUIT "hvc"
+#define ARGS "-v debug=0x8 serial=3 cpus=1 console_screen=1 rd=md0"
+#else
+#define CONDUIT "smc"
+#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0"
+#endif
+
+static void io_nodes(struct writer *w)
+{
+    // The only emulated substitutes for physical devices are the GIC and debug UART.
+#ifdef CORAL_VIRT
+    const uint64_t ranges[] = {0, 0x08000000, 0x08000000};
+    const uint64_t gic[] = {0, 0x10000, 0xa0000, 0x100000};
+#else
+    const uint64_t ranges[] = {0, 0x00400000, 0x3fc00000};
+    const uint64_t gic[] = {0x17a00000-0x00400000, 0x10000, 0x17a60000-0x00400000, 0x100000};
+#endif
+    begin(w, "arm-io");
+    string(w, "device_type", "coral");
+    prop(w, "ranges", ranges, sizeof(ranges));
+    u32(w, "#address-cells", 2);
+    u32(w, "#size-cells", 2);
+    begin(w, "gic");
+    string(w, "device_type", "interrupt-controller");
+    string(w, "compatible", "arm,gic-v3");
+    prop(w, "reg", gic, sizeof(gic));
+    u64(w, "redistributor-stride", 0x20000);
+    end(w);
+#ifdef CORAL_VIRT
+    const uint64_t uart[] = {0x01000000, 0x1000};
+    begin(w, "uart0");
+    string(w, "device_type", "uart");
+    string(w, "compatible", "arm,pl011");
+    u32(w, "AAPL,phandle", UART_HANDLE);
+    prop(w, "reg", uart, sizeof(uart));
+    u32(w, "boot-console", 1);
+    end(w);
+#endif
+    end(w);
+}
+
+static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint32_t mpidr)
+{
+    struct writer state = {.p=buffer, .end=buffer+TREE_ROOM};
+    struct writer *w = &state;
+    const uint32_t pixels[] = {WIDTH, HEIGHT};
+    const uint64_t rd[] = {ARENA+p->rd, p->rd_span};
+    const uint64_t pram[] = {ARENA+RAM_SIZE, PANIC_LOG_SIZE};
+    uint8_t nvram[NVRAM_BANK_SIZE];
+    build_nvram_image(nvram);
+    begin(w, "device-tree");
+    string(w, "platform-name", "sm8150");
+    u32(w, "#address-cells", 2);
+    u32(w, "#size-cells", 2);
+
+    begin(w, "chosen");
+    prop(w, "random-seed", p->seed, SEED_SIZE);
+    u64(w, "dram-base", ARENA);
+    u64(w, "dram-size", ARENA_BYTES);
+    u32(w, "debug-enabled", 1);
+    u32(w, "display-scale", 3);
+    prop(w, "display-size", pixels, sizeof(pixels));
+    u32(w, "display-rotation", 0);
+    string(w, "psci-method", CONDUIT);
+    string(w, "darwin-board", "coral");
+    u32(w, "embedded-panic-log-size", PANIC_LOG_SIZE);
+    u32(w, "nvram-bank-size", NVRAM_BANK_SIZE);
+    u32(w, "nvram-bank-count", 1);
+    u32(w, "nvram-current-bank", 0);
+    prop(w, "nvram-proxy-data", nvram, sizeof(nvram));
+    begin(w, "manifest-properties");
+    end(w);
+    begin(w, "memory-map");
+    prop(w, "RAMDisk", rd, sizeof(rd));
+    end(w);
+#ifdef CORAL_VIRT
+    begin(w, "machine-timeouts");
+    u32(w, "global-scale", 20);
+    end(w);
+#endif
+    end(w);
+
+    begin(w, "defaults");
+    u32(w, "kern.vm_compressor", 2);
+#ifdef CORAL_VIRT
+    u32(w, "serial-device", UART_HANDLE);
+#endif
+    end(w);
+    begin(w, "product");
+    end(w);
+    begin(w, "buttons");
+    end(w);
+    begin(w, "options");
+    end(w);
+    begin(w, "pram");
+    prop(w, "reg", pram, sizeof(pram));
+    end(w);
+
+    begin(w, "cpus");
+    begin(w, "cpu0");
+    string(w, "device_type", "cpu");
+    string(w, "state", "running");
+    u32(w, "reg", mpidr);
+    u32(w, "cpu-id", 0);
+    u64(w, "timebase-frequency", clock);
+    u64(w, "fixed-frequency", clock);
+    // Frequency hints follow the common loader, except the measured timer above.
+    u64(w, "clock-frequency", 1800000000);
+    u64(w, "bus-frequency", 100000000);
+    u64(w, "memory-frequency", 100000000);
+    u64(w, "peripheral-frequency", 24000000);
+    u32(w, "cluster-type", 'P');
+    end(w);
+    end(w);
+    io_nodes(w);
+    end(w);
+    if (w->bad || w->depth) return 0;
+    return (uint32_t)(w->p - buffer);
+}
+
+bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t mpidr)
+{
+    if (!p->count || p->top + USABLE_FLOOR > RAM_SIZE || !clock || !base) return false;
+    memset(base + RAM_SIZE, 0, PANIC_LOG_SIZE);
+    for (unsigned i = 0; i < p->count; i++) {
+        const struct segment *s = p->seg+i;
+        memcpy(base+s->offset, p->kernel+s->file, s->filesz);
+        memset(base+s->offset+s->filesz, 0, s->memsz-s->filesz);
+    }
+    memcpy(base+p->rd, p->ramdisk, p->ramdisk_size);
+    memset(base+p->rd+p->ramdisk_size, 0, p->top - p->rd - p->ramdisk_size);
+    struct boot_args *ba = (struct boot_args *)(base+p->args);
+    ba->revision = ba->version = 2;
+    ba->virtBase = KERNEL_VIRT_BASE;
+    ba->physBase = ARENA;
+    ba->memSize = ba->memSizeActual = RAM_SIZE;
+    ba->topOfKernelData = ARENA+p->top;
+    ba->video = (struct boot_video){CORAL_FB, 0, PITCH, WIDTH, HEIGHT, 32};
+    ba->deviceTreeP = KERNEL_VIRT_BASE + p->tree;
+    ba->deviceTreeLength = tree(base+p->tree, p, clock, mpidr);
+    _Static_assert(sizeof(ARGS) <= BOOT_LINE_LENGTH, "command line too long");
+    memcpy(ba->commandLine, ARGS, sizeof(ARGS));
+    return ba->deviceTreeLength != 0;
+}
