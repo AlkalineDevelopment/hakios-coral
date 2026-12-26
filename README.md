@@ -12,11 +12,11 @@ Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and 
 
 ## All eight CPUs
 
-XNU started the Snapdragon's seven secondary CPUs. [Each CPU checked its own ID](docs/smp.md) and the scheduler reported eight active cores. The join mask of 255 has one bit for every core. Continuous load and power management need separate tests.
+The [loader](docs/smp.md#performance-first-boot) started XNU on physical core 7. Eight user threads verified 2 GiB across all eight CPUs, including the original boot CPU. [Each CPU checked its own ID](docs/smp.md) and the scheduler reported eight active cores. The join mask of 255 has one bit for every core. Continuous load and power management need separate tests.
 
-| QEMU · eight cores | Pixel 4 XL · run 26 |
+| QEMU · eight cores | Pixel 4 XL · run 29 |
 | :---: | :---: |
-| <img src="docs/five-qemu.png" height="438" alt="Firmware fixture with eight active CPUs"> | <img src="docs/photos/five-26.png" height="438" alt="Pixel photographed running XNU on eight CPUs, with a join mask of 255"> |
+| <img src="docs/prime-qemu.png" height="438" alt="Firmware fixture with eight active CPUs"> | <img src="docs/photos/prime-29.png" height="438" alt="Pixel photographed running XNU on eight CPUs, with a join mask of 255"> |
 
 ## Touch and buttons
 

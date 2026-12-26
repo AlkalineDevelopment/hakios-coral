@@ -41,3 +41,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 27](docs/display.md#read-only-te-measurement) measured a stable 60 Hz signal on the phone. The 90 Hz mode is present in the board description and Android.
 
 [Run 28](docs/smp.md#worker-dispatch) observed work on all eight CPUs and verified 2 GiB in user space. [Reference ports](docs/comparison.md) use different CPU startup strategies.
+
+[Run 29](docs/gallery.md#starting-on-the-performance-core--run-29) started XNU on physical core 7. All eight CPUs ran the load test using the default scheduler. The Pixel returned to Android after 89 seconds.

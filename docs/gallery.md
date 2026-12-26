@@ -189,3 +189,11 @@ The [measurement](display.md#read-only-te-measurement) distinguishes two pulse r
 | <img src="load-qemu.png" height="452" alt="QEMU verified 131072 pages"> | <img src="photos/load-28.png" height="452" alt="Real phone shows eight workers, CPU mask 255 and zero bad pages"> |
 
 The upper [mask](smp.md#worker-dispatch) counts the logical CPUs sampled in user mode. The lower mask records CPUs starting under XNU. Both read 255.
+
+## Starting on the performance core · run 29
+
+| QEMU · transferred startup | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="prime-qemu.png" height="470" alt="QEMU booted on core 7 and verified 2 GiB"> | <img src="photos/prime-29.png" height="470" alt="Pixel reporting BOOT CORE 7, all eight active, both masks 255 and zero bad pages"> |
+
+The [direct handoff](smp.md#performance-first-boot) left all eight CPUs available to applications with the default Edge scheduler. The processor on which firmware started rejoined under XNU.

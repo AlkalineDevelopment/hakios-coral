@@ -267,3 +267,12 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `465c5848345323b1d0001e7e2ec2e92dbe44584947ea4e9e378bf879905f90a5`
 * Image SHA-256 `d5c144ca5df23d2b5a87f340f3104d625d42d1844ffbef807aac35f847829893`
 * Android v2 container SHA-256 `87e47006253ab87ad464cbdc727763f3ba5628986f108e7b1156b04285bf72c7`
+
+## 2026-12-26 · Run 29 · Performance-first XNU boot
+
+[Source 9b6f0b6](https://github.com/AlkalineDevelopment/hakios-coral/commit/9b6f0b6f059e05fbd39a089032b0df77f85adb79), `prime` profile. Same firmware, toolchain and physical handset. Used `-v debug=0x8 cpus=8 console_screen=1 rd=md0 coral_first=7` without the weighted migration option. Expected physical core 7 to enter XNU, the original core to return to the scheduler and the 2 GiB workload to pass. The [camera](photos/prime-29.png) captured **BOOT CORE 7**, eight active cores, both masks 255, all 131,072 pages checked, zero bad pages, no error, 5,119 MiB and **LOAD PASS**. The last line was `RESET AFTER 45 S`. ADB verified the same Android build on slot A after 89 seconds. Use this CPU order for subsequent system tests. Performance comparisons remain open.
+
+* XNU SHA-256 `1e8de58a2b3b579987b21a8f9cc9775a141748416ce8e0b0c51fa6d032c8b06f`
+* APFS SHA-256 `82b1a288d89e6687bc9438846cbdb5ee6a5e48013240f5d1fdcc729ab1a04a50`
+* Image SHA-256 `7bfe6fe55252e11dfe55a58cfb5909b0dbb10d63e6b2a94f2744708bc2d6c7c0`
+* Android v2 container SHA-256 `ca0514a3a7b444356dce55e026342c466d9790dbabdacc722504c6254ddbb021`
