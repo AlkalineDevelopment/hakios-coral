@@ -242,3 +242,12 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 
 * Image SHA-256 `3c7cce74ff7fc693203d049ab5c8b2155afd6fea77b8a8fe54284df33746ddd9`
 * Android v2 container SHA-256 `44dc8f27551962551053619bc70a9624d9859dba58d653dd62db39fadfc06f53`
+
+## 2026-12-26 · Run 26 · XNU in the 5 GiB upper bank
+
+[Source 3b2b782](https://github.com/AlkalineDevelopment/hakios-coral/commit/3b2b782f0406e222b3b26a03b28d7d8389707a86), `smp8` profile. Same firmware, build tools and hardware. Boot arguments `-v debug=0x8 cpus=8 console_screen=1 rd=md0`. Expected 5,119 MiB and a join mask of 255 after moving XNU to the verified 5 GiB bank. [The phone](photos/five-26.png) showed eight active CPUs, mask 255, 5,119 MiB, APFS, child 2 exit zero, **SCHEDULER OK** and `RESET AFTER 45 S`. ADB confirmed stock Android on the original slot 90 seconds after fastboot finished. The next tests measure the inherited panel signal and exercise memory with a workload.
+
+* XNU SHA-256 `60d9452436cc06d4fb76ed487b4fb77a9954a53b81a475d2ca3fb11d73832be8`
+* APFS SHA-256 `f083de8d3edf33be75386c63ccdb5560bf9fa6b34be29220091d0849e6762be0`
+* Image SHA-256 `5e5a9df05be5d0e9e39d7736e5f4731260f9b14d11a3e0992b59028837e63621`
+* Android v2 container SHA-256 `27d34bd6d09030493e5ff5455463fa6c7b7dda85f3758a9303a0343e62470c3e`

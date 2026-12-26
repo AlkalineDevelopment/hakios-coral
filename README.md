@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. [On a real handset](docs/hardware.md), XNU 12377.121.6 mounted an APFS RAM disk, started our test program as PID 1 and ran a child that exited successfully.
 
-Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. A later run expanded XNU's memory from 1023 to **2815 MiB**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
+Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. The [latest memory test](docs/memory.md) ran XNU with **5,119 MiB and all eight CPUs**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
 **Development only.** The test root contains two open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. Storage stays off in XNU. The [key test](docs/buttons.md) opts into read-only PMIC polling. Do not flash the timed test image.
 
@@ -14,9 +14,9 @@ Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and 
 
 XNU started the Snapdragon's seven secondary CPUs. [Each CPU checked its own ID](docs/smp.md) and the scheduler reported eight active cores. The join mask of 255 has one bit for every core. Continuous load and power management need separate tests.
 
-| QEMU · eight cores | Pixel 4 XL · run 23 |
+| QEMU · eight cores | Pixel 4 XL · run 26 |
 | :---: | :---: |
-| <img src="docs/smp8-qemu.png" height="438" alt="Firmware fixture with eight active CPUs"> | <img src="docs/photos/smp8-23.png" height="438" alt="Pixel photographed running XNU on eight CPUs, with a join mask of 255"> |
+| <img src="docs/five-qemu.png" height="438" alt="Firmware fixture with eight active CPUs"> | <img src="docs/photos/five-26.png" height="438" alt="Pixel photographed running XNU on eight CPUs, with a join mask of 255"> |
 
 ## Touch and buttons
 
@@ -26,7 +26,7 @@ The Pixel's [ST FTM5 touchscreen](docs/touch.md) and [all three hardware buttons
 | :---: | :---: |
 | <img src="docs/swipe-qemu.png" height="456" alt="Emulator renders a scripted check mark"> | <img src="docs/photos/drawing-19.png" height="456" alt="Photo of the real Pixel showing a hand-drawn smiley"> |
 
-[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md)
+[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md) · [Memory map](docs/memory.md) · [90 Hz target](docs/display.md#native-90-hz-target)
 
 ## Build the board into HakiOS
 

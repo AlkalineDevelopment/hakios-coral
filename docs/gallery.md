@@ -165,3 +165,11 @@ The memory count increased by 1,280 MiB over run 23. The difference between 4,09
 | <img src="banks-qemu.png" height="440" alt="Synthetic RAM map, 972 and 5120 MiB"> | <img src="photos/banks-25.png" height="440" alt="Photograph of the live RAM map showing 6092 MiB across two banks and 228 MiB of DMA requests"> |
 
 The [bank checker](memory.md) found room for all eight dynamic requests in the lower bank. The display reports the high base as a physical address in MiB.
+
+## Five GiB with eight CPUs · run 26
+
+| QEMU · 5,119 MiB | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="five-qemu.png" height="474" alt="Virtual Pixel map giving XNU 5119 MiB"> | <img src="photos/five-26.png" height="474" alt="Pixel showing 5119 MiB, eight active CPUs and SCHEDULER OK"> |
+
+The kernel and APFS RAM disk now start in the [5 GiB upper bank](memory.md). The lower bank stays outside XNU's general-purpose allocator.

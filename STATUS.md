@@ -35,3 +35,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Runs 21–23](docs/smp.md) brought up two, four and eight CPUs under XNU on the Pixel. All three showed the expected CPU mask, a successful child process and automatic Android recovery on slot A.
 
 [Run 24](docs/gallery.md#upper-four-gib--run-24) increased the validated range to 4 GiB. XNU reported 4,095 MiB on eight CPUs and restarted the Pixel automatically.
+
+[Runs 25–26](docs/memory.md) verified the bank layout and ran XNU with 5,119 MiB and all eight CPUs on the Pixel. The APFS child exited successfully and Android returned on slot A in 90 seconds.

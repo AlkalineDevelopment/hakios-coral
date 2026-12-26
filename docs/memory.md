@@ -54,3 +54,5 @@ The VM tests a wrong phone, two different reservation conflicts, an incompatible
 ## Handset result
 
 [Run 25](gallery.md#both-ram-banks--run-25) confirmed the proposed geometry on this phone. ABL described 6,092 MiB including regions reserved for other uses. The 52 MiB address gap accounts for the difference from 6,144 MiB. The loader checks exact byte boundaries, even though the screen reports whole MiB.
+
+[Run 26](gallery.md#five-gib-with-eight-cpus--run-26) booted XNU on eight CPUs with the full 5 GiB upper bank. After the panic reservation, `hw.memsize` returned 5,119 MiB. That is about 94% of the stock Linux figure. These totals include the kernel and other occupied pages. The boot check does not exercise every page.
