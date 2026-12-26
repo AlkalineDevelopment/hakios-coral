@@ -28,7 +28,7 @@ void coral_main(const void *tree)
         payload <= image || end <= payload || end - image > IMAGE_MAX ||
         end > (uintptr_t)tree || (uintptr_t)tree + FDT_MAX > CORAL_FB) return;
     struct report r;
-    if (!inspect(tree, FDT_MAX, &r) || !r.arena_free || r.available < CORAL_XNU_BYTES || !r.timer) return;
+    if (!inspect(tree, FDT_MAX, &r) || !r.ram.ready || !r.timer) return;
 #ifdef CORAL_FTS
     if (!r.touch || !r.buttons) return;
 #elif defined(CORAL_BUTTONS)
@@ -58,7 +58,7 @@ void coral_main(const void *tree)
 #endif
     struct plan p;
     if (!plan_payload(payload_start, end-payload, &p)) return;
-    if (!materialize((uint8_t *)ARENA, &p, freq, 0)) return;
+    if (!materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) return;
     marker((volatile uint32_t *)r.framebuffer, &r, 2, 1, granule, freq/100000);
-    jump(ARENA + p.entry, ARENA + p.args);
+    jump(CORAL_XNU_BASE + p.entry, CORAL_XNU_BASE + p.args);
 }

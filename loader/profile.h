@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-// The contiguous upper bank ends at 0x200000000 on the test phone.
-// Every boot must validate the entire requested range against the live FDT.
-#define CORAL_XNU_MIB 4096
+// Run 25 verified the complete upper bank. Recheck the live map on every boot.
+#define CORAL_XNU_BASE 0xc0000000
+#define CORAL_XNU_MIB 5120
 #ifndef CORAL_CORES
 #define CORAL_CORES 1
 #endif

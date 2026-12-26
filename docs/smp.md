@@ -28,7 +28,7 @@ bash lab/verify.sh "smp$cores"
 bash lab/phone-vm.sh "smp$cores"
 ```
 
-The reference VM has serial output, HVC, a 62.5 MHz counter and Aff0. The second VM runs the exact audited phone Image with SMC, a 19.2 MHz counter, the Pixel timer route and Aff1. It checks the rendered counters, pixel equality against the reference, and a timed reset. It also exercises missing CPUs and a reservation in the final memory page. The virtual CPU model cannot reproduce all silicon behavior.
+The reference VM has serial output, HVC, a 62.5 MHz counter and Aff0. The second VM runs the exact audited phone Image with SMC, a 19.2 MHz counter, the Pixel timer route and Aff1. It checks the rendered counters, pixel equality against the reference, and a timed reset. It also exercises missing CPUs and reservations at both ends of the RAM window and in the DMA space. The virtual CPU model cannot reproduce all silicon behavior.
 
 Both two-core VMs passed with a frame SHA-256 of `8a57b6dfd7dd53c5f6672ed0ed81137770e8b9e3aa6761def72545194f1ae147` and timed resets. A one-core reference regression retained its previous framebuffer hash.
 

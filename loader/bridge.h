@@ -17,8 +17,9 @@ _Static_assert(offsetof(struct boot_args, commandLine) == 108, "command line off
 _Static_assert(offsetof(struct boot_args, bootFlags) == 1136, "flags offset");
 _Static_assert(offsetof(struct boot_args, memSizeActual) == 1144, "memory size offset");
 _Static_assert(BOOT_LINE_LENGTH == 1024 && PAGE_SIZE_MAX == 0x4000, "XNU ABI");
-_Static_assert(ARENA % BASE_ALIGN == 0, "kernel RAM alignment");
-_Static_assert(CORAL_XNU_BYTES % BASE_ALIGN == 0 && CORAL_XNU_BYTES >= ARENA_BYTES && CORAL_XNU_BYTES <= (4ULL<<30), "guarded kernel window");
+_Static_assert(CORAL_XNU_BASE % BASE_ALIGN == 0, "kernel RAM alignment");
+_Static_assert(CORAL_XNU_BYTES % BASE_ALIGN == 0 && CORAL_XNU_BASE == CORAL_HI &&
+               CORAL_XNU_BYTES == CORAL_HI_END-CORAL_HI, "guarded kernel window");
 _Static_assert(PANIC_LOG_RESERVE == (1ULL<<20), "user memory accounting");
 _Static_assert(sizeof(struct payload_entry) == 24 && sizeof(struct payload_header) == 8, "XNUP ABI");
 _Static_assert(sizeof(struct segment_command_64) == 72, "Mach-O ABI");

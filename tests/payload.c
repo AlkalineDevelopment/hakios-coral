@@ -98,9 +98,9 @@ int main(int argc, char **argv)
     assert(plan_payload(blob, len, &p));
     assert(p.kernel == blob+32 && p.count >= 2 && p.rd_span == 0x400000);
     printf("PASS layout: segments=%u entry=%#llx rd=%#llx ADT=%#llx args=%#llx top=%#llx\n",
-           p.count, (unsigned long long)(ARENA+p.entry), (unsigned long long)(ARENA+p.rd),
-           (unsigned long long)(ARENA+p.tree), (unsigned long long)(ARENA+p.args),
-           (unsigned long long)(ARENA+p.top));
+           p.count, (unsigned long long)(CORAL_XNU_BASE+p.entry), (unsigned long long)(CORAL_XNU_BASE+p.rd),
+           (unsigned long long)(CORAL_XNU_BASE+p.tree), (unsigned long long)(CORAL_XNU_BASE+p.args),
+           (unsigned long long)(CORAL_XNU_BASE+p.top));
     for (size_t i = 0; i < 64; i++) {
         reject(blob, i);
         reject(blob, len-1-i);
@@ -163,8 +163,8 @@ int main(int argc, char **argv)
     const uint8_t *end=base+p.tree+a->deviceTreeLength;
     assert(inspect_node(base+p.tree,end,-1,0,&groups)==end && groups==1);
     puts("PASS bounded ADT walk, Aff1 CPU addresses, states, clusters and timebase");
-    assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == ARENA && a->memSizeActual == RAM_SIZE);
-    assert(a->topOfKernelData == ARENA+p.top && a->video.v_baseAddr == CORAL_FB &&
+    assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == CORAL_XNU_BASE && a->memSizeActual == RAM_SIZE);
+    assert(a->topOfKernelData == CORAL_XNU_BASE+p.top && a->video.v_baseAddr == CORAL_FB &&
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
 #if CORAL_CORES > 1
     char command[128];

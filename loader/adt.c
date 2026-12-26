@@ -127,8 +127,8 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     struct writer state = {.p=buffer, .end=buffer+TREE_ROOM};
     struct writer *w = &state;
     const uint32_t pixels[] = {WIDTH, HEIGHT};
-    const uint64_t rd[] = {ARENA+p->rd, p->rd_span};
-    const uint64_t pram[] = {ARENA+RAM_SIZE, PANIC_LOG_SIZE};
+    const uint64_t rd[] = {CORAL_XNU_BASE+p->rd, p->rd_span};
+    const uint64_t pram[] = {CORAL_XNU_BASE+RAM_SIZE, PANIC_LOG_SIZE};
     uint8_t nvram[NVRAM_BANK_SIZE];
     build_nvram_image(nvram);
     begin(w, "device-tree");
@@ -138,7 +138,7 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 
     begin(w, "chosen");
     prop(w, "random-seed", p->seed, SEED_SIZE);
-    u64(w, "dram-base", ARENA);
+    u64(w, "dram-base", CORAL_XNU_BASE);
     u64(w, "dram-size", CORAL_XNU_BYTES);
     u32(w, "debug-enabled", 1);
     u32(w, "display-scale", 3);
@@ -225,9 +225,9 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     struct boot_args *ba = (struct boot_args *)(base+p->args);
     ba->revision = ba->version = 2;
     ba->virtBase = KERNEL_VIRT_BASE;
-    ba->physBase = ARENA;
+    ba->physBase = CORAL_XNU_BASE;
     ba->memSize = ba->memSizeActual = RAM_SIZE;
-    ba->topOfKernelData = ARENA+p->top;
+    ba->topOfKernelData = CORAL_XNU_BASE+p->top;
     ba->video = (struct boot_video){CORAL_FB, 0, PITCH, WIDTH, HEIGHT, 32};
     ba->deviceTreeP = KERNEL_VIRT_BASE + p->tree;
     ba->deviceTreeLength = tree(base+p->tree, p, clock, mpidr);

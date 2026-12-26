@@ -157,3 +157,11 @@ The [CPU startup check](smp.md) ran on each core. XNU reported the same active c
 | <img src="upper-qemu.png" height="440" alt="QEMU reporting 4095 MiB"> | <img src="photos/upper-24.png" height="440" alt="The Pixel running XNU with 4095 MiB, eight cores, mask 255 and child exit zero"> |
 
 The memory count increased by 1,280 MiB over run 23. The difference between 4,096 and 4,095 MiB is the panic area.
+
+## Both RAM banks · run 25
+
+| QEMU · synthetic map | Pixel 4 XL · live FDT |
+| :---: | :---: |
+| <img src="banks-qemu.png" height="440" alt="Synthetic RAM map, 972 and 5120 MiB"> | <img src="photos/banks-25.png" height="440" alt="Photograph of the live RAM map showing 6092 MiB across two banks and 228 MiB of DMA requests"> |
+
+The [bank checker](memory.md) found room for all eight dynamic requests in the lower bank. The display reports the high base as a physical address in MiB.

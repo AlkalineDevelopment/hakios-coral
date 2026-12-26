@@ -50,3 +50,7 @@ bash lab/board-vm.sh banks
 ```
 
 The VM tests a wrong phone, two different reservation conflicts, an incompatible pool, a smaller bank and a clean map. A VM pass alone cannot authorize a range on a physical phone.
+
+## Handset result
+
+[Run 25](gallery.md#both-ram-banks--run-25) confirmed the proposed geometry on this phone. ABL described 6,092 MiB including regions reserved for other uses. The 52 MiB address gap accounts for the difference from 6,144 MiB. The loader checks exact byte boundaries, even though the screen reports whole MiB.

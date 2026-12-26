@@ -33,3 +33,13 @@ The program expects EL1, translation and the data cache off, a bounded ARM64 ima
 The splash begins at `0x9c400000`. Contiguous 1440 × 3040 × 4 drawing uses 17,510,400 bytes of its 36 MiB reservation. Side rails and horizontal bars help detect an incorrect 5,760-byte test pitch. A correctly aligned photograph is useful evidence. A DPU register measurement would establish the real pitch. A black screen cannot locate the failing stage.
 
 Before any supervised test, independently verify the target product, stock build, slot, lock state and a matching [recovery archive](https://developers.google.com/android/images#coral). An [unlock](https://source.android.com/docs/core/architecture/bootloader/locking_unlocking) erases local data. This project provides no automated device boot or flash command. Record the image hash, the full screen and whether stock Android returns. The reset request is made 45 seconds after drawing. If hung, see [Google's forced restart instructions](https://support.google.com/pixelphone/answer/6377386). Do not infer that an accepted download ran.
+
+## Native 90 Hz target
+
+Android on this Pixel enumerated 1440 × 3040 at both 60 and 90 Hz. The stock Coral overlay agrees. Under the S6E3HC2 command-mode panel, timing 0 is 60 Hz and timing 1 is 90 Hz. Both specify Display Stream Compression with 720 × 40 slices, one slice per packet, 8 bits per component and 8 compressed bits per pixel. Primary TE is wired to GPIO 8. The auxiliary display's line is different.
+
+The current XNU path inherits a bootloader-configured scanout. A working 90 Hz path will need three independent observations.
+
+1. Confirm the selected panel and display-engine timing. Preserve 60 Hz as a fallback.
+2. Measure the panel's TE signal over time. A nominal period is about 16.67 ms at 60 Hz or 11.11 ms at 90 Hz. Account for missed pulses separately.
+3. Measure completed, distinct presentations at that cadence with damage tracking and synchronized buffer ownership. Count missed deadlines and check for tearing. A mode table, a CPU loop or a single camera photo cannot prove presentation cadence.

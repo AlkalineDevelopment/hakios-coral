@@ -9,17 +9,19 @@ import time
 from pathlib import Path
 
 from boot_xnu import screenshot
-from handoff import ARENA, FB, FRAME, GUARD, KERNEL, Machine, symbol
+from handoff import FB, FRAME, GUARD, KERNEL, Machine, symbol
 from inputs import require, sha
 
 
-def verify_conflict(image, tree):
+def verify_conflict(image, tree, where):
     """A single reserved page inside the proposed expansion must prevent handoff."""
     with tempfile.TemporaryDirectory() as tmp:
         wd = Path(tmp)
         dtb = wd / "conflict.dtb"
         dtb.write_bytes(tree.read_bytes())
-        end = symbol(image, "xnu_window_mib") << 20
+        base = symbol(image, "xnu_window_base")
+        end = base + (symbol(image, "xnu_window_mib") << 20)
+        conflict = {"first": base, "DMA": 0xAC800000, "final": end - 4096}[where]
         subprocess.run(
             [
                 "fdtput",
@@ -27,8 +29,8 @@ def verify_conflict(image, tree):
                 dtb,
                 "/reserved-memory/hyp_mem",
                 "reg",
-                "1",
-                f"{end - 4096:x}",
+                f"{conflict >> 32:x}",
+                f"{conflict & 0xffffffff:x}",
                 "0",
                 "1000",
             ],
@@ -46,11 +48,11 @@ def verify_conflict(image, tree):
                 require(time.monotonic() < deadline, "overlap failed to block handoff")
                 time.sleep(0.1)
             require(not any(m.read(FB, FRAME)), "unexpected marker")
-            for addr in (ARENA - GUARD, ARENA, m.arena_end):
+            for addr in (m.arena_start - GUARD, m.arena_start, m.arena_end):
                 require(m.read(addr, GUARD) == b"\xa5" * GUARD, "memory guard")
             require(not any(m.read(m.arena_end - GUARD, GUARD)), "reservation modified")
             print(
-                "PASS: a reservation in the final page prevents XNU handoff", flush=True
+                f"PASS: a reservation in the {where} page prevents XNU handoff", flush=True
             )
         finally:
             m.close()
@@ -129,7 +131,7 @@ def check_buttons(m, output, mode):
                 require(
                     stage == 5 and reads > 6 and frame[:4] == MINT, "incomplete probe"
                 )
-            for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+            for address in (FB - GUARD, FB + FRAME, m.arena_start - GUARD, m.arena_end):
                 require(
                     m.read(address, GUARD) == b"\xa5" * GUARD,
                     "button test crossed guard",
@@ -207,7 +209,7 @@ def check_engine(m, output, mode):
             events = trace.read_text() if trace.exists() else ""
             data = (error, events, *(metric(frame, y) for y in (1420, 1580, 2060)))
             require(data == CHIP[mode], f"unexpected chip transactions or metrics {data}")
-        for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+        for address in (FB - GUARD, FB + FRAME, m.arena_start - GUARD, m.arena_end):
             require(
                 m.read(address, GUARD) == b"\xa5" * GUARD, "engine test crossed guard"
             )
@@ -243,7 +245,7 @@ def check_contacts(m, output, mode):
             if mode == "swipe":
                 require(sample(frame, 1090, 955) == WHITE, "wrong release location")
                 require(sample(frame, 655, 1500) == bytes.fromhex("68afffff"), "wrong stroke")
-            for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+            for address in (FB - GUARD, FB + FRAME, m.arena_start - GUARD, m.arena_end):
                 require(m.read(address, GUARD) == b"\xa5" * GUARD, "contact guard")
             print(f"PASS: {mode} SPI to queue to IOSurface, metrics {values}", flush=True)
             return
@@ -279,7 +281,8 @@ def run(image, tree, expected, output, quick, fixture):
     elif fixture != "none":
         os.environ["CORAL_TEST_PMIC"] = fixture
     print(f"Testing {image} sha256={sha(image.read_bytes())}", flush=True)
-    verify_conflict(image, tree)
+    for where in ("first", "DMA", "final"):
+        verify_conflict(image, tree, where)
     with tempfile.TemporaryDirectory() as tmp:
         m = Machine(Path(tmp), image, tree, pixel=True, xnu=True, cpus=cpus)
         try:

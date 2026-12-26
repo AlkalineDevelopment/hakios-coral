@@ -118,7 +118,7 @@ def compose():
             prop(dest, "/reserved-memory/cont_splash_region", "reg"),
         )
     # Google's base DTBs do not contain live RAM banks. These fixtures stand in for ABL in QEMU.
-    # Two banks were observed on a different Coral. Never use them to authorize a phone boot.
+    # Run 25 confirmed these two banks on the test Pixel. Always check the live FDT again.
     for name in ("coral10", "flame11"):
         blob = (GOOGLE / f"{name}.dtb").read_bytes()
         fixture = GOOGLE / f"{name}-fixture.dtb"

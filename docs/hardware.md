@@ -235,3 +235,10 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `0a45f73a6cfaae74a7b2d42baef004b8ce88dfb71382510d21f1043d59954f19`
 * Image SHA-256 `ec2360e036ff9682e0909a86daa34ccc665b2470331520ee9a82ebf17b5e505b`
 * Android v2 container SHA-256 `a37aa3d373f8302d9bf34dccef39aea949c0348cbcb448f8cc65de7767a80b21`
+
+## 2026-12-26 · Run 25 · Two banks and eight dynamic allocations
+
+[Source b0f20d9](https://github.com/AlkalineDevelopment/hakios-coral/commit/b0f20d98150c0f862d7b42b7939a21bc03838c16), `banks` profile. Same phone, firmware, slot and LLVM 23.1.8. Standalone Android v2 image with `console=null`. Expected a 972 MiB lower bank, 52 MiB gap and 5,120 MiB upper bank. The [observed display](photos/banks-25.png) showed **BANKS CLEAR**, low 972, high base 3072, high 5120, sum 6092, 26 fixed ranges, eight requests totaling 228 MiB, mask 255, clear 1 and map ready 1. Last line `RESET AFTER 30 S`. Android returned automatically on slot A in 71 seconds. The test inspected only metadata for the proposed regions. Next, move the XNU base down to `0xc0000000` under the same checks.
+
+* Image SHA-256 `3c7cce74ff7fc693203d049ab5c8b2155afd6fea77b8a8fe54284df33746ddd9`
+* Android v2 container SHA-256 `44dc8f27551962551053619bc70a9624d9859dba58d653dd62db39fadfc06f53`

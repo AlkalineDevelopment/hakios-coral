@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from handoff import ARENA, FB, FRAME, GUARD, Machine, capture
+from handoff import FB, FRAME, GUARD, Machine, capture
 from inputs import GOOGLE, LAB, require, sha
 
 CHECKS = (
@@ -51,7 +51,7 @@ def screenshot(m, out):
         frame = m.read(FB, FRAME)
         if shutil.which("ffmpeg"):
             capture(frame, out)
-        for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+        for address in (FB - GUARD, FB + FRAME, m.arena_start - GUARD, m.arena_end):
             require(
                 m.read(address, GUARD) == b"\xa5" * GUARD,
                 f"guard changed at {address:#x}",

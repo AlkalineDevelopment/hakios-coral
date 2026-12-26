@@ -35,8 +35,10 @@ class Machine:
         require(cpus in (1, 2, 4, 8), 'unsupported CPU count')
         self.work = work
         self.mib = symbol(image, "xnu_window_mib") if xnu else 1024
-        require(1024 <= self.mib <= 4096 and self.mib % 32 == 0, "invalid RAM window")
-        self.arena_end = ARENA + (self.mib << 20)
+        self.arena_start = symbol(image, "xnu_window_base") if xnu else ARENA
+        if xnu:
+            require((self.arena_start, self.mib) == (0xC0000000, 5120), "invalid RAM window")
+        self.arena_end = self.arena_start + (self.mib << 20)
         # MOVZ X0,#0x8450,LSL#16 / MOVZ X1,#0x8008,LSL#16 / BR X1
         (work / "entry").write_bytes(
             struct.pack(
@@ -99,8 +101,8 @@ class Machine:
             (TREE, dtb),
             (FB - GUARD, work / "guard"),
             (FB + FRAME, work / "guard"),
-            (ARENA, work / "guard"),
-            (ARENA - GUARD, work / "guard"),
+            (self.arena_start, work / "guard"),
+            (self.arena_start - GUARD, work / "guard"),
             (self.arena_end, work / "guard"),
             (TRAMPOLINE, work / "entry"),
         ]:
