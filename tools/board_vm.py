@@ -33,6 +33,17 @@ TOUCH_CASES = {
 }
 
 
+PANEL = "/soc/qcom,mdss_mdp@ae00000/qcom,mdss_dsi_s6e3hc2/qcom,mdss-dsi-display-timings"
+PANEL_CASES = {
+    "flame": None,
+    "rate": f"-tx {PANEL}/timing@1 qcom,mdss-dsi-panel-framerate 3c",
+    "route": "-tx /soc/qcom,dsi-display-primary qcom,platform-te-gpio 38 9 0",
+    "slice": f"-tx {PANEL}/timing@1 qcom,mdss-dsc-slice-height 20",
+    "mux": None, "output": None, "quiet": None, "stuck": None,
+    "other": None, "lost": None, "hz60": None, "ok": None,
+}
+
+
 BANK_CASES = {
     "flame": None,
     "high": "-tx /reserved-memory/hyp_mem reg 0 c0000000 0 1000",
@@ -56,6 +67,9 @@ SOC_CASES = {
 def run(scenario, quick, kind):
     touch, soc = kind == "touch", kind == "soc"
     cases = PROFILES[kind]
+    os.environ.pop("CORAL_TEST_PANEL", None)
+    if kind == "panel":
+        os.environ["CORAL_TEST_PANEL"] = "forbid" if cases[scenario] or scenario == "flame" else scenario
     os.environ.pop("CORAL_TEST_AFF1", None)
     if soc and scenario != "flat":
         os.environ["CORAL_TEST_AFF1"] = "1"
@@ -100,6 +114,25 @@ def run(scenario, quick, kind):
                     }
                     require(d[:5] == expected[scenario], "unexpected CPU affinities")
                     require(min(d[6:9]) > 0 and not d[9], "copy mismatch or missing timings")
+                elif kind == "panel":
+                    d = struct.unpack("<11I", m.read(addr, 44))
+                    print(scenario, *d)
+                    if cases[scenario]:
+                        require(not any(d[:-1]), "invalid mode/route reached the pin")
+                    elif scenario in ("mux", "output"):
+                        require(d[:3] == ((2, 0, 0) if scenario == "mux" else (2, 1, 1))
+                                and not any(d[3:-1]), "invalid pin configuration accepted")
+                    else:
+                        require(d[:3] == (2, 1, 0), "panel route")
+                        if scenario in ("quiet", "stuck"):
+                            require(not any(d[3:-1]), "flat line counted")
+                        elif scenario in ("lost", "other"):
+                            require(d[3] == 49 and d[7] < 46 and not d[9], "false TE rate")
+                        else:
+                            hz = 60 if scenario == "hz60" else 90
+                            require(d[3] == 49 and abs(d[4] - 1000000/hz) < 280 and
+                                    d[5] <= d[4] <= d[6] and d[7] >= 46 and d[8:10] == (hz, 1),
+                                    "TE cadence")
                 elif kind == "banks":
                     d = struct.unpack("<11I", m.read(addr, 44))
                     print(scenario, *d)
@@ -152,7 +185,7 @@ def run(scenario, quick, kind):
                         ] = 768 if scenario == "pool" else 0
                     require(d[:9] == tuple(want), "wrong FDT report")
                 frame = m.read(FB, FRAME)
-                accent = bytes.fromhex("b8e657ff" if scenario == "ok" else "61adffff")
+                accent = bytes.fromhex("b8e657ff" if scenario in ("ok", "hz60") else "61adffff")
                 require(
                     frame[:4] == frame[-4:] == accent and frame.count(accent) > 140000,
                     "wrong display",
@@ -171,7 +204,7 @@ def run(scenario, quick, kind):
             m.close()
 
 
-PROFILES = {"touch": TOUCH_CASES, "soc": SOC_CASES, "platform": CASES, "banks": BANK_CASES}
+PROFILES = {"touch": TOUCH_CASES, "soc": SOC_CASES, "platform": CASES, "banks": BANK_CASES, "panel": PANEL_CASES}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

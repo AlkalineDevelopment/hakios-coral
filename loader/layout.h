@@ -38,7 +38,7 @@ struct report {
     // Contiguous unreserved prefix starting exactly at ARENA, in bytes.
     uint64_t available;
     struct bank_plan ram;
-    bool arena_free, timer, storage, cpus, buttons, touch;
+    bool arena_free, timer, storage, cpus, buttons, touch, panel;
 };
 bool inspect(const void *tree, size_t available, struct report *result);
 void marker(volatile uint32_t *pixels, const struct report *r, unsigned stage,

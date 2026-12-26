@@ -36,7 +36,7 @@ static bool on(const void *tree, int node)
 struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
     int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
-    int panel, mode, splash, dump;
+    int panel, mode, mode90, splash, dump, primary, selected;
     int gcc, locator, rsc, l14, l17;
 };
 
@@ -92,6 +92,8 @@ static bool locate(const void *fdt, struct nodes *n)
             FIND(spmi,"qcom,spmi@c440000")
             FIND(keys,"gpio_keys")
             FIND(mdp,"qcom,mdss_mdp@ae00000")
+            FIND(primary,"qcom,dsi-display-primary")
+            FIND(selected,"qcom,dsi-display@1")
         }
 #undef FIND
     }
@@ -102,6 +104,7 @@ static bool locate(const void *fdt, struct nodes *n)
     n->panel = child_of(fdt,n->mdp,"qcom,mdss_dsi_s6e3hc2");
     int modes = child_of(fdt,n->panel,"qcom,mdss-dsi-display-timings");
     n->mode = child_of(fdt,modes,"timing@0");
+    n->mode90 = child_of(fdt,modes,"timing@1");
     return true;
 }
 
@@ -124,6 +127,43 @@ static bool platform(const void *fdt, const struct nodes *n)
            WORDS(n->rm,"#address-cells",2) && WORDS(n->rm,"#size-cells",2) &&
            WORDS(n->splash,"reg",0,CORAL_FB,0,CORAL_FB_BYTES) &&
            WORDS(n->dump,"reg",0,CORAL_FB,0,CORAL_FB_BYTES);
+}
+
+static bool display_mode(const void *fdt, int mode, unsigned hz)
+{
+    return WORDS(mode,"qcom,mdss-dsi-panel-width",WIDTH) &&
+           WORDS(mode,"qcom,mdss-dsi-panel-height",HEIGHT) &&
+           WORDS(mode,"qcom,mdss-dsi-panel-framerate",hz) &&
+           is(fdt,mode,"qcom,compression-mode","dsc") &&
+           WORDS(mode,"qcom,mdss-dsc-slice-width",720) &&
+           WORDS(mode,"qcom,mdss-dsc-slice-height",40) &&
+           WORDS(mode,"qcom,mdss-dsc-slice-per-pkt",1) &&
+           WORDS(mode,"qcom,mdss-dsc-bit-per-component",8) &&
+           WORDS(mode,"qcom,mdss-dsc-bit-per-pixel",8);
+}
+
+static bool panel_nodes(const void *fdt, const struct nodes *n)
+{
+    int io=n->pinctrl;
+    if (io<0 || n->selected<0 || n->primary<0 ||
+        !is(fdt,io,"compatible","qcom,sm8150-pinctrl") ||
+        !WORDS(io,"reg",0x03000000,0xdc2000,0x17c000f0,0x60)) return false;
+    int te=child_of(fdt,child_of(fdt,io,"pmx_sde_te"),"sde_te_active");
+    int mux=child_of(fdt,te,"mux");
+    uint32_t pin=fdt_get_phandle(fdt,io), panel=fdt_get_phandle(fdt,n->panel);
+    uint32_t te_id=te<0 ? 0 : fdt_get_phandle(fdt,te);
+    int len;
+    const fdt32_t *states=fdt_getprop(fdt,n->primary,"pinctrl-0",&len);
+    return pin && pin!=UINT32_MAX && panel && panel!=UINT32_MAX &&
+           te_id && te_id!=UINT32_MAX && states && len==8 && fdt32_ld(states+1)==te_id &&
+           is(fdt,mux,"pins","gpio8") && is(fdt,mux,"function","mdp_vsync") &&
+           is(fdt,n->selected,"qcom,display-type","primary") &&
+           WORDS(n->selected,"qcom,dsi-panel",panel) &&
+           fdt_getprop(fdt,n->selected,"qcom,dsi-display-active",NULL) &&
+           WORDS(n->primary,"qcom,platform-te-gpio",pin,8,0) &&
+           WORDS(n->primary,"qcom,panel-te-source",0) &&
+           fdt_getprop(fdt,n->panel,"qcom,mdss-dsi-te-using-te-pin",NULL) &&
+           display_mode(fdt,n->mode,60) && display_mode(fdt,n->mode90,90);
 }
 
 static uint64_t read64(const fdt32_t *p)
@@ -400,6 +440,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);
     r.touch = touch_nodes(fdt,&n);
+    r.panel = panel_nodes(fdt,&n);
     *result = r;
     return true;
 }

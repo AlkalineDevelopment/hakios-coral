@@ -43,6 +43,7 @@ case "${1:-}" in
         ;;
     qemu)
         docker cp tests/pmic.inc "$name:/lab/coral-pmic.inc"
+        docker cp tests/panel.inc "$name:/lab/coral-panel.inc"
         docker cp tests/touch.inc "$name:/lab/coral-touch.inc"
         docker exec -i "$name" bash -s < lab/qemu-coral.sh | tee "$lab/logs/qemu-coral-build.log"
         ;;

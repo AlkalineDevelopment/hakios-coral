@@ -208,6 +208,7 @@ if __name__ == "__main__":
             "gpt",
             "platform",
             "banks",
+            "panel",
         ),
         default="probe",
     )

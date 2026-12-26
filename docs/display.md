@@ -43,3 +43,17 @@ The current XNU path inherits a bootloader-configured scanout. A working 90 Hz p
 1. Confirm the selected panel and display-engine timing. Preserve 60 Hz as a fallback.
 2. Measure the panel's TE signal over time. A nominal period is about 16.67 ms at 60 Hz or 11.11 ms at 90 Hz. Account for missed pulses separately.
 3. Measure completed, distinct presentations at that cadence with damage tracking and synchronized buffer ownership. Count missed deadlines and check for tearing. A mode table, a CPU loop or a single camera photo cannot prove presentation cadence.
+
+## Read-only TE measurement
+
+```sh
+bash lab/linux.sh qemu
+bash lab/arm64.sh panel
+python3 tools/bootimg.py --kind panel
+python3 tools/bootimg.py --kind panel --check
+bash lab/board-vm.sh panel
+```
+
+The [SM8150 pin controller](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/pinctrl/qcom/pinctrl-sm8150.c) places GPIO 8 on the north tile, function 1 for MDP vsync. After cross-checking the active primary display, panel, mode table, phandles and mux, the [probe](../loader/panel.c) reads only configuration and input level. It never writes the pin or talks to the panel. Any MMIO abort after the board check requests a reset.
+
+The 19.2 MHz architectural counter timestamps 49 rising edges within 1.25 s. A classification requires 46 of 48 periods within about 5% of the target. The [fixture](../tests/panel.inc) aborts on output writes and unexpected reads. QEMU tested wrong board, mode, GPIO and compression, two invalid pin states, constant levels, 75 Hz, dropped pulses, 60 Hz and 90 Hz. The 90 Hz case here is synthetic.
