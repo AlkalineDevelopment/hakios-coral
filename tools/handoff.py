@@ -29,12 +29,15 @@ def symbol(image, name):
 
 
 class Machine:
-    def __init__(self, work, image, dtb, serial=None, pixel=False):
+    def __init__(self, work, image, dtb, serial=None, pixel=False, ufs=False):
         self.work = work
         # MOVZ X0,#0x8450,LSL#16 / MOVZ X1,#0x8008,LSL#16 / BR X1
         (work / "entry").write_bytes(
             struct.pack(
-                "<III", 0xD2A00000 | (TREE >> 16) << 5, 0xD2A00001 | (KERNEL >> 16) << 5, 0xD61F0020
+                "<III",
+                0xD2A00000 | (TREE >> 16) << 5,
+                0xD2A00001 | (KERNEL >> 16) << 5,
+                0xD61F0020,
             )
         )
         (work / "guard").write_bytes(b"\xa5" * GUARD)
@@ -64,6 +67,22 @@ class Machine:
         ]
         if serial:
             args.extend(["-serial", f"file:{serial}"])
+        if ufs:
+            require(pixel, "UFS fixture needs the local Coral machine")
+            args[2] += ",highmem-ecam=off"
+            (work / "entry").write_bytes(Path("ufs_entry").read_bytes())
+            args.extend(
+                [
+                    "-device",
+                    "ufs,id=storage,bus=pcie.0,addr=01.0,serial=LAB",
+                    "-drive",
+                    f"if=none,id=fixture,readonly=on,format=raw,file={work}/fixture.raw",
+                    "-device",
+                    "ufs-lu,bus=storage,drive=fixture,lun=0",
+                    "-trace",
+                    f"enable=ufs_*,file={work}/trace",
+                ]
+            )
         for addr, path in [
             (KERNEL, image),
             (TREE, dtb),
@@ -75,10 +94,15 @@ class Machine:
             (TRAMPOLINE, work / "entry"),
         ]:
             args.extend(
-                ["-device", f"loader,file={str(path).replace(',', ',,')},addr={addr},force-raw=on"]
+                [
+                    "-device",
+                    f"loader,file={str(path).replace(',', ',,')},addr={addr},force-raw=on",
+                ]
             )
         args.extend(["-device", f"loader,addr={TRAMPOLINE},cpu-num=0"])
-        self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        self.p = subprocess.Popen(
+            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0
+        )
         try:
             require("QMP" in self.recv(), "missing QMP greeting")
             self.cmd("qmp_capabilities")
@@ -93,7 +117,9 @@ class Machine:
         return json.loads(line)
 
     def cmd(self, command, **args):
-        self.p.stdin.write(json.dumps({"execute": command, "arguments": args}).encode() + b"\n")
+        self.p.stdin.write(
+            json.dumps({"execute": command, "arguments": args}).encode() + b"\n"
+        )
         while True:
             message = self.recv()
             if "event" in message:
@@ -158,7 +184,12 @@ def probe(image, dtb, expect_marker):
             while time.monotonic() < deadline:
                 time.sleep(0.15)
                 if expect_marker:
-                    if m.read(FB + (2935 * 1440 + 1000) * 4, 128).find(bytes.fromhex("cbb99fff")) >= 0:
+                    if (
+                        m.read(FB + (2935 * 1440 + 1000) * 4, 128).find(
+                            bytes.fromhex("cbb99fff")
+                        )
+                        >= 0
+                    ):
                         break
                 elif f"PC={park:016x}" in m.registers():
                     break
@@ -166,7 +197,10 @@ def probe(image, dtb, expect_marker):
             regs = m.registers()
             frame = m.read(FB, FRAME)
             for address in (FB - GUARD, FB + FRAME, ARENA, ARENA - GUARD, ARENA_END):
-                require(m.read(address, GUARD) == b"\xa5" * GUARD, f"guard changed at {address:#x}")
+                require(
+                    m.read(address, GUARD) == b"\xa5" * GUARD,
+                    f"guard changed at {address:#x}",
+                )
             if expect_marker:
                 mint = bytes.fromhex("b8e657ff")
                 require(
@@ -180,7 +214,9 @@ def probe(image, dtb, expect_marker):
                     capture(frame, LAB / "artifacts/probe/marker.png")
             else:
                 require(not any(frame), "wrong board was drawn to")
-                require(f"PC={park:016x}" in regs, f"expected park loop, got {regs[:400]}")
+                require(
+                    f"PC={park:016x}" in regs, f"expected park loop, got {regs[:400]}"
+                )
                 print("PASS: Flame rejected, pristine viewport and guards")
             return frame
         finally:

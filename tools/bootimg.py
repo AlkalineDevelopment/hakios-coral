@@ -31,14 +31,18 @@ def ramdisk():
 
 
 def trees():
-    return (GOOGLE / "sm8150-v2.dtb").read_bytes() + (GOOGLE / "sm8150.dtb").read_bytes()
+    return (GOOGLE / "sm8150-v2.dtb").read_bytes() + (
+        GOOGLE / "sm8150.dtb"
+    ).read_bytes()
 
 
 def audit(path, image):
     raw = path.read_bytes()
-    require(len(raw) == PARTITION and raw[:8] == b"ANDROID!", "wrong image size or magic")
-    kernel, address, rd, rdaddr, second, secondaddr, tags, page, version = struct.unpack_from(
-        "<9I", raw, 8
+    require(
+        len(raw) == PARTITION and raw[:8] == b"ANDROID!", "wrong image size or magic"
+    )
+    kernel, address, rd, rdaddr, second, secondaddr, tags, page, version = (
+        struct.unpack_from("<9I", raw, 8)
     )
     require(
         (page, version, address, rdaddr, second, secondaddr, tags)
@@ -62,40 +66,51 @@ def audit(path, image):
     require(end < PARTITION - PAGE, "sections outside partition")
     compressed = raw[PAGE : PAGE + kernel]
     require(
-        compressed[:5] == bytes.fromhex("04224d1864"), "expected independent LZ4 frame with checksum"
+        compressed[:5] == bytes.fromhex("04224d1864"),
+        "expected independent LZ4 frame with checksum",
     )
     # Only decode our bounded build. Do not accept another compressed stream here.
     require(compressed == compress(image), "kernel differs from build")
     unpacked = subprocess.check_output(["lz4", "-qd", "-c"], input=compressed)
-    require(unpacked == image and 64 <= len(unpacked) <= PARTITION, "kernel round trip failed")
+    require(
+        unpacked == image and 64 <= len(unpacked) <= PARTITION,
+        "kernel round trip failed",
+    )
     require(
         unpacked[56:60] == b"ARM\x64"
         and struct.unpack_from("<QQQ", unpacked, 8) == (0x80000, len(unpacked), 10),
         "bad arm64 Image",
     )
     require(raw[rd_base : rd_base + rd] == ramdisk(), "nonempty or invalid ramdisk")
-    require(raw[dt_base : dt_base + dt_size] == trees(), "DTBs differ or order reversed")
+    require(
+        raw[dt_base : dt_base + dt_size] == trees(), "DTBs differ or order reversed"
+    )
     require(raw[-64:-60] == b"AVBf", "missing AVB footer")
     orig, offset, size = struct.unpack_from(">QQQ", raw, len(raw) - 52)
     require(
-        orig == end and end == offset and 256 <= size <= PARTITION - 64 - offset, "bad footer offsets"
+        orig == end and end == offset and 256 <= size <= PARTITION - 64 - offset,
+        "bad footer offsets",
     )
     require(
-        raw[offset : offset + 4] == b"AVB0" and struct.unpack_from(">I", raw, offset + 28)[0] == 0,
+        raw[offset : offset + 4] == b"AVB0"
+        and struct.unpack_from(">I", raw, offset + 28)[0] == 0,
         "expected explicitly unsigned metadata",
     )
     with tempfile.TemporaryDirectory() as d:
         boot = Path(d) / "boot.img"
         boot.write_bytes(raw)
         subprocess.run(
-            [sys.executable, GOOGLE / "avbtool.py", "verify_image", "--image", boot], check=True
+            [sys.executable, GOOGLE / "avbtool.py", "verify_image", "--image", boot],
+            check=True,
         )
     print(f"PASS {path.name} | {len(raw)} bytes | sha256 {sha(raw)}")
     return unpacked
 
 
 def compress(image):
-    return subprocess.check_output(["lz4", "-q", "-B7", "-BI", "--single-thread", "-c"], input=image)
+    return subprocess.check_output(
+        ["lz4", "-q", "-B7", "-BI", "--single-thread", "-c"], input=image
+    )
 
 
 def build(kind, check_only):
@@ -175,6 +190,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--kind", choices=("probe", "xnu"), default="probe")
+    parser.add_argument(
+        "--kind", choices=("probe", "xnu", "registers"), default="probe"
+    )
     args = parser.parse_args()
     build(args.kind, args.check)

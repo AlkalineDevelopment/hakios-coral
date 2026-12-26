@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|xnu) ;;
-    *) echo "Usage: $0 [probe|virt|xnu]" >&2; exit 2 ;;
+    probe|virt|xnu|registers) ;;
+    *) echo "Usage: $0 [probe|virt|xnu|registers]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -21,7 +21,10 @@ flags=(--target=aarch64-none-elf -march=armv8-a -O2 -ffreestanding -fno-builtin
        -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Iloader/include
        -I"$fdt" -Wall -Wextra -Werror)
 entry=(loader/main.c)
-if [[ $mode != probe ]]; then
+if [[ $mode == registers ]]; then
+    entry=(loader/storage.c loader/ufshc.c)
+    flags+=(-DCORAL_STORAGE)
+elif [[ $mode != probe ]]; then
     # shellcheck source=lab/sources.env
     . lab/sources.env
     common=${HAKIOS:-"$lab/hakios-dev"}

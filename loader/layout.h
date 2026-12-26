@@ -14,6 +14,7 @@
 #define FDT_MAX         0x200000u
 #define IMAGE_MAX       0x4000000u
 #define CORAL_VTIMER_PPI 3u
+#define CORAL_UFS_BASE   0x01d84000u
 
 // The map check does not access the regions it examines.
 struct report {
@@ -26,3 +27,4 @@ void marker(volatile uint32_t *pixels, const struct report *r, unsigned stage,
             unsigned el, unsigned granule, unsigned mhz10);
 // Call only after inspect() validates the full tree.
 bool kernel_timer(const void *tree);
+bool storage_node(const void *tree);

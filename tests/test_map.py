@@ -98,6 +98,20 @@ class MapTests(unittest.TestCase):
                 )
         self.check(4, edits=["-d /soc/timer interrupts"])
 
+    def test_ufs_controller(self):
+        node = "/soc/ufshc@1d84000"
+        for change in [
+            f"-ts {node} compatible generic",
+            f"-ts {node} status disabled",
+            f"-d {node} status",
+            f"-tx {node} reg 1d85000 2500",
+            f"-tx {node} reg 1d84000 30",
+            f"-tx {node} interrupts 0 109 1",
+            f"-tx {node} lanes-per-direction 1",
+        ]:
+            with self.subTest(change=change):
+                self.check(5, edits=[change])
+
     def test_bad_ram_map(self):
         for change in [
             "-tx /memory reg ffffffff fffff000 0 2000",

@@ -35,6 +35,17 @@ for irq, intid in (("S_EL1", 17), ("NS_EL1", 18), ("VIRT", 19), ("NS_EL2", 16),
     if s.count(name) != (1 if irq == "S_EL2_VIRT" else 3):
         raise SystemExit("unexpected timer routing")
     s = s.replace(name, str(intid))
+# Expose an alias of a PCI BAR for QEMU's optional UFS device. The simulator
+# fixture in tests/ufs_entry.S configures PCI and starts the virtual link.
+anchor = 'memory_region_add_subregion(get_system_memory(), base_mmio, mmio_alias);'
+if s.count(anchor) != 1:
+    raise SystemExit("unexpected PCI layout")
+s = s.replace(anchor, anchor + '''
+    MemoryRegion *coral_ufs = g_new0(MemoryRegion, 1);
+    memory_region_init_alias(coral_ufs, OBJECT(dev), "coral-ufs",
+                             mmio_reg, 0x20000000, 0x4000);
+    memory_region_add_subregion_overlap(get_system_memory(), 0x01d84000, coral_ufs, 1);
+''')
 p = Path("hw/arm/virt.c")
 if p.read_text() != s:
     p.write_text(s)

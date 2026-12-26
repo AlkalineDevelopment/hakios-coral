@@ -163,3 +163,13 @@ bool kernel_timer(const void *fdt)
     return CELLS("/soc/timer", "interrupts", 1, 1, 0xf08, 1, 2, 0xf08,
                  1, CORAL_VTIMER_PPI, 0xf08, 1, 0, 0xf08);
 }
+
+#define UFS "/soc/ufshc@1d84000"
+bool storage_node(const void *fdt)
+{
+    return match(fdt, UFS, "compatible", "qcom,ufshc") &&
+           (match(fdt, UFS, "status", "ok") || match(fdt, UFS, "status", "okay")) &&
+           CELLS(UFS, "reg", CORAL_UFS_BASE, 0x2500) &&
+           CELLS(UFS, "interrupts", 0, 0x109, 0) &&
+           CELLS(UFS, "lanes-per-direction", 2);
+}

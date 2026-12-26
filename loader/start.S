@@ -44,3 +44,29 @@ vectors:
     b stop
     .balign 128
 .endr
+#ifdef CORAL_STORAGE
+// Arm only after a validated Coral tree with PSCI SMC support. Reset on
+// a synchronous MMIO abort instead of parking without a running kernel.
+.global reset_on_fault
+reset_on_fault:
+    adr x1, recovery_vectors
+    msr vbar_el1, x1
+    isb
+    ret
+.balign 2048
+recovery_vectors:
+.rept 16
+    b storage_reset
+    .balign 128
+.endr
+.global storage_reset
+storage_reset:
+    dsb sy
+    movz x0, #0x8400, lsl #16
+    movk x0, #9
+    mov x1, xzr
+    mov x2, xzr
+    mov x3, xzr
+    smc #0
+    b stop
+#endif
