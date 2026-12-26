@@ -18,3 +18,12 @@ Use the [direct build setup](direct.md) and the local Linux QEMU build. No phone
 * **ST FTS map** checks the ST touchscreen on GENI SPI at 0x890000, chip select 0, 10 MHz maximum, TLMM IRQ GPIO122, bus switch GPIO126 and reset GPIO127. It checks the phandle relationships in the actual tree. A similarly named FocalTech driver would speak a different protocol.
 
 The host suite includes malformed headers, range overflow, overlap, missing memory, wrong interrupt topology and altered GPIO routing. The VM checks the exact audited ARM64 Image on Coral, Flame and four altered trees. It observes the result in RAM, checks display color and guard regions, and measures the 30-second restart.
+
+## Run 11 · December 26, 2026
+
+The [hardware setup](hardware.md) ran the [db221c0 build](https://github.com/AlkalineDevelopment/hakios-coral/tree/db221c01692a9f6f677aaf0435ced6bced85472b) with LLVM 23.1.8, the ABL v2 wrapper and `console=null`. The [camera photo](gallery.md) shows FDT MATCH and the expected 4096 MiB span. The two RAM banks, 26 fixed ranges, eight pools, timer 19, eight CPU entries, three key descriptions and one ST FTS connection agreed with the reference. LSE field 2. Initial scan time 20,646 ms. The emulator passed all six scenarios and reset after 30.1 seconds, with 143 ms for the reference scan. The processor and memory timings of TCG differ from those on a phone with its data cache off.
+
+* Image SHA-256 `abe248c3cb8bac3ad54c8f719afc6454d429bb5b09f07468775b59c9c648ca78`
+* Boot container SHA-256 `7bdced29366d3a20755243bba085583b67a848370a749a14e84a79d8bd3f6bb9`
+
+Fastboot finished at 20:29:58 UTC. Android returned to slot A at 20:31:26 UTC (88 seconds, 28.6 °C). The next test will measure the same information with fewer device-tree traversals.

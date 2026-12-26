@@ -40,6 +40,14 @@ The [register probe](storage.md) shows the differences between an emulated contr
 
 Both runs matched all 15 entries against the Android and fastboot inventory. The device needed four commands, including only two disk reads. QEMU issued an extra readiness check and read a longer entry array. The different capacities and command counts are expected. [Read the test design and limits](storage.md).
 
+## Live board description · run 11
+
+| QEMU · synthetic tree | Pixel 4 XL · run 11 |
+| :---: | :---: |
+| <img src="board-qemu.png" width="240" alt="Board mapping checks in QEMU"> | <img src="photos/board-11.png" width="240" alt="Live Coral device tree matching a 4096 MiB span and the CPU, key and touchscreen descriptions"> |
+
+The [board probe](platform.md) calculated the contiguous span beginning at 4 GiB and identified the input devices from firmware descriptions. The scan times show the cost of parsing the tree on uncached hardware. The probe did not exercise the additional RAM, CPU cores or inputs.
+
 ## Camera notes
 
 The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.
