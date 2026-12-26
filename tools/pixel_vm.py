@@ -56,7 +56,99 @@ def verify_conflict(image, tree):
             m.close()
 
 
-def run(image, tree, expected, output, quick):
+MINT = bytes.fromhex("b8e657ff")
+MUTED = bytes.fromhex("cbb99fff")
+AMBER = bytes.fromhex("61adffff")
+WHITE = bytes.fromhex("f8f6f3ff")
+DIGITS = (
+    (62, 81, 73, 69, 62),
+    (0, 66, 127, 64, 0),
+    (98, 81, 73, 73, 70),
+    (34, 65, 73, 73, 54),
+    (24, 20, 18, 127, 16),
+    (39, 69, 69, 69, 57),
+    (62, 73, 73, 73, 50),
+    (1, 113, 9, 5, 3),
+    (54, 73, 73, 73, 54),
+    (38, 73, 73, 73, 62),
+)
+
+
+def sample(frame, x, y):
+    offset = (y * 1440 + x) * 4
+    return frame[offset : offset + 4]
+
+
+def metric(frame, y):
+    value = 0
+    for i in range(6):
+        glyph = tuple(
+            sum(
+                (sample(frame, 966 + i * 72 + 12 * x, y + 6 + 12 * j) == WHITE) << j
+                for j in range(7)
+            )
+            for x in range(5)
+        )
+        if not any(glyph):
+            return value if i else None
+        if glyph not in DIGITS:
+            return None
+        value = value * 10 + DIGITS.index(glyph)
+    return value
+
+
+def check_buttons(m, output, mode):
+    deadline = time.monotonic() + 27
+    marker = {"keys": MINT, "idle": MUTED, "denied": AMBER}[mode]
+    expected_events = 6 if mode == "keys" else 0
+    while time.monotonic() < deadline:
+        time.sleep(0.3)
+        active = m.read(FB + (1654 * 1440 + 115) * 4, 4)
+        if active == AMBER and mode != "denied":
+            time.sleep(0.15)
+            frame = m.read(FB, FRAME)
+            output.write_bytes(frame)
+            raise RuntimeError(
+                f"input or bus failed at {metric(frame, 2130)} reads, queue code {metric(frame, 2580)}"
+            )
+        if active != marker:
+            continue
+        m.cmd("stop")
+        try:
+            frame = m.read(FB, FRAME)
+            if any(sample(frame, 115, y) != marker for y in (1270, 1462, 1654)):
+                continue
+            stage, reads, events = (metric(frame, y) for y in (1970, 2130, 2290))
+            if events != expected_events or reads is None:
+                continue
+            if mode == "denied":
+                require(
+                    stage == 4 and not reads and frame[:4] == AMBER, "false readiness"
+                )
+            else:
+                require(
+                    stage == 5 and reads > 6 and frame[:4] == MINT, "incomplete probe"
+                )
+            for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+                require(
+                    m.read(address, GUARD) == b"\xa5" * GUARD,
+                    "button test crossed guard",
+                )
+            output.write_bytes(frame)
+            print(
+                f"PASS: simulated {mode}, stage {stage}, {reads} good reads, {events} queue events",
+                flush=True,
+            )
+            return
+        finally:
+            m.cmd("cont")
+    output.write_bytes(m.read(FB, FRAME))
+    raise RuntimeError(f"missing button result for {mode}")
+
+
+def run(image, tree, expected, output, quick, pmic):
+    if pmic != "none":
+        os.environ["CORAL_TEST_PMIC"] = pmic
     print(f"Testing {image} sha256={sha(image.read_bytes())}", flush=True)
     verify_conflict(image, tree)
     with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +176,8 @@ def run(image, tree, expected, output, quick):
                 "PASS: the phone Image produced the same frame as the serial-checked kernel",
                 flush=True,
             )
+            if pmic != "none":
+                check_buttons(m, output, pmic)
             if not quick:
                 result = m.p.wait(timeout=85)
                 elapsed = time.monotonic() - started
@@ -104,5 +198,8 @@ if __name__ == "__main__":
     parser.add_argument("expected")
     parser.add_argument("output", type=Path)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument(
+        "--pmic", choices=("keys", "idle", "denied", "none"), default="none"
+    )
     args = parser.parse_args()
-    run(args.image, args.tree, args.expected, args.output, args.quick)
+    run(args.image, args.tree, args.expected, args.output, args.quick, args.pmic)

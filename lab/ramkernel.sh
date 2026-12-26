@@ -44,6 +44,10 @@ kernel/build.sh "-j$JOBS" 2>&1 | tee "$lab/logs/ram-kernel.log"
 grep -q '\.name = "coral"' "$XNU_SRC/bsd/dev/board/board_table.h"
 cmp "$XNU_SRC/iokit/Kernel/GenericARMPE.cpp" drivers/iokit/GenericARMPE.cpp
 cmp "$XNU_SRC/osfmk/arm64/gic_v3_irq.c" arch/arm64/kernel/gic_v3_irq.c
+for src in buttons.c input.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "drivers/board/$src"; done
+for key in QCOM_SPMI QCOM_BUTTONS; do
+    grep -qx "#define CONFIG_$key 1" "$XNU_SRC/bsd/dev/board/kconfig.h"
+done
 for key in QCOM_UFS ADRENO_A6XX VIRTIO_BLK SPARSE_IMAGE IOKIT_MEDIA MODEM_SM7325; do
     grep -qx "#define CONFIG_$key 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done

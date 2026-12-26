@@ -6,23 +6,37 @@ umask 077
 cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 name=${CORAL_CONTAINER:-coral-xnu}
-image="$lab/artifacts/xnu/Image.audited"
+kind=xnu
+fixture=none
+if [[ ${1:-} == buttons ]]; then
+    kind=buttons
+    shift
+    fixture=${1:-keys}
+    case "$fixture" in
+        keys|idle|denied) if [[ $# -gt 0 ]]; then shift; fi ;;
+        *) echo 'Choose keys, idle or denied' >&2; exit 2 ;;
+    esac
+fi
+out="$lab/artifacts/$kind"
+image="$out/Image.audited"
+suffix=""
+if [[ "$kind" == buttons ]]; then suffix="-$fixture"; fi
 tree="$lab/private/google/coral10-fixture.dtb"
 frame="$lab/artifacts/virt/xnu.png"
 expected=$(ffmpeg -v error -i "$frame" -f rawvideo -pix_fmt bgra pipe:1 | shasum -a 256 | cut -d' ' -f1)
-cmp "$image" "$lab/artifacts/xnu/Image"
+cmp "$image" "$out/Image"
 wd=$(docker exec "$name" mktemp -d /tmp/coral-test.XXXXXX)
 [[ "$wd" == /tmp/coral-test.?????? ]]
 trap 'docker exec "$name" rm -rf -- "$wd"' EXIT
-for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$lab/artifacts/xnu/symbols.txt" "$tree"; do
+for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$out/symbols.txt" "$tree"; do
     docker cp "$f" "$name:$wd/"
 done
 rc=0
-docker exec -w "$wd" "$name" python3 pixel_vm.py Image.audited coral10-fixture.dtb "$expected" frame.bgra "$@" \
-    | tee "$lab/logs/pixel-vm.log" || rc=$?
+docker exec -w "$wd" "$name" python3 pixel_vm.py Image.audited coral10-fixture.dtb "$expected" frame.bgra --pmic "$fixture" "$@" \
+    | tee "$lab/logs/pixel-vm$suffix.log" || rc=$?
 if docker exec "$name" test -f "$wd/frame.bgra"; then
-    docker cp "$name:$wd/frame.bgra" "$lab/artifacts/xnu/frame.bgra"
-    ffmpeg -v error -y -f rawvideo -pixel_format bgra -video_size 1440x3040 -i "$lab/artifacts/xnu/frame.bgra" \
-        -frames:v 1 "$lab/artifacts/xnu/vm.png"
+    docker cp "$name:$wd/frame.bgra" "$out/frame$suffix.bgra"
+    ffmpeg -v error -y -f rawvideo -pixel_format bgra -video_size 1440x3040 -i "$out/frame$suffix.bgra" \
+        -frames:v 1 "$out/vm$suffix.png"
 fi
 exit "$rc"

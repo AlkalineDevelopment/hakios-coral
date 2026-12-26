@@ -3,6 +3,8 @@
 #include <init.h>
 #include "../loader/profile.h"
 #include <stdbool.h>
+#include <board/input.h>
+#include "keys.h"
 
 bool show_result(unsigned child, unsigned memory, const char *release);
 
@@ -67,6 +69,46 @@ static unsigned child_test(void)
     return (unsigned)pid;
 }
 
+// Reuse the initial IOSurface for a bounded live diagnostic. Read whole
+// records from the kernel queue. An empty queue must never stall the reset.
+static void watch_keys(uint32_t word, int64_t deadline)
+{
+    long fd = syscall6(SYS_open, (long)HAKIOS_TOUCH_DEVICE, 4 /* O_NONBLOCK */, 0, 0, 0, 0);
+    struct keys k = { .state = word, .queue = fd >= 0, .fault = fd < 0 ? (unsigned)-fd : 0 };
+    unsigned last_second = 0, old = 0;
+    for (unsigned tick = 0; tick < 1000; tick++) {
+        int64_t left = deadline - now_us();
+        if (left <= 0) break;
+        unsigned second = (unsigned)((left + 999999) / 1000000);
+        if (!read_value("kern.hakios.button_state", &k.state, sizeof(k.state))) k.state = 0;
+        bool changed = last_second != second || ((k.state ^ old) & 65535);
+        if (k.queue) {
+            struct hakios_touch records[16];
+            long got = syscall6(SYS_read, fd, (long)records, sizeof(records), 0, 0, 0);
+            if (got != -35 /* EWOULDBLOCK */ && got != -4 /* EINTR */) {
+                changed = true;
+                if (got <= 0 || got > (long)sizeof(records) || got % sizeof(records[0])) {
+                    k.queue = false;
+                    k.fault = got < 0 ? (unsigned)-got : 1000 + (unsigned)got;
+                } else {
+                    for (unsigned i = 0; i < got / sizeof(records[0]); i++) {
+                        if (!accept_key(&k, records[i].type, records[i].finger)) {
+                            k.queue = false;
+                            k.fault = 10000 + records[i].type * 100 + records[i].finger;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (changed && !show_keys(&k, second)) break;
+        last_second = second;
+        old = k.state;
+        sleep_us(50000);
+    }
+    if (fd >= 0) syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
+}
+
 void start(void)
 {
     long fd = syscall6(SYS_open, (long)"/dev/console", 0x20002, 0, 0, 0, 0);
@@ -88,10 +130,12 @@ void start(void)
     say("CORAL CPU="); say_number(cpus); say(" MiB="); say_number(memory >> 20); say("\n");
     ok &= ram_root();
     unsigned child = child_test();
+    bool display = false;
     if (ok && child) {
         say("CORAL RAM TEST PASS\n");
         sleep_us(1500000);
         if (show_result(child, (unsigned)(memory >> 20), release)) {
+            display = true;
             say("CORAL IOSURFACE SWAP PASS\n");
         } else {
             say("CORAL IOSURFACE FAILED\n");
@@ -101,7 +145,13 @@ void start(void)
     }
 
     // XNU's existing PSCI restart interface. It has no connection to a boot slot.
-    sleep_us(45000000);
+    int64_t deadline = now_us() + 45000000;
+    sleep_us(5000000);
+    uint32_t state = 0;
+    if (display && read_value("kern.hakios.button_state", &state, sizeof(state)) && state)
+        watch_keys(state, deadline);
+    int64_t left = deadline - now_us();
+    if (left > 0 && left <= 40000000) sleep_us(left);
     say("CORAL RESET REQUEST\n");
     const char *name = "kern.hakios.restart_phone";
     int request = 1;

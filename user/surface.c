@@ -2,6 +2,7 @@
 // Use the pinned HakiOS MIT test client's Mach and IOKit calls. No Apple frameworks.
 #include <iokit.c>
 #include "../loader/pixels.h"
+#include "keys.h"
 
 static void metric(uint32_t *pixels, unsigned y, const char *key, unsigned value)
 {
@@ -37,6 +38,9 @@ static void result(uint32_t *pixels, unsigned child, unsigned memory, const char
 _Static_assert(WIDTH == 1440 && HEIGHT == 3040 && PITCH == 5760 && FRAME_BYTES == 17510400,
                "change the IOSurface request and viewport together");
 
+static uint32_t display, id, *surface;
+static bool swap_display(void);
+
 bool show_result(unsigned child, unsigned memory, const char *release)
 {
     union message m;
@@ -44,7 +48,7 @@ bool show_result(unsigned child, unsigned memory, const char *release)
     uint32_t host = (uint32_t)trap8(TRAP_host_self, 0, 0, 0, 0, 0, 0, 0, 0);
     uint32_t io = call_for_port(host, MIG_host_get_io_main, &m, sizeof(struct header), &error);
     if (!io) return false;
-    uint32_t display = open_service(service_of_class(io, "IOMobileFramebuffer"));
+    display = open_service(service_of_class(io, "IOMobileFramebuffer"));
     uint32_t surfaces = open_service(service_of_class(io, "IOCoreSurfaceRoot"));
     uint64_t dimensions[2] = {0, 0};
     if (!display || !surfaces ||
@@ -58,16 +62,24 @@ bool show_result(unsigned child, unsigned memory, const char *release)
         "<key>IOSurfaceBytesPerRow</key><integer>5760</integer>"
         "<key>IOSurfacePixelFormat</key><integer>1111970369</integer>"
         "<key>IOSurfaceAllocSize</key><integer>17510400</integer></dict>";
-    static uint8_t info[512], request[SWAP_SIZE];
+    static uint8_t info[512];
     if (connect_method(surfaces, SURFACE_CREATE, NULL, 0, desc, sizeof(desc), NULL, 0, info, sizeof(info)))
         return false;
-    uint64_t address, swap = 0;
-    uint32_t id, pitch;
+    uint64_t address;
+    uint32_t pitch;
     copy_bytes(&address, info, 8);
     copy_bytes(&id, info+0x18, 4);
     copy_bytes(&pitch, info+0x28, 4);
     if (!address || (address & 3) || !id || pitch != PITCH) return false;
-    result((uint32_t *)address, child, memory, release);
+    surface = (uint32_t *)address;
+    result(surface, child, memory, release);
+    return swap_display();
+}
+
+static bool swap_display(void)
+{
+    static uint8_t request[SWAP_SIZE];
+    uint64_t swap = 0;
     if (connect_method(display, FB_SWAP_BEGIN, NULL, 0, NULL, 0, &swap, 1, NULL, 0)) return false;
     const uint32_t rect[] = {0, 0, WIDTH, HEIGHT};
     const uint32_t enable = 1, token = (uint32_t)swap;
@@ -78,4 +90,40 @@ bool show_result(unsigned child, unsigned memory, const char *release)
     copy_bytes(request+0xc4, rect, sizeof(rect));
     copy_bytes(request+0x104, &enable, 4);
     return !connect_method(display, FB_SWAP_END, NULL, 0, request, sizeof(request), NULL, 0, NULL, 0);
+}
+
+bool show_keys(const struct keys *k, unsigned seconds)
+{
+    const uint32_t v = k->state;
+    const unsigned step = (v >> 12) & 7, good = v >> 16;
+    const bool error = (v & 32768) || !k->queue;
+    const bool ready = !error && (v & 63) == 63 && step == 5 && good > 6;
+    const bool done = ready && k->seen == 7 && !k->held && ((v >> 6) & 63) == 56;
+    uint32_t tone = ready ? MINT : AMBER;
+    fill(surface, 0, 0, WIDTH, HEIGHT, DARK);
+    fill(surface, 0, 0, WIDTH, 26, tone);
+    fill(surface, 0, HEIGHT-26, WIDTH, 26, tone);
+    label(surface, SIDE, 160, 12, tone, "HAKIOS / CORAL");
+    label(surface, SIDE, 360, 33, WHITE, "KEYS");
+    label(surface, SIDE, 716, 15, MUTED, "PM8150 / SPMI");
+    fill(surface, SIDE, 950, WIDTH-2*SIDE, 156, tone);
+    label(surface, SIDE+44, 985, 13, DARK, !k->queue ? "INPUT ERROR" :
+          error ? "BUS ERROR" : done ? "3 KEYS TESTED" : ready ? "3 KEYS READY" : "CHECK INPUTS");
+    for (unsigned i = 0; i < 3; ++i) {
+        unsigned bit = 1u << i, y = 1270 + i * 192;
+        bool live = (v & bit) && (v & (bit << 3)), held = k->held & bit, seen = k->seen & bit;
+        uint32_t color = !live || error ? AMBER : seen && !held ? MINT : held ? WHITE : MUTED;
+        fill(surface, SIDE, y, 24, 86, color);
+        label(surface, SIDE+60, y, 12, WHITE, !i ? "POWER" : i == 1 ? "VOLUME +" : "VOLUME -");
+        label(surface, 940, y, 11, color, !live ? "OFF" : held ? "HELD" : seen ? "SEEN" : "IDLE");
+    }
+    fill(surface, SIDE, 1860, WIDTH-2*SIDE, 4, MUTED);
+    metric(surface, 1970, "STAGE", step);
+    metric(surface, 2130, "READS", good);
+    metric(surface, 2290, "EVENTS", k->count);
+    fill(surface, SIDE, 2480, WIDTH-2*SIDE, 4, MUTED);
+    if (k->queue) label(surface, SIDE, 2580, 11, tone, "INPUT QUEUE OPEN");
+    else metric(surface, 2580, "INPUT ERR", k->fault);
+    metric(surface, 2780, "RESET SEC", seconds);
+    return swap_display();
 }

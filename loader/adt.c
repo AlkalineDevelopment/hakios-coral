@@ -70,7 +70,11 @@ static void end(struct writer *w)
 #define ARGS "-v debug=0x8 serial=3 cpus=1 console_screen=1 rd=md0"
 #else
 #define CONDUIT "smc"
+#ifdef CORAL_BUTTONS
+#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5"
+#else
 #define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0"
+#endif
 #endif
 
 static void io_nodes(struct writer *w)

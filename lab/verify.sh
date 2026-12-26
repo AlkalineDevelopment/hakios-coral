@@ -6,7 +6,13 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 common=${HAKIOS:-"$lab/hakios-dev"}
 python3 tools/inputs.py --offline
 python3 tests/test_map.py -v
-clang -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I"$common/arch/arm64/boot/src" tests/payload.c loader/payload.c loader/adt.c -o "$lab/artifacts/test-payload"
-"$lab/artifacts/test-payload" "$lab/artifacts/xnu/payload.bin"
-python3 tools/bootimg.py --kind xnu --check
+kind=${1:-xnu}
+case "$kind" in
+    xnu) flags=(-DCORAL_XNU) ;;
+    buttons) flags=(-DCORAL_BUTTONS) ;;
+    *) exit 2 ;;
+esac
+clang "${flags[@]}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$common/arch/arm64/boot/src" tests/payload.c loader/payload.c loader/adt.c -o "$lab/artifacts/test-payload-$kind"
+"$lab/artifacts/test-payload-$kind" "$lab/artifacts/$kind/payload.bin"
+python3 tools/bootimg.py --kind "$kind" --check

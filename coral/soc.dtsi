@@ -1,10 +1,16 @@
 /dts-v1/;
 
 // From Google's SM8150 v2 tree and the Pixel 4 XL MP overlay (see docs).
-// Deliberately omit UFS and peripheral interfaces during RAM-only bring-up.
+// SPMI observer only. Deliberately omit PMIC write channels and storage.
 / {
     name = "sm8150";
     description = "Qualcomm Snapdragon 855";
+    spmi {
+        core = <0x0c440000>;
+        cnfg = <0x0c40a000>;
+        observer = <0x0e600000>;
+        ee = <0>;
+    };
     platform {
         io-base = <0x00400000>;
         io-size = <0x3fc00000>;

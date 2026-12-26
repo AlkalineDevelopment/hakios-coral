@@ -104,7 +104,11 @@ int main(int argc, char **argv)
     assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == ARENA && a->memSizeActual == RAM_SIZE);
     assert(a->topOfKernelData == ARENA+p.top && a->video.v_baseAddr == CORAL_FB &&
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
+#ifdef CORAL_BUTTONS
+    assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5"));
+#else
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0"));
+#endif
     puts("PASS hardware boot arguments, loaded bytes, BSS, RAM disk and guards");
     munmap(base, CORAL_XNU_BYTES);
     free(blob);

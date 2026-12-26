@@ -22,6 +22,9 @@ void coral_main(const void *tree)
         end > (uintptr_t)tree || (uintptr_t)tree + FDT_MAX > CORAL_FB) return;
     struct report r;
     if (!inspect(tree, FDT_MAX, &r) || !r.arena_free || r.available < CORAL_XNU_BYTES || !r.timer) return;
+#ifdef CORAL_BUTTONS
+    if (!r.buttons) return;
+#endif
     unsigned granule = (READ(id_aa64mmfr0_el1) >> 20) & 15;
     uint64_t freq = READ(cntfrq_el0);
     if ((granule != 1 && granule != 2) || (READ(mpidr_el1) & 0xff00ffffffULL) ||

@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|xnu|registers|gpt|platform) ;;
-    *) echo "Usage: $0 [probe|virt|xnu|registers|gpt|platform]" >&2; exit 2 ;;
+    probe|virt|xnu|buttons|registers|gpt|platform) ;;
+    *) echo "Usage: $0 [probe|virt|xnu|buttons|registers|gpt|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -45,6 +45,7 @@ elif [[ $mode != probe ]]; then
     entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
     flags+=(-I"$boot/src" -I"$out")
     if [[ $mode == virt ]]; then flags+=(-DCORAL_VIRT); fi
+    if [[ $mode == buttons ]]; then flags+=(-DCORAL_BUTTONS); fi
 fi
 objects=()
 for src in loader/start.S "${entry[@]}" loader/{layout.c,marker.c,string.c} "$fdt"/{fdt.c,fdt_ro.c,fdt_check.c}; do

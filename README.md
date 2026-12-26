@@ -4,7 +4,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on 
 
 Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. A later run expanded XNU's memory from 1023 to **2815 MiB**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-**Development only.** The test root contains two open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. The RAM configuration leaves storage and other optional drivers off. Do not flash the timed test image.
+**Development only.** The test root contains two open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. Storage stays off in XNU. The [key test](docs/buttons.md) opts into read-only PMIC polling. Do not flash the timed test image.
 
 | QEMU · emulated framebuffer | Pixel 4 XL · camera photo |
 | :---: | :---: |

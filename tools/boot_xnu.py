@@ -16,7 +16,7 @@ CHECKS = (
     "Darwin Kernel Version 12377.121.6",
     "BSD root: md0, major 1, minor 0",
     "display 1440x3040 on a panel of 1440x3040 (5760 bytes per row)",
-    "board: coral (Google Pixel 4 XL, sm8150): no features listed",
+    "board: coral (Google Pixel 4 XL, sm8150): buttons-pmic",
     "CORAL PID 1",
     "kern.osrelease=12377.121.6",
     "hw.board.name=coral",

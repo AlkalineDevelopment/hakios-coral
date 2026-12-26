@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 common=${HAKIOS:-"$lab/hakios-dev"}
 [[ $(git -C "$common" rev-parse HEAD) == "$COMMON_SHA" ]]
-git -C "$common" diff --exit-code HEAD -- tools/qemu-init tools/apfs kernel/host/llvm/place-kernel.py
+git -C "$common" diff --exit-code HEAD -- include/board/input.h tools/qemu-init tools/apfs kernel/host/llvm/place-kernel.py
 if [[ $(uname -s) == Darwin ]]; then PATH="$(brew --prefix llvm)/bin:$PATH"; fi
 mkdir -p "$lab/artifacts"
 work=$(mktemp -d "$lab/root.XXXXXX")
@@ -17,7 +17,7 @@ mkdir -p "$work/root/"{sbin,dev,etc,mnt,tmp}
 q="$common/tools/qemu-init"
 for src in user/{init,child,surface}.c "$q/text.c"; do
     clang -target arm64-apple-ios16.5 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
-        -Wall -Wextra -Werror -I"$q" -c "$src" -o "$work/$(basename "${src%.*}").o"
+        -Wall -Wextra -Werror -I"$q" -I"$common/include" -c "$src" -o "$work/$(basename "${src%.*}").o"
 done
 executable() {
     local path="$work/root/sbin/$1"

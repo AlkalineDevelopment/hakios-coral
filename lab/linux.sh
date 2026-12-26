@@ -42,6 +42,7 @@ case "${1:-}" in
         docker exec "$name" uname -sm
         ;;
     qemu)
+        docker cp tests/pmic.inc "$name:/lab/coral-pmic.inc"
         docker exec -i "$name" bash -s < lab/qemu-coral.sh | tee "$lab/logs/qemu-coral-build.log"
         ;;
     *) echo "Usage: $0 image|setup|qemu" >&2; exit 2 ;;

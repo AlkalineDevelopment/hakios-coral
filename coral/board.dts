@@ -6,7 +6,15 @@
     name = "coral";
     description = "Google Pixel 4 XL";
     soc = "sm8150";
-    features = <>;
+    features = "buttons-pmic";
+
+    // Confirmed in the live MP tree. PM8150 is SID 0, GPIO6 is active-low.
+    buttons {
+        pon = <0x008>;
+        pon-name = "PM8150 power and volume down";
+        volume-up = <0x0c5>;
+        volume-up-name = "PM8150 GPIO6";
+    };
 
     backlight {
         type = "soft";

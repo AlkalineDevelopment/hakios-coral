@@ -35,6 +35,10 @@ for irq, intid in (("S_EL1", 17), ("NS_EL1", 18), ("VIRT", 19), ("NS_EL2", 16),
     if s.count(name) != (1 if irq == "S_EL2_VIRT" else 3):
         raise SystemExit("unexpected timer routing")
     s = s.replace(name, str(intid))
+entry = "static void create_pcie(VirtMachineState *vms)"
+if s.count(entry) != 1:
+    raise SystemExit("unexpected PCI entry")
+s = s.replace(entry, Path("/lab/coral-pmic.inc").read_text() + "\n" + entry)
 # Expose an alias of a PCI BAR for QEMU's optional UFS device. The simulator
 # fixture in tests/ufs_entry.S configures PCI and starts the virtual link.
 anchor = 'memory_region_add_subregion(get_system_memory(), base_mmio, mmio_alias);'
@@ -45,6 +49,9 @@ s = s.replace(anchor, anchor + '''
     memory_region_init_alias(coral_ufs, OBJECT(dev), "coral-ufs",
                              mmio_reg, 0x20000000, 0x4000);
     memory_region_add_subregion_overlap(get_system_memory(), 0x01d84000, coral_ufs, 1);
+    if (getenv("CORAL_TEST_PMIC")) {
+        coral_add_pmic(OBJECT(dev), getenv("CORAL_TEST_PMIC"));
+    }
 ''')
 p = Path("hw/arm/virt.c")
 if p.read_text() != s:
