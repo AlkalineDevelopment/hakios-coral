@@ -57,3 +57,7 @@ bash lab/phone-vm.sh se4 se4
 The `se4` profile opts in with `coral_fts=1`. It checks the map again, including the precise database size and addresses from run 16. It leaves the pins, supplies and clock source unchanged. The sole control is bit 14 of the clock vote at 0x0015200c. After bounded checks of the branches, firmware protocol, FIFO widths, depths and occupancy, it drops the vote it added. The number on screen is the vote sampled while active. PID 1 reads `kern.hakios.coral_fts` to render these fields. SPI protocol 1 with empty FIFOs is a necessary step toward communicating with the controller. This test sends no SPI command.
 
 The QEMU test checks for the expected error on a different regulator address (4), existing pin mux (6), SE4 halt (26), different protocol (30) or busy serial engine (32). The first two must finish without a clock write. Every other case must request and release the clock while preserving unrelated vote bits. The VM captures the actual IOSurface, decodes its numbers and tests the reset path.
+
+### Pixel readings · run 17
+
+With the clock requested, the masked vote went from `0x03c0` to `0x43c0`. The three branch bytes were `00 82 00`. The hardware-controlled AHB branch retained its idle flag while SE4 became active. Clock source 1, firmware `0x100`, status 0, TX `0x20102964`, RX `0x20104900` and pin mask 0 all passed. The firmware word describes the serial engine. Establishing the ST chip's identity requires a separate transaction.

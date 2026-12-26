@@ -93,3 +93,11 @@ Each key was pressed and released once. Both runs used the same ARM64 Image and 
 | <img src="touch-map-qemu.png" width="240" alt="Virtual clock, GPIO and RPMh registers"> | <img src="photos/touch-map-16.png" width="240" alt="Pixel reporting live FTM5 clock and regulator data"> |
 
 The [register guide](touch.md) decodes the differences. Both command database checks returned zero. This screen precedes sending any SPI commands to the touchscreen.
+
+## SPI controller · run 17
+
+| QEMU · simulated serial engine | Pixel 4 XL · camera details |
+| :---: | :---: |
+| <img src="se4-qemu.png" width="240" alt="XNU reports SE4 ready in QEMU"> | <img src="photos/se4-17-title.png" width="284" alt="GENI SPI, SE4 ready"><br><img src="photos/se4-17-info.png" width="284" alt="Stage 4, error 0, request 43C0"><br><img src="photos/se4-17-fw.png" width="284" alt="Clock branches 8200, source 1, firmware 100"><br><img src="photos/se4-17-fifos.png" width="284" alt="Status zero, TX 20102964, RX 20104900 and pin mask zero"> |
+
+The right column shows four separate rectangular crops from one handheld photograph. The camera angle changes how wide each row is. These crops exclude the desk and preserve the pixels without perspective correction. See the [SE4 check](touch.md) for what the numbers measure.

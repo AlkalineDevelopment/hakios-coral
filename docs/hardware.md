@@ -146,3 +146,14 @@ Fastboot completed at 20:58:07 UTC and ADB confirmed the same Android build, slo
 * Android v2 container SHA-256 `f905bf4382760c5cfb083a90f2957305ec3a509ca5809e281693decdc866b99d`
 
 [The hardware readings](touch.md) show an idle RPMh TCS, both VRM addresses, the SE4 clock off and the four SPI pins in GPIO mode. The last field, DB CHECK, was zero. Fastboot completed at 21:01:26 UTC, Android was fully booted at 21:02:37 UTC (71 seconds, 28.1 °C) on the same build and slot. Next step is a bounded SE4 clock and firmware check.
+
+## 2026-12-26 · Run 17 · GENI SPI
+
+[Source 20ed15f](https://github.com/AlkalineDevelopment/hakios-coral/commit/20ed15f9e7fad50ad8324b2f50e495ee4063168b), XNU with `coral_fts=1`, same Pixel and Android build as run 16.
+
+* XNU SHA-256 `9f6abaf34ba0829fcb67556375cffeb1466e20fe04c0baa26134ccd3dc14b11b`
+* APFS SHA-256 `c84abe73f6bf1ffe03eba5dd9efe07a40e91f101f130c79584af58f400d79092`
+* Image SHA-256 `bef17e914efb98820772167f1787e87746d3e6bffba8aa73b484dce7465c863b`
+* Android v2 container SHA-256 `926da318fe4763eccb6c03ca2dfb24fac03da4727790df89fe39c4fc4b1ee482`
+
+[The photo](gallery.md#spi-controller--run-17) shows SE4 READY, stage 4, error 0. XNU requested and released its clock bit. No regulator, pin or SPI command was issued. Fastboot completed at 21:07:52 UTC. ADB confirmed Android boot-completed on slot A at 21:09:34 UTC (102 seconds, 27.9 °C).

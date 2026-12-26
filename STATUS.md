@@ -23,3 +23,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 14](docs/buttons.md) polled all three PM8150 inputs on the Pixel through 5,348 successful reads. The [photos](docs/gallery.md) show live polling and no key events. The six down/up records in QEMU came from simulated inputs. [Run 15](docs/hardware.md) repeated the identical image and verified all three physical buttons through the XNU queue. Each produced one press and one release.
 
 [Run 16](docs/touch.md) identified the two touchscreen supply addresses, clock state and pin mux on the Pixel. The probe was passive.
+
+[Run 17](docs/touch.md#pixel-readings--run-17) verified the QUP0 SE4 clock vote, SPI firmware and empty FIFOs under XNU on the Pixel. Android returned on slot A in 102 seconds.
