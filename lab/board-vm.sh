@@ -6,7 +6,15 @@ cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 name=${CORAL_CONTAINER:-coral-xnu}
 kind=${1:-platform}
-[[ "$kind" == platform ]]
+case "$kind" in
+    platform) ;;
+    touch)
+        clang -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tests/rails.c -o "$lab/artifacts/test-rails"
+        "$lab/artifacts/test-rails"
+        ;;
+    *) exit 2 ;;
+esac
 out="$lab/artifacts/$kind"
 cmp "$out/Image" "$out/Image.audited"
 wd=$(docker exec "$name" mktemp -d /tmp/board-test.XXXXXX)

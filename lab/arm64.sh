@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|xnu|buttons|registers|gpt|platform) ;;
-    *) echo "Usage: $0 [probe|virt|xnu|buttons|registers|gpt|platform]" >&2; exit 2 ;;
+    probe|virt|xnu|buttons|touch|registers|gpt|platform) ;;
+    *) echo "Usage: $0 [probe|virt|xnu|buttons|touch|registers|gpt|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -21,7 +21,10 @@ flags=(--target=aarch64-none-elf -march=armv8-a -O2 -ffreestanding -fno-builtin
        -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Iloader/include
        -I"$fdt" -Wall -Wextra -Werror)
 entry=(loader/main.c)
-if [[ $mode == platform ]]; then
+if [[ $mode == touch ]]; then
+    entry=(loader/touch.c)
+    flags+=(-DCORAL_TIMED)
+elif [[ $mode == platform ]]; then
     entry=(loader/platform.c)
     flags+=(-DCORAL_TIMED)
 elif [[ $mode == registers || $mode == gpt ]]; then

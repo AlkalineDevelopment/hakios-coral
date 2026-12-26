@@ -2,6 +2,7 @@
 """Check the standalone board probes under the local Coral QEMU machine."""
 
 import argparse
+import os
 import struct
 import subprocess
 import tempfile
@@ -22,14 +23,27 @@ CASES = {
 }
 
 
-def run(scenario, quick):
+TOUCH_CASES = {
+    "flame": None,
+    "gpio": "-tx /soc/spi@890000/touchscreen@0 st,switch_gpio 38 7f 0",
+    "voltage": "-tx /soc/rpmh-regulator-ldoa14/regulator-pm8150-l14 regulator-max-microvolt 1",
+    "range": None,
+    "duplicate": None,
+    "ok": None,
+}
+
+
+def run(scenario, quick, touch):
+    cases = TOUCH_CASES if touch else CASES
+    if touch:
+        os.environ["CORAL_TEST_TOUCH"] = "stop" if cases[scenario] else scenario
     with tempfile.TemporaryDirectory() as tmp:
         wd = Path(tmp)
         dtb = wd / "fixture.dtb"
         board = "flame11" if scenario == "flame" else "coral10"
         dtb.write_bytes(Path(board + "-fixture.dtb").read_bytes())
-        if CASES[scenario]:
-            flag, *edits = CASES[scenario].split()
+        if cases[scenario]:
+            flag, *edits = cases[scenario].split()
             subprocess.run(["fdtput", flag, dtb, *edits], check=True)
         m = Machine(wd, IMAGE, dtb, pixel=True)
         try:
@@ -46,17 +60,47 @@ def run(scenario, quick):
                 require(not any(m.read(FB, FRAME)), "wrong board drew to screen")
             else:
                 addr = KERNEL + symbol(IMAGE, "evidence")
-                while m.read(addr + 40, 4) != struct.pack("<I", 1):
+                while m.read(addr + (60 if touch else 40), 4) != struct.pack("<I", 1):
                     require(time.monotonic() - start < 10, "no results")
                     time.sleep(0.05)
-                d = struct.unpack("<11I", m.read(addr, 44))
-                print(scenario, *d)
-                want = [4096, 2, 26, 8, 19, 8, 3, 1, 2]
-                if scenario != "ok":
-                    want[{"touch": 7, "buttons": 6, "cpu": 5, "pool": 0}[scenario]] = (
-                        768 if scenario == "pool" else 0
-                    )
-                require(d[:9] == tuple(want), "wrong FDT report")
+                if touch:
+                    d = struct.unpack("<16I", m.read(addr, 64))
+                    print(scenario, *(f"{v:x}" for v in d))
+                    want = [
+                        1,
+                        0x3C0,
+                        0x18280,
+                        1,
+                        1,
+                        0x01010101,
+                        0x10407040,
+                        0x20001,
+                        0x80008000,
+                        1,
+                        0x85F20000,
+                        0x20000,
+                        0x40300,
+                        0x40330,
+                        0,
+                        1,
+                    ]
+                    if cases[scenario]:
+                        want = [0] * 15 + [1]
+                    elif scenario == "range":
+                        want[10] = 0x85F38000
+                        want[12:15] = [0, 0, 1]
+                    elif scenario == "duplicate":
+                        want[12:15] = [0, 0, 4]
+                    require(tuple(want) == d, "wrong register or lookup result")
+                else:
+                    d = struct.unpack("<11I", m.read(addr, 44))
+                    print(scenario, *d)
+                    want = [4096, 2, 26, 8, 19, 8, 3, 1, 2]
+                    if scenario != "ok":
+                        want[
+                            {"touch": 7, "buttons": 6, "cpu": 5, "pool": 0}[scenario]
+                        ] = 768 if scenario == "pool" else 0
+                    require(d[:9] == tuple(want), "wrong FDT report")
                 frame = m.read(FB, FRAME)
                 accent = bytes.fromhex("b8e657ff" if scenario == "ok" else "61adffff")
                 require(
@@ -79,9 +123,10 @@ def run(scenario, quick):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("platform",))
+    parser.add_argument("kind", choices=("platform", "touch"))
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
     print("Image SHA-256", sha(IMAGE.read_bytes()))
-    for case in CASES:
-        run(case, args.quick)
+    touch = args.kind == "touch"
+    for case in TOUCH_CASES if touch else CASES:
+        run(case, args.quick, touch)

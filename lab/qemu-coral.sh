@@ -39,6 +39,7 @@ entry = "static void create_pcie(VirtMachineState *vms)"
 if s.count(entry) != 1:
     raise SystemExit("unexpected PCI entry")
 s = s.replace(entry, Path("/lab/coral-pmic.inc").read_text() + "\n" + entry)
+s = s.replace(entry, Path("/lab/coral-touch.inc").read_text() + "\n" + entry)
 # Expose an alias of a PCI BAR for QEMU's optional UFS device. The simulator
 # fixture in tests/ufs_entry.S configures PCI and starts the virtual link.
 anchor = 'memory_region_add_subregion(get_system_memory(), base_mmio, mmio_alias);'
@@ -49,6 +50,9 @@ s = s.replace(anchor, anchor + '''
     memory_region_init_alias(coral_ufs, OBJECT(dev), "coral-ufs",
                              mmio_reg, 0x20000000, 0x4000);
     memory_region_add_subregion_overlap(get_system_memory(), 0x01d84000, coral_ufs, 1);
+    if (getenv("CORAL_TEST_TOUCH")) {
+        coral_touch_map(OBJECT(dev), getenv("CORAL_TEST_TOUCH"));
+    }
     if (getenv("CORAL_TEST_PMIC")) {
         coral_add_pmic(OBJECT(dev), getenv("CORAL_TEST_PMIC"));
     }

@@ -37,6 +37,7 @@ struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
     int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
     int panel, mode, splash, dump;
+    int gcc, locator, rsc, l14, l17;
 };
 
 static int child_of(const void *tree, int parent, const char *unit)
@@ -83,6 +84,11 @@ static bool locate(const void *fdt, struct nodes *n)
             FIND(ufs,"ufshc@1d84000")
             FIND(pinctrl,"pinctrl@03000000")
             FIND(spi,"spi@890000")
+            FIND(gcc,"qcom,gcc")
+            FIND(locator,"qcom,cmd-db@c3f000c")
+            FIND(rsc,"mailbox@18220000")
+            FIND(l14,"rpmh-regulator-ldoa14")
+            FIND(l17,"rpmh-regulator-ldoa17")
             FIND(spmi,"qcom,spmi@c440000")
             FIND(keys,"gpio_keys")
             FIND(mdp,"qcom,mdss_mdp@ae00000")
@@ -276,6 +282,21 @@ static bool button_nodes(const void *fdt, const struct nodes *n)
            WORDS(up,"linux,code",115) && WORDS(up,"gpios",ph,6,1);
 }
 
+static bool touch_supply(const void *fdt, int supply, uint32_t mbox, const char *name,
+                         const char *child, const char *label, uint32_t min, uint32_t max,
+                         int st, const char *rail)
+{
+    int reg = child_of(fdt, supply, child);
+    if (reg < 0) return false;
+    uint32_t ph = fdt_get_phandle(fdt, reg);
+    return ph && ph != UINT32_MAX && is(fdt,supply,"compatible","qcom,rpmh-vrm-regulator") &&
+           is(fdt,supply,"qcom,regulator-type","pmic5-ldo") &&
+           is(fdt,supply,"qcom,resource-name",name) && WORDS(supply,"mboxes",mbox,0) &&
+           on(fdt,reg) && is(fdt,reg,"regulator-name",label) &&
+           WORDS(reg,"regulator-min-microvolt",min) && WORDS(reg,"regulator-max-microvolt",max) &&
+           WORDS(st,rail,ph);
+}
+
 static bool touch_nodes(const void *fdt, const struct nodes *n)
 {
     int io = n->pinctrl;
@@ -286,7 +307,27 @@ static bool touch_nodes(const void *fdt, const struct nodes *n)
     if (!ph || ph==UINT32_MAX || !is(fdt,spi,"compatible","qcom,spi-geni") ||
         !on(fdt,spi) || !WORDS(spi,"reg",0x890000,0x4000)) return false;
     int st = fdt_subnode_offset(fdt,spi,"touchscreen@0");
-    return is(fdt,st,"compatible","st,fts") && on(fdt,st) && WORDS(st,"reg",0) &&
+    int reserved = child_of(fdt,n->rm,"xbl_aop_mem");
+    if (n->gcc < 0 || n->rsc < 0 || reserved < 0 || st < 0) return false;
+    uint32_t clock = fdt_get_phandle(fdt,n->gcc), mbox = fdt_get_phandle(fdt,n->rsc);
+    if (!clock || clock==UINT32_MAX || !mbox || mbox==UINT32_MAX ||
+        !WORDS(n->gcc,"reg",0x100000,0x1f0000) ||
+        fdt_node_check_compatible(fdt,n->gcc,"qcom,gcc-sm8150-v2") ||
+        !WORDS(spi,"clocks",clock,0x59,clock,0x79,clock,0x7a) ||
+        !is(fdt,n->locator,"compatible","qcom,cmd-db") ||
+        !WORDS(n->locator,"reg",0x0c3f000c,8) ||
+        !WORDS(reserved,"reg",0,0x85e00000,0,0x140000) ||
+        !fdt_getprop(fdt,reserved,"no-map",NULL) ||
+        !is(fdt,n->rsc,"compatible","qcom,tcs-drv") ||
+        !is(fdt,n->rsc,"label","apps_rsc") ||
+        !WORDS(n->rsc,"reg",0x18220000,0x100,0x18220d00,0x3000) ||
+        !WORDS(n->rsc,"qcom,drv-id",2) || !WORDS(n->rsc,"qcom,tcs-config",2,2,0,3,1,3,3,1) ||
+        !touch_supply(fdt,n->l14,mbox,"ldoa14","regulator-pm8150-l14","pm8150_l14",
+                      1800000,1840000,st,"vdd-supply") ||
+        !touch_supply(fdt,n->l17,mbox,"ldoa17","regulator-pm8150-l17","pm8150_l17",
+                      2856000,3008000,st,"avdd-supply")) return false;
+    return WORDS(st,"st,disp-rate-gpio",ph,128,0) &&
+           is(fdt,st,"compatible","st,fts") && on(fdt,st) && WORDS(st,"reg",0) &&
            WORDS(st,"spi-max-frequency",10000000) && WORDS(st,"interrupt-parent",ph) &&
            WORDS(st,"interrupts",122,8) && WORDS(st,"st,irq-gpio",ph,122,0) &&
            WORDS(st,"st,switch_gpio",ph,126,0) && WORDS(st,"st,reset-gpio",ph,127,0);
