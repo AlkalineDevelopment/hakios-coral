@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from handoff import ARENA, ARENA_END, FB, FRAME, GUARD, Machine, capture
+from handoff import ARENA, FB, FRAME, GUARD, Machine, capture
 from inputs import GOOGLE, LAB, require, sha
 
 CHECKS = (
@@ -21,7 +21,6 @@ CHECKS = (
     "kern.osrelease=12377.121.6",
     "hw.board.name=coral",
     "hw.board.soc=sm8150",
-    "CORAL CPU=1 MiB=1023",
     "CORAL ROOT apfs root_device major=1 minor=0",
     "CORAL RAM TEST PASS",
     "(1440x3040 'BGRA')",
@@ -29,8 +28,8 @@ CHECKS = (
 )
 
 
-def verify_serial(log):
-    for message in CHECKS:
+def verify_serial(log, mib):
+    for message in (*CHECKS, f"CORAL CPU=1 MiB={mib - 1}\n"):
         require(message in log, f"missing {message}")
     require("panic(" not in log and "FAILED" not in log, "kernel or test failed")
     child = re.search(r"^CORAL CHILD EXEC pid=([0-9]+) parent=1$", log, re.MULTILINE)
@@ -39,7 +38,8 @@ def verify_serial(log):
         "child exec or successful wait missing",
     )
     print(
-        f"PASS: XNU 12377.121.6, Coral / SM8150, md0 APFS, PID 1, child {child[1]} exited 0", flush=True
+        f"PASS: XNU 12377.121.6, Coral / SM8150, md0 APFS, PID 1, child {child[1]} exited 0",
+        flush=True,
     )
 
 
@@ -49,14 +49,21 @@ def screenshot(m, out):
         frame = m.read(FB, FRAME)
         if shutil.which("ffmpeg"):
             capture(frame, out)
-        for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, ARENA_END):
-            require(m.read(address, GUARD) == b"\xa5" * GUARD, f"guard changed at {address:#x}")
+        for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+            require(
+                m.read(address, GUARD) == b"\xa5" * GUARD,
+                f"guard changed at {address:#x}",
+            )
         mint = bytes.fromhex("b8e657ff")
         require(
             frame[:4] == frame[-4:] == mint and frame.count(mint) > 225000,
             "no full-size IOSurface result",
         )
-        print("PASS: IOSurface, viewport and RAM guards. Frame SHA-256", sha(frame), flush=True)
+        print(
+            "PASS: IOSurface, viewport and RAM guards. Frame SHA-256",
+            sha(frame),
+            flush=True,
+        )
         return frame
     finally:
         m.cmd("cont")
@@ -68,7 +75,9 @@ def run(quick):
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_bytes(b"")
     with tempfile.TemporaryDirectory() as tmp:
-        m = Machine(Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log)
+        m = Machine(
+            Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log, xnu=True
+        )
         try:
             m.cmd("cont")
             deadline = time.monotonic() + 45
@@ -84,7 +93,7 @@ def run(quick):
                     f"boot failed: {log}\n{lines[-500:]}",
                 )
                 time.sleep(0.20)
-            verify_serial(lines)
+            verify_serial(lines, m.mib)
             time.sleep(0.5)
             screenshot(m, root / "xnu.png")
             if not quick:
@@ -107,6 +116,8 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--quick", action="store_true", help="stop at the first frame without testing reset"
+        "--quick",
+        action="store_true",
+        help="stop at the first frame without testing reset",
     )
     run(parser.parse_args().quick)

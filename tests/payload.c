@@ -86,7 +86,7 @@ int main(int argc, char **argv)
     assert(threads == 1 && segs >= 2);
     puts("PASS malformed XNUP, Mach-O, entry, extent, alias and truncation cases");
 
-    uint8_t *base = mmap(NULL, ARENA_BYTES, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANON, -1, 0);
+    uint8_t *base = mmap(NULL, CORAL_XNU_BYTES, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANON, -1, 0);
     assert(base != MAP_FAILED);
     base[p.seg[0].offset-1] = base[p.top] = base[RAM_SIZE+PANIC_LOG_SIZE] = 0xa5;
     memset(base+p.tree, 0x5a, p.top-p.tree);
@@ -106,7 +106,7 @@ int main(int argc, char **argv)
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0"));
     puts("PASS hardware boot arguments, loaded bytes, BSS, RAM disk and guards");
-    munmap(base, ARENA_BYTES);
+    munmap(base, CORAL_XNU_BYTES);
     free(blob);
     return 0;
 }

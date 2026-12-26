@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "layout.h"
+#include "profile.h"
 // Public interfaces from the exact HakiOS checkout that built the kernel.
 #include <conventions.h>
 #include <xnu.h>
@@ -8,7 +9,7 @@
 #define TREE_ROOM 0x10000u
 #define SEED_SIZE 256u
 #define MAX_SEGMENTS 32u
-#define RAM_SIZE (ARENA_BYTES - PANIC_LOG_RESERVE)
+#define RAM_SIZE (CORAL_XNU_BYTES - PANIC_LOG_RESERVE)
 #define USABLE_FLOOR 0x10000000u
 
 _Static_assert(sizeof(struct boot_args) == 1152, "unexpected boot args size");
@@ -17,6 +18,8 @@ _Static_assert(offsetof(struct boot_args, bootFlags) == 1136, "flags offset");
 _Static_assert(offsetof(struct boot_args, memSizeActual) == 1144, "memory size offset");
 _Static_assert(BOOT_LINE_LENGTH == 1024 && PAGE_SIZE_MAX == 0x4000, "XNU ABI");
 _Static_assert(ARENA % BASE_ALIGN == 0, "kernel RAM alignment");
+_Static_assert(CORAL_XNU_BYTES % BASE_ALIGN == 0 && CORAL_XNU_BYTES >= ARENA_BYTES && CORAL_XNU_BYTES < (3ULL<<30), "guarded kernel window");
+_Static_assert(PANIC_LOG_RESERVE == (1ULL<<20), "user memory accounting");
 _Static_assert(sizeof(struct payload_entry) == 24 && sizeof(struct payload_header) == 8, "XNUP ABI");
 _Static_assert(sizeof(struct segment_command_64) == 72, "Mach-O ABI");
 

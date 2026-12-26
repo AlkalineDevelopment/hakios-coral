@@ -29,8 +29,13 @@ def symbol(image, name):
 
 
 class Machine:
-    def __init__(self, work, image, dtb, serial=None, pixel=False, ufs=False):
+    def __init__(
+        self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False
+    ):
         self.work = work
+        self.mib = symbol(image, "xnu_window_mib") if xnu else 1024
+        require(1024 <= self.mib < 3072 and self.mib % 32 == 0, "invalid RAM window")
+        self.arena_end = ARENA + (self.mib << 20)
         # MOVZ X0,#0x8450,LSL#16 / MOVZ X1,#0x8008,LSL#16 / BR X1
         (work / "entry").write_bytes(
             struct.pack(
@@ -93,7 +98,7 @@ class Machine:
             (FB + FRAME, work / "guard"),
             (ARENA, work / "guard"),
             (ARENA - GUARD, work / "guard"),
-            (ARENA_END, work / "guard"),
+            (self.arena_end, work / "guard"),
             (TRAMPOLINE, work / "entry"),
         ]:
             args.extend(

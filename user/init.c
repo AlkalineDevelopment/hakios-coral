@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A one-shot runner for the open APFS RAM root. This is not Apple's launchd.
 #include <init.h>
+#include "../loader/profile.h"
 #include <stdbool.h>
 
 bool show_result(unsigned child, unsigned memory, const char *release);
@@ -83,7 +84,7 @@ void start(void)
     ok &= verify_string("hw.board.name", "coral");
     ok &= verify_string("hw.board.soc", "sm8150");
     ok &= read_value("hw.ncpu", &cpus, sizeof(cpus)) && cpus == 1;
-    ok &= read_value("hw.memsize", &memory, sizeof(memory)) && memory == (1023ULL << 20);
+    ok &= read_value("hw.memsize", &memory, sizeof(memory)) && memory == ((CORAL_XNU_MIB - 1ULL) << 20);
     say("CORAL CPU="); say_number(cpus); say(" MiB="); say_number(memory >> 20); say("\n");
     ok &= ram_root();
     unsigned child = child_test();

@@ -14,7 +14,7 @@ cmp "$image" "$lab/artifacts/xnu/Image"
 wd=$(docker exec "$name" mktemp -d /tmp/coral-test.XXXXXX)
 [[ "$wd" == /tmp/coral-test.?????? ]]
 trap 'docker exec "$name" rm -rf -- "$wd"' EXIT
-for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$tree"; do
+for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$lab/artifacts/xnu/symbols.txt" "$tree"; do
     docker cp "$f" "$name:$wd/"
 done
 rc=0

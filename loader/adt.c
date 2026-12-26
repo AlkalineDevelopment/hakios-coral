@@ -127,7 +127,7 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     begin(w, "chosen");
     prop(w, "random-seed", p->seed, SEED_SIZE);
     u64(w, "dram-base", ARENA);
-    u64(w, "dram-size", ARENA_BYTES);
+    u64(w, "dram-size", CORAL_XNU_BYTES);
     u32(w, "debug-enabled", 1);
     u32(w, "display-scale", 3);
     prop(w, "display-size", pixels, sizeof(pixels));
