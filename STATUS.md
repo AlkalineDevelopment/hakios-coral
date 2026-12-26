@@ -17,3 +17,5 @@
 * [Storage run 10](docs/storage.md) compared the first logical unit's primary GPT on the Pixel with independent Android and bootloader observations. Both CRCs passed, all 15 partition names and lengths matched, and the firmware queue was restored. ADB confirmed all 68 by-name mappings after the restart. This probe is separate from XNU.
 
 Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tests](docs/direct.md) locally. [UFS register sampling](docs/storage.md) showed an idle controller on the handset. The [photo gallery](docs/gallery.md) includes the first console and run 08, a fifth timed XNU success.
+
+[Board runs 11–12](docs/platform.md) found a clear 4 GiB span. The indexed device-tree scan saved 17.2 seconds on hardware. [Run 13](docs/hardware.md) passed the same XNU graphics and child tests with 2815 MiB of kernel-visible RAM and returned to Android automatically in 102 seconds.

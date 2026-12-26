@@ -96,3 +96,21 @@ No storage driver was enabled for these three boots. During run 04's bootloader 
 | 08 | XNU | 20:16:04 | 20:18:02 | 118 s | A |
 
 [Run 09 and run 10](storage.md) checked the controller again, then verified the primary GPT on LUN 0. All 15 entries matched. The phone returned to stock Android after both temporary boots.
+
+## 2026-12-26 · Memory expansion
+
+[Board runs 11–12](platform.md) found a 4096 MiB contiguous span. Indexing the tree reduced check time from 20,646 to 3,452 ms, with identical results. Android recovered after both tests.
+
+[Run 13](https://github.com/AlkalineDevelopment/hakios-coral/tree/28d6eda8f8ec2e11ccc0fae75cbda14531a440d4) used the same XNU binary, flags and physical setup as runs 03–05. The loader and user process now require a larger memory window. The expected result appeared on the [camera](gallery.md) with MEMORY MIB 2815, APFS / MD0, PID 1, child PID 2, exit 0 and RESET AFTER 45 S. This verifies what XNU reported and a successful single-core run. It does not stress every page.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| XNU | `7ceec53e29749f17fac9dc08c65c516f5e070be552c3c37014511d41b764fbda` |
+| RAM root | `a9cade80c8a560563841057725ea961e5cce14c903ea1608c5d9020c43e08e5c` |
+| Image | `c6e91abbf40b91376d2734689c1ed4436e72ce33fbcf7a70a7f54ec10b6f4065` |
+| Android v2 container | `7d152c02d86c72b8718fbbb38e180c6fe9ec07f98d6d9509f75713a414a432a6` |
+| Raw frame on both emulators | `a3f7f17339c3dff597bb5d3ca784592776b2b06f9e3d4d3dbca9b8a6e5ad9ba9` |
+
+The serial VM reported 174,499 free pages at VM bootstrap. Both VMs confirmed reset. Giving the phone Image a synthetic reservation in the last page of the proposed window prevented XNU entry without changing the panel or the RAM guards.
+
+Fastboot completed at 20:36:48 UTC, Android on slot A at 20:38:30 UTC (102 seconds, 28.7 °C). No host intervention. The next test targets the keys on the PM8150.

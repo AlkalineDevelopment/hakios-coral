@@ -37,7 +37,7 @@ Docker builds the ARM64 emulator from Debian's QEMU 10.0.13 sources. The recipe 
 
 The second emulator receives exactly `artifacts/xnu/Image.audited` with a synthetic live tree, under TCG. It first tests a reservation in the final page and requires the loader to park with the viewport and guards unchanged. With the original clear map, it compares all 17,510,400 viewport bytes to the serial-checked run and checks memory guards. It exits on reset. The kernel still gets only the validated window within the 6 GiB guest. Both runs have a development-only `--quick` option which omits reset verification. Neither emulator executes ABL or validates Qualcomm firmware behavior.
 
-<img src="xnu-qemu.png" width="310" alt="QEMU screenshot showing the XNU test client's APFS, CPU, process and graphics results">
+<img src="xnu-13-qemu.png" width="310" alt="QEMU screenshot showing the XNU test client's APFS, CPU, process and graphics results">
 
 See the [side-by-side Pixel photograph](gallery.md) for the same test on hardware. The kernel's APFS implementation mounts md0. XNU looks for `/sbin/launchd`, so the two open test executables use that name and `/sbin/coral-check`. Neither is Apple's launchd. The parent asks the HakiOS IOKit services for a 1440 × 3040 IOSurface, paints a CPU-rendered result, swaps it into view, waits 45 seconds and requests a reset. There is no GPU acceleration or iOS system UI in this test.
 

@@ -56,6 +56,14 @@ The [board probe](platform.md) calculated the contiguous span beginning at 4 GiB
 
 The same board checks now save 17.2 seconds on this phone. Compare SCAN MS above and below the [indexing change](platform.md).
 
+## Expanded XNU memory · run 13
+
+| QEMU · audited Image | Pixel 4 XL · run 13 |
+| :---: | :---: |
+| <img src="xnu-13-qemu.png" width="240" alt="QEMU with 2815 MiB reported to PID 1"> | <img src="photos/xnu-13.png" width="240" alt="Pixel 4 XL with 2815 MiB reported to PID 1"> |
+
+The loader now checks a 2816 MiB window on every boot. The kernel sees 2815 MiB after the panic reservation. The camera captured the new number on the same IOSurface test as run 08. [Hardware record](hardware.md).
+
 ## Camera notes
 
 The first two photos are close-ups supplied by the phone owner. Later shots come from the Mac camera in Photo Booth, with the phone upside down in its dock. The saved camera files here needed a 180° rotation and a crop. The camera preview is mirrored separately. The lower edge of the screen extends just beyond the frame in run 08, and a narrow reflection crosses the PID line.
