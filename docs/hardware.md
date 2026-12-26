@@ -258,3 +258,12 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 
 * Image SHA-256 `32e96210ffa4a2ffb7c6fd74144c5063c5597efd3f1015627fade7ab3268f1f6`
 * Android v2 container SHA-256 `f13e0104493a451ba90306ac6d7434a11ffa3a9233cbf7c68ab68b35490178d4`
+
+## 2026-12-26 · Run 28 · Eight-worker load with weighted migration
+
+[Source 1137f94](https://github.com/AlkalineDevelopment/hakios-coral/commit/1137f94d6a6555e8c408e08f8c758d69e34ecfd0), `smp8` profile. Same handset, toolchain and firmware. Boot arguments `-v debug=0x8 cpus=8 console_screen=1 rd=md0 coral_spill=1`. Expected the [worker mask](smp.md#worker-dispatch) to cover all CPUs. The [photograph](photos/load-28.png) shows eight workers, CPU mask 255, 131,072 pages, zero bad pages, error 0, eight active CPUs, join mask 255, 5,119 MiB and **LOAD PASS**. Last line `RESET AFTER 45 S`. Android returned on slot A after 91 seconds without intervention. Next, compare a performance-first boot with the default scheduler.
+
+* XNU SHA-256 `6442f423eaa7898db923690175b308d6398d5679dcc051a7ffd2f6a969b865ca`
+* APFS SHA-256 `465c5848345323b1d0001e7e2ec2e92dbe44584947ea4e9e378bf879905f90a5`
+* Image SHA-256 `d5c144ca5df23d2b5a87f340f3104d625d42d1844ffbef807aac35f847829893`
+* Android v2 container SHA-256 `87e47006253ab87ad464cbdc727763f3ba5628986f108e7b1156b04285bf72c7`

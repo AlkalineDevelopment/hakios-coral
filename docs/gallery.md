@@ -181,3 +181,11 @@ The kernel and APFS RAM disk now start in the [5 GiB upper bank](memory.md). The
 | <img src="te-qemu.png" height="450" alt="QEMU generated 90 Hz pulses"> | <img src="photos/te-27.png" height="450" alt="The Pixel panel produced 48 stable periods at 60 Hz, median 16686 microseconds"> |
 
 The [measurement](display.md#read-only-te-measurement) distinguishes two pulse rates. The two columns intentionally show different inputs. The phone used the bootloader's existing mode.
+
+## Eight threads working across 2 GiB · run 28
+
+| QEMU · workload | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="load-qemu.png" height="452" alt="QEMU verified 131072 pages"> | <img src="photos/load-28.png" height="452" alt="Real phone shows eight workers, CPU mask 255 and zero bad pages"> |
+
+The upper [mask](smp.md#worker-dispatch) counts the logical CPUs sampled in user mode. The lower mask records CPUs starting under XNU. Both read 255.

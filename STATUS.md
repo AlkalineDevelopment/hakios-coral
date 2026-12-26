@@ -37,3 +37,7 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 24](docs/gallery.md#upper-four-gib--run-24) increased the validated range to 4 GiB. XNU reported 4,095 MiB on eight CPUs and restarted the Pixel automatically.
 
 [Runs 25–26](docs/memory.md) verified the bank layout and ran XNU with 5,119 MiB and all eight CPUs on the Pixel. The APFS child exited successfully and Android returned on slot A in 90 seconds.
+
+[Run 27](docs/display.md#read-only-te-measurement) measured a stable 60 Hz signal on the phone. The 90 Hz mode is present in the board description and Android.
+
+[Run 28](docs/smp.md#worker-dispatch) observed work on all eight CPUs and verified 2 GiB in user space. [Reference ports](docs/comparison.md) use different CPU startup strategies.
