@@ -20,6 +20,8 @@
 struct report {
     unsigned banks, fixed, dynamic, reserved;
     uint64_t framebuffer, capacity;
+    // Contiguous unreserved prefix starting exactly at ARENA, in bytes.
+    uint64_t available;
     bool arena_free;
 };
 bool inspect(const void *tree, size_t available, struct report *result);
@@ -28,3 +30,6 @@ void marker(volatile uint32_t *pixels, const struct report *r, unsigned stage,
 // Call only after inspect() validates the full tree.
 bool kernel_timer(const void *tree);
 bool storage_node(const void *tree);
+bool button_nodes(const void *tree);
+bool touch_nodes(const void *tree);
+bool cpu_nodes(const void *tree);

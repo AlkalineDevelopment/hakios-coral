@@ -7,7 +7,7 @@
 #define FREQ UINT64_C(19200000)
 extern __attribute__((visibility("hidden"))) const uint8_t image_start[], image_end[];
 extern void reset_on_fault(void);
-extern _Noreturn void storage_reset(void);
+extern _Noreturn void probe_reset(void);
 
 static void pause_ticks(uint64_t n)
 {
@@ -118,5 +118,5 @@ void coral_main(const void *tree)
     __asm__ volatile("dsb sy" ::: "memory");
     evidence.done = 1;
     pause_ticks(30 * FREQ);
-    storage_reset();
+    probe_reset();
 }

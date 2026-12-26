@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|xnu|registers|gpt) ;;
-    *) echo "Usage: $0 [probe|virt|xnu|registers|gpt]" >&2; exit 2 ;;
+    probe|virt|xnu|registers|gpt|platform) ;;
+    *) echo "Usage: $0 [probe|virt|xnu|registers|gpt|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -21,9 +21,12 @@ flags=(--target=aarch64-none-elf -march=armv8-a -O2 -ffreestanding -fno-builtin
        -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -Iloader/include
        -I"$fdt" -Wall -Wextra -Werror)
 entry=(loader/main.c)
-if [[ $mode == registers || $mode == gpt ]]; then
+if [[ $mode == platform ]]; then
+    entry=(loader/platform.c)
+    flags+=(-DCORAL_TIMED)
+elif [[ $mode == registers || $mode == gpt ]]; then
     entry=(loader/storage.c loader/ufshc.c)
-    flags+=(-DCORAL_STORAGE)
+    flags+=(-DCORAL_TIMED)
     if [[ $mode == gpt ]]; then
         entry+=(loader/gpt.c loader/media.c loader/request.c)
         flags+=(-DCORAL_GPT)

@@ -4,7 +4,7 @@
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
     FILE *file = fopen(argv[1], "rb");
     if (!file) return 2;
     void *tree = malloc(FDT_MAX);
@@ -16,6 +16,12 @@ int main(int argc, char **argv)
     bool ok = inspect(tree, n, &r);
     bool timer = ok && kernel_timer(tree);
     bool storage = ok && storage_node(tree);
+    if (argc==3) {
+        printf("%llu %d %d %d\n",(unsigned long long)r.available,
+               ok && cpu_nodes(tree),ok && button_nodes(tree),ok && touch_nodes(tree));
+        free(tree);
+        return 0;
+    }
     free(tree);
     printf("accepted=%u banks=%u fixed=%u pools=%u memreserve=%u arena=%u fb=%llx\n",
            ok, r.banks, r.fixed, r.dynamic, r.reserved, r.arena_free,

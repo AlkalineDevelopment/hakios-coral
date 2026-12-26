@@ -191,7 +191,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument(
-        "--kind", choices=("probe", "xnu", "registers", "gpt"), default="probe"
+        "--kind",
+        choices=("probe", "xnu", "registers", "gpt", "platform"),
+        default="probe",
     )
     args = parser.parse_args()
     build(args.kind, args.check)

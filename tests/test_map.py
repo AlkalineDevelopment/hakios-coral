@@ -61,6 +61,68 @@ class MapTests(unittest.TestCase):
             )
         return r.stdout.strip()
 
+    def profile(self, *changes):
+        path = Path(self.tmp.name) / "board.dtb"
+        path.write_bytes(self.good)
+        for change in changes:
+            flag, *args = change.split()
+            subprocess.run(["fdtput", flag, path, *args], check=True)
+        return tuple(
+            map(int, subprocess.check_output([self.binary, path, "profile"]).split())
+        )
+
+    def test_capacity(self):
+        self.assertEqual(self.profile(), (1 << 32, 1, 1, 1))
+        for edits, expected in [
+            (["-tx /memory reg 0 80000000 0 40000000 1 0 0 a0000000"], 0xA0000000),
+            (["-tx /reserved-memory/hyp_mem reg 1 40000000 0 1000"], 0x40000000),
+            (["-tx /reserved-memory/hyp_mem reg 0 ffffffff 0 1000"], 0),
+            (
+                ["-tx /reserved-memory/adsp_region alloc-ranges 1 18040000 0 1000"],
+                0x18040000,
+            ),
+            (
+                [
+                    "-tx /chosen linux,initrd-start 1 2580000",
+                    "-tx /chosen linux,initrd-end 1 2600000",
+                ],
+                0x2580000,
+            ),
+            (["-tx /memory reg 0 80000000 0 40000000 1 1000 0 a0000000"], 0),
+        ]:
+            with self.subTest(edits=edits):
+                self.assertEqual(self.profile(*edits)[0], expected)
+
+    def test_wiring(self):
+        st = "/soc/spi@890000/touchscreen@0"
+        for index, changes in enumerate(
+            (
+                [
+                    "-tx /cpus/cpu@100 reg 0 0",
+                    "-ts /cpus/cpu@700 enable-method wrong",
+                    "-tx /cpus/cpu@200 reg 0 201",
+                ],
+                [
+                    "-tx /soc/gpio_keys/vol_up gpios 6c2 7 1",
+                    "-tx /soc/qcom,spmi@c440000 qcom,ee 1",
+                    "-tx /soc/qcom,spmi@c440000/qcom,pm8150@0/qcom,power-on@800/qcom,pon_2 linux,code 73",
+                ],
+                [
+                    "-ts /soc/spi@890000 status disabled",
+                    f"-tx {st} interrupt-parent 39",
+                    f"-tx {st} st,reset-gpio 38 7e 0",
+                    f"-d {st} st,irq-gpio",
+                    f"-ts {st} compatible focaltech",
+                ],
+            ),
+            1,
+        ):
+            expected = [1 << 32, 1, 1, 1]
+            expected[index] = 0
+            for change in changes:
+                with self.subTest(change=change):
+                    self.assertEqual(self.profile(change), tuple(expected))
+
     def test_google_and_synthetic_trees(self):
         self.assertEqual(
             self.check(0),

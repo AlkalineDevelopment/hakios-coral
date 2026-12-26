@@ -7,22 +7,41 @@
 _Static_assert(FRAME_BYTES == 17510400, "viewport");
 _Static_assert(FRAME_BYTES < CORAL_FB_BYTES, "frame exceeds reservation");
 
+// Compare a node's properties without walking the entire tree for every field.
+static bool words(const void *tree, int node, const char *key, const uint32_t *v, int count)
+{
+    int len;
+    if (node < 0) return false;
+    const fdt32_t *p = fdt_getprop(tree, node, key, &len);
+    if (!p || len != count*4) return false;
+    for (int i=0; i<count; ++i) if (fdt32_ld(p+i) != v[i]) return false;
+    return true;
+}
+#define WORDS(node,key,...) words(fdt,node,key,(const uint32_t[]){__VA_ARGS__}, \
+                                 sizeof((const uint32_t[]){__VA_ARGS__})/4)
+
+static bool is(const void *tree, int node, const char *key, const char *s)
+{
+    int len;
+    if (node < 0) return false;
+    const char *p = fdt_getprop(tree, node, key, &len);
+    return p && len == (int)strlen(s)+1 && !memcmp(p, s, len);
+}
+
+static bool on(const void *tree, int node)
+{
+    return is(tree, node, "status", "ok") || is(tree, node, "status", "okay");
+}
+
 static bool match(const void *fdt, const char *path, const char *key, const char *s)
 {
-    int n;
-    const char *p = fdt_getprop(fdt, fdt_path_offset(fdt, path), key, &n);
-    return p && n == (int)strlen(s) + 1 && !memcmp(p, s, n);
+    return is(fdt,fdt_path_offset(fdt,path),key,s);
 }
 
 static bool cells(const void *fdt, const char *path, const char *key,
                   const uint32_t *want, unsigned count)
 {
-    int n;
-    const fdt32_t *p = fdt_getprop(fdt, fdt_path_offset(fdt, path), key, &n);
-    if (!p || n != (int)count * 4) return false;
-    for (unsigned i = 0; i < count; i++)
-        if (fdt32_ld(p + i) != want[i]) return false;
-    return true;
+    return words(fdt,fdt_path_offset(fdt,path),key,want,(int)count);
 }
 
 #define CELLS(path, key, ...) cells(fdt, path, key, (const uint32_t[]){__VA_ARGS__}, \
@@ -73,7 +92,8 @@ static bool overlaps(uint64_t a, uint64_t n, uint64_t b, uint64_t m)
 static bool exclude(struct report *r, uint64_t start, uint64_t size, bool alias, bool pool)
 {
     if (!valid(start, size)) return false;
-    if (overlaps(start, size, ARENA, ARENA_BYTES)) r->arena_free = false;
+    if (start+size > ARENA && start < ARENA+r->available)
+        r->available = start <= ARENA ? 0 : start - ARENA;
     // A pool describes where Linux may allocate later. It cannot allocate fixed
     // reservations, and the probe never starts Linux. It still excludes XNU RAM.
     return alias || pool || !overlaps(start, size, CORAL_FB, CORAL_FB_BYTES);
@@ -91,7 +111,7 @@ static bool banks(const void *fdt, struct report *r)
         for (int j = 0; j < i; j += 4)
             if (overlaps(start, size, read64(p+j), read64(p+j+2))) return false;
         if (start <= CORAL_FB && CORAL_FB + CORAL_FB_BYTES <= start + size) splash = true;
-        if (start <= ARENA && ARENA + ARENA_BYTES <= start + size) r->arena_free = true;
+        if (start <= ARENA && ARENA < start + size) r->available = start + size - ARENA;
         ++r->banks;
     }
     return splash;
@@ -153,6 +173,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
         !reservations(fdt, &r)) return false;
     r.framebuffer = CORAL_FB;
     r.capacity = CORAL_FB_BYTES;
+    r.arena_free = r.available >= ARENA_BYTES;
     *result = r;
     return true;
 }
@@ -180,4 +201,62 @@ bool storage_node(const void *fdt)
            CELLS(UFS, "reg", CORAL_UFS_BASE, 0x2500) &&
            CELLS(UFS, "interrupts", 0, 0x109, 0) &&
            CELLS(UFS, "lanes-per-direction", 2);
+}
+
+bool cpu_nodes(const void *fdt)
+{
+    int cpus = fdt_path_offset(fdt, "/cpus");
+    if (!WORDS(cpus, "#address-cells", 2) || !WORDS(cpus, "#size-cells", 0)) return false;
+    int child;
+    unsigned mask = 0;
+    fdt_for_each_subnode(child,fdt,cpus) {
+        if (!is(fdt,child,"device_type","cpu")) continue;
+        int n;
+        const fdt32_t *reg = fdt_getprop(fdt,child,"reg",&n);
+        if (!reg || n!=8 || !is(fdt,child,"enable-method","psci")) return false;
+        uint64_t mpidr=read64(reg);
+        if (mpidr & ~UINT64_C(0x700)) return false;
+        unsigned bit=1u<<(mpidr>>8);
+        if (mask & bit) return false;
+        mask |= bit;
+    }
+    return child == -FDT_ERR_NOTFOUND && mask == 255;
+}
+
+bool button_nodes(const void *fdt)
+{
+    int arb = fdt_path_offset(fdt, "/soc/qcom,spmi@c440000");
+    if (!is(fdt,arb,"compatible","qcom,spmi-pmic-arb") || !WORDS(arb,"qcom,ee",0) ||
+        !WORDS(arb,"reg",0x0c440000,0x1100,0x0c600000,0x02000000,0x0e600000,0x100000,
+               0x0e700000,0xa0000,0x0c40a000,0x26000)) return false;
+    int chip = fdt_subnode_offset(fdt, arb, "qcom,pm8150@0");
+    if (!is(fdt,chip,"compatible","qcom,spmi-pmic") || !WORDS(chip,"reg",0,0)) return false;
+    int pon = fdt_subnode_offset(fdt, chip, "qcom,power-on@800");
+    int pins = fdt_subnode_offset(fdt, chip, "pinctrl@c000");
+    if (!is(fdt,pon,"compatible","qcom,qpnp-power-on") || !WORDS(pon,"reg",0x800,0x100) ||
+        !is(fdt,pins,"compatible","qcom,spmi-gpio")) return false;
+    int power = fdt_subnode_offset(fdt,pon,"qcom,pon_1");
+    int down = fdt_subnode_offset(fdt,pon,"qcom,pon_2");
+    int up = fdt_path_offset(fdt, "/soc/gpio_keys/vol_up");
+    uint32_t ph = fdt_get_phandle(fdt,pins);
+    return ph && ph != UINT32_MAX &&
+           WORDS(power,"qcom,pon-type",0) && WORDS(power,"linux,code",116) &&
+           WORDS(down,"qcom,pon-type",1) && WORDS(down,"linux,code",114) &&
+           WORDS(up,"linux,code",115) && WORDS(up,"gpios",ph,6,1);
+}
+
+bool touch_nodes(const void *fdt)
+{
+    int io = fdt_path_offset(fdt, "/soc/pinctrl@03000000");
+    if (!is(fdt,io,"compatible","qcom,sm8150-pinctrl") ||
+        !WORDS(io,"reg",0x03000000,0xdc2000,0x17c000f0,0x60)) return false;
+    uint32_t ph = fdt_get_phandle(fdt,io);
+    int spi = fdt_path_offset(fdt,"/soc/spi@890000");
+    if (!ph || ph==UINT32_MAX || !is(fdt,spi,"compatible","qcom,spi-geni") ||
+        !on(fdt,spi) || !WORDS(spi,"reg",0x890000,0x4000)) return false;
+    int st = fdt_subnode_offset(fdt,spi,"touchscreen@0");
+    return is(fdt,st,"compatible","st,fts") && on(fdt,st) && WORDS(st,"reg",0) &&
+           WORDS(st,"spi-max-frequency",10000000) && WORDS(st,"interrupt-parent",ph) &&
+           WORDS(st,"interrupts",122,8) && WORDS(st,"st,irq-gpio",ph,122,0) &&
+           WORDS(st,"st,switch_gpio",ph,126,0) && WORDS(st,"st,reset-gpio",ph,127,0);
 }
