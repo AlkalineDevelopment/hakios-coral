@@ -1,0 +1,12 @@
+diff --git a/drivers/board/input.c b/drivers/board/input.c
+--- a/drivers/board/input.c
++++ b/drivers/board/input.c
+@@ -340,3 +340,8 @@ hakios_input_init(void)
+ 	}
++	/* Direct Coral boot has no resident loader for the five-finger exit. */
++	unsigned direct = 0;
++	if (PE_parse_boot_argn("coral_fts", &direct, sizeof(direct)) && direct >= 3) {
++		return;
++	}
+ 	exit_call = thread_call_allocate(exit_hold_elapsed, NULL);
+ }

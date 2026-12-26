@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+#include <assert.h>
+#include <stdio.h>
+#include "../drivers/coral_contacts.h"
+
+static struct coral_contacts contacts;
+
+static struct coral_sample decode(unsigned kind, unsigned id, unsigned tool, unsigned x, unsigned y)
+{
+    uint8_t event[8]={
+        kind, id*16+tool, x&255, ((x>>8)&15)|((y&15)<<4), y>>4, 0xff, 0xff, 0xff,
+    };
+    return contact_decode(&contacts,event);
+}
+
+int main(void)
+{
+    assert(decode(0x33,1,1,0,0).action==CONTACT_NONE);
+    assert(decode(0x13,0,0,50,50).action==CONTACT_NONE);
+    for (unsigned id=0; id<10; ++id) {
+        struct coral_sample a=decode(0x1f,id,id%2+1,0,0);
+        assert(a.action==CONTACT_DOWN && a.id==id && !a.x && !a.y);
+        assert(decode(0x17,id,1,1,1).action==CONTACT_MOVE);
+        assert(decode(0x23,id,1,0xfff,0xfff).action==CONTACT_INVALID);
+        struct coral_sample b=decode(0x2b,id,1,1439,3039);
+        assert(b.action==CONTACT_MOVE && b.x==65535 && b.y==65535);
+    }
+    for (unsigned id=0; id<10; ++id) {
+        struct coral_sample a=decode(0x3f,id,0,1,1);
+        assert(a.action==CONTACT_UP && a.id==id && a.x==65535 && a.y==65535);
+        assert(decode(0x33,id,1,0,0).action==CONTACT_NONE);
+    }
+    assert(decode(0x23,1,1,5,7).action==CONTACT_DOWN);
+    assert(decode(0x23,1,4,5,7).action==CONTACT_UP);
+    for (unsigned v=0; v<4096; ++v) {
+        struct coral_sample b=decode(0x13,2,1,v,0);
+        if (v>1439) assert(b.action==CONTACT_INVALID);
+        else assert((b.x*1439u+32767u)/65535u==v);
+        b=decode(0x23,2,1,0,v);
+        if (v>3039) assert(b.action==CONTACT_INVALID);
+        else assert((b.y*3039u+32767u)/65535u==v);
+    }
+    for (unsigned kind=0; kind<=255; ++kind) {
+        for (unsigned flags=0; flags<=255; ++flags) {
+            struct coral_sample b=decode(kind,flags>>4,flags&15,60,200);
+            if (b.action==CONTACT_NONE || b.action==CONTACT_INVALID) continue;
+            assert(b.id<10 && b.x<=65535 && b.y<=65535);
+            assert((kind&0xf3)==0x13 || (kind&0xf3)==0x23 || (kind&0xf3)==0x33);
+        }
+    }
+    puts("PASS ST contacts: 10 slots, 8192 axis values and 65536 event/tool combinations");
+}

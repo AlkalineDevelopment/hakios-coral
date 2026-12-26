@@ -141,6 +141,7 @@ static unsigned check_engine(void)
 
 #include "coral_power.h"
 #include "coral_geni.h"
+#include "coral_contacts.h"
 
 static void ft_wait(unsigned ms)
 {
@@ -237,12 +238,57 @@ static unsigned identify(void)
     return read_id();
 }
 
+static unsigned scan_contacts(void)
+{
+    struct coral_report *r=&ft.report;
+    struct coral_contacts state={0};
+    r->stage=FTS_SENSE;
+    if (!r->ready || r->id!=0x3639 || r->rails!=2) return 80;
+    uint8_t command[]={0xa0,0,0xff};
+    unsigned err=se_xfer(command,sizeof(command));
+    if (err) return err;
+    r->stage=FTS_ACTIVE;
+    publish();
+    // Use the active-low IRQ line as a hint. The periodic fallback reads
+    // also keep a missed edge from leaving a contact down indefinitely.
+    uint64_t end;
+    clock_interval_to_deadline(130,NSEC_PER_SEC,&end);
+    for (unsigned tick=0; tick<17000 && mach_absolute_time()<end; ++tick) {
+        uint32_t irq=read32(ft.gpio,PIN_IRQ*4096+4);
+        if (irq==0xffffffff) return 81;
+        r->irq=irq&1;
+        if (!r->irq || tick%8==0) {
+            for (unsigned i=0; i<32; ++i) {
+                uint8_t event[8];
+                err=read_event(event);
+                if (err) return err;
+                if (!event[0]) break;
+                if (event[0]==0xff || event[0]==0xf3 || event[0]==3) return 82;
+                struct coral_sample s=contact_decode(&state,event);
+                if (s.action==CONTACT_INVALID) {
+                    r->invalid++;
+                    continue;
+                }
+                if (s.action==CONTACT_NONE) continue;
+                uint32_t type=s.action==CONTACT_DOWN ? HAKIOS_TOUCH_DOWN :
+                              s.action==CONTACT_MOVE ? HAKIOS_TOUCH_MOVE : HAKIOS_TOUCH_UP;
+                hakios_touch_post(type,s.id,s.x,s.y);
+                r->contacts++;
+            }
+            publish();
+        }
+        ft_wait(8);
+    }
+    return 83; // Failsafe in case the timed test client did not restart.
+}
+
 static void probe(void *arg, wait_result_t result)
 {
 #pragma unused(arg,result)
     unsigned err=check_platform();
     if (!err) err=check_engine();
-    if (!err && ft.report.mode==2) err=identify();
+    if (!err && ft.report.mode>=2) err=identify();
+    if (!err && ft.report.mode==3) err=scan_contacts();
     if (ft_owned && !pin_restore() && !err) err=74;
     if (ft.clock_added) {
         uint32_t v=read32(ft.gcc,CORAL_VOTE_REG);
@@ -262,7 +308,7 @@ void coral_fts_init(void)
 {
     const struct hakios_board *b=hakios_board();
     uint32_t mode=0;
-    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || (mode!=1 && mode!=2) ||
+    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || (mode<1 || mode>3) ||
         !b || strcmp(b->name,"coral") || strcmp(b->soc,"sm8150")) return;
     ft.report.mode=mode;
     publish();

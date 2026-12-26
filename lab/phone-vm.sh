@@ -16,6 +16,14 @@ if [[ ${1:-} == buttons ]]; then
         keys|idle|denied) if [[ $# -gt 0 ]]; then shift; fi ;;
         *) echo 'Choose keys, idle or denied' >&2; exit 2 ;;
     esac
+elif [[ ${1:-} == input ]]; then
+    kind=input
+    shift
+    fixture=${1:-swipe}
+    case "$fixture" in
+        swipe|tap|quiet|lost|other) if [[ $# -gt 0 ]]; then shift; fi ;;
+        *) echo 'Choose swipe, tap, quiet, lost or other' >&2; exit 2 ;;
+    esac
 elif [[ ${1:-} == ftm5 ]]; then
     kind=ftm5
     shift

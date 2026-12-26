@@ -88,3 +88,26 @@ The emulator validates both slot choices, the voltage and command order, transfe
 ### Pixel readings · run 18
 
 The phone reported two successful regulator requests, controller-ready event `03`, and **`36 39 03 00`** in wire order over SPI. The four packet count includes three FIFO reads and one ID read. The final SE4 interrupt sample was `0x0c000081`. All setup and cleanup checks returned success. The VM deliberately returns a different tail, `12 34`, and delivers the ready event a read earlier.
+
+## Finger tracking on the RAM root
+
+`input` enables `coral_fts=3` and the physical key reader. After a successful chip check it sends the volatile active scan request `a0 00 ff`. The driver checks GPIO 122 every 8 ms, with a fallback read every eighth tick. It drains up to 32 events at a time. Reset or fault events stop the scan. A separate time bound keeps the thread from polling indefinitely.
+
+[The decoder](../drivers/coral_contacts.h) follows the [Google ST event format](https://android.googlesource.com/kernel/msm-modules/fts_touch/+/48d36bbf61fcdc6addb02df2f625554c66dbfa11/fts_lib/ftsSoftware.h). It handles ten slots, checks both axes and accepts finger and glove contacts. The two major-axis bits in the first byte can vary. It remembers the last location for each release. XNU posts normalized coordinates to `/dev/hakios-touch`. PID 1 reads whole records without blocking, maps them back to native pixels and renders a 512-sample trail. The five-finger return shortcut stays disabled in this profile because there is no resident loader to resume.
+
+On the **TOUCH** screen, tap and lift once, then drag at least 80 pixels and lift. The grid is a drawing guide. A long press with little movement counts as a tap. A drag counts when a move sample is at least 80 pixels from the start. The result requires both gestures, no invalid user-space records, a healthy driver and all fingers released. Input is in native display orientation regardless of the dock. The test allows 75 seconds on this screen, then requests a system restart.
+
+Rebuild the kernel, RAM disk, reference VM and test QEMU as above. Run the following on the Mac.
+
+```sh
+bash lab/buttons.sh
+bash lab/arm64.sh input
+python3 tools/bootimg.py --kind input
+bash lab/verify.sh input
+for fixture in quiet tap lost other; do
+  bash lab/phone-vm.sh input "$fixture" --quick || exit 1
+done
+bash lab/phone-vm.sh input swipe
+```
+
+The VM supplies ST wire bytes only. It checks the exact sequence of commands and the rendered counters and pixel positions. Quiet and tap-only cases must stay blue. The positive trace contains one tap, one drag, six moves and two releases. The error cases stop on a controller fault during scanning or a foreign ID before scanning. The host tests exercise all 65,536 header and tool combinations, the axis ranges, slot boundaries, overlapping strokes and ring wraparound.

@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include "../drivers/coral_report.h"
 #include "keys.h"
+#include "contact.h"
 
 bool show_result(unsigned child, unsigned memory, const char *release);
 bool show_engine(const struct coral_report *v);
@@ -72,6 +73,42 @@ static unsigned child_test(void)
 
 // Reuse the initial IOSurface for a bounded live diagnostic. Read whole
 // records from the kernel queue. An empty queue must never stall the reset.
+static void watch_contact(int64_t deadline)
+{
+    static struct contact_test test;
+    long fd=syscall6(SYS_open,(long)HAKIOS_TOUCH_DEVICE,4,0,0,0,0);
+    if (fd<0) test.error=(unsigned)-fd;
+    unsigned previous=0;
+    for (unsigned tick=0; tick<6000; ++tick) {
+        int64_t left=deadline-now_us();
+        if (left<=0) break;
+        unsigned seconds=(unsigned)((left+999999)/1000000);
+        bool changed=previous!=seconds;
+        struct coral_report r={0};
+        if (!read_value("kern.hakios.coral_fts",&r,sizeof(r))) test.error=101;
+        else if (r.error || r.stage!=FTS_ACTIVE) test.error=r.error ? r.error : 102;
+        else test.packets=r.packets;
+        if (!test.error) {
+            struct hakios_touch batch[64];
+            long got=syscall6(SYS_read,fd,(long)batch,sizeof(batch),0,0,0);
+            if (got!=-35 && got!=-4) {
+                if (got<=0 || got>(long)sizeof(batch) || got%sizeof(batch[0]))
+                    test.error=got<0 ? (unsigned)-got : 103;
+                else {
+                    for (unsigned i=0;i<got/sizeof(batch[0]);i++) trace_record(&test,&batch[i]);
+                    changed=true;
+                }
+            }
+        }
+        if (changed || test.error) {
+            if (!show_contact(&test,seconds) || test.error) break;
+            previous=seconds;
+        }
+        sleep_us(16000);
+    }
+    if (fd>=0) syscall6(SYS_close,fd,0,0,0,0,0);
+}
+
 static void watch_keys(uint32_t word, int64_t deadline)
 {
     long fd = syscall6(SYS_open, (long)HAKIOS_TOUCH_DEVICE, 4 /* O_NONBLOCK */, 0, 0, 0, 0);
@@ -150,12 +187,15 @@ void start(void)
     sleep_us(5000000);
     uint32_t state = 0;
     struct coral_report v = {0};
-    if (display && read_value("kern.hakios.coral_fts", &v, sizeof(v)) && v.mode)
-        show_engine(&v);
-    else if (display && read_value("kern.hakios.button_state", &state, sizeof(state)) && state)
+    if (display && read_value("kern.hakios.coral_fts", &v, sizeof(v)) && v.mode) {
+        if (v.mode==3 && v.stage==FTS_ACTIVE && !v.error) {
+            deadline=now_us()+75000000;
+            watch_contact(deadline);
+        } else show_engine(&v);
+    } else if (display && read_value("kern.hakios.button_state", &state, sizeof(state)) && state)
         watch_keys(state, deadline);
     int64_t left = deadline - now_us();
-    if (left > 0 && left <= 40000000) sleep_us(left);
+    if (left > 0 && left <= 75000000) sleep_us(left);
     say("CORAL RESET REQUEST\n");
     const char *name = "kern.hakios.restart_phone";
     int request = 1;

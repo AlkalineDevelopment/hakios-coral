@@ -10,12 +10,14 @@ wd=$(docker exec "$name" mktemp -d /tmp/coral-input.XXXXXX)
 [[ "$wd" == /tmp/coral-input.?????? ]]
 trap 'docker exec "$name" rm -rf -- "$wd"' EXIT
 docker cp patches/0003-read-button-state.patch "$name:$wd/buttons.patch"
+docker cp patches/0005-direct-touch.patch "$name:$wd/direct.patch"
 docker cp tests/queue.c "$name:$wd/queue.c"
 docker cp tests/keys.c "$name:$wd/keys.c"
 docker exec -i -w "$wd" "$name" bash -eu <<'CHECK'
 set -o pipefail
 git -C /lab/common archive HEAD drivers/board include/board | tar -xf -
 git apply buttons.patch
+git apply direct.patch
 mkdir sys
 ln -s ../include/board sys/board
 bench=/lab/common/workbench

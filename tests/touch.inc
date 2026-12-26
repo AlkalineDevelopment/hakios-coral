@@ -7,6 +7,9 @@ typedef struct CoralEngine {
     bool probe, enabled, released, active, ready, identified;
     uint32_t tcs[0x600/4], gpio[129][2], regs[0x1000/4], tx[3], rx[3];
     unsigned votes, txpos, rxpos, queries;
+    bool scan;
+    int64_t started;
+    unsigned event;
 } CoralEngine;
 
 typedef struct CoralBlock {
@@ -67,19 +70,56 @@ static void coral_rsc_write(CoralBlock *b, unsigned off, uint32_t v)
     r[off/4]=v;
 }
 
+/* Inject real wire-format packets, not devfs records. RGB output has to
+ * travel via SPI, XNU, the input queue, PID 1 and the IOSurface swap. */
+static void coral_contact(CoralBlock *b)
+{
+    CoralEngine *e=b->engine;
+    static const struct { unsigned kind, finger, x, y; } track[] = {
+        {0x1f,0,320,1050}, {0x33,0,0,0},
+        {0x13,1,290,1460}, {0x27,1,375,1570}, {0x23,1,520,1700},
+        {0x2b,1,655,1500}, {0x2f,1,790,1320}, {0x23,1,945,1110},
+        {0x23,1,1090,955}, {0x37,1,0,0},
+    };
+    if (!strcmp(b->mode,"quiet")) return;
+    if (!strcmp(b->mode,"lost")) {
+        e->rx[0]=0x00f30000;
+        coral_trace('E');
+        return;
+    }
+    if (e->event>=ARRAY_SIZE(track)) return;
+    if (!strcmp(b->mode,"tap") && e->event>=2) return;
+    int64_t elapsed=qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL)-e->started;
+    if (elapsed<9800+e->event*120) return;
+    unsigned i=e->event++, x=track[i].x, y=track[i].y;
+    e->rx[0]=(track[i].kind<<16) | ((1u+(track[i].finger<<4))<<24);
+    e->rx[1]=(x&255) | (((x>>8)|((y&15)<<4))<<8) | ((y>>4)<<16) | (50u<<24);
+    coral_trace("dudmmmmmmu"[i]);
+}
+
 static void coral_spi_reply(CoralBlock *b)
 {
     CoralEngine *e=b->engine;
     uint32_t *s=e->regs;
     g_assert(e->votes==2 && (e->gpio[127][1]&2));
-    g_assert(s[0x26c/4]==10 && s[0x270/4]==10 && s[0x48/4]==0x41);
+    unsigned n=s[0x26c/4];
+    g_assert((n==3 || n==10) && s[0x270/4]==n && s[0x48/4]==0x41);
     g_assert(s[0x260/4]==0x7f8fe && s[0x264/4]==0xffefe && s[0x268/4]==4);
     g_assert(s[0x284/4]==0x7f8fe && s[0x288/4]==0xffefe && !s[0x258/4]);
     for (int p=51; p<=54; ++p) g_assert(e->gpio[p][0]==0x84);
-    /* Only the ready FIFO read and the exact 0x20000000 ID read. */
     g_assert(e->tx[1]==0 && e->tx[2]==0);
     memset(e->rx,0,sizeof(e->rx));
-    if (e->tx[0]==0x87) {
+    if (n==3) {
+        g_assert(e->identified && !e->scan && e->tx[0]==0xff00a0);
+        g_assert(!strcmp(b->mode,"swipe") || !strcmp(b->mode,"quiet") ||
+                 !strcmp(b->mode,"tap") || !strcmp(b->mode,"lost"));
+        e->scan=true;
+        e->started=qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+        coral_trace('S');
+    } else if (e->scan) {
+        g_assert(e->tx[0]==0x87);
+        coral_contact(b);
+    } else if (e->tx[0]==0x87) {
         g_assert(!e->identified);
         if (!strcmp(b->mode,"silent")) {
             e->rx[0]=0;
@@ -98,7 +138,7 @@ static void coral_spi_reply(CoralBlock *b)
     }
     s[0x40/4]=0;
     s[0x610/4]=1;
-    s[0x804/4]=3;
+    s[0x804/4]=(n+3)/4;
     e->rxpos=0;
     e->txpos=0;
 }
@@ -140,7 +180,7 @@ static void coral_spi_write(CoralBlock *b, unsigned off, uint32_t v)
     case 0x700:
         g_assert(e->txpos<3 && s[0x40/4]);
         e->tx[e->txpos++]=v;
-        if (e->txpos==3) coral_spi_reply(b);
+        if (e->txpos==(s[0x26c/4]+3)/4) coral_spi_reply(b);
         break;
     case 0x618: s[0x610/4]&=~v; break;
     case 0xe18: case 0xe1c: case 0x644: case 0x258: case 0x22c:
@@ -322,7 +362,9 @@ static void coral_touch_map(Object *dev, const char *mode)
         { 0x18220000, 0x4000 }, { 0x85f20000, 0x20000 }
     };
     CoralEngine *e = g_new0(CoralEngine, 1);
-    e->active = !strcmp(mode,"ftm5") || !strcmp(mode,"other") ||
+    e->active = !strcmp(mode,"swipe") || !strcmp(mode,"tap") ||
+                !strcmp(mode,"quiet") || !strcmp(mode,"lost") ||
+                !strcmp(mode,"ftm5") || !strcmp(mode,"other") ||
                 !strcmp(mode,"conflict") || !strcmp(mode,"stale") ||
                 !strcmp(mode,"slot1") || !strcmp(mode,"fault") ||
                 !strcmp(mode,"stall") || !strcmp(mode,"silent");

@@ -5,6 +5,12 @@ cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 common=${HAKIOS:-"$lab/hakios-dev"}
 python3 tools/inputs.py --offline
+clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    tests/contacts.c -o "$lab/artifacts/test-contacts"
+"$lab/artifacts/test-contacts"
+clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I"$common/include" tests/strokes.c -o "$lab/artifacts/test-strokes"
+"$lab/artifacts/test-strokes"
 python3 tests/test_map.py -v
 kind=${1:-xnu}
 case "$kind" in
@@ -12,6 +18,7 @@ case "$kind" in
     buttons) flags=(-DCORAL_BUTTONS) ;;
     se4) flags=(-DCORAL_FTS=1) ;;
     ftm5) flags=(-DCORAL_FTS=2) ;;
+    input) flags=(-DCORAL_FTS=3) ;;
     *) exit 2 ;;
 esac
 clang "${flags[@]}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \

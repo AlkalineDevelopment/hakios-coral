@@ -33,7 +33,7 @@ static void result(uint32_t *pixels, unsigned child, unsigned memory, const char
     fill(pixels, SIDE, 2390, WIDTH-2*SIDE, 4, MUTED);
     label(pixels, SIDE, 2510, 12, MINT, "IOSURFACE / BGRA");
     label(pixels, SIDE, 2680, 11, WHITE, "1440 X 3040");
-    label(pixels, SIDE, 2840, 9, MUTED, "RESET AFTER 45 S");
+    label(pixels, SIDE, 2840, 9, MUTED, "TIMED RESTART ON");
 }
 
 _Static_assert(WIDTH == 1440 && HEIGHT == 3040 && PITCH == 5760 && FRAME_BYTES == 17510400,
@@ -143,7 +143,7 @@ static void hex_result(unsigned y, const char *key, uint32_t v)
 
 bool show_engine(const struct coral_report *r)
 {
-    bool chip = r->mode == 2;
+    bool chip = r->mode >= 2;
     bool ok = !r->error && (chip ? r->stage == FTS_IDENTIFY && r->ready && r->id == 0x3639 :
                              r->stage == FTS_ENGINE);
     uint32_t c = ok ? MINT : AMBER;
@@ -178,5 +178,85 @@ bool show_engine(const struct coral_report *r)
         hex_result(2540,"PIN MASK",r->pins);
     }
     label(surface,SIDE,2810,10,c,"RESET PENDING");
+    return swap_display();
+}
+
+#include "contact.h"
+
+static void disc(int x, int y, int radius, uint32_t color)
+{
+    int extent=0;
+    for (int row=-radius;row<=0;row++) {
+        while ((extent+1)*(extent+1)+row*row<=radius*radius) ++extent;
+        int left=x-extent, right=x+extent;
+        if (left<0) left=0;
+        if (right>=(int)WIDTH) right=(int)WIDTH-1;
+        if (left>right) continue;
+        fill(surface,(unsigned)left,(unsigned)(y+row),right-left+1,1,color);
+        if (row) fill(surface,(unsigned)left,(unsigned)(y-row),right-left+1,1,color);
+    }
+}
+
+static void stroke_line(int x, int y, int x1, int y1, uint32_t color)
+{
+    int dx=x1-x, dy=y1-y;
+    int sx=dx<0 ? -dx : dx, sy=dy<0 ? -dy : dy;
+    int n=(sx>sy ? sx : sy)/8+1;
+    for (int i=1;i<=n;++i) disc(x+dx*i/n,y+dy*i/n,12,color);
+}
+
+static void draw_ink(const struct contact_test *t)
+{
+    static const uint32_t ink[]={0xff54d6ff,0xffffaf68,0xffed83ab,0xffc4a3ff,0xffa9e97c};
+    const struct trace_node *last[10]={0};
+    for (unsigned i=t->count>TRAIL_COUNT ? t->count-TRAIL_COUNT : 0; i<t->count; ++i) {
+        const struct trace_node *p=&t->trail[i%TRAIL_COUNT];
+        uint32_t color=ink[p->finger%5];
+        const struct trace_node *prior=last[p->finger];
+        if (prior && p->action==HAKIOS_TOUCH_MOVE)
+            stroke_line(prior->x,prior->y,p->x,p->y,color);
+        if (p->action!=HAKIOS_TOUCH_MOVE) {
+            disc(p->x,p->y,34,color);
+            disc(p->x,p->y,15,p->action==HAKIOS_TOUCH_UP ? WHITE : DARK);
+        }
+        last[p->finger]=p;
+    }
+}
+
+bool show_contact(const struct contact_test *t, unsigned seconds)
+{
+    bool failed=t->error || t->invalid;
+    bool both=t->taps && t->drags && !t->held;
+    uint32_t accent=failed ? AMBER : both ? MINT : 0xff54d6ff;
+    fill(surface,0,0,WIDTH,HEIGHT,DARK);
+    fill(surface,0,0,WIDTH,26,accent);
+    fill(surface,0,HEIGHT-26,WIDTH,26,accent);
+    label(surface,SIDE,126,11,accent,"HAKIOS / CORAL");
+    label(surface,SIDE,300,28,WHITE,"TOUCH");
+    fill(surface,SIDE,590,WIDTH-2*SIDE,148,accent);
+    label(surface,SIDE+46,619,12,DARK,
+          failed ? "INPUT ERROR" : both ? "TOUCH PASS" :
+          t->held ? "TRACKING" : !t->count ? "TAP AND DRAG" :
+          !t->drags ? "DRAG AND LIFT" : "TAP ONCE");
+    fill(surface,SIDE,815,WIDTH-2*SIDE,1080,0xff162637);
+    for (unsigned i=0; i<15; ++i) {
+        for (unsigned j=0; j<13; ++j)
+            fill(surface,156+80*i,870+80*j,8,8,0xff416078);
+    }
+    draw_ink(t);
+    // Keep the readings visible even when the gesture crosses the labels.
+    fill(surface,0,1960,WIDTH,HEIGHT-1986,DARK);
+    metric(surface,2000,"TAPS",t->taps);
+    metric(surface,2130,"DRAGS",t->drags);
+    metric(surface,2260,"MOVES",t->moves);
+    metric(surface,2390,"RELEASES",t->lifts);
+    metric(surface,2520,failed ? "ERROR" : "EVENTS",failed ? (t->error ? t->error : t->invalid) : t->count);
+    fill(surface,SIDE,2670,WIDTH-2*SIDE,4,MUTED);
+    metric(surface,2760,"RESET SEC",seconds);
+    for (unsigned i=0; i<10; ++i) {
+        if (!t->slots[i].active) continue;
+        disc(t->slots[i].x,t->slots[i].y,60,accent);
+        disc(t->slots[i].x,t->slots[i].y,39,WHITE);
+    }
     return swap_display();
 }

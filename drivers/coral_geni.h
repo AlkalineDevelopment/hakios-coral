@@ -135,7 +135,7 @@ static unsigned read_event(uint8_t ev[8])
     unsigned err=se_xfer(p,sizeof(p));
     if (!err) {
         memcpy(ev,p+2,8);
-        ft.report.last=ev[0];
+        if (ev[0]) ft.report.last=ev[0];
     }
     return err;
 }

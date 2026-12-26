@@ -158,7 +158,14 @@ CHIP = {
     "other": (73, "DARI", 2, 1, 3),
 }
 
+CONTACT = {
+    "swipe": ("DARISdudmmmmmmu", 1, 1, 6, 2, 10),
+    "tap": ("DARISdu", 1, 0, 0, 1, 2),
+    "quiet": ("DARIS", 0, 0, 0, 0, 0),
+}
+
 ENGINE = {
+    "lost": (7, 82),
     **{mode: (5, row[0]) for mode, row in CHIP.items()},
     "se4": (4, 0),
     "foreign": (2, 4),
@@ -193,6 +200,8 @@ def check_engine(m, output, mode):
             "wrong result band",
         )
         require(clocks == ("+-" if stage >= 3 else ""), "SE4 clock lifetime")
+        if mode == "lost":
+            require(Path("chip.trace").read_text() == "DARISE", "no error shutdown")
         if mode in CHIP:
             trace = Path("chip.trace")
             events = trace.read_text() if trace.exists() else ""
@@ -210,9 +219,44 @@ def check_engine(m, output, mode):
         m.cmd("cont")
 
 
+def check_contacts(m, output, mode):
+    trace, *totals = CONTACT[mode]
+    deadline = time.monotonic() + 28
+    values = []
+    while time.monotonic() < deadline:
+        time.sleep(0.4)
+        events = Path("chip.trace")
+        if not events.exists() or events.read_text() != trace:
+            continue
+        m.cmd("stop")
+        try:
+            frame = m.read(FB, FRAME)
+            values = [metric(frame, 2000 + 130 * i) for i in range(5)]
+            if values != totals:
+                continue
+            output.write_bytes(frame)
+            accent = MINT if mode == "swipe" else bytes.fromhex("ffd654ff")
+            require(sample(frame, 125, 620) == accent, "wrong contact state")
+            require(Path("clock.trace").read_text() == "+", "lost SE4 during scan")
+            if mode != "quiet":
+                require(sample(frame, 320, 1050) == WHITE, "missing tap marker")
+            if mode == "swipe":
+                require(sample(frame, 1090, 955) == WHITE, "wrong release location")
+                require(sample(frame, 655, 1500) == bytes.fromhex("68afffff"), "wrong stroke")
+            for address in (FB - GUARD, FB + FRAME, ARENA - GUARD, m.arena_end):
+                require(m.read(address, GUARD) == b"\xa5" * GUARD, "contact guard")
+            print(f"PASS: {mode} SPI to queue to IOSurface, metrics {values}", flush=True)
+            return
+        finally:
+            m.cmd("cont")
+    output.write_bytes(m.read(FB, FRAME))
+    raise RuntimeError(f"missing {mode} contact result {values}")
+
+
 def run(image, tree, expected, output, quick, fixture):
-    if fixture in ENGINE:
+    if fixture in ENGINE or fixture in CONTACT:
         os.environ["CORAL_TEST_TOUCH"] = fixture
+        os.environ["CORAL_TEST_PMIC"] = "idle"
     elif fixture != "none":
         os.environ["CORAL_TEST_PMIC"] = fixture
     print(f"Testing {image} sha256={sha(image.read_bytes())}", flush=True)
@@ -242,14 +286,17 @@ def run(image, tree, expected, output, quick, fixture):
                 "PASS: the phone Image produced the same frame as the serial-checked kernel",
                 flush=True,
             )
-            if fixture in ENGINE:
+            if fixture in CONTACT:
+                check_contacts(m, output, fixture)
+            elif fixture in ENGINE:
                 check_engine(m, output, fixture)
             elif fixture != "none":
                 check_buttons(m, output, fixture)
             if not quick:
-                result = m.p.wait(timeout=85)
+                result = m.p.wait(timeout=115)
                 elapsed = time.monotonic() - started
-                require(result == 0 and 40 <= elapsed <= 120, "unexpected termination")
+                minimum = 70 if fixture in CONTACT else 40
+                require(result == 0 and minimum <= elapsed <= 150, "unexpected termination")
                 print(
                     f"PASS: QEMU exited on simulated SMC reset ({elapsed:.1f}s)",
                     flush=True,
@@ -267,7 +314,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument(
-        "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE), default="none"
+        "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE, *CONTACT), default="none"
     )
     args = parser.parse_args()
     run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture)
