@@ -29,4 +29,36 @@
 
 The probe checked the proposed kernel window without reading or writing its contents. The map cannot exclude undocumented firmware ownership. Recheck every boot. The real panel retained scanout during this test. It still needs validation after XNU changes the memory and interrupt maps.
 
-Next experiment is direct XNU with a small local RAM root and no storage drivers enabled. Keep a supervised restart path. Keep personal identifiers, photographs, logs and signed images outside Git.
+## 2026-12-26 · XNU test 02
+
+**Kernel and child passed. Graphics and reset stalled.** Same phone, firmware and slot. Xcode 27.3 built XNU. LLVM 23.1.8 built the direct loader and the two Mach-O test programs. The v2 wrapper has the same Android arguments as probe 01. XNU received `-v debug=0x8 cpus=1 console_screen=1 rd=md0`.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| [Source c7a9470](https://github.com/AlkalineDevelopment/hakios-coral/tree/c7a94704ada10e68fae974f63bafe3a09383903d) | Git commit, see link |
+| XNU development kernel | `af67d16d8d260ed514994a54e43daef3e649a8a3aea2b12536f8f97b32b0f0ce` |
+| APFS root | `f2b76d93b7778e66486e50080d14c337a68b2ca9a63a150a37bec426a1cc0a5d` |
+| ARM64 Image | `9a31acb5e5b52ef86c35d132d95d0cfb2a966b7ebc28cca26c9b4fdc63dc15df` |
+| Android boot container | `0d6a5d7d330c3319038ce8da8643ccddccdf87454b0b76bd6c24653772c49312` |
+
+The phone reported `BSD root: md0, major 1, minor 0`, APFS volume Root, the 1440 × 3040 framebuffer at 5760 bytes per row, and these final lines (transcribed from the display).
+
+```text
+CORAL PID 1
+kern.osrelease=12377.121.6
+hw.board.name=coral
+hw.board.soc=sm8150
+CORAL CPU=1 MiB=1023
+CORAL ROOT apfs root_device major=1 minor=0
+CORAL CHILD EXEC pid=2 parent=1
+CORAL WAIT pid=2 exit=0
+CORAL RAM TEST PASS
+```
+
+The log also warned about CPU topology and a missing swap file on the small RAM root. Neither prevented this test. The expected green IOSurface screen and 45-second reset never followed. The console remained there for over four minutes. A manual Power restart returned to Android, verified by ADB on slot A. No flash commands were sent.
+
+### Regression reproduced
+
+The original emulator agreed with the original kernel on virtual timer INTID 27. That gave a false positive. The Google timer's third interrupt specifier is `<1 3 0xf08>`. A private peripheral interrupt starts at 16, so CNTV is wired to 19. The loader checked this exact tuple but failed to pass the value to XNU. Moving the emulated timer to 19 reproduced the same last line with the unchanged test 02 Image. The next experiment changes the GIC driver and supplies `virtual-timer-intid` in the Apple device tree. The stock virtual machine retains 27.
+
+The [Flame source](https://github.com/dimasmds/ios-flame/blob/b91463ab1ef083f81f6c3393593385aa996ceaf0/flame/mkadt.py) uses the same property. [Cepheus](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/board.dts) supplies it by boot argument. Here the value comes from the checked Coral configuration.

@@ -13,6 +13,7 @@
 #define ARENA_BYTES     UINT64_C(0x40000000)
 #define FDT_MAX         0x200000u
 #define IMAGE_MAX       0x4000000u
+#define CORAL_VTIMER_PPI 3u
 
 // The map check does not access the regions it examines.
 struct report {

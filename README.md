@@ -1,8 +1,8 @@
 # HakiOS for Google Pixel 4 XL
 
-An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. [Display probe 01](docs/hardware.md) booted on the phone and restarted into Android. The next target is one-core XNU with a RAM disk.
+An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. [On a real handset](docs/hardware.md), XNU 12377.121.6 mounted an APFS RAM disk, started our test program as PID 1 and ran a child that exited successfully.
 
-**Development only.** No physical XNU or SpringBoard boot has been verified here. The board package starts with all optional hardware drivers off. A successful QEMU boot exercises an ARM virtual machine. It cannot establish that Google's bootloader, the panel or storage will work.
+**Development only.** The first kernel boot stalled after the text test and needed a Power restart. The test root contains two small open-source programs. Apple's launchd, lock screen, SpringBoard and Settings are untested. The RAM configuration leaves storage and other optional drivers off.
 
 ## Build the board into HakiOS
 

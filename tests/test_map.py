@@ -49,27 +49,29 @@ class MapTests(unittest.TestCase):
         for edit in edits:
             flag, node, key, *vals = edit.split()
             subprocess.run(["fdtput", flag, path, node, key, *vals], check=True)
-        r = subprocess.run([self.binary, path], check=False, capture_output=True, text=True)
+        r = subprocess.run(
+            [self.binary, path], check=False, capture_output=True, text=True
+        )
         self.assertEqual(r.stderr, "")
         self.assertEqual(r.returncode, expected, r.stdout)
         if expected == 1:
             self.assertEqual(
-                r.stdout.strip(), "accepted=0 banks=0 fixed=0 pools=0 memreserve=0 arena=0 fb=0"
+                r.stdout.strip(),
+                "accepted=0 banks=0 fixed=0 pools=0 memreserve=0 arena=0 fb=0",
             )
         return r.stdout.strip()
 
     def test_google_and_synthetic_trees(self):
         self.assertEqual(
-            self.check(0), "accepted=1 banks=2 fixed=26 pools=8 memreserve=0 arena=1 fb=9c400000"
+            self.check(0),
+            "accepted=1 banks=2 fixed=26 pools=8 memreserve=0 arena=1 fb=9c400000",
         )
         for name in ("coral10", "flame11-fixture", "sm8150-v2", "sm8150"):
             with self.subTest(name=name):
                 self.check(1, (GOOGLE / f"{name}.dtb").read_bytes())
 
     def test_board_and_geometry(self):
-        timing = (
-            "/soc/qcom,mdss_mdp@ae00000/qcom,mdss_dsi_s6e3hc2/qcom,mdss-dsi-display-timings/timing@0"
-        )
+        timing = "/soc/qcom,mdss_mdp@ae00000/qcom,mdss_dsi_s6e3hc2/qcom,mdss-dsi-display-timings/timing@0"
         for change in [
             "-ts /soc/qcom,msm-pcm-routing qcom,msm-pcm-config flame",
             "-ts /psci method hvc",
@@ -84,6 +86,17 @@ class MapTests(unittest.TestCase):
         ]:
             with self.subTest(change=change):
                 self.check(1, edits=[change])
+
+    def test_timer_wiring(self):
+        for timer in ("b", "0", "2", "13", "ffffffff"):
+            with self.subTest(timer=timer):
+                self.check(
+                    4,
+                    edits=[
+                        f"-tx /soc/timer interrupts 1 1 f08 1 2 f08 1 {timer} f08 1 0 f08"
+                    ],
+                )
+        self.check(4, edits=["-d /soc/timer interrupts"])
 
     def test_bad_ram_map(self):
         for change in [
@@ -106,7 +119,10 @@ class MapTests(unittest.TestCase):
             ["-tx /memory reg 0 80000000 0 3cc00000"],
             ["-tx /reserved-memory/adsp_region alloc-ranges 0 ffffffff 0 1000"],
             ["-tx /reserved-memory/hyp_mem reg 1 3fffffff 0 200"],
-            ["-tx /chosen linux,initrd-start 1 10000", "-tx /chosen linux,initrd-end 1 20000"],
+            [
+                "-tx /chosen linux,initrd-start 1 10000",
+                "-tx /chosen linux,initrd-end 1 20000",
+            ],
         ]:
             with self.subTest(changes=changes):
                 self.check(3, edits=changes)

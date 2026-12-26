@@ -9,4 +9,6 @@
 * The built-in QEMU platform booted our board-enabled kernel through UEFI. The open test root ran a child that returned zero. Both this and the stock Linux build reached a console on the Mac.
 * [Display probe 01](docs/hardware.md) ran on a real Pixel 4 XL. The live map cleared the candidate window and Android came back after the timed restart. This image did not contain XNU.
 
-Reproduce the display test locally with the [QEMU instructions](docs/display.md). The next milestone is one-core XNU with a RAM disk through the direct Android bootloader entry.
+* [XNU test 02](docs/hardware.md) through the direct Android bootloader entry ran the APFS, PID 1 and child checks on the Pixel. It stopped at the first timed sleep. The same image stalled on the same line in QEMU after correcting the timer wiring to match SM8150. Stock Android returned after a manual restart.
+
+Reproduce the display test locally with the [QEMU instructions](docs/display.md). The next test checks the IOSurface swap and automatic restart with the timer on INTID 19.

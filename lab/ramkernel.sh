@@ -9,14 +9,25 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 case "$lab" in *" "*) echo "Use a CORAL_LAB path without spaces" >&2; exit 1;; esac
 upstream=${HAKIOS:-"$lab/hakios-dev"}
 work="$lab/hakios-ram"
-patch="$repo/patches/0001-initialize-psci-before-single-core-reset.patch"
+patches=("$repo"/patches/*.patch)
 if [[ ! -e $work ]]; then
     git -C "$upstream" worktree add --detach "$work" "$COMMON_SHA"
 fi
 cd "$work"
 [[ $(git rev-parse HEAD) == "$COMMON_SHA" ]]
-if git diff --quiet HEAD --; then git apply "$patch"; fi
-git diff --no-color --no-ext-diff --abbrev=8 HEAD -- | cmp - "$patch"
+git diff --cached --quiet HEAD --
+for patch in "${patches[@]}"; do
+    if ! git apply --reverse --check "$patch" 2>/dev/null; then git apply "$patch"; fi
+done
+# Compare the entire worktree with HEAD plus the series. Never overwrite local edits.
+(
+    tmp=$(mktemp -d "$lab/check-patches.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    export GIT_INDEX_FILE="$tmp/index"
+    git read-tree HEAD
+    git apply --cached "${patches[@]}"
+    git diff --exit-code --
+)
 if [[ -n $(git ls-files --others --exclude-standard) ]]; then
     echo "Unexpected files in dedicated RAM worktree" >&2
     exit 1
@@ -32,6 +43,7 @@ kernel/build.sh "-j$JOBS" 2>&1 | tee "$lab/logs/ram-kernel.log"
 [[ $(git -C "$XNU_SRC" rev-parse upstream) == ac9718fb1af618d5ce8678d0dc6e8a58f252216f ]]
 grep -q '\.name = "coral"' "$XNU_SRC/bsd/dev/board/board_table.h"
 cmp "$XNU_SRC/iokit/Kernel/GenericARMPE.cpp" drivers/iokit/GenericARMPE.cpp
+cmp "$XNU_SRC/osfmk/arm64/gic_v3_irq.c" arch/arm64/kernel/gic_v3_irq.c
 for key in QCOM_UFS ADRENO_A6XX VIRTIO_BLK SPARSE_IMAGE IOKIT_MEDIA MODEM_SM7325; do
     grep -qx "#define CONFIG_$key 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done

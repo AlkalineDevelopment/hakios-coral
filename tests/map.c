@@ -14,9 +14,10 @@ int main(int argc, char **argv)
     fclose(file);
     struct report r;
     bool ok = inspect(tree, n, &r);
+    bool timer = ok && kernel_timer(tree);
     free(tree);
     printf("accepted=%u banks=%u fixed=%u pools=%u memreserve=%u arena=%u fb=%llx\n",
            ok, r.banks, r.fixed, r.dynamic, r.reserved, r.arena_free,
            (unsigned long long)r.framebuffer);
-    return ok ? (r.arena_free ? 0 : 3) : 1;
+    return ok ? (timer ? (r.arena_free ? 0 : 3) : 4) : 1;
 }

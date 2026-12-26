@@ -93,6 +93,9 @@ static void io_nodes(struct writer *w)
     string(w, "compatible", "arm,gic-v3");
     prop(w, "reg", gic, sizeof(gic));
     u64(w, "redistributor-stride", 0x20000);
+#ifndef CORAL_VIRT
+    u32(w, "virtual-timer-intid", 16 + CORAL_VTIMER_PPI);
+#endif
     end(w);
 #ifdef CORAL_VIRT
     const uint64_t uart[] = {0x01000000, 0x1000};

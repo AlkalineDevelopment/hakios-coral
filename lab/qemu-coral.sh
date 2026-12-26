@@ -23,6 +23,14 @@ for old,new in (
     if s.count(old) != 1:
         raise SystemExit("QEMU source mismatch")
     s = s.replace(old, new)
+# Match the four PPI specifiers in the Pixel's timer node. Remap the unused
+# secure EL2 virtual timer away from 19 too. Keep QEMU's generated DT in sync.
+for irq, intid in (("S_EL1", 17), ("NS_EL1", 18), ("VIRT", 19), ("NS_EL2", 16),
+                   ("S_EL2_VIRT", 27)):
+    name = f"ARCH_TIMER_{irq}_IRQ"
+    if s.count(name) != (1 if irq == "S_EL2_VIRT" else 3):
+        raise SystemExit("unexpected timer routing")
+    s = s.replace(name, str(intid))
 p = Path("hw/arm/virt.c")
 if p.read_text() != s:
     p.write_text(s)
