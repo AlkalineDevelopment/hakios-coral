@@ -170,3 +170,23 @@ Fastboot completed at 20:58:07 UTC and ADB confirmed the same Android build, slo
 [The photograph](photos/ftm5-18.png) shows stage 5, error 0, both requests acknowledged and the chip ID `3639`. This verifies the SPI link up to a physical ID read. The program left finger scanning disabled.
 
 Fastboot completed at 21:18:20 UTC. Android returned at 21:20:02 UTC (102 seconds, slot A, 27.6 °C). The stock `fts` input device again reported 0–1439 and 0–3039 as its coordinate ranges.
+
+## 2026-12-26 · Run 19 · Live contact tracking
+
+[Source 4b511c9](https://github.com/AlkalineDevelopment/hakios-coral/commit/4b511c9d4a5a52dfa0afb2414d6d3b8aba972e65), `input` profile. The reference VM passed its APFS and graphics tests. The same ARM64 Image in the Pixel VM decoded the ten-record synthetic gesture and restarted after 82.6 seconds. The quiet, tap-only, controller fault and unrelated ID tests passed.
+
+* XNU SHA-256 `e22894e00ab13f6d843a90d37e56e862da4568f3e149a7b2d248fad3afdd2a09`
+* APFS SHA-256 `4cfcdd77d30117851f8f78e042c7811e9c8183531b92b8283f8cf138af1f3871`
+* Image SHA-256 `a5d55e022aee6d22e1e7bd2e3d0b276124a882666b53ce244d23ce0e6dab3d3e`
+* Android v2 container SHA-256 `ad677c72a0f68a64519d8ecee30a32f077cf4a26f61e76fc2b279050eba2dcf9`
+
+The Pixel ran with `coral_fts=3 buttons=1 buttons_steps=5` on the same handset and firmware as run 18. XNU and APFS passed first. The tabulation below distinguishes camera evidence from a live reading.
+
+| Reading | Taps | Drags | Moves | Releases | Events | Remaining |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Photo Booth still](photos/drawing-19.png) · TAP ONCE | 0 | 12 | 1039 | 12 | 1063 | 49 s |
+| Live preview · TOUCH PASS | 1 | 12 | 1039 | 13 | 1065 | 3 s |
+
+The operator drew a smiley, then tapped. The final live total agrees with 13 press events, 1,039 moves and 13 releases. The still taken after the last tap caught a dark display at restart. This verifies physical contact reporting and software-rendered feedback through our client. Apple applications, multi-finger input on hardware and touch latency remain unverified.
+
+Fastboot completed at 21:25:24 UTC. ADB confirmed Android boot-completed on slot A at 21:27:40 UTC (136 seconds, 28.0 °C). Android reported the original X and Y ranges. The next interaction test should exercise navigation and simultaneous input.

@@ -10,7 +10,13 @@ Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and 
 | :---: | :---: |
 | <img src="docs/xnu-13-qemu.png" width="234" alt="QEMU running the open XNU graphics test"> | <img src="docs/photos/xnu-13.png" width="234" alt="Photo of a real Pixel 4 XL showing XNU OK, APFS and exit code zero"> |
 
-All three [physical buttons](docs/buttons.md) delivered press and release events to PID 1 on the handset.
+## Touch and buttons
+
+The Pixel's [ST FTM5 touchscreen](docs/touch.md) and [all three hardware buttons](docs/buttons.md) delivered input to our program under XNU. The operator drew the smiley below, then tapped the screen. The [live result](docs/hardware.md#2026-12-26--run-19--live-contact-tracking) was **TOUCH PASS** with 1,065 contact events.
+
+| QEMU · synthetic tap and drag | Pixel 4 XL · finger drawing before the final tap |
+| :---: | :---: |
+| <img src="docs/swipe-qemu.png" height="456" alt="Emulator renders a scripted check mark"> | <img src="docs/photos/drawing-19.png" height="456" alt="Photo of the real Pixel showing a hand-drawn smiley"> |
 
 [Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md)
 

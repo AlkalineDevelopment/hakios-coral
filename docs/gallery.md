@@ -109,3 +109,13 @@ The right column shows four separate rectangular crops from one handheld photogr
 | <img src="ftm5-qemu.png" width="240" alt="Emulator returns 3639 with synthetic data 1234 after three packets"> | <img src="photos/ftm5-18.png" width="240" alt="Physical FTM5 reports chip ID 3639, data 0300, four transfers and zero errors"> |
 
 On the right, the thin horizontal band is a screen reflection. The requested ID matches the emulator, but the remaining register bytes, transfer count and interrupt status differ. The phone answered the [SPI identity test](touch.md#chip-identity-in-xnu) before any scan request.
+
+## First finger drawing · run 19
+
+| QEMU · synthetic gesture | Pixel 4 XL · human gesture |
+| :---: | :---: |
+| <img src="swipe-qemu.png" height="484" alt="Synthetic tap and check mark in QEMU"> | <img src="photos/drawing-19.png" height="484" alt="Hand-drawn smiley on the real Pixel, 12 drags, 1039 moves and 12 releases"> |
+
+The same ARM64 Image displayed both screens. QEMU supplied a tap and a check mark as ST wire packets. On the Pixel the operator drew a smiley with a finger. [The touch client](touch.md#finger-tracking-on-the-ram-root) rendered the latest 512 samples and kept cumulative counts. The photographed drawing shows 1,063 events. All twelve strokes met the drag threshold, so the display still requested a stationary tap.
+
+A final tap changed the live display to **TOUCH PASS** with three seconds left. The shutter caught the subsequent restart. The saved photo above shows the earlier drawing. See the [run log](hardware.md#2026-12-26--run-19--live-contact-tracking) for both readings.

@@ -27,3 +27,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 17](docs/touch.md#pixel-readings--run-17) verified the QUP0 SE4 clock vote, SPI firmware and empty FIFOs under XNU on the Pixel. Android returned on slot A in 102 seconds.
 
 [Run 18](docs/gallery.md#st-ftm5-identification--run-18) verified both regulator acknowledgements, the controller-ready event and the physical FTM5 chip ID under XNU. ADB found the Android `fts` device with the expected axes after reset.
+
+[Run 19](docs/gallery.md#first-finger-drawing--run-19) tracked a finger on the Pixel under XNU. A user drew a smiley. The final panel showed 1 tap, 12 drags, 1,039 motion records and 13 releases. The timed restart returned to Android on the same slot.
