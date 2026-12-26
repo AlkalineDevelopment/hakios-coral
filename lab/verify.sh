@@ -5,6 +5,9 @@ cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 common=${HAKIOS:-"$lab/hakios-dev"}
 python3 tools/inputs.py --offline
+clang -std=gnu11 -O2 -Wall -Wextra -Werror -fno-builtin -fsanitize=address,undefined \
+    -fno-sanitize-recover=all tests/bulk.c -o "$lab/artifacts/test-bulk"
+"$lab/artifacts/test-bulk"
 clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
     tests/contacts.c -o "$lab/artifacts/test-contacts"
 "$lab/artifacts/test-contacts"

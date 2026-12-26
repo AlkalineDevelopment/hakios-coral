@@ -27,6 +27,11 @@ for old,new in (
     if s.count(old) != 1:
         raise SystemExit("QEMU source mismatch")
     s = s.replace(old, new)
+# Coral puts the CPU number in Aff1, with Aff0 zero on all eight cores.
+aff = "return arm_build_mp_affinity(idx, clustersz);"
+if s.count(aff) != 1:
+    raise SystemExit("unexpected affinity layout")
+s = s.replace(aff, "return getenv(\"CORAL_TEST_AFF1\") ? ((uint64_t)idx << 8) : arm_build_mp_affinity(idx, clustersz);")
 # Match the four PPI specifiers in the Pixel's timer node. Remap the unused
 # secure EL2 virtual timer away from 19 too. Keep QEMU's generated DT in sync.
 for irq, intid in (("S_EL1", 17), ("NS_EL1", 18), ("VIRT", 19), ("NS_EL2", 16),

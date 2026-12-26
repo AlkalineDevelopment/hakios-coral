@@ -199,6 +199,7 @@ if __name__ == "__main__":
             "se4",
             "ftm5",
             "input",
+            "soc",
             "touch",
             "registers",
             "gpt",

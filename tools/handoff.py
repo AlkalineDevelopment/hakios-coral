@@ -30,8 +30,9 @@ def symbol(image, name):
 
 class Machine:
     def __init__(
-        self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False
+        self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False, cpus=1
     ):
+        require(cpus in (1, 2, 4, 8), 'unsupported CPU count')
         self.work = work
         self.mib = symbol(image, "xnu_window_mib") if xnu else 1024
         require(1024 <= self.mib < 3072 and self.mib % 32 == 0, "invalid RAM window")
@@ -53,7 +54,7 @@ class Machine:
             "-cpu",
             "cortex-a76,cntfrq=19200000" if pixel else "cortex-a76",
             "-smp",
-            "1",
+            str(cpus),
             "-m",
             "6G",
             "-accel",

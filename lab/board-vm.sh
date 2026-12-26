@@ -8,6 +8,11 @@ name=${CORAL_CONTAINER:-coral-xnu}
 kind=${1:-platform}
 case "$kind" in
     platform) ;;
+    soc)
+        clang -std=gnu11 -O2 -Wall -Wextra -Werror -fno-builtin -fsanitize=address,undefined \
+            -fno-sanitize-recover=all tests/bulk.c -o "$lab/artifacts/test-bulk"
+        "$lab/artifacts/test-bulk"
+        ;;
     touch)
         clang -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
             tests/rails.c -o "$lab/artifacts/test-rails"

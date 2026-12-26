@@ -33,8 +33,22 @@ TOUCH_CASES = {
 }
 
 
-def run(scenario, quick, touch):
-    cases = TOUCH_CASES if touch else CASES
+SOC_CASES = {
+    "flame": None,
+    "cpu": CASES["cpu"],
+    "pool": CASES["pool"],
+    "flat": None,
+    "partial": None,
+    "ok": None,
+}
+
+
+def run(scenario, quick, kind):
+    touch, soc = kind == "touch", kind == "soc"
+    cases = TOUCH_CASES if touch else SOC_CASES if soc else CASES
+    os.environ.pop("CORAL_TEST_AFF1", None)
+    if soc and scenario != "flat":
+        os.environ["CORAL_TEST_AFF1"] = "1"
     if touch:
         os.environ["CORAL_TEST_TOUCH"] = "stop" if cases[scenario] else scenario
     with tempfile.TemporaryDirectory() as tmp:
@@ -45,7 +59,8 @@ def run(scenario, quick, touch):
         if cases[scenario]:
             flag, *edits = cases[scenario].split()
             subprocess.run(["fdtput", flag, dtb, *edits], check=True)
-        m = Machine(wd, IMAGE, dtb, pixel=True)
+        cores = (4 if scenario == "partial" else 8) if soc else 1
+        m = Machine(wd, IMAGE, dtb, pixel=True, cpus=cores)
         try:
             start = time.monotonic()
             m.cmd("cont")
@@ -63,7 +78,19 @@ def run(scenario, quick, touch):
                 while m.read(addr + (60 if touch else 40), 4) != struct.pack("<I", 1):
                     require(time.monotonic() - start < 10, "no results")
                     time.sleep(0.05)
-                if touch:
+                if soc:
+                    d = struct.unpack("<11I", m.read(addr, 44))
+                    print(scenario, *d)
+                    expected = {
+                        "cpu": (0, 0, 0, 0, 0),
+                        "pool": (0, 0, 0, 0, 0),
+                        "flat": (65537, 1, 0, 0, 254),
+                        "partial": (65537, 1, 14, 0, 240),
+                        "ok": (65537, 1, 254, 0, 0),
+                    }
+                    require(d[:5] == expected[scenario], "unexpected CPU affinities")
+                    require(min(d[6:9]) > 0 and not d[9], "copy mismatch or missing timings")
+                elif touch:
                     d = struct.unpack("<16I", m.read(addr, 64))
                     print(scenario, *(f"{v:x}" for v in d))
                     want = [
@@ -123,10 +150,9 @@ def run(scenario, quick, touch):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("platform", "touch"))
+    parser.add_argument("kind", choices=("platform", "touch", "soc"))
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
     print("Image SHA-256", sha(IMAGE.read_bytes()))
-    touch = args.kind == "touch"
-    for case in TOUCH_CASES if touch else CASES:
-        run(case, args.quick, touch)
+    for case in {"touch": TOUCH_CASES, "soc": SOC_CASES, "platform": CASES}[args.kind]:
+        run(case, args.quick, args.kind)

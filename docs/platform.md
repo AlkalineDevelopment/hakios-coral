@@ -38,3 +38,19 @@ Fastboot finished at 20:29:58 UTC. Android returned to slot A at 20:31:26 UTC (8
 | Local ARM64 QEMU | 143 ms | 27 ms | 116 ms |
 
 All reported fields agreed across the two firmware runs. The same toolchain and boot arguments produced Image SHA-256 `697a5c02e61c9b12b47f3e3f49d93e7ec1ca635eaf1e678c57fbb04028074fbb` and boot container SHA-256 `7680bcf6cc3b8a71c78d69462e5f12ccd33b1977cd1acc163a96259cea4a8468`. Fastboot finished at 20:33:52 UTC, stock Android on A at 20:35:03 UTC (71 s, 28.6 °C). The VM reset after 30.0 s. The next test gives XNU a larger contiguous window.
+
+## Firmware CPU availability and transfer cost
+
+The `soc` probe first validates the live FDT. When the eight CPU nodes, timer and memory window agree with the reviewed map, it reads PSCI_VERSION and requests AFFINITY_INFO at level zero for MPIDRs `0x000` through `0x700` in steps of `0x100`. See the [Arm PSCI specification](https://developer.arm.com/documentation/den0022/latest/). The on, off, pending and unknown masks are decimal. It never issues CPU_ON. Only the boot CPU should report on. An offline core may still fail to start later.
+
+The loader now uses aligned 64-bit transfers for large ranges with matching source and destination alignment. A byte loop handles different offsets, leading bytes and tails. The standalone test uses two 256 KiB buffers within its own Image, with four passes for each measurement. Timings are microseconds per MiB from the architectural counter with the data cache off. The test compares each output against known bytes. It measures the memory primitives, not total boot time.
+
+```sh
+bash lab/linux.sh qemu
+bash lab/arm64.sh soc
+python3 tools/bootimg.py --kind soc
+python3 tools/bootimg.py --kind soc --check
+bash lab/board-vm.sh soc
+```
+
+The QEMU extension can place the CPU index in Aff1. Test cases cover a different phone, duplicate CPU affinity, a memory conflict, ordinary QEMU numbering in Aff0, missing cores and all eight expected Aff1 IDs. The reference VM uses Cortex-A76 for all cores. It cannot establish the speed or power behavior of the heterogeneous Snapdragon cores.
