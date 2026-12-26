@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+// First process of a temporary RAM root. The phone build only reads files.
+// Only the isolated, full-disk VM build can execute the original launchd.
+#include <init.h>
+#ifdef CORAL_MOUNT_ONLY
+void check_volumes(void) __attribute__((noreturn));
+void volume_error(long error) __attribute__((noreturn));
+#endif
+
+#if defined(CORAL_SPARSE) && !defined(CORAL_MOUNT_ONLY)
+#error "The RAM-only profile is a read-only volume test"
+#endif
+#ifdef CORAL_SPARSE
+#define SOURCE "/dev/rsp0"
+#else
+#define SOURCE "/dev/rvblk0"
+#endif
+
+static __attribute__((noreturn)) void stop(const char *what, long error)
+{
+    say("CORAL STAGE ERROR ");
+    say(what);
+    say(" ");
+    say_error(error);
+    say("\n");
+#ifdef CORAL_MOUNT_ONLY
+    volume_error(error);
+#else
+    for (;;) sleep_us(1000000);
+#endif
+}
+
+static void readonly_volume(const char *path, const char *device)
+{
+    long err=syscall6(167,(long)"apfs",(long)path,1,(long)device,0,0);
+    if (err) stop(path,err);
+    say("CORAL STAGE mounted "); say(path); say("\n");
+}
+
+static void directory(const char *path, unsigned mode, unsigned uid, unsigned gid)
+{
+    long err=syscall6(136,(long)path,mode,0,0,0,0);
+    if (err && err!=-17) stop(path,err);
+    if ((err=syscall6(16,(long)path,uid,gid,0,0,0))) stop(path,err);
+    if ((err=syscall6(15,(long)path,mode,0,0,0,0))) stop(path,err);
+}
+
+static void writable_var(void)
+{
+    long err=syscall6(167,(long)"ramfs",(long)"/private/var",0,0,0,0);
+    if (err) stop("mount var",err);
+    directory("/private/var/tmp",01777,0,0);
+    directory("/private/var/run",0775,0,1);
+    directory("/private/var/db",0755,0,0);
+    directory("/private/var/db/timezone",0755,0,0);
+    if ((err=syscall6(57,(long)"/usr/share/zoneinfo.default",
+                      (long)"/private/var/db/timezone/zoneinfo",0,0,0,0))) stop("zoneinfo",err);
+    if ((err=syscall6(57,(long)"/var/db/timezone/zoneinfo/US/Pacific",
+                      (long)"/private/var/db/timezone/localtime",0,0,0,0))) stop("localtime",err);
+    directory("/private/var/log",0755,0,0);
+    directory("/private/var/root",0755,0,0);
+    directory("/private/var/root/Library",0700,0,0);
+    directory("/private/var/preferences",0755,0,0);
+    directory("/private/var/mobile",0711,501,501);
+    directory("/private/var/mobile/Library",0700,501,501);
+    directory("/private/var/mobile/tmp",0700,501,501);
+    directory("/private/var/mobile/Library/Preferences",0700,501,501);
+    say("CORAL STAGE writable var in RAM\n");
+}
+
+void start(void)
+{
+    long fd=syscall6(SYS_open,(long)"/dev/console",0x20002,0,0,0,0);
+    if (fd>=0) console=(int)fd;
+    if (syscall6(SYS_getpid,0,0,0,0,0,0)!=1) stop("not PID 1",-1);
+    say("CORAL STAGE PID 1\n");
+    readonly_volume("/flash",SOURCE);
+    const char *ctl="kern.hakios_switch_root", *change="/flash private/preboot";
+    long err=syscall6(SYS_sysctlbyname,(long)ctl,(long)length(ctl),0,0,
+                      (long)change,(long)length(change));
+    if (err) stop("switch root",err);
+    if ((err=syscall6(12,(long)"/",0,0,0,0,0))) stop("chdir",err);
+    readonly_volume("/private/preboot/Cryptexes/OS",SOURCE ",c=1");
+    readonly_volume("/private/preboot/Cryptexes/App",SOURCE ",c=2");
+    writable_var();
+    const char *cache="/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e";
+    long shared=syscall6(SYS_open,(long)cache,0,0,0,0,0);
+    if (shared<0) stop("open cache",shared);
+    char magic[16];
+    long n=syscall6(SYS_read,shared,(long)magic,sizeof(magic),0,0,0);
+    if (n!=16 || magic[0]!='d' || magic[1]!='y' || magic[2]!='l' || magic[3]!='d')
+        stop("read cache",n<0?n:-22);
+    syscall6(SYS_close,shared,0,0,0,0,0);
+    say("CORAL STAGE OS cache readable\n");
+#ifdef CORAL_MOUNT_ONLY
+    check_volumes();
+#else
+    char *argv[]={"/sbin/launchd",NULL};
+    char *env[]={"PATH=/usr/bin:/bin:/usr/sbin:/sbin",NULL};
+    say("CORAL STAGE exec /sbin/launchd\n");
+    err=syscall6(59,(long)argv[0],(long)argv,(long)env,0,0,0);
+    stop("exec launchd",err);
+#endif
+}

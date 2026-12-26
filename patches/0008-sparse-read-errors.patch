@@ -1,0 +1,25 @@
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -16,6 +16,4 @@
+  *
+- * A block that is not in the image reads as zeros and is counted.  Nothing should ask for
+- * one; the count is printed so that it does not go unnoticed if something does.  So does a
+- * block whose entry of the table points past the blocks that are here: the image is taken
+- * from the RAM disk as it arrived, and nothing is read from outside it on its word.
++ * Coral, 2026-12-26: missing blocks are I/O failures. Never substitute zeroes for
++ * an omitted or out-of-range block. The host validates each included block first.
+  *
+@@ -140,5 +138,9 @@
+ 		if (src == NULL) {
+-			/* nothing asked for this when the image was made */
+-			bzero(dst, n);
+-			sparse_misses++;
++			if (sparse_misses++ < 16) {
++				printf("coral: missing APFS block %llu\n", (unsigned long long)blk);
++			}
++			buf_setresid(bp, left);
++			buf_seterror(bp, EIO);
++			buf_biodone(bp);
++			return;
+ 		} else {

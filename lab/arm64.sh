@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|vprime|prime|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -49,14 +49,19 @@ elif [[ $mode != probe ]]; then
     git -C "$common" diff --exit-code HEAD -- arch/arm64/boot/src arch/arm64/boot/mkpayload.py
     kernel="$lab/artifacts/xnu-ram"
     ramdisk="$lab/artifacts/coral-root.img"
+    if [[ $mode == system || $mode == vsystem ]]; then
+        kernel="$lab/artifacts/xnu-system"
+        ramdisk="$lab/artifacts/coral-system.img"
+        flags+=(-DCORAL_SYSTEM)
+    fi
     python3 -c 'import os, sys; open(sys.argv[1], "wb").write(os.urandom(256))' "$out/seed"
     python3 "$boot/mkpayload.py" -o "$out/payload.bin" kernel="$kernel" ramdisk="$ramdisk" seed="$out/seed"
     entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
     flags+=(-I"$boot/src" -I"$out")
     case $mode in
         virt) flags+=(-DCORAL_VIRT) ;;
-        vprime) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
-        prime) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
+        vprime|vsystem) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
+        prime|system) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
         virt[248]) flags+=(-DCORAL_VIRT "-DCORAL_CORES=${mode#virt}") ;;
         smp[248]) flags+=(-DCORAL_TIMED "-DCORAL_CORES=${mode#smp}") ;;
     esac

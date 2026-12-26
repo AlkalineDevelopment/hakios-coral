@@ -77,7 +77,7 @@ _Static_assert(WIDTH == 1440 && HEIGHT == 3040 && PITCH == 5760 && FRAME_BYTES =
 static uint32_t display, id, *surface;
 static bool swap_display(void);
 
-bool show_result(unsigned child, unsigned memory, const char *release, unsigned cpus, unsigned active, unsigned mask)
+static bool open_surface(void)
 {
     union message m;
     long error;
@@ -108,6 +108,12 @@ bool show_result(unsigned child, unsigned memory, const char *release, unsigned 
     copy_bytes(&pitch, info+0x28, 4);
     if (!address || (address & 3) || !id || pitch != PITCH) return false;
     surface = (uint32_t *)address;
+    return true;
+}
+
+bool show_result(unsigned child, unsigned memory, const char *release, unsigned cpus, unsigned active, unsigned mask)
+{
+    if (!open_surface()) return false;
     result(surface, child, memory, release, cpus, active, mask);
     return swap_display();
 }
@@ -295,3 +301,34 @@ bool show_contact(const struct contact_test *t, unsigned seconds)
     }
     return swap_display();
 }
+
+#ifdef CORAL_MOUNT_ONLY
+#include "volumes.h"
+
+int show_volumes(const struct volume_result *v)
+{
+    if (!open_surface()) return false;
+    uint32_t accent=v->error ? AMBER : MINT;
+    fill(surface,0,0,WIDTH,HEIGHT,DARK);
+    fill(surface,0,0,WIDTH,26,accent);
+    fill(surface,0,HEIGHT-26,WIDTH,26,accent);
+    label(surface,SIDE,160,12,MINT,"HAKIOS / CORAL");
+    label(surface,SIDE,360,22,WHITE,"IOS FILES");
+    if (v->release) label(surface,SIDE,665,14,MUTED,v->release);
+    fill(surface,SIDE,950,WIDTH-2*SIDE,156,accent);
+    label(surface,SIDE+44,985,12,DARK,v->error ? "INCOMPLETE" : "APFS READ PASS");
+    metric(surface,1200,"READ ONLY",v->mounted);
+    metric(surface,1350,"MATCHED",v->matched);
+    metric(surface,1500,"TOTAL",v->checked);
+    metric(surface,1650,"STAGE",v->stage);
+    metric(surface,1800,"ERROR",v->error);
+    fill(surface,SIDE,1950,WIDTH-2*SIDE,4,MUTED);
+    metric(surface,2040,"BOOT CORE",v->first);
+    metric(surface,2190,"CPU MASK",v->sampled);
+    metric(surface,2340,"PAC ADDR",v->pa_address);
+    metric(surface,2490,"PAC GENERIC",v->pa_generic);
+    label(surface,SIDE,2700,10,accent,"NO APPLE EXECUTION");
+    label(surface,SIDE,2860,9,MUTED,"RESET AFTER 45 S");
+    return swap_display();
+}
+#endif

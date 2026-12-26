@@ -204,6 +204,7 @@ if __name__ == "__main__":
             "smp4",
             "smp8",
             "prime",
+            "system",
             "touch",
             "registers",
             "gpt",

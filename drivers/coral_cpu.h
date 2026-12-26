@@ -3,7 +3,14 @@
 // Runs on the joining CPU with interrupts masked. No allocations or prints.
 #pragma once
 
+#include "kconfig.h"
+
 static uint32_t coral_cpu_bits;
+#if CONFIG_SPARSE_IMAGE
+// Read feature ID fields (Arm DDI 0487) on each logical CPU. No keys or
+// state changes. Report the ISAR1 fields only, not support for an entire ABI.
+static uint32_t coral_isa_bits;
+#endif
 
 void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr);
 void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr)
@@ -19,6 +26,13 @@ void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr)
         flags=1u<<31;
     } else {
         flags=1u<<cpu;
+#if CONFIG_SPARSE_IMAGE
+        uint64_t isa=__builtin_arm_rsr64("ID_AA64ISAR1_EL1");
+        uint32_t reported=flags;
+        if ((isa>>4)&0xff) reported|=flags<<8;    // APA or API
+        if ((isa>>24)&0xff) reported|=flags<<16;  // GPA or GPI
+        __atomic_fetch_or(&coral_isa_bits,reported,__ATOMIC_RELEASE);
+#endif
         if (actual==(physical<<8)) flags|=1u<<(8+physical);
         if (cpu==0) flags|=physical<<24;
         flags|=physical==cpu ? 1u<<27 : 1u<<28;
@@ -43,3 +57,15 @@ static int sysctl_coral_cpu SYSCTL_HANDLER_ARGS
 SYSCTL_DECL(_kern_hakios);
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_cpu, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
             NULL,0,sysctl_coral_cpu,"I","Coral CPU join and affinity masks");
+
+#if CONFIG_SPARSE_IMAGE
+static int sysctl_coral_isa SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    uint32_t v=__atomic_load_n(&coral_isa_bits,__ATOMIC_ACQUIRE);
+    return SYSCTL_OUT(req,&v,sizeof(v));
+}
+
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_isa, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+            NULL,0,sysctl_coral_isa,"I","ISAR1 masks: sampled, address, generic");
+#endif

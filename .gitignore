@@ -26,3 +26,10 @@ __pycache__/
 .env*
 
 .ruff_cache/
+
+# Private Apple volumes and read traces
+*.apfs
+*.aea
+*.ipsw.*
+*.im4p
+*.trace

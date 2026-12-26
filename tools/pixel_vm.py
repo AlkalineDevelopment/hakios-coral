@@ -255,7 +255,7 @@ def check_contacts(m, output, mode):
     raise RuntimeError(f"missing {mode} contact result {values}")
 
 
-SMP = {"smp2": 2, "smp4": 4, "smp8": 8, "prime": 8}
+SMP = {"smp2": 2, "smp4": 4, "smp8": 8, "prime": 8, "system": 8}
 
 
 def check_absent_cpu(image, tree, cpus):
@@ -315,6 +315,12 @@ def run(image, tree, expected, output, quick, fixture, load=False):
                 require(values == (8, 255, 131072, 0, 0, boot, 8, 255, m.mib - 1),
                         f"unexpected load result {values}")
                 print(f"PASS: Aff1 eight-worker load {values}", flush=True)
+            elif fixture == "system":
+                rows = (1200, 1350, 1500, 1650, 1800, 2040, 2190, 2340, 2490)
+                values = tuple(metric(frame, y) for y in rows)
+                require(values == (3, 15, 15, 7, 0, 7, 255, 0, 0),
+                        f"unexpected read-only APFS result {values}")
+                print(f"PASS: three read-only mounts, 15 file comparisons, ISAR1 {values}", flush=True)
             elif fixture in SMP:
                 values = tuple(metric(frame, y) for y in (1690, 1840, 1990, 2140, 2290, 2440))
                 require(values == (cpus, cpus, (1 << cpus) - 1, m.mib - 1, 2, 0),

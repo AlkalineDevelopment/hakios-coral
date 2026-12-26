@@ -83,8 +83,29 @@ def screenshot(m, out):
         m.cmd("cont")
 
 
-def run(quick, cpus=1, load=False, prime=False):
-    root = LAB / "artifacts" / ("vprime" if prime else "virt" if cpus == 1 else f"virt{cpus}")
+def verify_mount(log):
+    for message in (
+        *CHECKS[:4], *CHECKS[-2:],
+        "CORAL STAGE PID 1",
+        "CORAL STAGE OS cache readable",
+        "CORAL ISAR1 sampled=255 address=0 generic=0 first=7 active=8",
+        "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=",
+        "CORAL VOLUMES PASS",
+    ):
+        require(message in log, f"missing {message}")
+    for message in ("panic(", "FAILED", "CORAL STAGE ERROR", "coral: missing APFS block",
+                    "CORAL STAGE exec", "Darwin Bootstrapper Version"):
+        require(message not in log, f"unexpected {message}")
+    require(re.search(r"^CORAL RELEASE (27\.2 / 24B119|27\.2\.1 / 24B156)$", log, re.MULTILINE),
+            "incorrect system version")
+    require(len(set(re.findall(r"^CORAL CHECK (/.+)$", log, re.MULTILINE))) == 15,
+            "incorrect set of check records")
+    print("PASS: System, OS and App read-only, 15 transfers match, eight ISAR1 samples")
+
+
+def run(quick, cpus=1, load=False, prime=False, system=False):
+    profile = "vprime" if prime else "virt" if cpus == 1 else f"virt{cpus}"
+    root = LAB / "artifacts" / ("vsystem" if system else profile)
     log = LAB / "logs/direct-virt.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_bytes(b"")
@@ -97,7 +118,9 @@ def run(quick, cpus=1, load=False, prime=False):
             deadline = time.monotonic() + 45
             while True:
                 lines = log.read_text(errors="replace").replace("\r", "")
-                if "CORAL IOSURFACE SWAP PASS" in lines:
+                if "CORAL IOSURFACE SWAP PASS" in lines and (
+                    not system or "CORAL VOLUMES PASS" in lines
+                ):
                     break
                 require(
                     m.p.poll() is None
@@ -107,8 +130,11 @@ def run(quick, cpus=1, load=False, prime=False):
                     f"boot failed: {log}\n{lines[-500:]}",
                 )
                 time.sleep(0.20)
-            verify_serial(lines, m.mib, cpus, load)
-            require(f"CORAL BOOT CORE={7 if prime else 0}\n" in lines, "wrong physical boot CPU")
+            if system:
+                verify_mount(lines)
+            else:
+                verify_serial(lines, m.mib, cpus, load)
+                require(f"CORAL BOOT CORE={7 if prime else 0}\n" in lines, "wrong physical boot CPU")
             time.sleep(0.5)
             screenshot(m, root / "xnu.png")
             if not quick:
@@ -138,9 +164,12 @@ if __name__ == "__main__":
     parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1)
     parser.add_argument("--load", action="store_true", help="check the 2 GiB eight-worker RAM root")
     parser.add_argument("--prime", action="store_true", help="expect a handoff to physical CPU 7")
+    parser.add_argument("--system", action="store_true", help="read-only iOS volume test on CPU 7")
     args = parser.parse_args()
+    if args.system and (args.cpus != 8 or args.load or args.prime):
+        parser.error("--system requires --cpus 8 without --prime or --load")
     if args.prime and args.cpus != 8:
         parser.error("--prime requires --cpus 8")
     if args.load and args.cpus != 8:
         parser.error("--load requires --cpus 8")
-    run(args.quick, args.cpus, args.load, args.prime)
+    run(args.quick, args.cpus, args.load, args.prime, args.system)

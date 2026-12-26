@@ -101,7 +101,14 @@ int main(int argc, char **argv)
     fclose(file);
     struct plan p;
     assert(plan_payload(blob, len, &p));
-    assert(p.kernel == blob+32 && p.count >= 2 && p.rd_span == 0x400000);
+    assert(p.kernel == blob+32 && p.count >= 2);
+#ifdef CORAL_SYSTEM
+    assert(p.rd_span == p.ramdisk_size && p.rd_span > 0x401000);
+    assert(!memcmp(p.ramdisk+0x400000, "HAKIOSSPARSE1\0\0", 16));
+    assert(!memcmp(p.ramdisk+0x400000+0x10, "\0\x10\0\0", 4));
+#else
+    assert(p.rd_span == 0x400000);
+#endif
     printf("PASS layout: segments=%u entry=%#llx rd=%#llx ADT=%#llx args=%#llx top=%#llx\n",
            p.count, (unsigned long long)(CORAL_XNU_BASE+p.entry), (unsigned long long)(CORAL_XNU_BASE+p.rd),
            (unsigned long long)(CORAL_XNU_BASE+p.tree), (unsigned long long)(CORAL_XNU_BASE+p.args),
@@ -174,7 +181,9 @@ int main(int argc, char **argv)
 #if CORAL_CORES > 1
     char command[128];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
-#ifdef CORAL_PRIME
+#ifdef CORAL_SYSTEM
+             CORAL_CORES," coral_first=7 apfs_sparse=4194304");
+#elif defined(CORAL_PRIME)
              CORAL_CORES," coral_first=7");
 #else
              CORAL_CORES,CORAL_CORES==8 ? " coral_spill=1" : "");

@@ -37,7 +37,14 @@ stage=$(mktemp -d "$lab/coral-drivers.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 export CORAL_DRIVERS="../${stage##*/}"
 cp "$repo"/drivers/*.[ch] "$stage/"
-cp "$repo/coral/ram.config" "$lab/ram.config"
+case ${1:-ram} in
+    ram) cp "$repo/coral/ram.config" "$lab/ram.config"; variant=ram ;;
+    system)
+        sed -e 's/^CONFIG_SPARSE_IMAGE=n$/CONFIG_SPARSE_IMAGE=y/' \
+            "$repo/coral/ram.config" > "$lab/ram.config"
+        variant=system ;;
+    *) echo "Usage: $0 [ram|system]" >&2; exit 2 ;;
+esac
 export KCONFIG_FRAGMENTS="$lab/ram.config" HAKIOS_DEVICES="$repo"
 export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}
 if [[ $(uname -s) == Darwin ]]; then
@@ -53,8 +60,16 @@ for src in buttons.c input.c drivers.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "dr
 for key in QCOM_SPMI QCOM_BUTTONS; do
     grep -qx "#define CONFIG_$key 1" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done
-for key in QCOM_UFS ADRENO_A6XX VIRTIO_BLK SPARSE_IMAGE IOKIT_MEDIA MODEM_SM7325; do
+for key in QCOM_UFS ADRENO_A6XX VIRTIO_BLK IOKIT_MEDIA MODEM_SM7325; do
     grep -qx "#define CONFIG_$key 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done
-cp -L "$XNU_SRC/BUILD/obj/mach.development.bcm2837" "$lab/artifacts/xnu-ram"
-shasum -a 256 "$lab/artifacts/xnu-ram"
+if [[ $variant == system ]]; then
+    cmp "$XNU_SRC/bsd/dev/board/sparse.c" drivers/board/sparse.c
+    expected=1
+else
+    expected=0
+fi
+grep -qx "#define CONFIG_SPARSE_IMAGE $expected" "$XNU_SRC/bsd/dev/board/kconfig.h"
+grep -qx "#define CONFIG_APFS_CHECK 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
+cp -L "$XNU_SRC/BUILD/obj/mach.development.bcm2837" "$lab/artifacts/xnu-$variant"
+shasum -a 256 "$lab/artifacts/xnu-$variant"

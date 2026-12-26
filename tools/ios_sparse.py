@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Make a private RAM disk from read-only QEMU traces and three APFS images."""
+
+import argparse
+import os
+import re
+import struct
+import tempfile
+from pathlib import Path
+
+BLOCK = 4096
+SECTORS = BLOCK // 512
+STAGE = 4 << 20
+MAGIC = b"HAKIOSSPARSE1".ljust(16, b"\0")
+HEADER = struct.Struct("<16sIQQQQ")
+READ = re.compile(
+    r"virtio_blk_handle_read vdev (0x[0-9a-f]+) req 0x[0-9a-f]+ sector (\d+) nsectors (\d+)"
+)
+
+
+def containers(source):
+    """Require exactly three self-sized, contiguous APFS containers."""
+    size = source.seek(0, os.SEEK_END)
+    starts = []
+    offset = 0
+    for _ in range(3):
+        source.seek(offset)
+        header = source.read(48)
+        if len(header) < 48:
+            raise ValueError("Truncated APFS header")
+        magic, unit, count = struct.unpack_from("<4sIQ", header, 32)
+        if magic != b"NXSB" or unit != BLOCK or count < 1:
+            raise ValueError("Invalid APFS geometry")
+        starts.append(offset // BLOCK)
+        offset += count * BLOCK
+    if offset != size or size > (32 << 30):
+        raise ValueError("Unexpected container bounds")
+    return starts, size // BLOCK
+
+
+def trace_blocks(lines, starts, total):
+    """Recognize the system disk by reads of all three superblocks, never a host pointer."""
+    devices = {}
+    for line in lines:
+        match = READ.fullmatch(line.strip())
+        if not match:
+            raise ValueError("Unknown trace event or attempted write")
+        dev, offset, count = match.groups()
+        start = int(offset)
+        end = start + int(count)
+        if start >= end or end > total * SECTORS or end - start > 65536:
+            raise ValueError("Invalid sector range")
+        devices.setdefault(dev, set()).update(
+            range(start // SECTORS, (end + SECTORS - 1) // SECTORS)
+        )
+    disks = [blocks for blocks in devices.values() if blocks.issuperset(starts)]
+    if len(disks) != 1:
+        raise ValueError("Trace must identify one complete three-container disk")
+    return disks[0]
+
+
+def layout(total, ordered):
+    table = bytearray(BLOCK + 4 * total)
+    HEADER.pack_into(table, 0, MAGIC, BLOCK, total, len(ordered), BLOCK, len(table))
+    for slot, block in enumerate(ordered, 1):
+        if not 0 <= block < total:
+            raise ValueError("Block outside system disk")
+        struct.pack_into("<I", table, BLOCK + 4 * block, slot)
+    return table
+
+
+def block_at(source, block):
+    source.seek(block * BLOCK)
+    data = source.read(BLOCK)
+    if len(data) != BLOCK:
+        raise ValueError("Truncated input block")
+    return data
+
+
+def assemble(disk, traces, stage, output, *, extra=()):
+    if output.resolve() in {f.resolve() for f in [disk, stage, *traces]}:
+        raise ValueError("Output aliases an input")
+    if stage.stat().st_size != STAGE:
+        raise ValueError("Expected 4 MiB stage")
+    first = stage.read_bytes()
+    if struct.unpack_from("<4sIQ", first, 32) != (b"NXSB", BLOCK, STAGE // BLOCK):
+        raise ValueError("Invalid stage geometry")
+    with disk.open("rb") as source:
+        starts, total = containers(source)
+        blocks = set(extra)
+        for trace in traces:
+            with trace.open("r", encoding="ascii") as events:
+                blocks.update(trace_blocks(events, starts, total))
+        if not traces or len(blocks) > (256 << 20) // BLOCK:
+            raise ValueError("Missing trace or RAM budget exceeded")
+        ordered = sorted(blocks)
+        table = layout(total, ordered)
+        padding = bytes((-(STAGE + len(table) + BLOCK * len(ordered))) % 16384)
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
+            path = Path(tmp.name)
+        try:
+            with path.open("wb") as image:
+                image.write(first)
+                image.write(table)
+                for block in ordered:
+                    image.write(block_at(source, block))
+                image.write(padding)
+            with path.open("rb") as image:
+                if image.read(STAGE) != first or image.read(len(table)) != table:
+                    raise ValueError("RAM disk metadata mismatch")
+                for block in ordered:
+                    if image.read(BLOCK) != block_at(source, block):
+                        raise ValueError(f"Block {block} differs from input")
+                if image.read() != padding:
+                    raise ValueError("Incorrect end of RAM disk")
+            path.replace(output)
+        finally:
+            path.unlink(missing_ok=True)
+    print(f"Checked {len(ordered)} of {total} blocks, {output.stat().st_size} bytes in RAM")
+    return len(ordered)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("disk", type=Path)
+    parser.add_argument("stage", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("traces", type=Path, nargs="+")
+    parser.add_argument("--include-block", action="append", type=int, default=[])
+    args = parser.parse_args()
+    assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block)

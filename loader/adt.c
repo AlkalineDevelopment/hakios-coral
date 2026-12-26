@@ -67,7 +67,12 @@ static void end(struct writer *w)
 #define UART_HANDLE 0x75617274
 #define STRING_INNER(x) #x
 #define STRING(x) STRING_INNER(x)
-#ifdef CORAL_PRIME
+#ifdef CORAL_SYSTEM
+#if !defined(CORAL_PRIME) || CORAL_CORES != 8
+#error "The sparse system test requires the eight-core prime profile"
+#endif
+#define POLICY " coral_first=7 apfs_sparse=4194304"
+#elif defined(CORAL_PRIME)
 #define POLICY " coral_first=7"
 #elif CORAL_CORES == 8
 #define POLICY " coral_spill=1"
