@@ -31,3 +31,13 @@ bash lab/phone-vm.sh "smp$cores"
 The reference VM has serial output, HVC, a 62.5 MHz counter and Aff0. The second VM runs the exact audited phone Image with SMC, a 19.2 MHz counter, the Pixel timer route and Aff1. It checks the rendered counters, pixel equality against the reference, and a timed reset. It also exercises missing CPUs and a reservation in the final memory page. The virtual CPU model cannot reproduce all silicon behavior.
 
 Both two-core VMs passed with a frame SHA-256 of `8a57b6dfd7dd53c5f6672ed0ed81137770e8b9e3aa6761def72545194f1ae147` and timed resets. A one-core reference regression retained its previous framebuffer hash.
+
+## Core bring-up
+
+| CPUs requested | Reference VM | Pixel image in VM | Phone | Join mask |
+| ---: | --- | --- | --- | ---: |
+| 2 | pass | pass | [run 21](photos/smp2-21.png) | 3 |
+| 4 | pass | pass | [run 22](photos/smp4-22.png) | 15 |
+| 8 | pass | pass | [run 23](photos/smp8-23.png) | 255 |
+
+Each guest booted the open APFS test root, launched a child that exited zero and displayed all requested CPUs as active. The [run log](hardware.md) records checksums and recovery details. The two, four and eight CPU comparisons used 2,815 MiB in XNU.

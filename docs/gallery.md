@@ -127,3 +127,25 @@ A final tap changed the live display to **TOUCH PASS** with three seconds left. 
 | <img src="soc-qemu.png" width="228" alt="QEMU CPU masks and synthetic transfer timings"> | <img src="photos/soc-20.png" width="218" alt="Pixel PSCI 1.1 reports CPUs one through seven off and no transfer errors"> |
 
 The two machines agree on the boot CPU and seven offline cores. The [measured timings](platform.md#pixel-timings--run-20) differ. This probe only asked for core states.
+
+## 2 active CPUs · run 21
+
+| QEMU · Pixel timer and CPU map | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="smp2-qemu.png" height="456" alt="Reference VM with 2 active cores"> | <img src="photos/smp2-21.png" height="456" alt="Pixel reporting 2 active cores, join mask 3 and child exit 0"> |
+
+## 4 active CPUs · run 22
+
+| QEMU · Pixel timer and CPU map | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="smp4-qemu.png" height="456" alt="Reference VM with 4 active cores"> | <img src="photos/smp4-22.png" width="348" alt="Pixel reporting 4 active cores, join mask 15 and child exit 0"> |
+
+The camera view is cropped to the counters to omit a reflection above the CPU count.
+
+## 8 active CPUs · run 23
+
+| QEMU · Pixel timer and CPU map | Pixel 4 XL · camera |
+| :---: | :---: |
+| <img src="smp8-qemu.png" height="456" alt="Reference VM with 8 active cores"> | <img src="photos/smp8-23.png" height="456" alt="Pixel reporting 8 active cores, join mask 255 and child exit 0"> |
+
+The [CPU startup check](smp.md) ran on each core. XNU reported the same active count as the boot arguments requested, with no affinity errors.

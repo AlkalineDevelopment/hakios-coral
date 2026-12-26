@@ -31,3 +31,5 @@ Reproduce the [standalone display probe](docs/display.md) or the [direct XNU tes
 [Run 19](docs/gallery.md#first-finger-drawing--run-19) tracked a finger on the Pixel under XNU. A user drew a smiley. The final panel showed 1 tap, 12 drags, 1,039 motion records and 13 releases. The timed restart returned to Android on the same slot.
 
 [Run 20](docs/platform.md#pixel-timings--run-20) verified that PSCI reported only CPU 0 running. On this phone the aligned loader copy took 30.1 ms per MiB against a 565.1 ms byte reference.
+
+[Runs 21–23](docs/smp.md) brought up two, four and eight CPUs under XNU on the Pixel. All three showed the expected CPU mask, a successful child process and automatic Android recovery on slot A.

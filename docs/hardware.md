@@ -199,3 +199,30 @@ Fastboot completed at 21:25:24 UTC. ADB confirmed Android boot-completed on slot
 * Android v2 container SHA-256 `7fa09cfd6bc4c6142b1efa224378790a5fd7445ce452703708ba457385d8f2ba`
 
 The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pending or unknown state, no memory comparison error. [Detailed timings](platform.md#pixel-timings--run-20) below the CPU report. Fastboot completed at 21:32:23 UTC and Android boot-completed on slot A at 21:33:36 UTC (73 seconds, 28.0 °C). The next experiment is to describe two CPUs to XNU and verify the second processor joins the scheduler.
+
+## 2026-12-26 · Run 21 · 2 cores active in XNU
+
+[Source fa14698](https://github.com/AlkalineDevelopment/hakios-coral/commit/fa14698549c06eae7e49e9b9e57aa4bd6ceba49f), `smp2` profile. Same Pixel, slot, firmware and toolchain as run 20. Requested `-v debug=0x8 cpus=2 console_screen=1 rd=md0`. Expected 2 active CPUs and a join mask of 3. The camera captured **SCHEDULER OK**, 2 CPUs, 2 active, mask 3, 2,815 MiB, child PID 2 and exit 0. The last line read `RESET AFTER 45 S`. ADB verified the original stock build on slot A 89 seconds after fastboot finished. No intervention or partition writes by the test. Next, request four CPUs with the same kernel and root.
+
+* XNU SHA-256 `60d9452436cc06d4fb76ed487b4fb77a9954a53b81a475d2ca3fb11d73832be8`
+* APFS SHA-256 `543eb649798ed7c85f17e9bce1d2dcedcb3a7044207f05ab857bc77c1a58aa17`
+* Image SHA-256 `8cad12c2734f4c621e67d8420ebd30bb31cc6f956375b49c35b050600c5e7885`
+* Android v2 container SHA-256 `909fb33fb7572c7cd12f8b0e7f1fe171d3631790be4c97749530a7d82bf2410a`
+
+## 2026-12-26 · Run 22 · 4 cores active in XNU
+
+[Source fa14698](https://github.com/AlkalineDevelopment/hakios-coral/commit/fa14698549c06eae7e49e9b9e57aa4bd6ceba49f), `smp4` profile. Same Pixel, slot, firmware and toolchain as run 20. Requested `-v debug=0x8 cpus=4 console_screen=1 rd=md0`. Expected 4 active CPUs and a join mask of 15. The camera captured **SCHEDULER OK**, 4 CPUs, 4 active, mask 15, 2,815 MiB, child PID 2 and exit 0. The last line read `RESET AFTER 45 S`. ADB verified the original stock build on slot A 89 seconds after fastboot finished. No intervention or partition writes by the test. Next, request all eight CPUs.
+
+* XNU SHA-256 `60d9452436cc06d4fb76ed487b4fb77a9954a53b81a475d2ca3fb11d73832be8`
+* APFS SHA-256 `543eb649798ed7c85f17e9bce1d2dcedcb3a7044207f05ab857bc77c1a58aa17`
+* Image SHA-256 `480dde476b0ec8233278b4ba78fe21f6a16442d39ae97d4f29eb6b0704571208`
+* Android v2 container SHA-256 `f915178ae881b73d0f9c91449592d1d899c2ed1108c940470e7db2a7763dda79`
+
+## 2026-12-26 · Run 23 · 8 cores active in XNU
+
+[Source fa14698](https://github.com/AlkalineDevelopment/hakios-coral/commit/fa14698549c06eae7e49e9b9e57aa4bd6ceba49f), `smp8` profile. Same Pixel, slot, firmware and toolchain as run 20. Requested `-v debug=0x8 cpus=8 console_screen=1 rd=md0`. Expected 8 active CPUs and a join mask of 255. The camera captured **SCHEDULER OK**, 8 CPUs, 8 active, mask 255, 2,815 MiB, child PID 2 and exit 0. The last line read `RESET AFTER 45 S`. ADB verified the original stock build on slot A 90 seconds after fastboot finished. No intervention or partition writes by the test. Next, keep all eight CPUs and increase the memory handed to XNU.
+
+* XNU SHA-256 `60d9452436cc06d4fb76ed487b4fb77a9954a53b81a475d2ca3fb11d73832be8`
+* APFS SHA-256 `543eb649798ed7c85f17e9bce1d2dcedcb3a7044207f05ab857bc77c1a58aa17`
+* Image SHA-256 `84ec3a7dfcfb0807b58bbbdf8b61d67d860051e8be5ec0ca2703a04c962be6a0`
+* Android v2 container SHA-256 `dc288fc06939b68ae55c7dfb17c76f581c6dc7bf2d832801523d5eaffcd5b7ce`

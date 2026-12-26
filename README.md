@@ -10,6 +10,14 @@ Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and 
 | :---: | :---: |
 | <img src="docs/xnu-13-qemu.png" width="234" alt="QEMU running the open XNU graphics test"> | <img src="docs/photos/xnu-13.png" width="234" alt="Photo of a real Pixel 4 XL showing XNU OK, APFS and exit code zero"> |
 
+## All eight CPUs
+
+XNU started the Snapdragon's seven secondary CPUs. [Each CPU checked its own ID](docs/smp.md) and the scheduler reported eight active cores. The join mask of 255 has one bit for every core. Continuous load and power management need separate tests.
+
+| QEMU · eight cores | Pixel 4 XL · run 23 |
+| :---: | :---: |
+| <img src="docs/smp8-qemu.png" height="438" alt="Firmware fixture with eight active CPUs"> | <img src="docs/photos/smp8-23.png" height="438" alt="Pixel photographed running XNU on eight CPUs, with a join mask of 255"> |
+
 ## Touch and buttons
 
 The Pixel's [ST FTM5 touchscreen](docs/touch.md) and [all three hardware buttons](docs/buttons.md) delivered input to our program under XNU. The operator drew the smiley below, then tapped the screen. The [live result](docs/hardware.md#2026-12-26--run-19--live-contact-tracking) was **TOUCH PASS** with 1,065 contact events.
