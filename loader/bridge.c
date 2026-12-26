@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "bridge.h"
+#if CORAL_CORES > 1
+#include "affinity.h"
+#ifndef CORAL_VIRT
+extern void reset_on_fault(void);
+extern _Noreturn void probe_reset(void);
+#endif
+#endif
 
 #define READ(reg) ({ uint64_t v_; __asm__ volatile("mrs %0," #reg : "=r"(v_)); v_; })
 extern __attribute__((visibility("hidden"))) const uint8_t image_start[], payload_start[], image_end[];
@@ -35,6 +42,19 @@ void coral_main(const void *tree)
     if (freq != 62500000) return;
 #else
     if (freq != 19200000) return;
+#endif
+#if CORAL_CORES > 1
+    struct affinity map;
+#ifndef CORAL_VIRT
+    reset_on_fault();
+#endif
+    if (!r.cpus || !affinity_map(&map,CORAL_CORES)) {
+#ifdef CORAL_VIRT
+        return;
+#else
+        probe_reset();
+#endif
+    }
 #endif
     struct plan p;
     if (!plan_payload(payload_start, end-payload, &p)) return;

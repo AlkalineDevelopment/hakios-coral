@@ -1,0 +1,33 @@
+# Secondary CPUs on the Pixel 4 XL
+
+The [firmware probe](platform.md) found the boot CPU on and seven secondary CPUs off. The direct loader now offers two, four and eight CPU profiles. Each uses the same RAM range, timer interrupt, APFS image and 45-second restart as the single-core graphics test. These profiles leave the touch, button and UFS drivers inactive.
+
+## What counts as a pass
+
+1. The device tree must describe the expected CPU map. The loader checks PSCI availability, the boot CPU and the state of every requested secondary. A missing secondary causes a reset before XNU.
+2. The generated Apple device tree supplies consecutive logical IDs. The phone uses `reg = id << 8` for MPIDR Aff1. The reference VM uses `reg = id` for Aff0. Only the first CPU starts in the running state.
+3. XNU starts secondaries via its PSCI path. As each CPU reaches `kIOCPUStateRunning`, it compares its own MPIDR with the configured physical ID, then atomically records its bit in a mask. A mismatch sets a sticky error bit.
+4. Our PID 1 checks the join and affinity masks, `hw.ncpu`, `hw.activecpu`, available memory, APFS and a child process. It draws **SCHEDULER OK** only after all checks pass. The mask is decimal. Expect 3 for two CPUs, 15 for four and 255 for eight.
+
+This verifies startup and scheduler accounting. A mask alone cannot establish sustained load distribution, frequency scaling, sleep or thermal stability. Cluster tags and clock hints are configuration values.
+
+## Local reproduction
+
+Prepare the two [direct boot environments](direct.md) first. Run these commands in the project checkout. They never address a USB device.
+
+```sh
+bash lab/ramkernel.sh
+bash lab/ramroot.sh
+bash lab/linux.sh qemu
+cores=2
+bash lab/arm64.sh "virt$cores"
+python3 tools/boot_xnu.py --cpus "$cores"
+bash lab/arm64.sh "smp$cores"
+python3 tools/bootimg.py --kind "smp$cores"
+bash lab/verify.sh "smp$cores"
+bash lab/phone-vm.sh "smp$cores"
+```
+
+The reference VM has serial output, HVC, a 62.5 MHz counter and Aff0. The second VM runs the exact audited phone Image with SMC, a 19.2 MHz counter, the Pixel timer route and Aff1. It checks the rendered counters, pixel equality against the reference, and a timed reset. It also exercises missing CPUs and a reservation in the final memory page. The virtual CPU model cannot reproduce all silicon behavior.
+
+Both two-core VMs passed with a frame SHA-256 of `8a57b6dfd7dd53c5f6672ed0ed81137770e8b9e3aa6761def72545194f1ae147` and timed resets. A one-core reference regression retained its previous framebuffer hash.

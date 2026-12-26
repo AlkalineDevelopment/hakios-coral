@@ -13,7 +13,7 @@ static void metric(uint32_t *pixels, unsigned y, const char *key, unsigned value
     label(pixels, 960, y, 12, WHITE, s);
 }
 
-static void result(uint32_t *pixels, unsigned child, unsigned memory, const char *release)
+static void result(uint32_t *pixels, unsigned child, unsigned memory, const char *release, unsigned cpus, unsigned active, unsigned mask)
 {
     fill(pixels, 0, 0, WIDTH, HEIGHT, DARK);
     fill(pixels, 0, 0, WIDTH, 26, MINT);
@@ -24,8 +24,20 @@ static void result(uint32_t *pixels, unsigned child, unsigned memory, const char
     fill(pixels, SIDE, 950, WIDTH-2*SIDE, 156, MINT);
     label(pixels, SIDE+44, 985, 13, DARK, "03  USER SPACE");
     label(pixels, SIDE, 1250, 14, WHITE, "APFS / MD0");
-    label(pixels, SIDE, 1410, 10, MUTED, "RAM ROOT / ONE CORE");
+    label(pixels, SIDE, 1410, 10, MUTED, cpus==1 ? "RAM ROOT / ONE CORE" : "RAM ROOT / SMP");
     fill(pixels, SIDE, 1590, WIDTH-2*SIDE, 4, MUTED);
+    if (cpus>1) {
+        metric(pixels, 1690, "CPU COUNT", cpus);
+        metric(pixels, 1840, "ACTIVE", active);
+        metric(pixels, 1990, "JOIN MASK", mask);
+        metric(pixels, 2140, "MEMORY MIB", memory);
+        metric(pixels, 2290, "CHILD PID", child);
+        metric(pixels, 2440, "CHILD EXIT", 0);
+        fill(pixels, SIDE, 2610, WIDTH-2*SIDE, 4, MUTED);
+        label(pixels, SIDE, 2700, 12, MINT, "SCHEDULER OK");
+        label(pixels, SIDE, 2860, 9, MUTED, "RESET AFTER 45 S");
+        return;
+    }
     metric(pixels, 1710, "MEMORY MIB", memory);
     metric(pixels, 1870, "INIT PID", 1);
     metric(pixels, 2030, "CHILD PID", child);
@@ -42,7 +54,7 @@ _Static_assert(WIDTH == 1440 && HEIGHT == 3040 && PITCH == 5760 && FRAME_BYTES =
 static uint32_t display, id, *surface;
 static bool swap_display(void);
 
-bool show_result(unsigned child, unsigned memory, const char *release)
+bool show_result(unsigned child, unsigned memory, const char *release, unsigned cpus, unsigned active, unsigned mask)
 {
     union message m;
     long error;
@@ -73,7 +85,7 @@ bool show_result(unsigned child, unsigned memory, const char *release)
     copy_bytes(&pitch, info+0x28, 4);
     if (!address || (address & 3) || !id || pitch != PITCH) return false;
     surface = (uint32_t *)address;
-    result(surface, child, memory, release);
+    result(surface, child, memory, release, cpus, active, mask);
     return swap_display();
 }
 

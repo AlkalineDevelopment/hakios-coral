@@ -65,9 +65,11 @@ static void end(struct writer *w)
 }
 
 #define UART_HANDLE 0x75617274
+#define STRING_INNER(x) #x
+#define STRING(x) STRING_INNER(x)
 #ifdef CORAL_VIRT
 #define CONDUIT "hvc"
-#define ARGS "-v debug=0x8 serial=3 cpus=1 console_screen=1 rd=md0"
+#define ARGS "-v debug=0x8 serial=3 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0"
 #else
 #define CONDUIT "smc"
 #if CORAL_FTS == 3
@@ -79,7 +81,7 @@ static void end(struct writer *w)
 #elif defined(CORAL_BUTTONS)
 #define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5"
 #else
-#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0"
+#define ARGS "-v debug=0x8 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0"
 #endif
 #endif
 
@@ -178,20 +180,30 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     end(w);
 
     begin(w, "cpus");
-    begin(w, "cpu0");
-    string(w, "device_type", "cpu");
-    string(w, "state", "running");
-    u32(w, "reg", mpidr);
-    u32(w, "cpu-id", 0);
-    u64(w, "timebase-frequency", clock);
-    u64(w, "fixed-frequency", clock);
-    // Frequency hints follow the common loader, except the measured timer above.
-    u64(w, "clock-frequency", 1800000000);
-    u64(w, "bus-frequency", 100000000);
-    u64(w, "memory-frequency", 100000000);
-    u64(w, "peripheral-frequency", 24000000);
-    u32(w, "cluster-type", 'P');
-    end(w);
+    for (unsigned i=0; i<CORAL_CORES; ++i) {
+        char name[]={'c','p','u',(char)('0'+i),0};
+        begin(w,name);
+        string(w,"device_type","cpu");
+        string(w,"state",i ? "waiting" : "running");
+#ifdef CORAL_VIRT
+        u32(w,"reg",mpidr+i);
+#else
+        u32(w,"reg",mpidr+(i<<8));
+#endif
+        u32(w,"cpu-id",i);
+        u64(w,"timebase-frequency",clock);
+        u64(w,"fixed-frequency",clock);
+        // Hints only. The timer and processor affinities are checked separately.
+        u64(w,"clock-frequency",1800000000);
+        u64(w,"bus-frequency",100000000);
+        u64(w,"memory-frequency",100000000);
+        u64(w,"peripheral-frequency",24000000);
+        if (CORAL_CORES==8 && i<4) {
+            u32(w,"small-core",1);
+            u32(w,"cluster-type",'E');
+        } else u32(w,"cluster-type",'P');
+        end(w);
+    }
     end(w);
     io_nodes(w);
     end(w);

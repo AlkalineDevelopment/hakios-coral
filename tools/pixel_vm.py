@@ -253,8 +253,27 @@ def check_contacts(m, output, mode):
     raise RuntimeError(f"missing {mode} contact result {values}")
 
 
+SMP = {"smp2": 2, "smp4": 4, "smp8": 8}
+
+
+def check_absent_cpu(image, tree, cpus):
+    # A complete FDT but no secondary CPUs in the firmware.
+    with tempfile.TemporaryDirectory() as tmp:
+        m = Machine(Path(tmp), image, tree, pixel=True, xnu=True)
+        try:
+            m.cmd("cont")
+            require(m.p.wait(timeout=12) == 0, "missing cores did not request reset")
+            print(f"PASS: firmware missing CPUs for {cpus}-core boot, reset", flush=True)
+        finally:
+            m.close()
+
+
 def run(image, tree, expected, output, quick, fixture):
-    if fixture in ENGINE or fixture in CONTACT:
+    cpus = SMP.get(fixture, 1)
+    if fixture in SMP:
+        os.environ["CORAL_TEST_AFF1"] = "1"
+        check_absent_cpu(image, tree, cpus)
+    elif fixture in ENGINE or fixture in CONTACT:
         os.environ["CORAL_TEST_TOUCH"] = fixture
         os.environ["CORAL_TEST_PMIC"] = "idle"
     elif fixture != "none":
@@ -262,7 +281,7 @@ def run(image, tree, expected, output, quick, fixture):
     print(f"Testing {image} sha256={sha(image.read_bytes())}", flush=True)
     verify_conflict(image, tree)
     with tempfile.TemporaryDirectory() as tmp:
-        m = Machine(Path(tmp), image, tree, pixel=True, xnu=True)
+        m = Machine(Path(tmp), image, tree, pixel=True, xnu=True, cpus=cpus)
         try:
             m.cmd("cont")
             started = time.monotonic()
@@ -286,7 +305,12 @@ def run(image, tree, expected, output, quick, fixture):
                 "PASS: the phone Image produced the same frame as the serial-checked kernel",
                 flush=True,
             )
-            if fixture in CONTACT:
+            if fixture in SMP:
+                values = tuple(metric(frame, y) for y in (1690, 1840, 1990, 2140, 2290, 2440))
+                require(values == (cpus, cpus, (1 << cpus) - 1, m.mib - 1, 2, 0),
+                        f"unexpected scheduler, memory or child metrics {values}")
+                print(f"PASS: Aff1 scheduler and APFS {values}", flush=True)
+            elif fixture in CONTACT:
                 check_contacts(m, output, fixture)
             elif fixture in ENGINE:
                 check_engine(m, output, fixture)
@@ -314,7 +338,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument(
-        "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE, *CONTACT), default="none"
+        "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE, *CONTACT, *SMP), default="none"
     )
     args = parser.parse_args()
     run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture)

@@ -28,8 +28,10 @@ CHECKS = (
 )
 
 
-def verify_serial(log, mib):
-    for message in (*CHECKS, f"CORAL CPU=1 MiB={mib - 1}\n"):
+def verify_serial(log, mib, cpus=1):
+    joined = (1 << cpus) - 1
+    smp = f"CORAL SMP target={cpus} joined={joined} aff1=1 active={cpus} mismatch=0"
+    for message in (*CHECKS, smp, f"CORAL CPU={cpus} MiB={mib - 1}\n"):
         require(message in log, f"missing {message}")
     require("panic(" not in log and "FAILED" not in log, "kernel or test failed")
     child = re.search(r"^CORAL CHILD EXEC pid=([0-9]+) parent=1$", log, re.MULTILINE)
@@ -69,14 +71,14 @@ def screenshot(m, out):
         m.cmd("cont")
 
 
-def run(quick):
-    root = LAB / "artifacts/virt"
+def run(quick, cpus=1):
+    root = LAB / "artifacts" / ("virt" if cpus == 1 else f"virt{cpus}")
     log = LAB / "logs/direct-virt.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_bytes(b"")
     with tempfile.TemporaryDirectory() as tmp:
         m = Machine(
-            Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log, xnu=True
+            Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log, xnu=True, cpus=cpus
         )
         try:
             m.cmd("cont")
@@ -93,7 +95,7 @@ def run(quick):
                     f"boot failed: {log}\n{lines[-500:]}",
                 )
                 time.sleep(0.20)
-            verify_serial(lines, m.mib)
+            verify_serial(lines, m.mib, cpus)
             time.sleep(0.5)
             screenshot(m, root / "xnu.png")
             if not quick:
@@ -120,4 +122,6 @@ if __name__ == "__main__":
         action="store_true",
         help="stop at the first frame without testing reset",
     )
-    run(parser.parse_args().quick)
+    parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1)
+    args = parser.parse_args()
+    run(args.quick, args.cpus)

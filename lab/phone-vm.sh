@@ -8,7 +8,11 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 name=${CORAL_CONTAINER:-coral-xnu}
 kind=xnu
 fixture=none
-if [[ ${1:-} == buttons ]]; then
+if [[ ${1:-} == smp[248] ]]; then
+    kind=$1
+    fixture=$1
+    shift
+elif [[ ${1:-} == buttons ]]; then
     kind=buttons
     shift
     fixture=${1:-keys}
@@ -47,6 +51,7 @@ suffix=""
 if [[ "$kind" != xnu ]]; then suffix="-$fixture"; fi
 tree="$lab/private/google/coral10-fixture.dtb"
 frame="$lab/artifacts/virt/xnu.png"
+if [[ $kind == smp[248] ]]; then frame="$lab/artifacts/virt${kind#smp}/xnu.png"; fi
 expected=$(ffmpeg -v error -i "$frame" -f rawvideo -pix_fmt bgra pipe:1 | shasum -a 256 | cut -d' ' -f1)
 cmp "$image" "$out/Image"
 wd=$(docker exec "$name" mktemp -d /tmp/coral-test.XXXXXX)

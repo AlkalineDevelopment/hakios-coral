@@ -7,7 +7,7 @@
 #include "keys.h"
 #include "contact.h"
 
-bool show_result(unsigned child, unsigned memory, const char *release);
+bool show_result(unsigned child, unsigned memory, const char *release, unsigned cpus, unsigned active, unsigned mask);
 bool show_engine(const struct coral_report *v);
 
 static bool read_value(const char *name, void *p, size_t room)
@@ -163,16 +163,27 @@ void start(void)
     ok &= verify_string("kern.osrelease", release);
     ok &= verify_string("hw.board.name", "coral");
     ok &= verify_string("hw.board.soc", "sm8150");
-    ok &= read_value("hw.ncpu", &cpus, sizeof(cpus)) && cpus == 1;
+    uint32_t state_cpu=0,active=0;
+    ok &= read_value("kern.hakios.coral_cpu",&state_cpu,sizeof(state_cpu));
+    unsigned target=(state_cpu>>16)&255;
+    unsigned joined=state_cpu&255, physical=(state_cpu>>8)&255;
+    ok &= read_value("hw.ncpu",&cpus,sizeof(cpus));
+    ok &= read_value("hw.activecpu",&active,sizeof(active));
+    say("CORAL SMP target="); say_number(target); say(" joined="); say_number(joined);
+    say(" aff1="); say_number(physical); say(" active="); say_number(active);
+    say(" mismatch="); say_number(state_cpu>>31); say("\n");
+    unsigned expected=target<=8 ? (1u<<target)-1 : 0;
+    bool online=target && target<=8 && cpus==target && active==target &&
+        joined==expected && (physical==expected || physical==1) && !(state_cpu>>31);
     ok &= read_value("hw.memsize", &memory, sizeof(memory)) && memory == ((CORAL_XNU_MIB - 1ULL) << 20);
     say("CORAL CPU="); say_number(cpus); say(" MiB="); say_number(memory >> 20); say("\n");
     ok &= ram_root();
     unsigned child = child_test();
     bool display = false;
-    if (ok && child) {
+    if (ok && child && online) {
         say("CORAL RAM TEST PASS\n");
         sleep_us(1500000);
-        if (show_result(child, (unsigned)(memory >> 20), release)) {
+        if (show_result(child, (unsigned)(memory >> 20), release, cpus, active, joined)) {
             display = true;
             say("CORAL IOSURFACE SWAP PASS\n");
         } else {

@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|platform) ;;
-    *) echo "Usage: $0 [probe|virt|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -50,7 +50,11 @@ elif [[ $mode != probe ]]; then
     python3 "$boot/mkpayload.py" -o "$out/payload.bin" kernel="$kernel" ramdisk="$ramdisk" seed="$out/seed"
     entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
     flags+=(-I"$boot/src" -I"$out")
-    if [[ $mode == virt ]]; then flags+=(-DCORAL_VIRT); fi
+    case $mode in
+        virt) flags+=(-DCORAL_VIRT) ;;
+        virt[248]) flags+=(-DCORAL_VIRT "-DCORAL_CORES=${mode#virt}") ;;
+        smp[248]) flags+=(-DCORAL_TIMED "-DCORAL_CORES=${mode#smp}") ;;
+    esac
     if [[ $mode == buttons ]]; then flags+=(-DCORAL_BUTTONS); fi
     if [[ $mode == se4 ]]; then flags+=(-DCORAL_FTS=1); fi
     if [[ $mode == ftm5 ]]; then flags+=(-DCORAL_FTS=2); fi

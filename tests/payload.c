@@ -24,6 +24,64 @@ static void change(uint8_t *blob, size_t len, const void *where, uint64_t v, siz
     memcpy(dst, saved, n);
 }
 
+// Independent walk of the serialized tree, including its final length.
+// Treat property names as fixed fields and avoid aligned loads from the ADT.
+static uint32_t word(const uint8_t *p)
+{
+    uint32_t n;
+    memcpy(&n,p,4);
+    return n;
+}
+
+static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
+                                   int cpu, unsigned depth, unsigned *groups)
+{
+    assert(depth<=6 && end-p>=8);
+    uint32_t props=word(p), children=word(p+4);
+    p+=8;
+    const char *name=NULL, *state=NULL;
+    uint32_t id=UINT32_MAX, reg=UINT32_MAX, small=0, cluster=0;
+    uint64_t timebase=0;
+    for (unsigned i=0; i<props; i++) {
+        assert(end-p>=36 && memchr(p,0,32));
+        const char *key=(const char *)p;
+        uint32_t n=word(p+32);
+        p+=36;
+        size_t len=((size_t)n+3)&~(size_t)3;
+        assert(len<=(size_t)(end-p));
+        if (!strcmp(key,"name") || (cpu>=0 && !strcmp(key,"state"))) {
+            assert(n && p[n-1]==0 && strlen((const char *)p)+1==n);
+            if (key[0]=='n') name=(const char *)p;
+            else state=(const char *)p;
+        } else if (cpu>=0) {
+            if (!strcmp(key,"cpu-id")) { assert(n==4); id=word(p); }
+            if (!strcmp(key,"reg")) { assert(n==4); reg=word(p); }
+            if (!strcmp(key,"small-core")) { assert(n==4); small=word(p); }
+            if (!strcmp(key,"cluster-type")) { assert(n==4); cluster=word(p); }
+            if (!strcmp(key,"timebase-frequency")) { assert(n==8); memcpy(&timebase,p,8); }
+        }
+        p+=len;
+    }
+    assert(name);
+    bool cpus=!strcmp(name,"cpus");
+    if (cpus) {
+        assert(depth==1 && children==CORAL_CORES);
+        ++*groups;
+    }
+    if (cpu>=0) {
+        char unit[16];
+        snprintf(unit,sizeof(unit),"cpu%d",cpu);
+        bool little=CORAL_CORES==8 && cpu<4;
+        assert(!strcmp(name,unit) && children==0 && state);
+        assert(id==(unsigned)cpu && reg==(id<<8) && timebase==19200000);
+        assert(!strcmp(state,cpu?"waiting":"running"));
+        assert(small==little && cluster==(little?'E':'P'));
+    }
+    for (unsigned i=0; i<children; i++)
+        p=inspect_node(p,end,cpus?(int)i:-1,depth+1,groups);
+    return p;
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -101,10 +159,18 @@ int main(int argc, char **argv)
     const struct boot_args *a = (const void *)(base+p.args);
     assert(a->revision == 2 && a->version == 2 && a->bootFlags == 0 && a->memSize == RAM_SIZE);
     assert(a->deviceTreeLength < TREE_ROOM && a->deviceTreeLength > NVRAM_BANK_SIZE);
+    unsigned groups=0;
+    const uint8_t *end=base+p.tree+a->deviceTreeLength;
+    assert(inspect_node(base+p.tree,end,-1,0,&groups)==end && groups==1);
+    puts("PASS bounded ADT walk, Aff1 CPU addresses, states, clusters and timebase");
     assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == ARENA && a->memSizeActual == RAM_SIZE);
     assert(a->topOfKernelData == ARENA+p.top && a->video.v_baseAddr == CORAL_FB &&
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
-#if CORAL_FTS == 3
+#if CORAL_CORES > 1
+    char command[128];
+    snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0",CORAL_CORES);
+    assert(!strcmp(a->commandLine,command));
+#elif CORAL_FTS == 3
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"));
 #elif CORAL_FTS == 2
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=2"));
