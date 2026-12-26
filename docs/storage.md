@@ -39,3 +39,29 @@ Temporary boot of [bb30673](https://github.com/AlkalineDevelopment/hakios-coral/
 As expected the phone restarted itself and ADB verified stock Android on A after 85 seconds. A separate media test is needed for GPT evidence.
 
 [Run 09](gallery.md) repeated the run 06 container. The photo confirms CAP 0x1587031f, VER 0x300, HCE 1, HCS 0x10f, an aligned list below 4 GiB, transfer run 1, task run 0 and both doorbells clear. Boot completed at 20:19:31 UTC on December 26. Android returned on A at 20:20:57 UTC (86 seconds, 29.1 °C). The matching emulator trace recorded 20 reads and zero probe writes, then a reset after 30.1 seconds.
+
+## Primary partition table on LUN 0
+
+This second standalone target makes a temporary change to the host controller's transfer queue. Its only media operations are reads of the primary GPT metadata. It has no interface for issuing arbitrary CDBs and no GPT repair, filesystem mount, write, erase, sync, partition selection, reset of the controller, or link initialization. XNU remains separate.
+
+```sh
+python3 tests/test_storage.py -v
+bash lab/arm64.sh gpt
+python3 tools/bootimg.py --kind gpt
+python3 tools/bootimg.py --kind gpt --check
+bash lab/ufs-vm.sh gpt
+```
+
+### Controller ownership and write review
+
+* After two identical samples, [media.c](../loader/media.c) requires an idle running transfer list, task management stopped, a known controller profile, no described DMA translation and an isolated, aligned region in the loader. The probe never reads or modifies the firmware's queue memory.
+* The only controller stores are UTRLRSR (0x60), UTRLBA and UTRLBAU (0x50 and 0x54), and bit 0 of UTRLDBR (0x58). The probe stops the idle transfer list, points it at 32 initially empty descriptors in its own RAM, and starts it again. It submits one request at a time and checks each completion. When quiescent it restores and verifies the original list address and running state. If DMA times out, the code leaves the DMA area alone and requests a system restart after the display interval. A hung bus or bad firmware state can still need a manual restart.
+* [request.c](../loader/request.c) builds and independently verifies the actual DMA inputs before each submission. It permits only LUN 0, TEST UNIT READY (one extra attempt for UNIT ATTENTION), READ CAPACITY(10) and single-block READ(10) at LBAs 1 through 5. Capacity must report 4096-byte blocks. No request can be generated from a partition name or a data address found in the GPT.
+* [gpt.c](../loader/gpt.c) checks the [UEFI primary header](https://uefi.org/specs/UEFI/2.10/05_GUID_Partition_Table_Format.html), CRCs, entry bounds and count, sorted non-overlapping used ranges and nonzero, unique partition IDs. It compares the 15 slot numbers, UTF-16 names and lengths with an Android and bootloader inventory of the 128 GB lab phone. A different capacity or a changed layout can give a mismatch on a healthy disk. Only counts, sizes and flags survive the parse. No disk or partition identifiers are exported.
+* The displayed hex result is zero only if both CRCs pass, all 15 entries agree and the controller list is restored. The read budget is 20 KiB of metadata. It excludes the protective MBR, backup GPT, partition contents and every other LUN.
+
+### Test coverage
+
+The host sanitizer tests mutate every bit of the request descriptor, command area and PRDT for each of the seven steps (31,360 changes). They cover response errors, DMA bounds, all 736 single-bit primary header corruptions, malformed lengths, table checksums, duplicate IDs and overlaps. The VM uses a sparse read-only synthetic disk. It checks the SCSI opcode, direction, length, tag and LBA, backend byte ranges, complete sequence of controller writes, framebuffer guards and reset timing. QEMU itself can read 512 bytes before PCI setup. The probe issues no LBA 0 read.
+
+The wrong board, disabled node, DMA translation and unexpected timer cases must show no probe MMIO. A bad header CRC or displaced table must stop after the header. A bad entry CRC and a one-block change in the size of userdata produce distinct results. A short valid table reads only its declared block. The VM can check the transaction sequence and guard regions, but cannot prove physical DMA routing or firmware recovery.

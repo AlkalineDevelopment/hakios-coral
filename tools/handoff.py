@@ -71,6 +71,9 @@ class Machine:
             require(pixel, "UFS fixture needs the local Coral machine")
             args[2] += ",highmem-ecam=off"
             (work / "entry").write_bytes(Path("ufs_entry").read_bytes())
+            (work / "events").write_text(
+                "ufs_*\nscsi_req_parsed*\nblk_co_preadv\nblk_co_pwritev\n"
+            )
             args.extend(
                 [
                     "-device",
@@ -80,7 +83,7 @@ class Machine:
                     "-device",
                     "ufs-lu,bus=storage,drive=fixture,lun=0",
                     "-trace",
-                    f"enable=ufs_*,file={work}/trace",
+                    f"events={work}/events,file={work}/trace",
                 ]
             )
         for addr, path in [

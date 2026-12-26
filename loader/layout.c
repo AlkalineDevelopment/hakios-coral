@@ -167,6 +167,14 @@ bool kernel_timer(const void *fdt)
 #define UFS "/soc/ufshc@1d84000"
 bool storage_node(const void *fdt)
 {
+#ifdef CORAL_GPT
+    // This diagnostic has no IOMMU driver. Do not guess a translated DMA map.
+    int ufs = fdt_path_offset(fdt, UFS), soc = fdt_path_offset(fdt, "/soc");
+    if (ufs < 0 || soc < 0 || fdt_getprop(fdt, ufs,"iommus",NULL) ||
+        fdt_getprop(fdt, ufs,"iommu-map",NULL) || fdt_getprop(fdt, soc,"iommu-map",NULL) ||
+        fdt_getprop(fdt, ufs,"dma-ranges",NULL) || fdt_getprop(fdt, soc,"dma-ranges",NULL))
+        return false;
+#endif
     return match(fdt, UFS, "compatible", "qcom,ufshc") &&
            (match(fdt, UFS, "status", "ok") || match(fdt, UFS, "status", "okay")) &&
            CELLS(UFS, "reg", CORAL_UFS_BASE, 0x2500) &&

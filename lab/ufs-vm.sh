@@ -6,13 +6,13 @@ cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 name=${CORAL_CONTAINER:-coral-xnu}
 kind=${1:-registers}
-[[ "$kind" == registers ]]
+[[ "$kind" == registers || "$kind" == gpt ]]
 out="$lab/artifacts/$kind"
 cmp "$out/Image" "$out/Image.audited"
 wd=$(docker exec "$name" mktemp -d /tmp/ufs-test.XXXXXX)
 [[ "$wd" == /tmp/ufs-test.?????? ]]
 trap 'docker exec "$name" rm -rf -- "$wd"' EXIT
-for f in tools/{inputs,handoff,ufs_vm}.py tests/ufs_entry.S "$out/"{Image.audited,symbols.txt} \
+for f in tools/{inputs,handoff,ufs_vm}.py tests/ufs_entry.S tests/disk.py "$out/"{Image.audited,symbols.txt} \
     "$lab/private/google/"{coral10,flame11}-fixture.dtb; do
     docker cp "$f" "$name:$wd/"
 done
