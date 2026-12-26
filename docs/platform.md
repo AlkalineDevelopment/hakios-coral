@@ -54,3 +54,16 @@ bash lab/board-vm.sh soc
 ```
 
 The QEMU extension can place the CPU index in Aff1. Test cases cover a different phone, duplicate CPU affinity, a memory conflict, ordinary QEMU numbering in Aff0, missing cores and all eight expected Aff1 IDs. The reference VM uses Cortex-A76 for all cores. It cannot establish the speed or power behavior of the heterogeneous Snapdragon cores.
+
+### Pixel timings · run 20
+
+The processor masks matched QEMU, with 1 running and 254 off. PSCI version 65537 means 1.1. The board check took 3,488 ms. The following are separate measurements with the MMU and data cache off.
+
+| Per MiB | Pixel 4 XL | Local QEMU TCG |
+| --- | ---: | ---: |
+| Reference byte copy | 565,074 µs | 4,744 µs |
+| Aligned word copy | 30,076 µs | 225 µs |
+| Word fill | 1,268 µs | 139 µs |
+| Comparison errors | 0 | 0 |
+
+The aligned path was 18.8 times as fast as the reference copy on the phone in this sample. The timed interval excludes Google’s bootloader, decompressing the image, tree checks and XNU startup.

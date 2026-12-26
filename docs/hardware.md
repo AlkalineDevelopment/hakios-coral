@@ -190,3 +190,12 @@ The Pixel ran with `coral_fts=3 buttons=1 buttons_steps=5` on the same handset a
 The operator drew a smiley, then tapped. The final live total agrees with 13 press events, 1,039 moves and 13 releases. The still taken after the last tap caught a dark display at restart. This verifies physical contact reporting and software-rendered feedback through our client. Apple applications, multi-finger input on hardware and touch latency remain unverified.
 
 Fastboot completed at 21:25:24 UTC. ADB confirmed Android boot-completed on slot A at 21:27:40 UTC (136 seconds, 28.0 °C). Android reported the original X and Y ranges. The next interaction test should exercise navigation and simultaneous input.
+
+## 2026-12-26 · Run 20 · CPU availability and copy benchmark
+
+[Source 7e749ca](https://github.com/AlkalineDevelopment/hakios-coral/commit/7e749cac2c0b49308b22d0ea8990a1864738d884), freestanding `soc` test on the same phone, bootloader, Android slot and firmware as run 19. No XNU arguments. LLVM 23. The six VM cases and 33,282 host copy and fill cases passed.
+
+* Image SHA-256 `1639a7d45eb31c0633605994f1326366cc2410084699634c1164aa289ba956f8`
+* Android v2 container SHA-256 `7fa09cfd6bc4c6142b1efa224378790a5fd7445ce452703708ba457385d8f2ba`
+
+The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pending or unknown state, no memory comparison error. [Detailed timings](platform.md#pixel-timings--run-20) below the CPU report. Fastboot completed at 21:32:23 UTC and Android boot-completed on slot A at 21:33:36 UTC (73 seconds, 28.0 °C). The next experiment is to describe two CPUs to XNU and verify the second processor joins the scheduler.

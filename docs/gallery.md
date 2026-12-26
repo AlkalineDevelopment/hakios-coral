@@ -119,3 +119,11 @@ On the right, the thin horizontal band is a screen reflection. The requested ID 
 The same ARM64 Image displayed both screens. QEMU supplied a tap and a check mark as ST wire packets. On the Pixel the operator drew a smiley with a finger. [The touch client](touch.md#finger-tracking-on-the-ram-root) rendered the latest 512 samples and kept cumulative counts. The photographed drawing shows 1,063 events. All twelve strokes met the drag threshold, so the display still requested a stationary tap.
 
 A final tap changed the live display to **TOUCH PASS** with three seconds left. The shutter caught the subsequent restart. The saved photo above shows the earlier drawing. See the [run log](hardware.md#2026-12-26--run-19--live-contact-tracking) for both readings.
+
+## CPU availability · run 20
+
+| QEMU · eight virtual cores | Pixel 4 XL · firmware queries |
+| :---: | :---: |
+| <img src="soc-qemu.png" width="228" alt="QEMU CPU masks and synthetic transfer timings"> | <img src="photos/soc-20.png" width="218" alt="Pixel PSCI 1.1 reports CPUs one through seven off and no transfer errors"> |
+
+The two machines agree on the boot CPU and seven offline cores. The [measured timings](platform.md#pixel-timings--run-20) differ. This probe only asked for core states.
