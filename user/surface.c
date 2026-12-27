@@ -329,7 +329,8 @@ int show_volumes(const struct volume_result *v)
     metric(surface,2340,"PAC ADDR",v->pa_address);
     metric(surface,2490,"PAC GENERIC",v->pa_generic);
     label(surface,SIDE,2700,10,accent,"NO APPLE EXECUTION");
-    label(surface,SIDE,2860,9,MUTED,v->hold==45 ? "RESET AFTER 45 S" :
+    label(surface,SIDE,2860,9,MUTED,v->hold==75 ? "STARTING MONITOR" :
+          v->hold==45 ? "RESET AFTER 45 S" :
           v->hold==25 ? "RESET AFTER 25 S" : "RESET AFTER 6 S");
     return swap_display();
 }

@@ -3,6 +3,10 @@
 // transfers with the Mac. It is not a code signature or a trust decision.
 #include <init.h>
 #include "volumes.h"
+#ifdef CORAL_MONITOR
+#include "monitor.h"
+_Static_assert(CORAL_HOLD==MONITOR_SECONDS, "monitor reset interval");
+#endif
 
 struct file_check { const char *path; unsigned bytes, crc; };
 #include "ios_files.h"
@@ -49,6 +53,12 @@ static void finish_volumes(unsigned step, unsigned error)
 #endif
     say(error ? "CORAL VOLUMES FAILED\n" : "CORAL VOLUMES PASS\n");
 #ifdef CORAL_SPARSE
+#ifdef CORAL_MONITOR
+    if (!error) {
+        int success=run_monitor(&result);
+        say(success ? "CORAL MONITOR PASS\n" : "CORAL MONITOR FAILED\n");
+    } else
+#endif
     sleep_us((int64_t)result.hold*1000000);
     say("CORAL RESET REQUEST\n");
     const char *name="kern.hakios.restart_phone";

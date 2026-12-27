@@ -27,20 +27,26 @@ q="$common/tools/qemu-init"
 flags=(-Wall -Wextra -Werror -I"$q" -I"$common/include" -I"$work")
 python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build"
 sources=(user/stage.c user/volumes.c "$q/text.c")
-if [[ $mode != mount ]]; then
+if [[ $mode != mount && $mode != monitor ]]; then
     flags+=("-DCORAL_GUEST_CPUS=$cpus")
 fi
 case "$mode" in
-    trace|mount)
+    trace|mount|monitor)
         flags+=(-DCORAL_MOUNT_ONLY)
-        if [[ $mode == mount ]]; then
+        if [[ $mode == mount || $mode == monitor ]]; then
             hold=${CORAL_HOLD:-45}
             case "$hold" in 25|45) ;; *) echo "Expected a 25 or 45 second display" >&2; exit 2 ;; esac
+            if [[ $mode == monitor ]]; then
+                [[ $cpus == 8 ]] || { echo "Monitor requires eight CPU slots" >&2; exit 2; }
+                hold=75
+                flags+=(-DCORAL_MONITOR)
+                sources+=(user/monitor.c)
+            fi
             flags+=(-DCORAL_SPARSE "-DCORAL_HOLD=$hold")
             sources+=(user/surface.c)
         fi ;;
     boot) flags+=(-DCORAL_FULL_DISK) ;;
-    *) echo "Usage: $0 [trace|mount|boot] [24B119|24B156] [4|8]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [trace|mount|monitor|boot] [24B119|24B156] [4|8]" >&2; exit 2 ;;
 esac
 objects=()
 for src in "${sources[@]}"; do
@@ -53,6 +59,14 @@ ld64.lld -arch arm64 -platform_version 2 16.5 16.5 -e _start -dead_strip \
     -no_adhoc_codesign -no_fixup_chains -o "$work/program" "${objects[@]}"
 python3 "$common/kernel/host/llvm/place-kernel.py" --program "$work/program" "$work/root/sbin/launchd" >/dev/null
 chmod 755 "$work/root/sbin/launchd"
+if [[ $mode == monitor ]]; then
+    clang "${flags[@]}" -target arm64-apple-ios16.5 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
+        -c user/pages.c -o "$work/pages.o"
+    ld64.lld -arch arm64 -platform_version 2 16.5 16.5 -e _start -dead_strip \
+        -no_adhoc_codesign -no_fixup_chains -o "$work/pages" "$work/pages.o" "$work/text.c.o"
+    python3 "$common/kernel/host/llvm/place-kernel.py" --program "$work/pages" "$work/root/sbin/coral-pages" >/dev/null
+    chmod 755 "$work/root/sbin/coral-pages"
+fi
 python3 "$common/tools/apfs/mkapfs.py" -o "$work/stage.apfs" Root="$work/root"
 [[ $(wc -c < "$work/stage.apfs") -eq 4194304 ]]
 mv "$work/stage.apfs" "$out/$mode-stage.apfs"
