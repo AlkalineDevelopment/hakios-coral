@@ -21,7 +21,7 @@ The Linux USB serial is `coralram`. The receiver implements a few fastboot queri
 
 ## Reproduce the local checks
 
-Use the [macOS lab setup](direct.md) with the arm64 Docker container running and QEMU, coreutils, lz4, libfdt and Python 3.12 available. First build and verify a [system image](userspace.md#run-the-phone-profile-in-two-emulators) for iOS 27.2.1. The commands below use the checked ARM64 Image from that build. They do not contact a phone.
+Use the [macOS lab setup](direct.md) with the arm64 Docker container running and QEMU, coreutils, lz4, zstd, libfdt and Python 3.12 available. First build and verify a [system image](userspace.md#run-the-phone-profile-in-two-emulators) for iOS 27.2.1. The commands below use the checked ARM64 Image from that build. They do not contact a phone.
 
 ```sh
 bash lab/relay.sh kernel
@@ -70,7 +70,11 @@ Add `--grouped` to either packed mode to use `CORALSPARSE3`. The stage and logic
 
 Use `--deflate-groups` for `CORALSPARSE4`. A complete group uses one zlib stream. Single pages still use the LZ4 or raw V2 record format. The kernel uses the same libdeflate decoder as the APFS driver. It allocates the decoder once at disk registration, with access serialized under the cache lock. A short output, a failed checksum or trailing bytes fail the read. A V4 base keeps its format automatically. Converting a V3 base checks the original group against the source before replacing it.
 
-For an existing V4 base, `--fill-smaller-groups` checks partial groups against the full input disk. It only adds the missing pages if compressing all 16 together costs fewer bytes than the base records already occupy. It skips empty groups, groups containing a container header and the short group at the end of a disk. The assembler still verifies every selected page against the input and keeps every previously covered offset. Separate optional additions can consume the savings. The index and kernel formats stay unchanged.
+Use `--resident --lz4-hc --zstd-groups` for `CORALSPARSE5` with the timed startup kernel. The host uses libzstd at level 19 with a content checksum for each complete group. The standalone [decoder](../drivers/coral_zstd.h) checks the frame header, compressed extent, 64 KiB content size and checksum. Each group is a single segment without a dictionary. Isolated pages and incompressible groups use the same independent records as V2. The reader shares one 128 KiB static workspace between four cache slots.
+
+The [startup build](../lab/zstd-reader.sh) generates the decoder from a fixed upstream revision outside the checkout. The script verifies the upstream commit and generated source digest. Startup verification runs the [decoder tests](../tests/zstd.c) with the same generated source. To convert an older disk, pass it via `--base` and select `--zstd-groups`. The packer checks old groups against the source during conversion and reads back every page before accepting the result. A subsequent build using a V5 base retains its format.
+
+For an existing V4 or V5 base, `--fill-smaller-groups` checks partial groups against the full input disk. It only adds the missing pages if compressing all 16 together costs fewer bytes than the base records already occupy. It skips empty groups, groups containing a container header and the short group at the end of a disk. The assembler still verifies every selected page against the input and keeps every previously covered offset. Separate optional additions can consume the savings. The index and kernel formats stay unchanged.
 
 The [kernel reader](../drivers/coral_packed.h) checks every group member before decoding. It uses four fixed buffers under the packed-disk lock and can serve short reads from a validated group. A failed decode invalidates its cache slot. Both the loader and the relay need to recognize the new header. Rebuild the kernel, both second stages and the relay before testing the new format.
 
@@ -184,6 +188,8 @@ The device name selects the [MAX1720x](https://www.analog.com/media/en/technical
 
 On the console `BAT` is battery temperature in tenths of a degree Celsius, `MV` is cell voltage in millivolts and `N` is the count of published samples. `BAT ERR` refers to the code in `enum coral_gauge_code`, with `D` for detail. Error 17 means registration or update failed. On a thermal watchdog panic the `ID` row gives the bitset from [coral_sensor_ids](../drivers/coral_heartbeat.h), starting at bit 0. Bit 63 records a list field and bit 62 an unknown token. A bit records a name supplied by the watchdog. It does not describe any physical wiring.
 
+The gauge reads the integer byte of RepSOC, as in the [Pixel gauge driver](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/max1720x_battery.c#989). A fractional byte at 100% is valid. A charge above 100 in the integer byte still stops the sampler. For range error 15, `D` gives the register number in decimal. It shows 6 for charge, 8 or 27 for temperature and 9 or 26 for voltage.
+
 ### Checking first-start services
 
 The [Mi 9 comparison](comparison.md#data-migration-on-first-start) explains the version files on the fresh RAM volume. The serial checkpoint `CORAL STAGE fresh var version ready` precedes the volume tests and launchd. It confirms successful file creation. It cannot show whether an iOS client read the preferences.
@@ -247,4 +253,4 @@ We sampled the A76 guest to find out whether backboardd was drawing, waiting for
 
 For a [physical comparison](../patches/0020-logging-timing.patch), a timed Coral kernel records first observations of two message IDs in the relevant processes. We verified request 11603 and reply 11703 with Apple's MIG compiler against the lab's pinned libdispatch. A different system implementation could use other IDs. The [sampler](../drivers/coral_startup.h) keeps only whole seconds since the console started. It reads no message bodies. It changes no message, reply or timeout.
 
-The final report shows `LB` for backboardd and `LS` for SpringBoard. The two values are the first successful send and the first subsequent matching reply ID received by that process name. `LD` shows the first such request received by logd and its first subsequent reply with that ID, across clients. These fields do not correlate individual calls or validate their returned contents. Equal numbers denote the same second. A dash means unobserved. Recorded process exits have priority if the panel runs out of fields.
+The physical console and the final report show `LB` for backboardd and `LS` for SpringBoard. The two values are the first successful send and the first subsequent matching reply ID received by that process name. `LD` shows the first such request received by logd and its first subsequent reply with that ID, across clients. These fields do not correlate individual calls or validate their returned contents. Equal numbers denote the same second. A dash means unobserved. Recorded process exits have priority if the panel runs out of fields.

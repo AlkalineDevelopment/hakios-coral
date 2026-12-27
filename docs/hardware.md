@@ -967,3 +967,23 @@ Android was back on slot A at 09:46:09.161 UTC, 429.77 seconds after the fastboo
 * ARM64 second stage SHA-256 `fbafb84795b152f93b58a8572da23475540d9cbce4e5827428532ab88aae1f89`
 * XNU SHA-256 `0bd6668dee9bfc74ed76935b0c05bd948ba9424847d836d53ca02ea1b5ead105`
 * USB md0 SHA-256 `f79b95fc633e6c894b984c76e8c221c84f040883b0a16a1e191d505ebfeb29ac`
+
+## 2026-12-27 · Run 74 · More shared libraries in a smaller RAM disk
+
+The [V5 reader](relay.md) stores each complete group of 16 pages in a checksummed Zstandard frame when it fits. Repacking the run 73 page set reduced the disk from 1,627.41 to 1,539.22 MiB. The four MiB stage and the set of populated offsets matched exactly. The new disk includes all 27 pages of ctkd, the rest of the mapped code, data and export ranges for shared libraries implicated by runs 68 through 73, related export groups and localization tables.
+
+The 1,665,843,200-byte disk holds 1,055,751 source pages, up 35,774 from run 73. Both the host and the standalone kernel decoder matched the original bytes. The other 2,720,249 offsets failed reads. The 83 host tests passed, along with checks for malformed Zstd frames, the relay and the 15 startup files on the A76 guest. The guest reached launchd with zero misses.
+
+The final check at 09:52:21.001 UTC covered 278,086 distinct backing reads, including the in-progress full-disk logd trace. Android reported 100% at 30.9 °C on slot A. The RAM boot request completed at 09:52:35.973 UTC. The receiver acknowledged the disk after 42.82 seconds. At 09:54:04 UTC the display already showed the checksum had passed and the loader was entering XNU.
+
+The first battery reading was 30.5 °C at 4,280 mV. The new code uses the same integer charge conversion as the Pixel driver. We cannot identify which register caused the earlier range error in run 73. At six seconds the panel showed launchd, at 58 seconds the cache and at 72 seconds early boot, with no failed reads.
+
+At 84 seconds the panel showed SpringBoard PID 31 and backboardd PID 65. At 138 seconds it still showed 79 processes, zero watchdog check-ins, no observed logging preference exchanges and `FT 2/6 H0`. The touchscreen probe stopped at its inherited pin check, before it could take control of the pins or register a digitizer. The gauge had published 67 readings. The highest on-chip temperature so far was 50.4 °C.
+
+The first 184 seconds showed zero disk errors. At 194 seconds the panel showed two failed reads, at pages 1469176 and 1469177. Those are the compressed defaults.plist and factors.mdplist in the SpotlightResources defaults directory. At 200 seconds both UI processes were still present, with 138 processes in total and seven watchdog check-ins. No interactive screen appeared. The bootloader warning was visible by 09:58:13 UTC. Android was back at 09:58:34.206 UTC on slot A, 358.23 seconds after the RAM boot request completed. Android reported a watchdog reset. This label also occurred after other trials, and the last XNU screen was not captured. The service responsible remains unknown.
+
+* Android container SHA-256 `47d7e2598b815259a8b12c1fa6fe186f9bc0f89245726dec8b7eb0e08fbe2d90`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `d2cf27588523fc82078a79dace948bfad537d92886a21b67aa8faf7ab318ce29`
+* XNU SHA-256 `996dcf55af915be6bb3a092a5508abb8418e26fb8fe6ab291709ebdcb6fea190`
+* USB md0 SHA-256 `5cd9b9ed6ba98b126f8b5fa1aab9a6065cf3348b20f86888126ddb466c9b76c4`

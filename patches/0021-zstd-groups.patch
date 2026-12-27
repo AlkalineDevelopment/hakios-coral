@@ -1,0 +1,56 @@
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -38,4 +38,9 @@
+ extern size_t lz4raw_decode_buffer(uint8_t *, size_t, const uint8_t *, size_t, void *);
+ #include <miscfs/apfs/libdeflate/libdeflate.h>
++#if __has_include("coral_zstd_src.h")
++#define CORAL_ZSTD_READER 1
++static bool coral_zstd_read(const uint8_t *, size_t, uint8_t *, size_t);
++static bool coral_zstd_ready(void);
++#endif
+ #include "coral_packed.h"
+
+@@ -318,5 +323,6 @@
+ 	hdr = (const struct sparse_header *)(base + off);
+ 	bool deflated = memcmp(hdr->sh_magic, CORAL_DEFLATE_MAGIC, sizeof(hdr->sh_magic)) == 0;
+-	packed_groups = deflated || memcmp(hdr->sh_magic, CORAL_GROUP_MAGIC, sizeof(hdr->sh_magic)) == 0;
++	bool zstd = memcmp(hdr->sh_magic, CORAL_ZSTD_MAGIC, sizeof(hdr->sh_magic)) == 0;
++	packed_groups = zstd || deflated || memcmp(hdr->sh_magic, CORAL_GROUP_MAGIC, sizeof(hdr->sh_magic)) == 0;
+ 	if (packed_groups || memcmp(hdr->sh_magic, CORAL_PACKED_MAGIC, sizeof(hdr->sh_magic)) == 0) {
+ 		if (!sparse_inside(off, sizeof(*hdr), 1, sizeof(packed_bytes), size)) {
+@@ -331,5 +337,19 @@
+ 			return;
+ 		}
+-		if (deflated) {
++		if (zstd) {
++#ifdef CORAL_ZSTD_READER
++			if (!coral_zstd_ready()) {
++				printf("coral: no Zstd group decoder\n");
++				return;
++			}
++			for (unsigned i = 0; i < 4; ++i) {
++				packed_cache[i].zstd = true;
++			}
++			printf("coral: grouped Zstd, %u pages per record\n", CORAL_GROUP);
++#else
++			printf("coral: Zstd groups not built\n");
++			return;
++#endif
++		} else if (deflated) {
+ 			/* The packed lock serializes all four cache slots. Never allocate in strategy. */
+ 			struct libdeflate_decompressor *d = libdeflate_alloc_decompressor();
+@@ -345,5 +365,5 @@
+ 			printf("coral: grouped LZ4, %u pages per record\n", CORAL_GROUP);
+ 		}
+-		if (!deflated) {
++		if (!deflated && !zstd) {
+ 			printf("coral: LZ4 RAM disk %llu bytes\n", (unsigned long long)packed_bytes);
+ 		}
+@@ -404,2 +424,6 @@
+ 	sparse_bmajor = -1;
+ }
++
++#ifdef CORAL_ZSTD_READER
++#include "coral_zstd.h"
++#endif

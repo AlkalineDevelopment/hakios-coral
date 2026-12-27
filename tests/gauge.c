@@ -137,8 +137,16 @@ int main(void)
     reset(); registers[0x21]=0xffff; check(FG_MODEL); assert(pointers==1);
     reset(); registers[0]=2; check(FG_STATUS);
     reset(); registers[0]=8; check(FG_STATUS);
-    reset(); registers[0x1b]=0x7fff; check(FG_RANGE);
-    reset(); registers[0x1a]=0; check(FG_RANGE);
-    reset(); registers[6]=0xffff; check(FG_RANGE);
+    reset(); registers[0x1b]=0x7fff; check(FG_RANGE); assert(sample.detail==0x1b);
+    reset(); registers[0x1a]=0; check(FG_RANGE); assert(sample.detail==0x1a);
+    reset(); registers[0x21]=0x1101; registers[8]=0x7fff; check(FG_RANGE); assert(sample.detail==8);
+    reset(); registers[0x21]=0x1101; registers[8]=0x2000; registers[9]=0;
+    check(FG_RANGE); assert(sample.detail==9);
+    for (unsigned i=0;i<256;++i) {
+        reset(); registers[6]=(100u<<8)|i; check(FG_OK); assert(sample.percent==100);
+        reset(); registers[6]=(99u<<8)|i; check(FG_OK); assert(sample.percent==99);
+    }
+    reset(); registers[6]=101u<<8; check(FG_RANGE); assert(sample.detail==6);
+    reset(); registers[6]=0xffff; check(FG_RANGE); assert(sample.detail==6);
     return 0;
 }

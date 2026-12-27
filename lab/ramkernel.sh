@@ -62,6 +62,9 @@ stage=$(mktemp -d "$lab/coral-drivers.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 export CORAL_DRIVERS="../${stage##*/}"
 cp "$repo"/drivers/*.[ch] "$stage/"
+if [[ ${1:-ram} == startup ]]; then
+    bash "$repo/lab/zstd-reader.sh" "$stage"
+fi
 sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
 export HAKIOS_DEVICES="$repo"
 virtio=0

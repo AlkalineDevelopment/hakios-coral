@@ -6,6 +6,7 @@
 #define CORAL_PACKED_MAGIC "CORALSPARSE2\0\0\0"
 #define CORAL_GROUP_MAGIC "CORALSPARSE3\0\0\0"
 #define CORAL_DEFLATE_MAGIC "CORALSPARSE4\0\0\0"
+#define CORAL_ZSTD_MAGIC "CORALSPARSE5\0\0\0"
 #define CORAL_PAGE 4096u
 #define CORAL_GROUP 16u
 #define CORAL_SHARED 0x80000000u
@@ -23,7 +24,7 @@ static inline bool coral_unpack(const uint8_t *data, uint64_t size, uint32_t ent
     return lz4raw_decode_buffer(page,CORAL_PAGE,record+2,n,NULL)==CORAL_PAGE;
 }
 
-// V3 and V4 share a compressed record only if all 16 consecutive page entries
+// V3 through V5 share a record only if all 16 consecutive page entries
 // are present. Uncompressed and isolated pages use the original V2 layout.
 // The caller serializes access and keeps the underlying disk immutable.
 struct coral_group_cache {
@@ -31,6 +32,7 @@ struct coral_group_cache {
     uint64_t first;
     // A V4 reader supplies a decompressor allocated at device registration.
     struct libdeflate_decompressor *zlib;
+    bool zstd;
     uint8_t bytes[CORAL_GROUP * CORAL_PAGE];
 };
 
@@ -54,7 +56,14 @@ static inline bool coral_group_read(struct coral_group_cache *cache,
         if (!n || n>size-pos-1) return false;
         // A failed decoder may already have changed the destination.
         cache->offset=0;
-        if (cache->zlib) {
+        if (cache->zstd) {
+#ifdef CORAL_ZSTD_READER
+            if (cache->zlib || !coral_zstd_read(record+2,n,cache->bytes,sizeof(cache->bytes)))
+                return false;
+#else
+            return false;
+#endif
+        } else if (cache->zlib) {
             size_t used=0, written=0;
             if (libdeflate_zlib_decompress_ex(cache->zlib,record+2,n,cache->bytes,
                     sizeof(cache->bytes),&used,&written)!=LIBDEFLATE_SUCCESS ||

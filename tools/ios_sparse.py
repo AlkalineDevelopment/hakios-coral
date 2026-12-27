@@ -114,8 +114,10 @@ def serial_misses(logs, total):
 
 def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0, packed=False,
              high_compression=False, base=None, logs=(), check_coverage=False, grouped=False,
-             deflate=False, fill_smaller_groups=False):
-    packed = packed or high_compression or grouped or deflate
+             deflate=False, zstd=False, fill_smaller_groups=False):
+    packed = packed or high_compression or grouped or deflate or zstd
+    if deflate and zstd:
+        raise ValueError("Choose a single group codec")
     if packed and not resident:
         raise ValueError("Packed blocks require a resident disk")
     if (base is not None or check_coverage) and not packed:
@@ -172,7 +174,7 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
                     from packed_blocks import check_records, write_records
                     table, size = write_records(image, source, total, ordered, budget,
                                                 high_compression=high_compression, base=previous,
-                                                grouped=grouped, deflate=deflate)
+                                                grouped=grouped, deflate=deflate, zstd=zstd)
                 else:
                     table = layout(total, ordered)
                     image.write(table)
@@ -213,14 +215,17 @@ if __name__ == "__main__":
     parser.add_argument("--include-range", nargs=2, type=int, action="append", default=[],
                         metavar=("FIRST", "COUNT"), help="additional range of source blocks")
     parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
-    parser.add_argument("--deflate-groups", action="store_true",
+    groups = parser.add_mutually_exclusive_group()
+    groups.add_argument("--deflate-groups", action="store_true",
                         help="use zlib for complete 64 KiB groups and LZ4 for isolated pages")
+    groups.add_argument("--zstd-groups", action="store_true",
+                        help="use checksummed Zstd for complete 64 KiB groups and LZ4 for isolated pages")
     parser.add_argument("--grouped", action="store_true",
                         help="use shared LZ4 records for complete aligned runs of 16 pages")
     parser.add_argument("--base", type=Path,
                         help="retain all records of a previous packed disk and verify them against the source")
     parser.add_argument("--fill-smaller-groups", action="store_true",
-                        help="complete partial V4 groups only when doing so saves RAM")
+                        help="complete partial V4 or V5 groups only when doing so saves RAM")
     parser.add_argument("--serial", action="append", type=Path, default=[],
                         help="include reported APFS misses from a QEMU serial log (repeatable)")
     parser.add_argument("--check-coverage", action="store_true",
@@ -237,4 +242,5 @@ if __name__ == "__main__":
     assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
              resident=args.resident, margin=args.margin, packed=args.lz4, high_compression=args.lz4_hc,
              base=args.base, logs=args.serial, check_coverage=args.check_coverage,
-             grouped=args.grouped, deflate=args.deflate_groups, fill_smaller_groups=args.fill_smaller_groups)
+             grouped=args.grouped, deflate=args.deflate_groups, zstd=args.zstd_groups,
+             fill_smaller_groups=args.fill_smaller_groups)

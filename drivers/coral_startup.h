@@ -366,6 +366,33 @@ static void coral_miss_labels(volatile uint32_t *fb)
     }
 }
 
+static void coral_log_label(char *line, size_t size, unsigned role)
+{
+    static const char *const tags[CORAL_LOG_ROLES]={"LB","LS","LD"};
+    unsigned times=__atomic_load_n(&coral_log_times[role],__ATOMIC_ACQUIRE);
+    if (!times) snprintf(line,size,"%s -",tags[role]);
+    else if (!(times>>16)) snprintf(line,size,"%s %u/-",tags[role],times-1);
+    else snprintf(line,size,"%s %u/%u",tags[role],(times&65535)-1,(times>>16)-1);
+}
+
+// The camera can see this before an early restart, even if the final
+// report has no spare slots. Never draw over an IOSurface.
+static void coral_live_services(volatile uint32_t *fb)
+{
+    if (!coral_tm[0]) return;
+    char line[32];
+    fill(fb,SIDE,125,WIDTH-2*SIDE,170,DARK);
+    for (unsigned i=0; i<CORAL_LOG_ROLES; i++) {
+        coral_log_label(line,sizeof(line),i);
+        label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);
+    }
+    unsigned fts=coral_fts_progress();
+    if (fts) {
+        snprintf(line,sizeof(line),"FT %u/%u H%u",fts>>8,fts&255,coral_touch_activity());
+        label(fb,SIDE+640,210,7,(fts&255) ? AMBER : MINT,line);
+    }
+}
+
 // The final display is a separate report. It uses the last completed
 // two-second sample and never walks processes from a panic handler.
 static void coral_summary(volatile uint32_t *fb, bool expanded)
@@ -382,7 +409,6 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     uint64_t activity=coral_temp_activity();
     unsigned fts=coral_fts_progress();
     unsigned role=0;
-    static const char *const tags[CORAL_LOG_ROLES]={"LB","LS","LD"};
     for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
         unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
         char line[32];
@@ -396,10 +422,7 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
                 label(fb,SIDE+640*(i%2),125+85*(i/2),7,(fts&255) ? AMBER : MINT,line);
                 fts=0;
             } else if (role<CORAL_LOG_ROLES && coral_tm[0]) {
-                unsigned times=__atomic_load_n(&coral_log_times[role],__ATOMIC_ACQUIRE);
-                if (!times) snprintf(line,sizeof(line),"%s -",tags[role]);
-                else if (!(times>>16)) snprintf(line,sizeof(line),"%s %u/-",tags[role],times-1);
-                else snprintf(line,sizeof(line),"%s %u/%u",tags[role],(times&65535)-1,(times>>16)-1);
+                coral_log_label(line,sizeof(line),role);
                 label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);
                 ++role;
             }
@@ -496,6 +519,7 @@ static void coral_refresh(struct coral_tasks tasks)
             __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
         coral_temperature_row(fb);
+        coral_live_services(fb);
         coral_gauge_row(fb,2640);
         if (last_exit[0]) {
             fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);

@@ -43,7 +43,7 @@ The Pixel's [ST FTM5 touchscreen](docs/touch.md) and [all three hardware buttons
 Use a Mac with full Xcode, an iPhoneOS SDK and Homebrew. Keep downloaded sources, build products and private logs outside this checkout.
 
 ```sh
-brew install gawk llvm lld python@3.12 xz autoconf automake qemu dtc lz4 openssl@3
+brew install gawk llvm lld python@3.12 xz autoconf automake qemu dtc lz4 zstd openssl@3
 bash lab/common.sh fetch
 bash lab/common.sh check
 bash lab/common.sh kernel

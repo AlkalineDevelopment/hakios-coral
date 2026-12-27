@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Read-only APFS records. V3 and V4 can share a record across 16 consecutive pages."""
+"""Read-only APFS records. V3 through V5 can share a record across 16 consecutive pages."""
 import ctypes
 import ctypes.util
 import struct
@@ -11,6 +11,7 @@ BLOCK = 4096
 MAGIC = b"CORALSPARSE2".ljust(16, b"\0")
 GROUP_MAGIC = b"CORALSPARSE3".ljust(16, b"\0")
 DEFLATE_MAGIC = b"CORALSPARSE4".ljust(16, b"\0")
+ZSTD_MAGIC = b"CORALSPARSE5".ljust(16, b"\0")
 GROUP = 16
 SHARED = 1 << 31
 HEADER = struct.Struct("<16sIQQQQQ")
@@ -55,6 +56,63 @@ class Codec:
         return self.scratch.raw
 
 
+class ZstdCodec:
+    """One checksummed frame per 64 KiB group. No dictionaries or external history."""
+
+    unit = BLOCK * GROUP
+
+    def __init__(self):
+        name = ctypes.util.find_library("zstd")
+        if not name:
+            raise ValueError("Install libzstd to pack or verify V5 startup disks")
+        self.lib = lib = ctypes.CDLL(name)
+        ptr, size, num = ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int
+
+        def bind(fn, result, *args):
+            fn.restype = result
+            fn.argtypes = args
+
+        bind(lib.ZSTD_createCCtx, ptr)
+        bind(lib.ZSTD_freeCCtx, size, ptr)
+        bind(lib.ZSTD_CCtx_setParameter, size, ptr, num, num)
+        bind(lib.ZSTD_compressBound, size, size)
+        bind(lib.ZSTD_compress2, size, ptr, ptr, size, ptr, size)
+        bind(lib.ZSTD_decompress, size, ptr, size, ptr, size)
+        bind(lib.ZSTD_getFrameContentSize, ctypes.c_ulonglong, ptr, size)
+        bind(lib.ZSTD_findFrameCompressedSize, size, ptr, size)
+        self.scratch = ctypes.create_string_buffer(lib.ZSTD_compressBound(self.unit))
+        self.ctx = None
+
+    def __del__(self):
+        if getattr(self, "ctx", None):
+            self.lib.ZSTD_freeCCtx(self.ctx)
+
+    def encode(self, raw):
+        if len(raw) != self.unit:
+            raise ValueError("Wrong Zstd source length")
+        if not self.ctx:
+            self.ctx = self.lib.ZSTD_createCCtx()
+            # ZSTD_c_compressionLevel and ZSTD_c_checksumFlag in zstd.h.
+            if (not self.ctx or self.lib.ZSTD_CCtx_setParameter(self.ctx, 100, 19) != 19 or
+                    self.lib.ZSTD_CCtx_setParameter(self.ctx, 201, 1) != 1):
+                raise ValueError("Cannot configure Zstd compression")
+        n = self.lib.ZSTD_compress2(self.ctx, self.scratch, len(self.scratch), raw, self.unit)
+        if not 0 < n <= len(self.scratch):
+            raise ValueError("Zstd compression failed")
+        return self.scratch[:n] if n < self.unit else raw
+
+    def read(self, data):
+        # Single segment implies window == content size. Require the checksum
+        # bit and reject reserved flags and any dictionary field.
+        n = len(data)
+        if (not 5 <= n < self.unit or data[:4] != b"\x28\xb5\x2f\xfd" or data[4] & 0x3f != 0x24 or
+                self.lib.ZSTD_getFrameContentSize(data, n) != self.unit or
+                self.lib.ZSTD_findFrameCompressedSize(data, n) != n or
+                self.lib.ZSTD_decompress(self.scratch, self.unit, data, n) != self.unit):
+            raise ValueError("Invalid Zstd group")
+        return self.scratch[:self.unit]
+
+
 def inflate_group(data):
     """Accept one complete zlib stream, matching the kernel's exact length checks."""
     stream = zlib.decompressobj()
@@ -86,11 +144,13 @@ class PackedBase:
             raise ValueError("Truncated reference disk")
         magic, unit, count, used, index, records, size = HEADER.unpack(header)
         self.deflate = magic == DEFLATE_MAGIC
-        self.grouped = magic == GROUP_MAGIC or self.deflate
-        if (magic not in (MAGIC, GROUP_MAGIC, DEFLATE_MAGIC) or
+        self.zstd = magic == ZSTD_MAGIC
+        self.grouped = magic == GROUP_MAGIC or self.deflate or self.zstd
+        if (magic not in (MAGIC, GROUP_MAGIC, DEFLATE_MAGIC, ZSTD_MAGIC) or
                 (unit, count, index, records) != (BLOCK, total, BLOCK, BLOCK + INDEX.size * total)):
             raise ValueError("Reference must be a packed disk of the same geometry")
-        if not 0 < used <= total or not 3 * used <= size <= (BLOCK + LENGTH.size) * used or size >= SHARED:
+        minimum = used if self.zstd else 3 * used
+        if not 0 < used <= total or not minimum <= size <= (BLOCK + LENGTH.size) * used or size >= SHARED:
             raise ValueError("Invalid reference payload extent")
         self.start = start + records
         self.end = self.start + size
@@ -132,9 +192,10 @@ class PackedBase:
 
 
 def smaller_groups(source, base, starts):
-    """Add real source pages when the complete V4 record is smaller than the retained pages."""
-    if base is None or not base.deflate:
-        raise ValueError("Filling groups requires a V4 base")
+    """Add real source pages when a complete group costs less than the retained pages."""
+    if base is None or not (base.deflate or base.zstd):
+        raise ValueError("Filling groups requires a V4 or V5 base")
+    codec = ZstdCodec() if base.zstd else None
     extra = set()
     before = base.stream.tell()
     try:
@@ -150,7 +211,8 @@ def smaller_groups(source, base, starts):
             base.stream.seek(base.start + offset - 1)
             occupied = sum(LENGTH.size + len(base.read(first + i))
                            for i, value in enumerate(entries) if value)
-            data = zlib.compress(source_page(source, first, GROUP), 5)
+            raw = source_page(source, first, GROUP)
+            data = codec.encode(raw) if codec else zlib.compress(raw, 5)
             if len(data) < GROUP * BLOCK and LENGTH.size + len(data) < occupied:
                 extra.update(first + i for i, value in enumerate(entries) if not value)
     finally:
@@ -159,12 +221,16 @@ def smaller_groups(source, base, starts):
 
 
 def write_records(image, source, total, ordered, budget, *, high_compression=False, base=None,
-                  grouped=False, deflate=False):
+                  grouped=False, deflate=False, zstd=False):
     """Use one-based byte offsets so offset zero always means a missing page."""
     codec = Codec(high_compression=high_compression)
-    deflate = deflate or (base is not None and base.deflate)
-    grouped = grouped or deflate or (base is not None and base.grouped)
+    zstd = zstd or (base is not None and base.zstd)
+    if deflate and zstd:
+        raise ValueError("Choose one group compression format")
+    deflate = deflate or (base is not None and base.deflate and not zstd)
+    grouped = grouped or deflate or zstd or (base is not None and base.grouped)
     wide = Codec(high_compression=high_compression, pages=GROUP) if grouped else None
+    encoder = ZstdCodec() if zstd else wide
     start = image.tell()
     table = bytearray(BLOCK + total * INDEX.size)
     image.seek(start + len(table))
@@ -193,15 +259,17 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
         was_shared = full and base is not None and base.slots[number] & SHARED
         if was_shared:
             previous = base.read(number, GROUP)
-            if base.deflate == deflate:
+            if (base.deflate, base.zstd) == (deflate, zstd):
                 emit(number, GROUP, previous)
                 continue
         # Preserve holes. Even a single absent page precludes a shared record.
         if full:
             raw = source_page(source, number, GROUP)
-            if was_shared and wide.read(previous) != raw:
-                raise ValueError(f"Reference group {number} differs from input")
-            data = zlib.compress(raw, 5) if deflate else wide.encode(raw)
+            if was_shared:
+                decode = inflate_group if base.deflate else wide.read
+                if decode(previous) != raw:
+                    raise ValueError(f"Reference group {number} differs from input")
+            data = zlib.compress(raw, 5) if deflate else encoder.encode(raw)
             if len(data) < GROUP * BLOCK:
                 if base is not None and not was_shared:
                     for k in range(number, number + GROUP):
@@ -221,7 +289,7 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
         raise ValueError("Empty image")
     if base is not None and base.stream.tell() != base.end:
         raise ValueError("Unconsumed reference records")
-    magic = DEFLATE_MAGIC if deflate else GROUP_MAGIC if grouped else MAGIC
+    magic = ZSTD_MAGIC if zstd else DEFLATE_MAGIC if deflate else GROUP_MAGIC if grouped else MAGIC
     HEADER.pack_into(table, 0, magic, BLOCK, total, len(ordered), BLOCK, len(table), size)
     image.seek(start)
     image.write(table)
@@ -233,8 +301,9 @@ def check_records(image, source, table, ordered, size):
     """Check the stored index, complete decoding and equality to the original disk."""
     codec = Codec()
     deflate = table[:16] == DEFLATE_MAGIC
-    grouped = table[:16] == GROUP_MAGIC or deflate
-    wide = Codec(pages=GROUP) if grouped else None
+    zstd = table[:16] == ZSTD_MAGIC
+    grouped = table[:16] == GROUP_MAGIC or deflate or zstd
+    wide = ZstdCodec() if zstd else Codec(pages=GROUP) if grouped else None
     if image.read(len(table)) != table:
         raise ValueError("Incorrect packed index")
     base = image.tell()

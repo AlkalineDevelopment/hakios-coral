@@ -192,7 +192,8 @@ int main(void)
         (memcmp(disk+0x400000,"HAKIOSSPARSE1\0\0",16) &&
          memcmp(disk+0x400000,"CORALSPARSE2\0\0\0",16) &&
          memcmp(disk+0x400000,"CORALSPARSE3\0\0\0",16) &&
-         memcmp(disk+0x400000,"CORALSPARSE4\0\0\0",16)))
+         memcmp(disk+0x400000,"CORALSPARSE4\0\0\0",16) &&
+         memcmp(disk+0x400000,"CORALSPARSE5\0\0\0",16)))
         fail("disk header");
 #elif defined(RELAY_QEMU)
     static const uint8_t disk[16384]={[0]=0xb7,[16383]=0x47};

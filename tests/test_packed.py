@@ -12,8 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from ios_sparse import assemble
-from packed_blocks import (BLOCK, HEADER, INDEX, LENGTH, MAGIC, GROUP_MAGIC, DEFLATE_MAGIC, SHARED,
-                           Codec, PackedBase, write_records, check_records, inflate_group, smaller_groups)
+from packed_blocks import (BLOCK, HEADER, INDEX, LENGTH, MAGIC, GROUP_MAGIC, DEFLATE_MAGIC,
+                           ZSTD_MAGIC, SHARED, Codec, ZstdCodec, PackedBase, write_records,
+                           check_records, inflate_group, smaller_groups)
 from resident import STAGE, describe
 
 
@@ -114,6 +115,53 @@ class PackedDisk(unittest.TestCase):
         final = build(range(48), disk)
         self.assertTrue(final.deflate and final.slots[47] & SHARED)
         self.assertEqual(final.stream.getvalue(), build(range(48), deflate=True).stream.getvalue())
+
+    def test_zstd_frame_boundaries(self):
+        codec = ZstdCodec()
+        raw = bytes(16 * BLOCK)
+        encoded = codec.encode(raw)
+        self.assertEqual(codec.read(encoded), raw)
+        self.assertLess(len(encoded) + 2, 3 * 16)
+        with self.assertRaises(ValueError):
+            codec.encode(raw[:-1])
+        for bad in (b"", encoded[:-1], encoded + b"\0", encoded * 2, raw,
+                    encoded[:-1] + bytes([encoded[-1] ^ 1]),
+                    encoded[:4] + bytes([encoded[4] ^ 4]) + encoded[5:-4],
+                    encoded[:4] + bytes([encoded[4] ^ 32]) + encoded[5:],
+                    encoded[:5] + b"\x01" + encoded[6:]):
+            with self.assertRaises(ValueError):
+                codec.read(bad)
+        self.assertEqual(codec.read(encoded), raw)
+
+    def test_zstd_repack_and_partial_group(self):
+        raw = bytes(16 * BLOCK) + random.Random(26).randbytes(16 * BLOCK) + self.noisy * 16
+        def build(order, base=None, source=raw, **options):
+            image = io.BytesIO()
+            table, size = write_records(image, io.BytesIO(source), 48, order, len(raw),
+                                        base=base, **options)
+            image.write(bytes(-image.tell() % 16384))
+            image.seek(0)
+            check_records(image, io.BytesIO(source), table, order, size)
+            return PackedBase(image, 0, 48)
+        with self.assertRaises(ValueError):
+            build(range(16), zstd=True, deflate=True)
+        for options in (dict(grouped=True), dict(deflate=True)):
+            old = build(range(32), **options)
+            old_bad = build(range(32), **options)
+            with self.assertRaisesRegex(ValueError, "differs from input"):
+                build(range(47), old_bad, b"B" + raw[1:], zstd=True)
+            packed = build(range(47), old, zstd=True)
+            self.assertEqual(packed.stream.getvalue()[:16], ZSTD_MAGIC)
+            self.assertTrue(packed.zstd and packed.slots[0] & SHARED)
+            self.assertTrue(all(0 < i < SHARED for i in packed.slots[16:47]))
+            self.assertFalse(packed.slots[47])
+            self.assertEqual(smaller_groups(io.BytesIO(raw), packed, []), {47})
+            final = build(range(48), packed)
+            self.assertEqual(final.stream.getvalue(), build(range(48), zstd=True).stream.getvalue())
+        zeros = build(range(16), zstd=True)
+        self.assertEqual(zeros.slots.count(0), 32)
+        with self.assertRaises(ValueError):
+            build(range(16), zeros, deflate=True)
 
     def test_smaller_groups_preserve_source_and_skip_expensive_holes(self):
         noisy = random.Random(911).randbytes(16 * BLOCK)

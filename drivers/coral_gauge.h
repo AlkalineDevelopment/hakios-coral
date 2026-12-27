@@ -77,10 +77,16 @@ static inline unsigned coral_gauge_measure(struct hakios_geni_i2c *bus,
     if (again&0x0a) { s->detail=again; return FG_STATUS; }
     int t=(int16_t)temp*100/256;
     unsigned mv=(unsigned)voltage*5/64;
-    if (t < -4000 || t>10000 || mv<2000 || mv>5000 || charge>100u*256) return FG_RANGE;
+    // The Pixel driver reads the integer byte of RepSOC. Testing the
+    // whole Q8.8 word against 100 << 8 rejects every fractional low
+    // byte when the integer capacity is already 100.
+    unsigned percent=charge>>8;
+    if (t < -4000 || t>10000) { s->detail=newer ? 0x1b : 0x08; return FG_RANGE; }
+    if (mv<2000 || mv>5000) { s->detail=newer ? 0x1a : 0x09; return FG_RANGE; }
+    if (percent>100) { s->detail=6; return FG_RANGE; }
     s->centigrade100=t;
     s->mv=mv;
-    s->percent=(charge+128u)/256;
+    s->percent=percent;
     return FG_OK;
 }
 

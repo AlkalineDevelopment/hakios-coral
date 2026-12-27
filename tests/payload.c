@@ -221,7 +221,8 @@ int main(int argc, char **argv)
     assert(!memcmp(base+p.rd+0x400000, "HAKIOSSPARSE1\0\0", 16) ||
            !memcmp(base+p.rd+0x400000, "CORALSPARSE2\0\0\0", 16) ||
            !memcmp(base+p.rd+0x400000, "CORALSPARSE3\0\0\0", 16) ||
-           !memcmp(base+p.rd+0x400000, "CORALSPARSE4\0\0\0", 16));
+           !memcmp(base+p.rd+0x400000, "CORALSPARSE4\0\0\0", 16) ||
+           !memcmp(base+p.rd+0x400000, "CORALSPARSE5\0\0\0", 16));
     assert(!memcmp(base+p.rd+0x400010, "\0\x10\0\0", 4));
     file=fopen(argv[2],"rb");
     assert(file);

@@ -34,6 +34,10 @@ case "$kind" in
 esac
 if [[ $kind == resident || $kind == startup ]]; then flags+=(-DCORAL_RESIDENT); fi
 if [[ $kind == startup ]]; then
+    bash lab/zstd-reader.sh "$work"
+    clang -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -fno-sanitize-recover=all -I"$work" tests/zstd.c -o "$work/test-zstd"
+    "$work/test-zstd"
     python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$work/target_profile.h"
     cmp "$work/target_profile.h" "$lab/artifacts/startup/target_profile.h"
     flags+=(-DCORAL_RAM_STARTUP)
