@@ -182,7 +182,7 @@ int main(int argc, char **argv)
     char command[128];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
 #ifdef CORAL_SYSTEM
-             CORAL_CORES," coral_first=7 apfs_sparse=4194304");
+             CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
 #elif defined(CORAL_PRIME)
              CORAL_CORES," coral_first=7");
 #else
