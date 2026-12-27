@@ -4,7 +4,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on 
 
 Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. The [latest memory test](docs/memory.md) ran XNU with **5,119 MiB and all eight CPUs**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-**Development only.** The phone runs our open first process. The [system volume test](docs/userspace.md) mounted three read-only APFS containers and matched 15 files on both [iOS 27.2](docs/gallery.md#ios-272-volume-reads--run-30) and [iOS 27.2.1](docs/gallery.md#ios-2721-volume-reads--run-31). In a separate Mac VM, Apple's launchd ran early startup tasks until the cache loader reported `Unable to find AMFI`. SpringBoard and Settings have yet to start. XNU has no access to the phone's internal storage in these tests. Do not flash the timed image.
+**Development only.** The phone runs our open first process. The [system volume test](docs/userspace.md) mounted three read-only APFS containers and matched 15 files on both [iOS 27.2](docs/gallery.md#ios-272-volume-reads--run-30) and [iOS 27.2.1](docs/gallery.md#ios-2721-volume-reads--run-31). In [six Mac QEMU boots with a clean upstream kernel](docs/qemu-reference.md), Apple’s launchd ran early startup tasks until the cache loader reported `Unable to find AMFI`. SpringBoard and Settings have yet to start. XNU has no access to the phone's internal storage in these tests. Do not flash the timed image.
 
 | QEMU · iOS 27.2.1 volume reads | Pixel 4 XL · run 31 |
 | :---: | :---: |

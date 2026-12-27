@@ -18,6 +18,9 @@ from pathlib import Path
 MARKERS = {
     "kernel_banner": r"Darwin Kernel Version [0-9]",
     "bsd_root": r"BSD root: \S+",
+    "amfi_standin_banner": (
+        r"Security policy loaded: Apple Mobile File Integrity \(stand-in\) \(AMFI\)$"
+    ),
     "stage_pid1": r"CORAL STAGE PID 1$",
     "volume_pass_marker": r"CORAL VOLUMES PASS$",
     "launchd_exec_request": r"CORAL STAGE exec /sbin/launchd$",
@@ -25,6 +28,15 @@ MARKERS = {
         r"(?:com\.apple\.xpc\.launchd\|[0-9:. -]+<Notice>: )?"
         r"Darwin Bootstrapper Version [0-9]"
     ),
+    "cache_loader_task": (
+        r"com\.apple\.xpc\.launchd\|[0-9:. -]+\(launchd_cache_loader\) <Notice>"
+        r".*Doing boot task$"
+    ),
+    # A diagnostic naming two paths says nothing about signature acceptance.
+    "job_list_paths": (
+        r"Code: /System/Library/xpc/launchd\.plist Sig: /System/Library/xpc/launchd\.plist\.sig$"
+    ),
+    "amfi_lookup_abort": r"abort: Unable to find AMFI$",
     "shell_banner": r"a shell on the console:",
     "shell_prompt": r"(?:-?(?:sh|bash|zsh)(?:-[\d.]+)?|root@\S+)[#$](?: |$)",
     "draw_marker": r"CORAL IOSURFACE SWAP PASS$|draw: a picture of \d+ x \d+ on the screen:",

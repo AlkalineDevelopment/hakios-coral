@@ -6,6 +6,8 @@
 
 ![QEMU displaying Apple launchd boot tasks and an AMFI lookup error](launchd-24B119-qemu.png)
 
+[Fresh upstream builds on the Mac](qemu-reference.md) repeated the startup test with 10 GiB assigned to QEMU, the standard virtual input devices and no Pixel kernel changes. All six stopped at the same lookup. The [comparison](qemu-reference.md#what-matches-upstream) explains how the full-disk tests differ from the prepared RAM image upstream describes.
+
 ## What the numbers mean
 
 | iPhone 11 input | Blocks on full disk | Blocks used for the read test | File bytes compared |

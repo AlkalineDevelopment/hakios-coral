@@ -59,6 +59,31 @@ class SerialTests(unittest.TestCase):
         self.assertEqual(result["milestones"], report(BOOT, {})["milestones"])
         self.assertEqual(result["milestones"]["launchd_banner"], 6)
 
+    def test_policy_banner_list_paths_and_abort_are_separate(self):
+        policy = (
+            b"Security policy loaded: Apple Mobile File Integrity (stand-in) (AMFI)\r\n"
+        )
+        task = (
+            b"com.apple.xpc.launchd|2026-12-26 17:31:31.123 (launchd_cache_loader) "
+            b"<Notice>[System Event] [INFO] Doing boot task\r\n"
+        )
+        paths = b"Code: /System/Library/xpc/launchd.plist Sig: /System/Library/xpc/launchd.plist.sig\n"
+        abort = b"abort: Unable to find AMFI\r\r\n"
+        data = policy + BOOT + task + paths
+        for later in (b"", PANIC + abort, b"log: " + abort):
+            found = report(data + later, {})["milestones"]
+            self.assertNotIn("amfi_lookup_abort", found)
+        result = report(data + abort + PANIC, {})
+        self.assertEqual(result["outcome"], "early_abort")
+        names = (
+            "amfi_standin_banner",
+            "cache_loader_task",
+            "job_list_paths",
+            "amfi_lookup_abort",
+        )
+        self.assertEqual([result["milestones"][name] for name in names], [1, 8, 9, 10])
+        self.assertNotIn("job_list_paths", report(BOOT + abort, {})["milestones"])
+
     def test_first_panic_only(self):
         result = report(BOOT + PANIC + BOOT + SENDERS, capture_info(PPM))
         self.assertEqual(result["outcome"], "early_abort")

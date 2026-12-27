@@ -1,0 +1,393 @@
+{
+  "date_utc": "2026-12-27",
+  "upstream": "af2c28996adea7dabcc63fe323a8170e1e8b9dd3",
+  "qemu": "QEMU emulator version 11.2.0",
+  "first_run": {
+    "kernel_sha256": "2bb655d3e46d623a368612bc4ba3c6d7c1e186bea62ace5182083521325dd23e",
+    "control": {
+      "serial_sha256": "46f57e601281aecbc2980395befb0a8fe64766c8a73c65e2d55a89f1d739cff4",
+      "milestones": {
+        "kernel_banner": 40,
+        "amfi_standin_banner": 100,
+        "bsd_root": 127,
+        "shell_banner": 165,
+        "draw_marker": 180
+      },
+      "stop": null,
+      "capture": {
+        "sha256": "8e56111322f2c2cfcbc526fce55d2012740642a8efb7339a4fb3661f15d5406d",
+        "status": "present",
+        "format": "png",
+        "width": 800,
+        "height": 600,
+        "solid": false
+      },
+      "outcome": "control_or_fallback",
+      "lock_screen": "unverified",
+      "hardware": {
+        "network": "isolated",
+        "devices": [
+          "virtio-rng-pci",
+          "ramfb",
+          "loader",
+          "virtio-net-device",
+          "virtio-keyboard-device",
+          "virtio-tablet-device"
+        ],
+        "system_disk": "absent",
+        "cpu": "cortex-a76",
+        "memory": "10G",
+        "cores": "4",
+        "machine": "virt,gic-version=3",
+        "accelerator": "tcg,tb-size=384"
+      },
+      "mode": "control",
+      "host_seconds_to_marker": 16,
+      "exit_code": 0
+    },
+    "24B119-trace": {
+      "serial_sha256": "4c6f0cfb8795e30e8b85d25e1ea52202244d77059c4f63f26550eca28b5f30ff",
+      "milestones": {
+        "kernel_banner": 43,
+        "amfi_standin_banner": 103,
+        "bsd_root": 130,
+        "stage_pid1": 156,
+        "volume_pass_marker": 204
+      },
+      "stop": null,
+      "capture": {
+        "sha256": "1b2c5ffda830db68067f5c94b9a938d1af9d87635e3420be994d59f658d69fe7",
+        "status": "present",
+        "format": "png",
+        "width": 800,
+        "height": 600,
+        "solid": false
+      },
+      "outcome": "unknown",
+      "lock_screen": "unverified",
+      "hardware": {
+        "network": "isolated",
+        "devices": [
+          "virtio-rng-pci",
+          "ramfb",
+          "loader",
+          "virtio-net-device",
+          "virtio-keyboard-device",
+          "virtio-tablet-device",
+          "virtio-blk-device"
+        ],
+        "system_disk": "read-only",
+        "cpu": "cortex-a76",
+        "memory": "10G",
+        "cores": "4",
+        "machine": "virt,gic-version=3",
+        "accelerator": "tcg,tb-size=384"
+      },
+      "mode": "trace",
+      "build": "24B119",
+      "verified": {
+        "target": "N104AP",
+        "readonly_volumes": 3,
+        "matched_files": 15,
+        "distinct_4k_blocks": 1553,
+        "traced_writes": 0,
+        "result": "volumes_pass"
+      },
+      "host_seconds_to_marker": 11,
+      "exit_code": 0
+    },
+    "24B119-boot": {
+      "serial_sha256": "577dedd97862a325642c9b2944ea263544833c9362b6b8810a100d06aa73f4b3",
+      "milestones": {
+        "kernel_banner": 42,
+        "amfi_standin_banner": 102,
+        "bsd_root": 129,
+        "stage_pid1": 155,
+        "volume_pass_marker": 203,
+        "launchd_exec_request": 204,
+        "launchd_banner": 256,
+        "cache_loader_task": 546,
+        "job_list_paths": 551,
+        "amfi_lookup_abort": 552
+      },
+      "stop": {
+        "reason": "loader_exit_panic",
+        "line": 559
+      },
+      "capture": {
+        "sha256": "d7e139c52a16d69709b5732bc5223aa89ae644e432bca1f1018f7f2c6bec627c",
+        "status": "present",
+        "format": "png",
+        "width": 800,
+        "height": 600,
+        "solid": false
+      },
+      "outcome": "early_abort",
+      "lock_screen": "unverified",
+      "hardware": {
+        "network": "isolated",
+        "devices": [
+          "virtio-rng-pci",
+          "ramfb",
+          "loader",
+          "virtio-net-device",
+          "virtio-keyboard-device",
+          "virtio-tablet-device",
+          "virtio-blk-device"
+        ],
+        "system_disk": "read-only",
+        "cpu": "max,pauth=on",
+        "memory": "10G",
+        "cores": "4",
+        "machine": "virt,gic-version=3",
+        "accelerator": "tcg,tb-size=384"
+      },
+      "mode": "boot",
+      "build": "24B119",
+      "verified": {
+        "target": "N104AP",
+        "readonly_volumes": 3,
+        "matched_files": 15,
+        "distinct_4k_blocks": 25438,
+        "traced_writes": 0,
+        "result": "amfi_lookup_stop"
+      },
+      "host_seconds_to_marker": 19,
+      "exit_code": 3
+    },
+    "24B156-trace": {
+      "serial_sha256": "cd87801d0321eca95d651f66c925a10d5c64a471cfa0ef5ed26512051e39b8e2",
+      "milestones": {
+        "kernel_banner": 43,
+        "amfi_standin_banner": 103,
+        "bsd_root": 130,
+        "stage_pid1": 156,
+        "volume_pass_marker": 204
+      },
+      "stop": null,
+      "capture": {
+        "sha256": "f831ba0995f52cddd1924746eaf426d8a010c0c5c293540db52f5b805e41c0b4",
+        "status": "present",
+        "format": "png",
+        "width": 800,
+        "height": 600,
+        "solid": false
+      },
+      "outcome": "unknown",
+      "lock_screen": "unverified",
+      "hardware": {
+        "network": "isolated",
+        "devices": [
+          "virtio-rng-pci",
+          "ramfb",
+          "loader",
+          "virtio-net-device",
+          "virtio-keyboard-device",
+          "virtio-tablet-device",
+          "virtio-blk-device"
+        ],
+        "system_disk": "read-only",
+        "cpu": "cortex-a76",
+        "memory": "10G",
+        "cores": "4",
+        "machine": "virt,gic-version=3",
+        "accelerator": "tcg,tb-size=384"
+      },
+      "mode": "trace",
+      "build": "24B156",
+      "verified": {
+        "target": "N104AP",
+        "readonly_volumes": 3,
+        "matched_files": 15,
+        "distinct_4k_blocks": 1558,
+        "traced_writes": 0,
+        "result": "volumes_pass"
+      },
+      "host_seconds_to_marker": 11,
+      "exit_code": 0
+    },
+    "24B156-boot": {
+      "serial_sha256": "c3b6ae645780e0327f26a72bfacd1dab9d89b7a544ec24de170e9408af5302e2",
+      "milestones": {
+        "kernel_banner": 42,
+        "amfi_standin_banner": 102,
+        "bsd_root": 129,
+        "stage_pid1": 155,
+        "volume_pass_marker": 203,
+        "launchd_exec_request": 204,
+        "launchd_banner": 256,
+        "cache_loader_task": 545,
+        "job_list_paths": 551,
+        "amfi_lookup_abort": 552
+      },
+      "stop": {
+        "reason": "loader_exit_panic",
+        "line": 559
+      },
+      "capture": {
+        "sha256": "0f23a3c4a475034c5427f97ed770bbd3f072120842ee20d5e81cf59af0409855",
+        "status": "present",
+        "format": "png",
+        "width": 800,
+        "height": 600,
+        "solid": false
+      },
+      "outcome": "early_abort",
+      "lock_screen": "unverified",
+      "hardware": {
+        "network": "isolated",
+        "devices": [
+          "virtio-rng-pci",
+          "ramfb",
+          "loader",
+          "virtio-net-device",
+          "virtio-keyboard-device",
+          "virtio-tablet-device",
+          "virtio-blk-device"
+        ],
+        "system_disk": "read-only",
+        "cpu": "max,pauth=on",
+        "memory": "10G",
+        "cores": "4",
+        "machine": "virt,gic-version=3",
+        "accelerator": "tcg,tb-size=384"
+      },
+      "mode": "boot",
+      "build": "24B156",
+      "verified": {
+        "target": "N104AP",
+        "readonly_volumes": 3,
+        "matched_files": 15,
+        "distinct_4k_blocks": 25357,
+        "traced_writes": 0,
+        "result": "amfi_lookup_stop"
+      },
+      "host_seconds_to_marker": 19,
+      "exit_code": 3
+    }
+  },
+  "repeat_boots": [
+    {
+      "kernel_sha256": "9c92516446da6fb814c646c430841c78c7f10198f9f264fe395df9d925f93b92",
+      "24B119-boot": {
+        "serial_sha256": "6bc6b0aeb2a318081c2bfc708b0dd9ff83ad1f1ff22e8eccfd0308fa67987409",
+        "host_seconds_to_marker": 19,
+        "milestones": {
+          "kernel_banner": 42,
+          "amfi_standin_banner": 102,
+          "bsd_root": 129,
+          "stage_pid1": 155,
+          "volume_pass_marker": 203,
+          "launchd_exec_request": 204,
+          "launchd_banner": 256,
+          "cache_loader_task": 545,
+          "job_list_paths": 551,
+          "amfi_lookup_abort": 552
+        },
+        "verified": {
+          "target": "N104AP",
+          "readonly_volumes": 3,
+          "matched_files": 15,
+          "distinct_4k_blocks": 25438,
+          "traced_writes": 0,
+          "result": "amfi_lookup_stop"
+        },
+        "stop": {
+          "reason": "loader_exit_panic",
+          "line": 559
+        },
+        "exit_code": 3
+      },
+      "24B156-boot": {
+        "serial_sha256": "a1968c1c4667f0c94ec79926f31700a1fc3a290a9f1f86deb196051789040198",
+        "host_seconds_to_marker": 19,
+        "milestones": {
+          "kernel_banner": 42,
+          "amfi_standin_banner": 102,
+          "bsd_root": 129,
+          "stage_pid1": 155,
+          "volume_pass_marker": 203,
+          "launchd_exec_request": 204,
+          "launchd_banner": 256,
+          "cache_loader_task": 545,
+          "job_list_paths": 551,
+          "amfi_lookup_abort": 552
+        },
+        "verified": {
+          "target": "N104AP",
+          "readonly_volumes": 3,
+          "matched_files": 15,
+          "distinct_4k_blocks": 25357,
+          "traced_writes": 0,
+          "result": "amfi_lookup_stop"
+        },
+        "stop": {
+          "reason": "loader_exit_panic",
+          "line": 559
+        },
+        "exit_code": 3
+      }
+    },
+    {
+      "kernel_sha256": "d055f942e9e2d4df8ec962b602c37bbf4abb25a948f5730173d5c9f58370ddfe",
+      "24B119-boot": {
+        "serial_sha256": "b216ece380bc4dcfb4c8da096310d96f8a911c01e0a41584ce623ee2f7f657e0",
+        "host_seconds_to_marker": 19,
+        "milestones": {
+          "kernel_banner": 42,
+          "amfi_standin_banner": 102,
+          "bsd_root": 129,
+          "stage_pid1": 155,
+          "volume_pass_marker": 203,
+          "launchd_exec_request": 204,
+          "launchd_banner": 256,
+          "cache_loader_task": 545,
+          "job_list_paths": 551,
+          "amfi_lookup_abort": 552
+        },
+        "verified": {
+          "target": "N104AP",
+          "readonly_volumes": 3,
+          "matched_files": 15,
+          "distinct_4k_blocks": 25438,
+          "traced_writes": 0,
+          "result": "amfi_lookup_stop"
+        },
+        "stop": {
+          "reason": "loader_exit_panic",
+          "line": 559
+        },
+        "exit_code": 3
+      },
+      "24B156-boot": {
+        "serial_sha256": "01c05c6d84d45d8aaf143cfac0cc872cb4c6850ca5e61bb566e76e335d6c1296",
+        "host_seconds_to_marker": 19,
+        "milestones": {
+          "kernel_banner": 42,
+          "amfi_standin_banner": 102,
+          "bsd_root": 129,
+          "stage_pid1": 155,
+          "volume_pass_marker": 203,
+          "launchd_exec_request": 204,
+          "launchd_banner": 256,
+          "cache_loader_task": 545,
+          "job_list_paths": 551,
+          "amfi_lookup_abort": 552
+        },
+        "verified": {
+          "target": "N104AP",
+          "readonly_volumes": 3,
+          "matched_files": 15,
+          "distinct_4k_blocks": 25357,
+          "traced_writes": 0,
+          "result": "amfi_lookup_stop"
+        },
+        "stop": {
+          "reason": "loader_exit_panic",
+          "line": 559
+        },
+        "exit_code": 3
+      }
+    }
+  ]
+}

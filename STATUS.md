@@ -1,5 +1,9 @@
 # Bring-up status
 
+## 2026-12-27 UTC
+
+[QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six Apple startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell. No lock screen or new hardware result.
+
 ## 2026-12-26
 
 * The HakiOS base is pinned at `af2c28996adea7dabcc63fe323a8170e1e8b9dd3`. Apple XNU is `xnu-12377.121.6` at `ac9718fb1af618d5ce8678d0dc6e8a58f252216f`.
