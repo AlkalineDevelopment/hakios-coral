@@ -65,6 +65,46 @@ static void writable_var(void)
     say("CORAL STAGE writable var in RAM\n");
 }
 
+#ifdef CORAL_RAM_STARTUP
+// This /var was created for the mounted build. There is no previous OS
+// or user data. Supply only the version, never a migration result, Setup
+// state or account preferences. The ramfs goes away at the next reset.
+static void version_file(const char *path, unsigned owner)
+{
+    static const unsigned char version[]={
+#include "var_version.inc"
+    };
+    long fd=syscall6(SYS_open,(long)path,0xa01 /* O_CREAT | O_EXCL | O_WRONLY */,0600,0,0,0);
+    if (fd<0) stop(path,fd);
+    long n=syscall6(SYS_write,fd,(long)version,sizeof(version),0,0,0);
+    long err=syscall6(SYS_close,fd,0,0,0,0,0);
+    if (n!=sizeof(version)) stop(path,n<0?n:-5);
+    if (err) stop(path,err);
+    if ((err=syscall6(16,(long)path,owner,owner,0,0,0))) stop(path,err);
+}
+
+static void fresh_var_version(void)
+{
+    // Both cfprefsd domains are used. A fresh device can have an empty
+    // host identifier, hence the two adjacent dots in the ByHost path.
+#define ROOT_PREFS "/private/var/root/Library/Preferences"
+#define MOBILE_PREFS "/private/var/mobile/Library/Preferences"
+    directory(ROOT_PREFS,0700,0,0);
+    directory(ROOT_PREFS "/ByHost",0700,0,0);
+    directory(MOBILE_PREFS "/ByHost",0700,501,501);
+    version_file(ROOT_PREFS "/com.apple.migration.plist",0);
+    version_file(ROOT_PREFS "/ByHost/com.apple.migration..plist",0);
+    version_file(ROOT_PREFS "/ByHost/com.apple.migration.plist",0);
+    version_file(MOBILE_PREFS "/com.apple.migration.plist",501);
+    version_file(MOBILE_PREFS "/ByHost/com.apple.migration..plist",501);
+    version_file(MOBILE_PREFS "/ByHost/com.apple.migration.plist",501);
+    version_file(MOBILE_PREFS "/com.apple.DataMigration.plist",501);
+#undef ROOT_PREFS
+#undef MOBILE_PREFS
+    say("CORAL STAGE fresh var version ready\n");
+}
+#endif
+
 #ifdef CORAL_FULL_DISK
 // System and SystemOS are mounted separately. Supply the two trampoline
 // libraries in the path used by libobjc and libffi, without editing either.
@@ -102,6 +142,9 @@ void start(void)
     readonly_volume("/private/preboot/Cryptexes/OS",SOURCE ",c=1");
     readonly_volume("/private/preboot/Cryptexes/App",SOURCE ",c=2");
     writable_var();
+#ifdef CORAL_RAM_STARTUP
+    fresh_var_version();
+#endif
 #ifdef CORAL_FULL_DISK
     cryptex_links();
     // A fresh RAM-backed /var has no restore-created user manifest.

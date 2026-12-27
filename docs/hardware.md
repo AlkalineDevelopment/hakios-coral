@@ -841,3 +841,27 @@ The grid yielded the same 24 unique missing pages at thresholds 224 through 243.
 * ARM64 second stage SHA-256 `f0e0354d235045fcab91072b08711c96f284116e2dfaa5cee25f21acb9985a2a`
 * XNU SHA-256 `41297b4120d39dd692d9fd42066e0b57961c80df2310a402f57563f46afd027a`
 * USB md0 SHA-256 `34b34ac8d84d4c1fefb03d9401337e37ed7b5a94a11c7db5d2799fb567e28360`
+
+## 2026-12-27 · Run 68 · Fresh data volume version
+
+The [Mi 9 comparison](comparison.md#data-migration-on-first-start) prompted a test of a new `/private/var` made for the current build. The startup and read-through stages contain the same 73-byte binary property list with only `LastSystemVersion` set to `24B156`. Each stage verified the creation of the seven preference paths before launching the system. The new process samples distinguish DataMigrator, Setup and PreBoard. Setup, activation and the watchdog remain under iOS control.
+
+This build also recognizes the exact gauge ID from run 67 using the MAX1720x register map. It retains all prior pages and adds 1,379 pages, including all 24 omissions from run 67 and the rest of the affected regular files. The 1,688,977,408-byte disk passed 1,004,899 independent page comparisons. The other 2,771,101 offsets returned errors. All 20 mapped pages of the DataMigrator executable were already present.
+
+The Cortex-A76 test of the ARM64 phone payload reached launchd with all 15 checks and zero missing reads. The final comparison with the read-through guest passed at 08:39:39.907 UTC. Android reported 99% and 32.6 °C. Fastboot completed the RAM boot request at 08:39:55.703 UTC. The receiver acknowledged the disk after 44.01 seconds.
+
+On the Pixel at 10 seconds the console reported `BAT 320 MV 4271 N 5`. That represents five samples published to the I/O Registry, with the latest at 32.0 °C and 4,271 mV. This is the first live fuel gauge reading from XNU on this phone. All 28 TSENS inputs were also valid.
+
+At 77 seconds the console showed early boot, SpringBoard PID 31, backboardd PID 65 and zero missed reads. At 125 seconds the first absent page belonged to spotlightknowledged.updater. The next one belonged to apfs_iosd. At 237 seconds the console still showed the original two process IDs, 144 processes, 13 watchdog check-ins and 116 battery samples. It remained visible well past the first presentation seen on run 67.
+
+The final report at 08:47:51 UTC showed `PANIC WD THERMAL`. The 300-second sample still had the two UI processes and 161 processes in total. The watchdog accepted 19 check-ins. The report showed `DM2 SU0 PB0`. DataMigrator was present in that sample. Neither Setup nor PreBoard appeared in any sample. No iOS frame replaced the console. The reason DataMigrator remained active is unknown.
+
+The battery service had published 146 samples, most recently 32.5 °C and 4,195 mV. The final report repeated that row over the bottom of the console. The hottest TSENS input was 55.0 °C with a peak of 55.4 °C. The watchdog still named all 49 monitored inputs, including the battery. The bitset was `8003FFFFFFFFF7FF`, identical to run 66.
+
+The 153 failed reads included 19 distinct absent pages. All thresholds from 220 through 243 gave the same numbers. They included several shared cache pages four blocks after previously observed misses. Android completed boot automatically at 08:48:25.741 UTC, 510.04 seconds after the request, on slot A at 98% and 32.7 °C.
+
+* Android container SHA-256 `a8e3e8607886f8f6c5363b436611f2ad733836aa1010f766428880f67eeedda7`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `b445dcc3aa23da6904f9ac35fdfd4e075686559e0360e76a9cce2ac260ecd14d`
+* XNU SHA-256 `60218c9a4e70bfb313dc9d39a506c5cfebc8bd06df446aac46677050a695565d`
+* USB md0 SHA-256 `e61c79a9a0b1dbc927d352e4008d57e897e30dec5bb491f38fa57bee84146a47`

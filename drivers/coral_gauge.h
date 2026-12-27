@@ -56,7 +56,10 @@ static inline unsigned coral_gauge_measure(struct hakios_geni_i2c *bus,
     // Only single-cell parts. Google selects the register map using the
     // revision field. Leave unrecognized versions entirely alone.
     bool newer=(model>>4)>=0x404 && (model>>4)<=0x406;
-    if ((model&15)!=1 || (!newer && (model>>4)!=0x401 && (model>>4)!=0x403)) {
+    // Coral run 67 returned 0x1101. Use Google's MAX1720x register
+    // selection for this ID, without accepting every unknown revision.
+    bool older=model==0x1101 || model==0x4011 || model==0x4031;
+    if ((model&15)!=1 || (!newer && !older)) {
         s->detail=model;
         return FG_MODEL;
     }

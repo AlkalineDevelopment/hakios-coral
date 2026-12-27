@@ -131,6 +131,9 @@ class Result(unittest.TestCase):
                    "CORAL BACKING block=0 offset=0 length=4096 pid=1", "CORAL KERNEL mask=95"]
         log = "\n".join(markers) + "\n" + self.boot.partition("panic(")[0].replace(
             "board=qemu-virt soc=qemu-virt", "board=coral soc=sm8150")
+        version = "CORAL STAGE fresh var version ready"
+        markers.append(version)
+        log = log.replace("CORAL STAGE OS cache readable", version + "\nCORAL STAGE OS cache readable")
         log += "Cache sent to launchd successfully\nEarly boot complete. Continuing system boot.\n"
         self.assertEqual(outcome(log, "24B156", 8, coral_trace=True), "early")
         for marker in markers:

@@ -111,6 +111,14 @@ static void test_exit_lines(void)
 
 int main(void)
 {
+    assert(coral_setup_task("com.apple.datamigrator")==1);
+    assert(coral_setup_task("Setup")==2 && coral_setup_task("PreBoard")==4);
+    assert(!coral_setup_task("SetupHelper") && !coral_setup_task("SpringBoard"));
+    unsigned sample=coral_setup_update(0,1);
+    assert(coral_setup_state(sample,1)==2 && !coral_setup_state(sample,2));
+    sample=coral_setup_update(sample,6);
+    assert(coral_setup_state(sample,1)==1 && coral_setup_state(sample,2)==2);
+    assert(coral_setup_state(sample,4)==2 && coral_setup_update(sample,0)==7);
     // A final report is permitted only when no writer owns the panel.
     unsigned users=0, idle=0;
     assert(coral_panel_enter(&users));

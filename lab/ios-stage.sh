@@ -58,6 +58,12 @@ case "$mode" in
             [[ $build == 24B156 && $cpus == 8 ]] || { echo "Startup requires 24B156 and eight CPUs" >&2; exit 2; }
             flags+=(-DCORAL_SPARSE -DCORAL_RAM_STARTUP -DCORAL_HOLD=6)
             sources+=(user/surface.c)
+            # ios_checks verified the mounted system's ProductBuildVersion.
+            python3 - "$build" > "$work/var_version.inc" <<'PYTHON'
+import plistlib, sys
+version = plistlib.dumps({"LastSystemVersion": sys.argv[1]}, fmt=plistlib.FMT_BINARY)
+print(",".join(map(str, version)))
+PYTHON
         fi
         # The stage becomes /private/preboot. Mobile services must be able
         # to traverse it to reach the libraries on the two read-only mounts.

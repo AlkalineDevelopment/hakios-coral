@@ -44,6 +44,7 @@ static bool coral_graphics;
 static bool coral_finished;
 static uint64_t coral_sample;
 static unsigned coral_exits[CORAL_EXIT_SERVICES];
+static unsigned coral_setup_sample;
 static unsigned coral_service_reads[3];
 static vm_offset_t coral_tm[2];
 static uint64_t coral_temperature;
@@ -233,6 +234,12 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
             label(fb,SIDE,2790,10,WHITE,mask);
         }
     } else if (!sensors[0]) coral_gauge_row(fb,2900);
+    // A task label at x=110 spans at most 15 characters at scale 10.
+    unsigned setup=__atomic_load_n(&coral_setup_sample,__ATOMIC_ACQUIRE);
+    char state[]="DM0 SU0 PB0";
+    for (unsigned i=0; i<3; ++i)
+        state[2+4*i]+=(char)coral_setup_state(setup,1u<<i);
+    label(fb,SIDE+900,2680,6,WHITE,state);
     return true;
 }
 
@@ -269,12 +276,13 @@ void coral_startup_close(void)
     lck_mtx_unlock(&coral_view_lock);
 }
 
-struct coral_tasks { unsigned springboard, backboard, total; };
+struct coral_tasks { unsigned springboard, backboard, total, setup; };
 static int coral_task(proc_t proc, void *arg)
 {
     struct coral_tasks *tasks=arg;
     const char *name=proc_best_name(proc);
     tasks->total++;
+    tasks->setup|=coral_setup_task(name);
     if (!strcmp(name,"SpringBoard")) tasks->springboard=(unsigned)proc_pid(proc);
     if (!strcmp(name,"backboardd")) tasks->backboard=(unsigned)proc_pid(proc);
     return PROC_RETURNED;
@@ -365,6 +373,13 @@ static void coral_refresh(struct coral_tasks tasks)
     uint64_t ns;
     absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
+    unsigned before=__atomic_load_n(&coral_setup_sample,__ATOMIC_RELAXED);
+    unsigned setup=coral_setup_update(before,tasks.setup);
+    if (setup!=before) {
+        __atomic_store_n(&coral_setup_sample,setup,__ATOMIC_RELEASE);
+        printf("CORAL SETUP seconds=%u dm=%u setup=%u pre=%u\n",sec,
+               coral_setup_state(setup,1),coral_setup_state(setup,2),coral_setup_state(setup,4));
+    }
     __atomic_store_n(&coral_sample,((uint64_t)sec<<34) |
                      ((uint64_t)(tasks.backboard&0x1ffff)<<17) |
                      (tasks.springboard&0x1ffff),__ATOMIC_RELEASE);

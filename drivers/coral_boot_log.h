@@ -2,6 +2,26 @@
 // The loader already frames console messages. Only classify complete lines.
 // Runs under the existing log lock with interrupts masked.
 #pragma once
+// The sampler knows only whether each task was in a process snapshot.
+// Low bits retain earlier sightings, high bits describe the latest sample.
+static inline unsigned coral_setup_task(const char *name)
+{
+    if (!strcmp(name,"com.apple.datamigrator")) return 1;
+    if (!strcmp(name,"Setup")) return 2;
+    if (!strcmp(name,"PreBoard")) return 4;
+    return 0;
+}
+
+static inline unsigned coral_setup_update(unsigned previous, unsigned now)
+{
+    return ((previous|now)&7) | ((now&7)<<3);
+}
+
+static inline unsigned coral_setup_state(unsigned sample, unsigned bit)
+{
+    return (sample&(bit<<3)) ? 2 : (sample&bit) ? 1 : 0;
+}
+
 // The presenter and the diagnostic refresh can both be active during
 // handoff. At shutdown, never wait on either from a stopped CPU.
 #define CORAL_PANEL_CLOSED (1u<<31)

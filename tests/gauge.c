@@ -106,6 +106,12 @@ int main(void)
     assert(pointers==6 && geni.commands==12 && geni.stops==6);
     reset(); registers[0x21]=0x4011; registers[8]=0xfe00; registers[9]=46080;
     check(FG_OK); assert(sample.mv==3600 && sample.centigrade100==-200);
+    reset(); registers[0x21]=0x1101; votes|=BIT7CLK;
+    registers[8]=32*256+64; registers[9]=56320;
+    check(FG_OK); assert(sample.mv==4400 && sample.centigrade100==3225);
+    assert(!vote_writes && pointers==6 && sample.percent==93);
+    reset(); registers[0x21]=0x1105; check(FG_MODEL); assert(pointers==1);
+    reset(); registers[0x21]=0x1111; check(FG_MODEL); assert(pointers==1);
     reset(); pins[0]=0x200; check(FG_PINS);
     reset(); lines[1]=0; check(FG_LINES);
     reset(); votes|=BIT7CLK; check(FG_OK); assert(!vote_writes);
