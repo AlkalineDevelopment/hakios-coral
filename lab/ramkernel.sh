@@ -16,16 +16,26 @@ fi
 cd "$work"
 [[ $(git rev-parse HEAD) == "$COMMON_SHA" ]]
 git diff --cached --quiet HEAD --
-for patch in "${patches[@]}"; do
-    if ! git apply --reverse --check "$patch" 2>/dev/null; then git apply "$patch"; fi
-done
-# Compare the entire worktree with HEAD plus the series. Never overwrite local edits.
+# Later changes may touch earlier patches. Match the prepared tree against
+# complete prefixes of the series before writing anything to it.
 (
     tmp=$(mktemp -d "$lab/check-patches.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     export GIT_INDEX_FILE="$tmp/index"
     git read-tree HEAD
-    git apply --cached "${patches[@]}"
+    start=-1
+    if git diff --quiet --; then start=0; fi
+    for i in "${!patches[@]}"; do
+        git apply --cached --whitespace=nowarn "${patches[i]}"
+        if git diff --quiet --; then start=$((i+1)); fi
+    done
+    if ((start<0)) || [[ -n $(git ls-files --others --exclude-standard) ]]; then
+        echo "Unexpected changes in dedicated RAM worktree" >&2
+        exit 1
+    fi
+    for ((i=start; i<${#patches[@]}; ++i)); do
+        git apply --whitespace=nowarn "${patches[i]}"
+    done
     git diff --exit-code --
 )
 if [[ -n $(git ls-files --others --exclude-standard) ]]; then

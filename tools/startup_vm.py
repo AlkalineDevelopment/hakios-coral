@@ -28,7 +28,9 @@ def check_view(frame):
 def check_log(text):
     text = text.replace("\r", "")
     for failure in ("panic(", "CORAL STAGE ERROR", "CORAL VOLUMES FAILED",
-                    "coral: missing APFS block", "CORAL RESET REQUEST"):
+                    "coral: missing APFS block", "CORAL RESET REQUEST",
+                    "rebooting due to critical process crashes", "(shutdown) <Notice>: shutdown ",
+                    "[Event: shutdown] shutdown "):
         require(failure not in text, f"Startup error ({failure})")
     for event in (
             "CORAL STARTUP RESET ARMED 180",

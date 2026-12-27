@@ -126,14 +126,19 @@ class Machine:
             args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0
         )
         try:
+            # QEMU loads the resident disk before completing negotiation.
+            # Keep the shorter timeout for all guest checkpoints.
+            self.response_timeout = 45 if resident is not None else 10
             require("QMP" in self.recv(), "missing QMP greeting")
             self.cmd("qmp_capabilities")
+            self.response_timeout = 10
         except BaseException:
             self.close()
             raise
 
     def recv(self):
-        require(select.select([self.p.stdout], [], [], 10)[0], "QMP response timed out")
+        require(select.select([self.p.stdout], [], [], self.response_timeout)[0],
+                "QMP response timed out")
         line = self.p.stdout.readline()
         require(line, "QEMU stopped before its checkpoint")
         return json.loads(line)

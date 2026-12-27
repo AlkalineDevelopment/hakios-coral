@@ -75,7 +75,10 @@ class Startup(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_log(log.replace(item, ""))
         for fault in ("coral: missing APFS block 2", "panic(cpu", "CORAL RESET REQUEST",
-                      "CORAL STAGE ERROR", "CORAL VOLUMES FAILED"):
+                      "CORAL STAGE ERROR", "CORAL VOLUMES FAILED",
+                      "rebooting due to critical process crashes: runningboardd",
+                      "com.apple.xpc.launchd|date (shutdown) <Notice>: shutdown COMMITTED",
+                      "[Event: shutdown] shutdown BEGIN_SHUTDOWN"):
             with self.assertRaises(ValueError):
                 check_log(log + "\n" + fault)
 

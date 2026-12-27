@@ -14,6 +14,8 @@ On iOS 27.2.1 (24B156), the eight-core Cortex-A76 VM completed launchd early boo
 
 In [run 51](docs/hardware.md#2026-12-27--run-51--wider-apfs-coverage) Linux was still loading the larger disk after five minutes. The handset needed a manual restart. [Run 52](docs/hardware.md#2026-12-27--run-52--packed-ram-disk) put 607,452 source blocks into a smaller disk with per-block LZ4 compression. At 112 seconds SpringBoard and backboardd were still running with no missing reads. Later the phone reported new missing reads and a new backboardd PID, then restarted early. The first missing block was 3,157,391.
 
+[Run 53](docs/hardware.md#2026-12-27--run-53--startup-diagnostics) kept both process IDs through the last sample at 136 seconds. The phone reported four missing blocks followed by an XNU panic. The restart happened before the timer expired. Android recovered automatically on slot A.
+
 Earlier [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six reference startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell.
 
 ## 2026-12-26

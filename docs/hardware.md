@@ -482,3 +482,28 @@ The bootloader warning was visible by 05:09:20 UTC, earlier than the 180-second 
 * ARM64 second stage SHA-256 `219dcb07bee4257555349f512bf8ae2c8041308143182044f3f4d13843539c90`
 * XNU SHA-256 `4b0bb09ec84a8d578cef91be7260f3d9238b66c3840ce3b6be9a38f084bbcada`
 * USB md0 SHA-256 `9697c63a93633519798da837b6d7b96a95b0a56c587ef37106cd9323df21d765`
+
+## 2026-12-27 · Run 53 · Startup diagnostics
+
+The [startup console](relay.md#reading-the-startup-console) now reports up to six distinct missing blocks and a reset reason when available. The 24B156 disk retained every run 52 block. A 40-block trace margin and a range around 3,157,391 brought the total to 656,921 blocks. An independent reader compared all of them to the source and rejected all 3,119,079 absent offsets.
+
+The serial Cortex-A76 guest mounted the three read-only volumes, matched the 15 files, reached the Darwin Bootstrapper banner and reset after 183.33 seconds. The A76 fixture with the phone Image reported cache delivery, zero missing reads and a visible `TIMED RESET` at shutdown after 182.64 seconds. The memory guards remained intact.
+
+The Pixel accepted the temporary 64 MiB boot at 05:20:11.953 UTC. The relay verified 1,635,155,968 bytes over USB in 41.95 seconds and acknowledged them at 05:21:08.359 UTC. The phone showed `ENTERING XNU` by 05:21:11 UTC.
+
+At eight seconds the handset reported the 15 file matches and launchd. At 56 seconds it showed cache delivery and early boot completion. At 72 seconds it showed SpringBoard PID 31 and backboardd PID 65. The same IDs were visible at 130 seconds, with 102 processes and no missing reads. Run 52 had already missed a read by this point.
+
+The first missing read appeared at 132 seconds. The last sample showed 136 seconds, 103 processes, SpringBoard PID 31, backboardd PID 65 and four missing reads. The display then changed to `XNU PANIC`. The host verified a zero entry in the packed index for each of the four reported blocks.
+
+| Container | Missing 4 KiB blocks in the combined disk |
+| --- | --- |
+| System | 1,111,544 and 1,875,598 |
+| OS Cryptex | 3,212,831 and 2,456,775 |
+
+The panic marker establishes that XNU panicked before the scheduled reset. It does not establish a cause or connect the panic to the read errors. The camera showed no Apple logo or home screen. Android returned automatically to the original build on slot A at 05:24:47.261 UTC, 275.31 seconds after the temporary boot request.
+
+* Android container SHA-256 `fc8f1ead0d2b2775cb3d23f36ab7ae95583f5638165e0ebdf86a28cc2de4847d`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `515277850c72f982540e7f9ef673003a3254abddd0989d211f02e87c8ccf8f73`
+* XNU SHA-256 `01d8921efadf3f3192d0a59d68f6ee16e9ae32cc7ef4410ec6ee2bb2245b0dec`
+* USB md0 SHA-256 `ed9762ce4b6caed7ae15c53ba26be1e2cf7272ae6d719c094d786b158c5327b9`

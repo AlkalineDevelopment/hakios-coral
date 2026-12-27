@@ -21,13 +21,14 @@ extern struct vc_info vinfo;
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
-static uint64_t coral_first_miss;
+static uint64_t coral_missing[CORAL_MISS_SLOTS];
 static uint64_t coral_view_start;
 static bool coral_cleared;
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
 void coral_startup_close(void);
+bool coral_startup_end(bool timer, const char *log, size_t length);
 
 void coral_startup_line(const char *line)
 {
@@ -39,9 +40,37 @@ void coral_startup_line(const char *line)
 void coral_startup_miss(uint64_t block)
 {
     if (!__atomic_load_n(&coral_listening,__ATOMIC_RELAXED)) return;
-    uint64_t empty=0;
-    __atomic_compare_exchange_n(&coral_first_miss,&empty,block+1,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED);
+    coral_note_miss(coral_missing,block);
     __atomic_fetch_add(&coral_misses,1,__ATOMIC_RELEASE);
+}
+
+static bool coral_panel_ready(void)
+{
+    return vinfo.v_baseaddr && vinfo.v_physaddr==0x9c400000 &&
+           vinfo.v_width==WIDTH && vinfo.v_height==HEIGHT &&
+           vinfo.v_depth==32 && vinfo.v_rowbytes==WIDTH*4;
+}
+
+// This band stays inside the live camera preview even when its filmstrip
+// obscures the title. It is clear of both the current PIDs and the log flags.
+static void coral_reason(volatile uint32_t *fb, const char *reason, uint32_t ink)
+{
+    fill(fb,0,1280,WIDTH,90,DARK);
+    label(fb,SIDE,1290,10,ink,reason);
+}
+
+// A panic can run with the other processors stopped. No locks, allocation
+// or console services here. Never touch a surface owned by the compositor.
+bool coral_startup_end(bool timer, const char *log, size_t length)
+{
+    if (!__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) ||
+        !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) || !coral_panel_ready()) return false;
+    volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
+    const char *reason=coral_exit_label(timer,log,length);
+    const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
+    if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
+    coral_reason(fb,reason,timer ? MINT : AMBER);
+    return true;
 }
 
 // Wait out an in-progress refresh before the first IOSurface is drawn. No
@@ -87,7 +116,7 @@ static void coral_refresh(struct coral_tasks tasks)
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
     unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
     unsigned misses=__atomic_load_n(&coral_misses,__ATOMIC_ACQUIRE);
-    uint64_t first=__atomic_load_n(&coral_first_miss,__ATOMIC_RELAXED);
+    uint64_t first=__atomic_load_n(&coral_missing[0],__ATOMIC_RELAXED);
     static unsigned prev=~0u, prev_sb, prev_bb, prev_misses;
     if (prev!=seen || tasks.springboard!=prev_sb || tasks.backboard!=prev_bb ||
         misses!=prev_misses) {
@@ -97,30 +126,36 @@ static void coral_refresh(struct coral_tasks tasks)
     }
 
     lck_mtx_lock(&coral_view_lock);
-    if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) && vinfo.v_baseaddr &&
-        vinfo.v_physaddr==0x9c400000 && vinfo.v_width==WIDTH && vinfo.v_height==HEIGHT &&
-        vinfo.v_depth==32 && vinfo.v_rowbytes==WIDTH*4) {
+    if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) && coral_panel_ready()) {
         volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
-        if (!coral_cleared) {
+        if (!__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE)) {
             PE_initialize_console(NULL,kPEGraphicsMode);
             PE_initialize_console(NULL,kPEReleaseScreen);
             fill(fb,0,0,WIDTH,HEIGHT,DARK);
             label(fb,SIDE,395,12,MINT,"XNU STARTUP LOG");
             fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
-            coral_cleared=true;
+            __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
+        const char *shutdown=coral_shutdown_label(seen);
+        if (shutdown) coral_reason(fb,shutdown,AMBER);
         const char *keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
         for (unsigned i=0; i<4; i++) {
             bool found=(seen&(1u<<i))!=0;
             const char *value=i==0 ? "15/15" : "SEEN";
             coral_row(fb,680+i*175,keys[i],found ? value : "--",found ? MINT : MUTED);
         }
-        coral_number(fb,1440,"SB PID",tasks.springboard,tasks.springboard!=0,MINT);
-        coral_number(fb,1615,"BB PID",tasks.backboard,tasks.backboard!=0,MINT);
-        coral_number(fb,1790,"PROCESSES",tasks.total,true,WHITE);
+        coral_number(fb,1380,"SB PID",tasks.springboard,tasks.springboard!=0,MINT);
+        coral_number(fb,1525,"BB PID",tasks.backboard,tasks.backboard!=0,MINT);
+        coral_number(fb,1670,"PROCESSES",tasks.total,true,WHITE);
+        coral_number(fb,1815,"ELAPSED S",sec,true,WHITE);
         coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
-        coral_number(fb,2195,"FIRST BLOCK",(unsigned)(first-1),first!=0,AMBER);
-        coral_number(fb,2425,"ELAPSED S",sec,true,WHITE);
+        for (unsigned i=0; i<CORAL_MISS_SLOTS; ++i) {
+            uint64_t id=__atomic_load_n(&coral_missing[i],__ATOMIC_RELAXED);
+            if (!id) continue;
+            char number[16];
+            snprintf(number,sizeof(number),"%u",(unsigned)(id-1));
+            label(fb,SIDE+640*(i%2),2180+135*(i/2),11,AMBER,number);
+        }
     }
     lck_mtx_unlock(&coral_view_lock);
 }

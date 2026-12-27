@@ -1,0 +1,22 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+index 2dba5761..9903d10d 100644
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -594,2 +594,3 @@ loader_log_append_msgbuf(void)
+ static bool coral_timed_boot;
++extern bool coral_startup_end(bool timer, const char *log, size_t length);
+ extern void psci_system_reset(void);
+@@ -600,2 +601,5 @@ coral_deadline(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
+ 	printf("CORAL STARTUP DEADLINE\n");
++	if (coral_startup_end(true, NULL, 0)) {
++		delay_for_interval(2, NSEC_PER_SEC);
++	}
+ 	psci_system_reset();
+@@ -610,3 +614,6 @@ loader_return(void)
+ 	if (coral_timed_boot) {
+-		/* Leave the console visible briefly on a panic. */
++		/* Only look for a panic marker inside the bounded debug buffer. */
++		uintptr_t begin = (uintptr_t)debug_buf_base, end = (uintptr_t)debug_buf_ptr;
++		size_t bytes = begin && end > begin && end - begin <= 256 * 1024 ? end - begin : 0;
++		(void)coral_startup_end(false, debug_buf_base, bytes);
+ 		delay_for_interval(8, NSEC_PER_SEC);
