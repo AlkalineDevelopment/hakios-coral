@@ -1,0 +1,21 @@
+diff --git a/drivers/devfreq/devfreq.c b/drivers/devfreq/devfreq.c
+index e66ea8953..38d737a7a 100644
+--- a/drivers/devfreq/devfreq.c
++++ b/drivers/devfreq/devfreq.c
+@@ -630,9 +630,12 @@ struct devfreq *devfreq_add_device(struct device *dev,
+ err_init:
+-	list_del(&devfreq->node);
++	/* A failed governor never started. Unpublish the node under the
++	 * list lock, leaving a valid empty list for the release callback.
++	 * device_unregister() drops our reference and owns destruction. */
++	devfreq->governor = NULL;
++	list_del_init(&devfreq->node);
+ 	mutex_unlock(&devfreq_list_lock);
+-
+ 	device_unregister(&devfreq->dev);
++	return ERR_PTR(err);
+ err_dev:
+-	if (devfreq)
+-		kfree(devfreq);
++	put_device(&devfreq->dev);
+ err_out:

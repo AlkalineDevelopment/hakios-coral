@@ -10,7 +10,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 | :---: | :---: |
 | <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
 
-[Run 46](docs/gallery.md#two-stage-ram-boot--run-46) confirmed a second way to start XNU on the Pixel. A small Linux system loaded XNU from RAM, passed it the phone's device tree and handed over the display. XNU checked all 15 iOS files, then the phone restarted Android automatically.
+**Two-stage RAM boot** works on the Pixel. A temporary [Linux loader](docs/relay.md) handed the display and device tree to XNU in [run 46](docs/gallery.md#two-stage-ram-boot--run-46). In [run 47](docs/gallery.md#second-stage-over-usb--run-47) the phone received XNU over USB after Linux started. All 15 iOS file checks passed, then the phone restarted Android automatically.
 
 **In the Cortex-A76 VM**, Apple's `launchd` completed early boot on iOS 27.2.1. The serial log shows a SpringBoard process. We haven't verified a working home screen or lock screen.
 

@@ -255,3 +255,11 @@ The second photo located the failed cleanup in the device-frequency driver. Afte
 | <img src="system-profile-qemu.png" height="450" alt="QEMU reference from run 35 for the exact second-stage image"> | <img src="photos/relay-46.png" height="450" alt="Pixel showing iOS 27.2.1, three read-only mounts, 15 matches, CPU mask 255 and zero errors after the handoff"> |
 
 [Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) is the first photographed handoff through Linux. Keeping the display's memory bandwidth available let the Pixel show XNU's result. The second stage is byte-for-byte identical to run 35, so its QEMU reference is repeated here. The phone photo is new. No Apple executable ran in this file check.
+
+## Second stage over USB · run 47
+
+| Cortex-A76 QEMU · second stage | Pixel 4 XL · USB receipt | Pixel 4 XL · XNU result |
+| :---: | :---: | :---: |
+| <img src="system-profile-qemu.png" height="405" alt="Cortex-A76 reference for run 35's second stage"> | <img src="photos/relay-usb-47.png" height="405" alt="The Pixel reports USB ready, SHA256 OK and entering XNU"> | <img src="photos/system-usb-47.png" height="405" alt="XNU displays 15 matched iOS 27.2.1 files and no errors after the USB transfer"> |
+
+In [run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) the Pixel received the second stage over USB after Linux had started. The [relay](relay.md) verified the file, then handed control to the same XNU image used in runs 35 and 46. The center and right photos are two moments from this boot. The QEMU frame is the reference for that unchanged image.

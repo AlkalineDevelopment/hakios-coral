@@ -36,7 +36,16 @@ def trees():
     ).read_bytes()
 
 
-def audit(path, image):
+# The firmware is still scanning out the display. There is no Linux display
+# driver to claim its power supplies or memory bandwidth before late cleanup.
+RELAY_ARGS = (
+    "console=null rdinit=/init maxcpus=1 clk_ignore_unused pd_ignore_unused "
+    "initcall_blacklist=regulator_init_complete,regulator_proxy_consumer_remove_all,"
+    "msm_bus_proxy_client_unvote panic=22"
+)
+
+
+def audit(path, image, *, relay_root=None):
     raw = path.read_bytes()
     require(
         len(raw) == PARTITION and raw[:8] == b"ANDROID!", "wrong image size or magic"
@@ -50,7 +59,8 @@ def audit(path, image):
         "unexpected v2 header",
     )
     require(
-        raw[64:576].rstrip(b"\0") == b"console=null" and not any(raw[608:1632]),
+        raw[64:576].rstrip(b"\0") == (RELAY_ARGS.encode() if relay_root else b"console=null")
+        and not any(raw[608:1632]),
         "unexpected Android arguments",
     )
     recovery_size, recovery_offset, header, dt_size, dt_address = struct.unpack_from(
@@ -81,7 +91,8 @@ def audit(path, image):
         and struct.unpack_from("<QQQ", unpacked, 8) == (0x80000, len(unpacked), 10),
         "bad arm64 Image",
     )
-    require(raw[rd_base : rd_base + rd] == ramdisk(), "nonempty or invalid ramdisk")
+    expected_root = ramdisk() if relay_root is None else relay_root
+    require(raw[rd_base : rd_base + rd] == expected_root, "ramdisk mismatch")
     require(
         raw[dt_base : dt_base + dt_size] == trees(), "DTBs differ or order reversed"
     )
@@ -119,14 +130,18 @@ def build(kind, check_only):
     data = (root / "Image").read_bytes()
     require(64 <= len(data) <= PARTITION, "invalid Image length")
     path = root / f"coral-{kind}.img"
+    relay_root = (root / "initrd.gz").read_bytes() if kind == "relay" else None
+    if relay_root is not None:
+        require(relay_root.startswith(b"\x1f\x8b") and len(relay_root) < (16 << 20),
+                "expected a small gzip relay root")
     if check_only:
-        audit(path, data)
+        audit(path, data, relay_root=relay_root)
         return
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         td = Path(tmp)
         boot = td / "boot.img"
         (td / "Image.lz4").write_bytes(compress(data))
-        (td / "empty.cpio.gz").write_bytes(ramdisk())
+        (td / "root.cpio.gz").write_bytes(relay_root or ramdisk())
         (td / "trees").write_bytes(trees())
         subprocess.run(
             [
@@ -141,7 +156,7 @@ def build(kind, check_only):
                 "--kernel",
                 td / "Image.lz4",
                 "--ramdisk",
-                td / "empty.cpio.gz",
+                td / "root.cpio.gz",
                 "--dtb",
                 td / "trees",
                 "--os_version",
@@ -149,7 +164,7 @@ def build(kind, check_only):
                 "--os_patch_level",
                 "2022-10",
                 "--cmdline",
-                "console=null",
+                RELAY_ARGS if relay_root else "console=null",
                 "-o",
                 boot,
             ],
@@ -180,7 +195,7 @@ def build(kind, check_only):
             ],
             check=True,
         )
-        recovered = audit(boot, data)
+        recovered = audit(boot, data, relay_root=relay_root)
         (root / "Image.audited").write_bytes(recovered)
         boot.replace(path)
         print(path)
@@ -194,6 +209,7 @@ if __name__ == "__main__":
         "--kind",
         choices=(
             "probe",
+            "relay",
             "xnu",
             "buttons",
             "se4",

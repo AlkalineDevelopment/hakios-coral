@@ -6,7 +6,7 @@
 
 On iOS 27.2.1 (24B156), the Cortex-A76 VM completed launchd early boot and logged a SpringBoard process. An interactive home screen remains unverified.
 
-[Run 46](docs/gallery.md#two-stage-ram-boot--run-46) confirmed the Linux-to-XNU handoff on the Pixel. The image carried its own payload. It preserved firmware scanout and reproduced the 15-file read test. Android restarted on slot A after 94.29 seconds.
+[Run 46](docs/gallery.md#two-stage-ram-boot--run-46) confirmed the Linux-to-XNU handoff on the Pixel. The image carried its own payload. It preserved firmware scanout and reproduced the 15-file read test. Android restarted on slot A after 94.29 seconds. [Run 47](docs/gallery.md#second-stage-over-usb--run-47) reproduced that result with a separate USB transfer.
 
 [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six Apple startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell. No lock screen or new hardware result.
 

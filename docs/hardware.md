@@ -401,3 +401,12 @@ Fastboot acknowledged the boot at 04:07:35.584 UTC. ADB verified the same Pixel,
 * Linux initramfs SHA-256 `894b6aa7ff16239a06eff8415dec783e479237d1cfb040518afecd214f6e0db8`
 * ARM64 second stage SHA-256 `5852c0e7700357520b0720654480a74c03c73cf2b8efcda05cbddd7c7846d7c9`
 * Android container SHA-256 `c0243e4149fd9f6200cc84d4e6526a918c09b6c9c949406f178f1bb283984267`
+
+## 2026-12-27 · Run 47 · Second stage over USB
+
+Fastboot acknowledged the 64 MiB relay at 04:10:32.144 UTC. The USB receiver appeared at 04:10:52.965 UTC. The host checked its protocol identifier and exact requested length. It sent 46,955,144 bytes and received confirmation at 04:10:54.296 UTC (1.24 seconds of transfer). The [first photo](gallery.md#second-stage-over-usb--run-47) shows the digest match and handoff. The second shows all 15 matches, three read-only mounts, CPU mask 255, boot core 7 and no error under XNU. The original second stage ran its file test only. ADB verified stock Android on slot A at 04:12:18.656 UTC (106.51 seconds).
+
+* Linux Image SHA-256 `2159449988597c1ea2d4d970c4db4de0e17e57f118cb80a092903a4c53058558`
+* Linux initramfs SHA-256 `ec8588c0b17f314db3dfdb5ecece5db1ff55316125d25540630e9036f37df35f`
+* USB second stage SHA-256 `5852c0e7700357520b0720654480a74c03c73cf2b8efcda05cbddd7c7846d7c9`
+* Android container SHA-256 `7ef2a2e0896917d6f0a27d1e6b7b07c2b715f00d2fd7729354dcab50faae0486`
