@@ -819,3 +819,25 @@ The 290 failed reads included retries for 32 distinct absent pages. The grid pro
 * ARM64 second stage SHA-256 `b9d9036248345bb405e23a5be5697333883751c41413e69477931b2d6c3be118`
 * XNU SHA-256 `0b7a7528f04c5bab05cc3e40d0e80207e61852a911f1cd32988d9e69afd63b2c`
 * USB md0 SHA-256 `fe79ce0b69dc782b59c34b378698b17f84fe7f41ddae26cfabc608b5dfb5a1a9`
+
+## 2026-12-27 · Run 67 · Retaining the relay clock vote
+
+The previous battery test rejected an enabled serial engine clock. This test leaves the existing vote in place and checks all three clock branches, protocol, FIFO state and GSI configuration before using the bus. The host hardware model tests an inherited vote on success, a busy engine, active GSI events and a failed read.
+
+The disk added 1,173 pages, including all 32 run 66 omissions. The independent reader verified 1,003,520 pages and rejected 2,772,480 absent offsets. The 1,683,505,152-byte disk also covered all 274,246 distinct backing pages from the completed Cortex-A76 VM run with synchronous composition. The VM lost backboardd and thermalmonitord at 1,482 seconds and reported a watchdog panic for backboardd at 1,599 seconds. It recorded no presentations or missing pages.
+
+The short Cortex-A76 test of the phone payload reached launchd with no missing reads. The Pixel started on slot A at 99% and 31.7 °C. The RAM boot request completed at 08:29:33.642 UTC. The receiver acknowledged the disk after 43.32 seconds.
+
+The Pixel showed all 15 checks, launchd, the cache handoff and early boot by 68 seconds. All 28 TSENS inputs were valid. The I²C transfer returned a two-byte device name of 4,353 (`0x1101`). XNU rejected this revision with `BAT ERR 13 D 4353 N 0` and stopped before reading the measurement registers. This was a successful ID transfer, with no battery data published.
+
+At 104 seconds we saw SpringBoard PID 32, backboardd PID 65 and 79 processes. By the 144-second sample there were 105 processes, three accepted watchdog check-ins and zero failed reads. At 08:34:44 UTC the Pixel was showing the startup bar.
+
+At 08:36:59 UTC a `USERSPACE PANIC` report named launchd, PID 1. Instruction index 3,390,330 maps to `panic_kernel`. The last sample at 283 seconds retained both original UI processes. There were 253 presentations, 17 accepted watchdog check-ins and 134 failed reads. The record shows that the watchdog killed thermalmonitord PID 61. It does not give the reason for launchd's request. The hottest TSENS input was 54.3 °C with a sampled peak of 55.0 °C.
+
+The grid yielded the same 24 unique missing pages at thresholds 224 through 243. All were absent from the disk. They included shared cache extents, appleaccountd and nearbyd. Android returned automatically on slot A at 08:37:35.002 UTC, 481.36 seconds after the fastboot request.
+
+* Android container SHA-256 `b1eeb38517cf8150f66a9141948091cd8ce56e5b27597432930c4a70c3139262`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `f0e0354d235045fcab91072b08711c96f284116e2dfaa5cee25f21acb9985a2a`
+* XNU SHA-256 `41297b4120d39dd692d9fd42066e0b57961c80df2310a402f57563f46afd027a`
+* USB md0 SHA-256 `34b34ac8d84d4c1fefb03d9401337e37ed7b5a94a11c7db5d2799fb567e28360`

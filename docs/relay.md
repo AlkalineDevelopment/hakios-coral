@@ -172,6 +172,8 @@ If watchdogd supplies a missing-sensor list, the bottom row shows up to five rec
 
 ### Pixel battery gauge
 
+The relay can leave the SE7 clock enabled. In that case XNU checks the branch state without writing to the clock vote register. If XNU requests the clock, it releases only its own vote. The sampler declines to use an engine with an active command, queued bytes or enabled GSI events.
+
 The [Pixel 4 XL battery tree](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/google/sm8150-coral-battery.dtsi#18) puts the Maxim gauge on serial engine 7. Android on this test phone identifies the same device on I²C bus 2. The [loader](../loader/layout.c) checks both pin groups, the controller and clock IDs, the device address and the gauge's compatibility flags. The Cortex-A76 guest never gets the `coral_gauge=1` argument.
 
 The [sampler](../drivers/coral_gauge.h) checks the pins, clock votes and engine before a transaction. It uses Google's [400 kHz timing](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/i2c/busses/i2c-qcom-geni.c#183) and the common HakiOS polled FIFO code. Clock and pin changes are temporary. Each request sends a single register index to `0x36` and asks for two bytes with a repeated start. The driver rejects short responses, including a partial FIFO word. It never selects the NVRAM address or writes gauge or charger settings.

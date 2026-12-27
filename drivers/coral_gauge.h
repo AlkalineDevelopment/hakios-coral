@@ -100,10 +100,13 @@ static inline unsigned coral_gauge_poll(const struct coral_gauge_bus *port,
     vm_offset_t vote=port->gcc+0x5200c;
     const uint32_t wrapper=15u<<6, engine=1u<<17;
     uint32_t before=rd(vote);
-    if ((before&(wrapper|engine))!=wrapper) {
-        s->detail=(before&wrapper)|((before&engine)>>1);
+    if (before==UINT32_MAX || (before&wrapper)!=wrapper) {
+        s->detail=(before&wrapper)|((before&engine)>>2);
         return FG_VOTES;
     }
+    // The relay can leave SE7 enabled. Check the branch and sequencer
+    // in either case. Never write the vote register for an inherited clock.
+    bool requested=!(before&engine);
     uint32_t dfs=rd(port->gcc+0x179ac);
     if (dfs!=0x21) { s->detail=dfs&0xffff; return FG_DFS; }
     struct hakios_geni_i2c bus={
@@ -111,7 +114,7 @@ static inline unsigned coral_gauge_poll(const struct coral_gauge_bus *port,
     };
     bool changed[2]={false,false};
     unsigned code=FG_CLOCK;
-    wr(vote,before|engine);
+    if (requested) wr(vote,before|engine);
     if (rd(vote)!=(before|engine)) goto restore;
     static const unsigned branches[]={0x17004,0x17008,0x17994};
     for (unsigned i=0; i<3; ++i) {
@@ -129,7 +132,8 @@ static inline unsigned coral_gauge_poll(const struct coral_gauge_bus *port,
     if (hakios_geni_se_check(&bus.se,GENI_SE_I2C)) { code=FG_FIFO; goto restore; }
     if ((rd(port->se7+GENI_SE_STATUS)&0x1001) ||
         (rd(port->se7+GENI_SE_TX_FIFO_STATUS)&0xfffffff) ||
-        (rd(port->se7+GENI_SE_RX_FIFO_STATUS)&0x1ffffff)) {
+        (rd(port->se7+GENI_SE_RX_FIFO_STATUS)&0x1ffffff) ||
+        (rd(port->se7+GENI_SE_GSI_EVENT_EN)&0xf)) {
         code=FG_BUSY;
         goto restore;
     }
@@ -158,7 +162,7 @@ restore:
     }
     if (bus.se.saved) hakios_geni_i2c_release(&bus);
     uint32_t current=rd(vote);
-    if (current!=UINT32_MAX && (current&engine)) wr(vote,current&~engine);
-    if (rd(vote)&engine) code=FG_RESTORE;
+    if (requested && current!=UINT32_MAX && (current&engine)) wr(vote,current&~engine);
+    if (current==UINT32_MAX || ((rd(vote)^before)&engine)) code=FG_RESTORE;
     return code;
 }

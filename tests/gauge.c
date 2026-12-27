@@ -16,7 +16,7 @@ static void spin_us(unsigned us) { waited+=us; assert(waited<100000); }
 enum { GCC=0x100000, SOUTH=0x03d00000, PIN=SOUTH+98*4096,
        VOTE=GCC+0x5200c, BIT7CLK=1u<<17 };
 static unsigned pins[2], lines[2], votes, dfs, halted, fail_mux, scl_bad;
-static unsigned registers[256], pointers;
+static unsigned registers[256], pointers, vote_writes;
 
 static uint32_t rd(vm_offset_t a)
 {
@@ -35,6 +35,7 @@ static uint32_t rd(vm_offset_t a)
 static void wr(vm_offset_t a, uint32_t v)
 {
     if (a==VOTE) {
+        vote_writes++;
         assert((votes^v)==BIT7CLK);
         votes=v;
         return;
@@ -76,7 +77,7 @@ static void reset(void)
     lines[0]=lines[1]=1;
     votes=0x200003c0;
     dfs=0x21;
-    halted=fail_mux=scl_bad=waited=pointers=0;
+    halted=fail_mux=scl_bad=waited=pointers=vote_writes=0;
     memset(registers,0,sizeof(registers));
     registers[0x21]=0x4061;
     registers[0x1a]=51200;
@@ -107,7 +108,13 @@ int main(void)
     check(FG_OK); assert(sample.mv==3600 && sample.centigrade100==-200);
     reset(); pins[0]=0x200; check(FG_PINS);
     reset(); lines[1]=0; check(FG_LINES);
-    reset(); votes|=BIT7CLK; check(FG_VOTES);
+    reset(); votes|=BIT7CLK; check(FG_OK); assert(!vote_writes);
+    reset(); votes|=BIT7CLK; geni.running=true; check(FG_BUSY);
+    assert(!vote_writes && !geni.writes && !geni.commands);
+    reset(); votes|=BIT7CLK; *geni_reg(GENI_SE_GSI_EVENT_EN)=1; check(FG_BUSY);
+    assert(!vote_writes && !geni.writes && !geni.commands);
+    reset(); votes|=BIT7CLK; geni.dev.away=true; check(FG_READ); assert(!vote_writes);
+    reset(); votes=UINT32_MAX; check(FG_VOTES); assert(!vote_writes);
     reset(); votes&=~0x40; check(FG_VOTES);
     reset(); dfs=0; check(FG_DFS);
     reset(); halted=1; check(FG_CLOCK); assert(!geni.reads && !geni.writes);
