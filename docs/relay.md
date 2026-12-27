@@ -210,3 +210,25 @@ The `startup` and `vtrace` builds need the mounted 24B156 restore and the matchi
 The generator excludes the staged system apps and the contents of MobileAsset. It keeps the empty MobileAsset directory. The ten regular files total 45,106 bytes. The template includes the local directory-service data and global preferences from this restore. The original localtime link is checked before the stage creates the timezone links. The stage, generated include file and disk contain private firmware data. Keep them in the private lab.
 
 PID 1 creates the template only after mounting a fresh RAM file system. It applies directory modes and ownership in parent-first order and creates files exclusively. A failed operation stops before launchd. `CORAL STAGE data template ready` marks completion. The template does not import user data from an earlier run or touch Android storage.
+
+### Shared cache coverage
+
+Launchd starts the executable in the SpringBoard app. Checking that file alone misses code in the separate SpringBoard framework. We compared the run 70 index against 101 selected images in the shared cache, including SpringBoard, backboardd support libraries, Home, Setup, PosterBoard, input and graphics. We matched the [dyld image records and mappings](https://github.com/apple-oss-distributions/dyld/blob/main/include/mach-o/dyld_cache_format.h) to Mach-O segment ranges, then resolved the file extents in the read-only OS container. The link-edit subcache is compressed in a resource fork. A request can cover more than one library, and a 4 KiB disk page can intersect two 64 KiB compression chunks.
+
+Seven of those images had gaps in their `__TEXT` segments. The 1,300 pages listed here apply to this specific three-container 24B156 lab layout. Each range gives the first 4 KiB page and a count, as accepted by `--include-range` in [ios_sparse.py](../tools/ios_sparse.py).
+
+| Image | Ranges missing from run 70 |
+| --- | --- |
+| SpringBoardHome | 2679051 + 112 |
+| PosterBoardUIServices | 2711847 + 20 |
+| GameController | 2771227 + 168 |
+| PosterBoard | 3027887 + 548 |
+| SpringBoard | 3043971 + 52, 3044895 + 72, 3045111 + 96, 3045611 + 44, 3045775 + 108 |
+| SetupAssistantSupportUI | 3529987 + 28 |
+| UniversalHID | 3593355 + 52 |
+
+For example, `--include-range 2679051 112` adds the first interval. The ranges depend on the exact APFS layout. Use the mapping of your input image and retain its original page numbers. A clean check only establishes coverage of the selected ranges.
+
+The [run 71](hardware.md#2026-12-27--run-71--framework-coverage) disk contained every page in the comparison above. In a separate Cortex-A76 experiment with the earlier run 68 kernel and stage, QEMU preloaded 276,005 pages and kept the original three APFS containers as a read-only backing device. It issued 1,555 reads for 1,499 distinct additional pages and no writes. All 277,504 preloaded or requested pages were present in the run 71 phone image.
+
+In both the preloaded and cold guests the watchdog terminated the first backboardd. The preloaded guest recorded this at 1,240 seconds and the cold guest at 1,295 seconds. Each showed a different backboardd PID after the termination. The watchdog later reported an expired backboardd in both. This reproduced a display service failure with the full disk available. The phone's own final report is required to identify which service expired on hardware.

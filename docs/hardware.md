@@ -907,3 +907,23 @@ The battery service published 149 samples, last at 32.7 °C and 4,193 mV. All 28
 * ARM64 second stage SHA-256 `7faa4391aec4372502fbf7d5d26df070c81be7bff17fa13bb5c7f0a3b77cce76`
 * XNU SHA-256 `9a518d46ee9696473f16e0d85bb5b717c7652c6feffc13085c8c7fe91d3a761a`
 * USB md0 SHA-256 `67eef93a98bda62cb23a73992db6027282a8bb9cbf7a606962cc1b1c4d290cb6`
+
+## 2026-12-27 · Run 71 · Framework coverage
+
+This trial keeps the kernel, stage and boot arguments from run 70. The change is entirely in the contents and packing of the RAM disk. The host [checked 101 shared cache images](relay.md#shared-cache-coverage) and filled 1,300 missing pages across seven code segments. A second pass found zero gaps in their file-backed code, data or export ranges. This says nothing about frameworks outside the selection or the rest of the link-edit data.
+
+In all, the disk adds 1,628 pages, including all 26 unique misses from run 70, first-start resources and DataClassMigrator files. Recompressing the original groups saved 507,904 bytes. The resulting 1,702,789,120-byte disk passed 1,011,425 independent page comparisons. The other 2,764,575 offsets failed closed.
+
+The phone payload passed all 15 checks and reached launchd on Cortex-A76 with zero missing reads. The last comparison with both full-disk guests passed at 09:11:16.735 UTC. The Pixel was on slot A with 100% battery at 32.9 °C. Fastboot completed the temporary boot request at 09:11:32.770 UTC. The receiver verified the disk after 43.77 seconds.
+
+The Pixel showed launchd and all 15 checks at four seconds. SpringBoard PID 31 appeared by 70 seconds and backboardd PID 65 by 74 seconds. There were still no missed reads at 144 seconds. At 150 seconds the first absent page was in the compressed data of identityservicesd. Three more reads were each one 16 KiB page past earlier misses in HybridSearch, IMDaemonCore and CalendarLink. At four minutes both original processes were present, with 149 processes in total and 13 watchdog check-ins.
+
+The last sample at 307 seconds showed the same UI processes and zero presentations. After 20 watchdog check-ins the panel reported `PANIC WD THERMAL`, `TM 61/9/20`, `DM2 SU0 PB0` and `H 127/127/127`. The bitset `8003FFFFC01FF7FE` again identified 39 missing inputs. The on-chip peak was 55.8 °C and the last of 153 battery samples was 33.0 °C at 4,180 mV.
+
+The display recorded 153 failed reads. The 24 distinct numbers decoded identically at thresholds 222 through 243. The full-disk comparison also failed to show an iOS frame, though it named a different expired service. The observations leave the cause of the missing first presentation open. The Pixel returned to Android on slot A at 09:20:40.917 UTC, 548.14 seconds after the request.
+
+* Android container SHA-256 `6c5e80a009cd28842726e9b209b5572079dfedf910139f1d6cdf37a70fb04589`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `c09ddf214ce47a31bdd8f9b54763c7d13de8f874a8c27a802069536d09b94eae`
+* XNU SHA-256 `9a518d46ee9696473f16e0d85bb5b717c7652c6feffc13085c8c7fe91d3a761a`
+* USB md0 SHA-256 `f3bd5a34728cf03e303c504ca94454d9f4061d9c0cd760aab3753962d72a8a1e`
