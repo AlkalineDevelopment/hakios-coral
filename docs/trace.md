@@ -17,6 +17,7 @@ The host walked the APFS directory, inode, external attribute and extent records
 | Pixel run 53 | `assistantd`, `locationd` | `.03`, `.48` |
 | Pixel run 54, six distinct numbers visible | `SystemConfiguration.framework/Localizable.loctable`, `wirelessinsightsd`, `langid.inv` | `.01`, `.07`, `.25.dylddata` |
 | Pixel run 55, six distinct numbers visible | | `.19`, `.46` (two), `.73`, `.77.dylddata` (two) |
+| Pixel run 58, six distinct numbers visible | `analyticsd`, `icudt78l.dat` | `.01`, `.54.dylddata`, `.77.dylddata`, `.79.dyldlinkedit` |
 | Longer A76 test with the run 52 disk | | `.11`, `.59` |
 | Longer A76 test with the run 54 disk, through the first eight swaps | | `.11` |
 
@@ -79,7 +80,7 @@ python3 -B tools/ios_sparse.py "${inputs[@]}" --check-coverage
 
 The second command rereads the logs and checks the stage and packed index without writing anything. Repeat it just before handing the disk to the relay. If a running VM requested another page, rebuild the disk and the relay that carries its digest. Use complete trace records. A partial record or missing input is a reason to take a fresh snapshot.
 
-The serial path records up to 16 failed reads including repeats. The panel shows up to six distinct blocks. The full read-through guest records each backing read without these limits. Coverage only applies to observed requests. Keep the independent byte checks and the relay's digest check.
+The serial path records up to 16 failed reads including repeats. The panel prints the first six distinct blocks. From run 59 onward, a [camera-readable grid](relay.md#reading-the-startup-console) can hold up to 60 distinct blocks. The full read-through guest records each backing read without these limits. Coverage only applies to observed requests. Keep the independent byte checks and the relay's digest check.
 
 ## Isolation
 

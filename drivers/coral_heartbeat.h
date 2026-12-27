@@ -3,6 +3,33 @@
 // serializes each transition and supplies absolute timestamps in Mach ticks.
 #pragma once
 
+// Only the leading failure can name the expired service. Later status
+// lines can describe healthy processes. Never return a pointer into IPC.
+static inline const char *coral_watch_target(const char *bytes, unsigned length)
+{
+    static const char clause[]="no successful checkins from ";
+    static const char *const services[]={
+        "backboardd", "SpringBoard", "runningboardd", "thermalmonitord",
+        "logd", "wifid", "configd", "mediaserverd", "powerd", "notifyd",
+        "symptomsd", "CommCenter", "audiomxd", "WindowServer"
+    };
+    if (bytes && length<=2048) {
+        for (unsigned i=0; i+sizeof(clause)<=length; i++) {
+            if (!bytes[i] || bytes[i]=='\r' || bytes[i]=='\n') break;
+            if (memcmp(bytes+i,clause,sizeof(clause)-1)) continue;
+            unsigned start=i+sizeof(clause)-1;
+            for (unsigned s=0; s<sizeof(services)/sizeof(services[0]); s++) {
+                unsigned n=(unsigned)strlen(services[s]);
+                if (start+n>=length || memcmp(bytes+start,services[s],n)) continue;
+                char end=bytes[start+n];
+                if (!end || end==' ' || end==',' || end=='\n' || end=='\r') return services[s];
+            }
+            break;
+        }
+    }
+    return "unknown";
+}
+
 enum coral_watch_request {
     CORAL_WD_INVALID, CORAL_WD_ENABLED, CORAL_WD_BEAT, CORAL_WD_REPORT,
     CORAL_WD_DEFANGED, CORAL_WD_IOKIT, CORAL_WD_UNSUPPORTED

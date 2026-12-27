@@ -28,6 +28,7 @@ static uint64_t coral_missing[CORAL_MISS_SLOTS];
 static uint64_t coral_view_start;
 static bool coral_cleared;
 static unsigned coral_final_draw;
+static unsigned coral_exits[CORAL_EXIT_SERVICES];
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
@@ -37,6 +38,7 @@ bool coral_startup_end(bool timer, const char *log, size_t length);
 void coral_startup_line(const char *line)
 {
     if (!__atomic_load_n(&coral_listening,__ATOMIC_RELAXED)) return;
+    coral_note_exit(coral_exits,line);
     unsigned event=coral_boot_event_for(line);
     if (event) __atomic_fetch_or(&coral_seen,event,__ATOMIC_RELEASE);
 }
@@ -63,6 +65,25 @@ static void coral_reason(volatile uint32_t *fb, const char *reason, uint32_t ink
     label(fb,SIDE,1290,10,ink,reason);
 }
 
+// Once the six text fields fill, replace the early milestone rows with
+// the complete list of observed page numbers. Keep the PIDs and reason.
+static bool coral_miss_grid(volatile uint32_t *fb)
+{
+    if (!__atomic_load_n(&coral_missing[CORAL_MISS_LABELS],__ATOMIC_ACQUIRE)) return false;
+    fill(fb,80,600,1280,20,WHITE);
+    fill(fb,80,1220,1280,20,WHITE);
+    for (unsigned i=0; i<CORAL_MISS_SLOTS; i++) {
+        unsigned x=80+640*(i%2), y=620+20*(i/2);
+        uint64_t id=__atomic_load_n(&coral_missing[i],__ATOMIC_ACQUIRE);
+        uint32_t word=coral_miss_word(id,i);
+        fill(fb,x,y,20,20,WHITE);
+        for (unsigned bit=0; bit<30; bit++)
+            fill(fb,x+20+bit*20,y,20,20,(word & (1u<<(29-bit))) ? WHITE : DARK);
+        fill(fb,x+620,y,20,20,WHITE);
+    }
+    return true;
+}
+
 // A panic can run with the other processors stopped. No locks, allocation
 // or console services here. Never touch a surface owned by the compositor.
 static bool coral_draw_exit(bool timer, const char *log, size_t length)
@@ -74,6 +95,7 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
     coral_reason(fb,reason,timer ? MINT : AMBER);
+    coral_miss_grid(fb);
     if (!timer && length && coral_span_has(log,length,"panic(cpu ")) {
         char site[CORAL_SITE_LENGTH], pid[16], name[17];
         if (coral_panic_site(log,length,site))
@@ -153,6 +175,21 @@ static void coral_refresh(struct coral_tasks tasks)
         prev=seen; prev_sb=tasks.springboard; prev_bb=tasks.backboard; prev_misses=misses;
     }
 
+    // Defer console I/O until outside the loader's log lock.
+    static unsigned announced;
+    char last_exit[32]={0};
+    for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
+        unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
+        if (!word) continue;
+        unsigned pid=word>>13, sig=(word>>8)&31, ns=word&255;
+        if (!(announced&(1u<<i))) {
+            printf("CORAL EXIT job=%s pid=%u signal=%u namespace=%u\n",coral_exit_tags[i],pid,sig,ns);
+            announced|=1u<<i;
+        }
+        if (!last_exit[0])
+            snprintf(last_exit,sizeof(last_exit),"%s %u SIG %u NS %u",coral_exit_tags[i],pid,sig,ns);
+    }
+
     lck_mtx_lock(&coral_view_lock);
     if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) && coral_panel_ready()) {
         volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
@@ -164,13 +201,19 @@ static void coral_refresh(struct coral_tasks tasks)
             fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
             __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
+        if (last_exit[0]) {
+            fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);
+            label(fb,SIDE,395,9,AMBER,last_exit);
+        }
         const char *shutdown=coral_shutdown_label(seen);
         if (shutdown) coral_reason(fb,shutdown,AMBER);
-        const char *keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
-        for (unsigned i=0; i<4; i++) {
-            bool found=(seen&(1u<<i))!=0;
-            const char *value=i==0 ? "15/15" : "SEEN";
-            coral_row(fb,680+i*175,keys[i],found ? value : "--",found ? MINT : MUTED);
+        if (!coral_miss_grid(fb)) {
+            const char *keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
+            for (unsigned i=0; i<4; i++) {
+                bool found=(seen&(1u<<i))!=0;
+                const char *value=i==0 ? "15/15" : "SEEN";
+                coral_row(fb,680+i*175,keys[i],found ? value : "--",found ? MINT : MUTED);
+            }
         }
         coral_number(fb,1380,"SB PID",tasks.springboard,tasks.springboard!=0,MINT);
         coral_number(fb,1525,"BB PID",tasks.backboard,tasks.backboard!=0,MINT);
@@ -179,7 +222,7 @@ static void coral_refresh(struct coral_tasks tasks)
         unsigned beats=coral_watchdog_beats();
         coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
         coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
-        for (unsigned i=0; i<CORAL_MISS_SLOTS; ++i) {
+        for (unsigned i=0; i<CORAL_MISS_LABELS; ++i) {
             uint64_t id=__atomic_load_n(&coral_missing[i],__ATOMIC_RELAXED);
             if (!id) continue;
             char number[16];

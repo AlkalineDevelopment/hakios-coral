@@ -154,8 +154,8 @@ IOReturn IOWatchdogUserClient::externalMethod(uint32_t selector,IOExternalMethod
     case CORAL_WD_BEAT:
         return CoralWatch::receive();
     case CORAL_WD_REPORT:
-        // Never copy a user-provided panic description to the display or logs.
-        panic("userspace panic: watchdogd reported an expired service");
+        panic("userspace panic: watchdogd reported an expired service %s",
+              coral_watch_target((const char *)args->structureInput, args->structureInputSize));
     case CORAL_WD_IOKIT:
         // This backend has no hardware IOKit busy-time counters.
         memset(args->structureOutput,0,2);

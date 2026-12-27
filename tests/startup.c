@@ -9,6 +9,16 @@
 
 static void test_watchdog(void)
 {
+    const char primary[]="userspace watchdog timeout: no successful checkins from backboardd (1 induced crash)\n"
+                         "status: no successful checkins from SpringBoard ";
+    const char secondary[]="no successful checkins from powerdHelper \nno successful checkins from powerd ";
+    const char extra[]="unrelated\0no successful checkins from logd ";
+    assert(!strcmp(coral_watch_target(primary,sizeof(primary)),"backboardd"));
+    assert(!strcmp(coral_watch_target(primary,12),"unknown"));
+    assert(!strcmp(coral_watch_target(secondary,sizeof(secondary)),"unknown"));
+    assert(!strcmp(coral_watch_target(extra,sizeof(extra)),"unknown"));
+    assert(!strcmp(coral_watch_target(NULL,2048),"unknown"));
+    assert(!strcmp(coral_watch_target(primary,2049),"unknown"));
     struct coral_heartbeat clock={180,0,false};
     assert(coral_watch_beat(&clock,65,110) && clock.count==1);
     assert(!coral_watch_beat(&clock,80,80) && clock.deadline==110);
@@ -37,8 +47,36 @@ static void test_watchdog(void)
     assert(coral_watch_method(3,0,0,0,0)==CORAL_WD_UNSUPPORTED);
 }
 
+static void test_exit_lines(void)
+{
+    unsigned slots[CORAL_EXIT_SERVICES]={0};
+    const char *valid="exec: backboardd[65] ends by signal 9, reason namespace 20 code 0x7, from 0x1234";
+    const char *invalid[]={
+        "prefix exec: backboardd[65] ends by signal 9, reason namespace 20 code 0",
+        "exec: backboarddHelper[65] ends by signal 9, reason namespace 20 code 0",
+        "exec: backboardd[999999999] ends by signal 9, reason namespace 20 code 0",
+        "exec: backboardd[65] ends by signal 32, reason namespace 20 code 0",
+        "exec: backboardd[65] ends by signal 9, reason namespace 256 code 0",
+        "exec: backboardd[65] ends by signal 9, reason namespace 0 code 0",
+        "exec: backboardd[65] ends by signal 9, reason namespace 2"
+    };
+    for (unsigned i=0; i<sizeof(invalid)/sizeof(*invalid); i++)
+        coral_note_exit(slots,invalid[i]);
+    for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) assert(!slots[i]);
+    coral_note_exit(slots,valid);
+    coral_note_exit(slots,"exec: backboardd[99] ends by signal 6, reason namespace 2 code 0");
+    coral_note_exit(slots,"exec: SpringBoard[31] ends by signal 6, reason namespace 15 code 0");
+    coral_note_exit(slots,"exec: runningboardd[29] ends by signal 9, reason namespace 1 code 0");
+    coral_note_exit(slots,"exec: watchdogd[56] ends by signal 9, reason namespace 20 code 0");
+    assert(slots[0]==((65u<<13)|(9u<<8)|20u) && !strcmp(coral_exit_tags[0],"BB"));
+    assert(slots[1]==((31u<<13)|(6u<<8)|15u) && !strcmp(coral_exit_tags[1],"SB"));
+    assert(slots[2]==((29u<<13)|(9u<<8)|1u) && !strcmp(coral_exit_tags[2],"RB"));
+    assert(slots[3]==((56u<<13)|(9u<<8)|20u) && !strcmp(coral_exit_tags[3],"WD"));
+}
+
 int main(void)
 {
+    test_exit_lines();
     test_watchdog();
     static const char *lines[]={
         "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",
@@ -58,11 +96,22 @@ int main(void)
     assert(!coral_boot_event_for("com.apple.xpc.launchd|date (boot) <Notice>: Early boot complete"));
     assert(!coral_boot_event_for(""));
     uint64_t misses[CORAL_MISS_SLOTS]={0};
-    for (unsigned n=0; n<12; ++n) {
+    for (unsigned n=0; n<CORAL_MISS_SLOTS+10; ++n) {
         coral_note_miss(misses,n);
         coral_note_miss(misses,n);
     }
-    for (unsigned i=0; i<CORAL_MISS_SLOTS; ++i) assert(misses[i]==i+1);
+    for (unsigned i=0; i<CORAL_MISS_SLOTS; ++i) {
+        assert(misses[i]==i+1);
+        uint32_t word=coral_miss_word(misses[i],i);
+        assert(word>>8==i+1 && (word&255)==(i+1+17*i)%251);
+    }
+    assert(!coral_miss_word(0,0) && !coral_miss_word(1u<<22,0));
+    assert(!coral_miss_word(1,CORAL_MISS_SLOTS));
+    assert(coral_miss_word(3776000,59)>>8==3776000);
+    const char missed[]="panic(cpu 1 caller example): watchdog timeout: Coral missed a watchdogd heartbeat";
+    const char expired[]="panic(cpu 1 caller example): userspace panic: watchdogd reported an expired service";
+    assert(!strcmp(coral_exit_label(false,missed,sizeof(missed)),"PANIC WD TIMEOUT"));
+    assert(!strcmp(coral_exit_label(false,expired,sizeof(expired)),"PANIC WD SERVICE"));
     const char panic[]="panic(cpu 1 caller example)\0recount.c:585 Assertion failed";
     assert(!strcmp(coral_exit_label(false,panic,sizeof(panic)),"PANIC RECOUNT"));
     assert(!strcmp(coral_exit_label(false,panic,10),"XNU PANIC"));

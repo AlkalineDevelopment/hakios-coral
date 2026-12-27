@@ -107,7 +107,17 @@ For a diagnostic run, `bash lab/startup-vm.sh pixel-reset` pauses QEMU at the gu
 
 Only a timed Coral boot with the sparse disk starts the [diagnostic display](../drivers/coral_startup.h). The first four rows report messages seen in the console log. A dash means that the observer has no evidence for that step yet. In particular, the test program announcing its intent to start launchd leaves the launchd row blank until the Darwin Bootstrapper banner arrives.
 
-The next rows show current process IDs for SpringBoard (`SB`) and backboardd (`BB`) and the number of processes sampled. Elapsed time starts at driver initialization. The APFS counter includes repeat requests. Below it the driver records up to six distinct missing block numbers in order, left to right. Older builds showed only the first number.
+The next rows show current process IDs for SpringBoard (`SB`) and backboardd (`BB`) and the number of processes sampled. Elapsed time starts at driver initialization. The APFS counter includes repeat requests. Below it the driver records up to six distinct missing block numbers in order, left to right. With seven or more distinct misses, the four early boot rows give way to a grid. Its 30 rows store two block numbers each. The lower six numeric labels stay visible so the reader can check the orientation. A full grid may omit further reads.
+
+For an upright private photo, measure the four outer corners of the white grid clockwise from the top left. Pass those eight coordinates, the dimensions in pixels and the six printed numbers to [the reader](../tools/miss_grid.py). It reads one frame of 8-bit grayscale pixels on standard input. The example assumes a corrected photo and a shell array for each set of values.
+
+```bash
+ffmpeg -v error -i "$photo" -frames:v 1 -pix_fmt gray -f rawvideo - |
+    python3 -B tools/miss_grid.py "$width" "$height" \
+        --corners "${corners[@]}" --visible "${visible[@]}"
+```
+
+Check the detected IDs against the disk index before using them. The reader rejects a broken border, a failed slot check or a mismatch with the six printed numbers. Keep the photo private.
 
 After [run 56](hardware.md#2026-12-27--run-56--watchdogd-exit), the startup screen also shows `WD BEATS`. Each increment is a heartbeat accepted from the watchdog client. Zero can mean the client has yet to open or has opened without checking in. A registration message alone cannot establish that the daemon is working.
 
@@ -129,3 +139,7 @@ The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 g
 Only a valid daemon check-in renews the software watchdog. Disconnecting leaves it armed. On expiry, XNU takes its panic path. The separate startup timer remains fixed. Both timers depend on a functioning kernel scheduler. Neither uses the Qualcomm hardware watchdog.
 
 An independent full-disk Cortex-A76 guest opened the watchdog client and logged its first heartbeat after 1,164 seconds of host time. The Pixel recorded three check-ins by 144 seconds of its startup trial.
+
+The driver distinguishes missed heartbeats (`PANIC WD TIMEOUT`) from a service failure reported by the daemon (`PANIC WD SERVICE`). A known name in the first failure clause can narrow that second label. An unknown name stays private. The daemon's deadline and response are unchanged.
+
+Before the first swap, a title like `BB 65 SIG 9 NS 20` reports a signalled exit from the loader log. The fields are the service, PID, signal and XNU reason namespace. The observer keeps the first report for each of backboardd, SpringBoard, runningboardd and watchdogd, in that display priority order. Exits without a signal and reason may have no record.

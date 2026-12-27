@@ -135,6 +135,12 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
     if (timer) return "TIMED RESET";
     if (!coral_span_has(buf,n,"panic(cpu")) return "XNU RETURN";
     if (coral_span_has(buf,n,"initproc exited")) return "PANIC INIT EXIT";
+    if (coral_span_has(buf,n,"Coral missed a watchdogd heartbeat")) return "PANIC WD TIMEOUT";
+    if (coral_span_has(buf,n,"watchdogd reported an expired service backboardd")) return "PANIC WD BACKBOARD";
+    if (coral_span_has(buf,n,"watchdogd reported an expired service SpringBoard")) return "PANIC WD SPRINGBOARD";
+    if (coral_span_has(buf,n,"watchdogd reported an expired service runningboardd")) return "PANIC WD RUNNINGBD";
+    if (coral_span_has(buf,n,"watchdogd reported an expired service thermalmonitord")) return "PANIC WD THERMAL";
+    if (coral_span_has(buf,n,"watchdogd reported an expired service")) return "PANIC WD SERVICE";
     if (coral_span_has(buf,n,"watchdog timeout")) return "PANIC WATCHDOG";
     if (coral_span_has(buf,n,"userspace panic: ")) return "USERSPACE PANIC";
     if (coral_span_has(buf,n," -- exit reason namespace ")) return "PANIC PROCESS EXIT";
@@ -146,15 +152,74 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
     return "XNU PANIC";
 }
 
-// Zero marks an empty slot. Store the first six distinct block IDs plus one.
+// Zero marks an empty slot. Store distinct block IDs plus one.
 // The APFS geometry limits block numbers to well below UINT64_MAX.
-#define CORAL_MISS_SLOTS 6
+#define CORAL_MISS_LABELS 6
+#define CORAL_MISS_SLOTS 60
+// One camera-readable row holds two 22-bit page IDs, each with an eight
+// bit check digit bound to the slot. The 24B156 disk has 3,776,000 pages.
+static inline uint32_t coral_miss_word(uint64_t id, unsigned slot)
+{
+    if (!id || id >= (1u<<22) || slot>=CORAL_MISS_SLOTS) return 0;
+    unsigned value=(unsigned)id;
+    return (value<<8) | ((value+slot*17u)%251u);
+}
+
 static inline void coral_note_miss(uint64_t *slots, uint64_t block)
 {
     for (unsigned i=0; i<CORAL_MISS_SLOTS; i++) {
         uint64_t old=0;
         if (__atomic_compare_exchange_n(&slots[i],&old,block+1,false,
                                         __ATOMIC_RELAXED,__ATOMIC_RELAXED) || old==block+1) break;
+    }
+}
+
+// HakiOS exit_with_reason() already sends signalled exits with a reason to
+// loader_log_line(). This is a diagnostic hint, never a supervision input.
+// Retain just PID, signal and OS_REASON namespace, never code or caller PC.
+enum { CORAL_EXIT_SERVICES=4 };
+static const char *const coral_exit_tags[CORAL_EXIT_SERVICES]={"BB","SB","RB","WD"};
+
+static inline bool coral_exit_number(const char **cursor, unsigned max, unsigned *value)
+{
+    const char *p=*cursor;
+    if (*p<'1' || *p>'9') return false;
+    unsigned n=0;
+    do {
+        n=n*10+(unsigned)(*p++-'0');
+        if (n>max) return false;
+    } while (*p>='0' && *p<='9');
+    *value=n;
+    *cursor=p;
+    return true;
+}
+
+static inline void coral_note_exit(unsigned slots[CORAL_EXIT_SERVICES], const char *line)
+{
+    if (strncmp(line,"exec: ",6)) return;
+    static const char *const names[CORAL_EXIT_SERVICES]={
+        "backboardd[","SpringBoard[","runningboardd[","watchdogd["
+    };
+    static const char signal_text[]="] ends by signal ";
+    static const char reason_text[]=", reason namespace ";
+    const char *p=line+6;
+    for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
+        size_t len=strlen(names[i]);
+        if (strncmp(p,names[i],len)) continue;
+        p+=len;
+        unsigned pid,sig,ns;
+        if (!coral_exit_number(&p,99999,&pid) ||
+            strncmp(p,signal_text,sizeof(signal_text)-1)) return;
+        p+=sizeof(signal_text)-1;
+        if (!coral_exit_number(&p,31,&sig) ||
+            strncmp(p,reason_text,sizeof(reason_text)-1)) return;
+        p+=sizeof(reason_text)-1;
+        if (!coral_exit_number(&p,255,&ns) || strncmp(p," code ",6)) return;
+        // A single atomic word keeps the first complete observation per job.
+        unsigned empty=0;
+        __atomic_compare_exchange_n(&slots[i],&empty,(pid<<13)|(sig<<8)|ns,false,
+                                    __ATOMIC_RELAXED,__ATOMIC_RELAXED);
+        return;
     }
 }
 
