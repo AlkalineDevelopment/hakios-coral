@@ -10,6 +10,10 @@ case "$lab" in *" "*) echo "Use a CORAL_LAB path without spaces" >&2; exit 1;; e
 upstream=${HAKIOS:-"$lab/hakios-dev"}
 work="$lab/hakios-ram"
 patches=("$repo"/patches/*.patch)
+if [[ ${1:-ram} == vtrace ]]; then
+    work="$lab/hakios-vtrace"
+    patches+=("$repo"/patches/vtrace/*.patch)
+fi
 if [[ ! -e $work ]]; then
     git -C "$upstream" worktree add --detach "$work" "$COMMON_SHA"
 fi
@@ -48,15 +52,32 @@ trap 'rm -rf "$stage"' EXIT
 export CORAL_DRIVERS="../${stage##*/}"
 cp "$repo"/drivers/*.[ch] "$stage/"
 sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
+export HAKIOS_DEVICES="$repo"
+virtio=0
 case ${1:-ram} in
     ram) cp "$repo/coral/ram.config" "$lab/ram.config"; variant=ram ;;
     system|startup)
         sed -e 's/^CONFIG_SPARSE_IMAGE=n$/CONFIG_SPARSE_IMAGE=y/' \
             "$repo/coral/ram.config" > "$lab/ram.config"
         variant=$1 ;;
-    *) echo "Usage: $0 [ram|system|startup]" >&2; exit 2 ;;
+    vtrace)
+        # Private copy of the board for QEMU virt only. No change to the
+        # board description, worktree or kernel used for a phone Image.
+        export HAKIOS_DEVICES="$stage/devices"
+        mkdir -p "$HAKIOS_DEVICES/coral"
+        sed -e 's/features = "buttons-pmic";/features = "virtio";/' -e '/^    buttons {/,/^    };/d' \
+            "$repo/coral/board.dts" > "$HAKIOS_DEVICES/coral/board.dts"
+        sed '/^    platform {/i\
+    virtio { mmio = <0x0a000000>; transports = <32>; };
+' "$repo/coral/soc.dtsi" > "$HAKIOS_DEVICES/coral/soc.dtsi"
+        sed -e 's/^CONFIG_SPARSE_IMAGE=n$/CONFIG_SPARSE_IMAGE=y/' \
+            -e 's/^CONFIG_VIRTIO_BLK=n$/CONFIG_VIRTIO_BLK=y/' \
+            "$repo/coral/ram.config" > "$lab/ram.config"
+        variant=$1
+        virtio=1 ;;
+    *) echo "Usage: $0 [ram|system|startup|vtrace]" >&2; exit 2 ;;
 esac
-export KCONFIG_FRAGMENTS="$lab/ram.config" HAKIOS_DEVICES="$repo"
+export KCONFIG_FRAGMENTS="$lab/ram.config"
 export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
@@ -73,10 +94,14 @@ for src in buttons.c input.c drivers.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "dr
 for key in QCOM_SPMI QCOM_BUTTONS; do
     grep -qx "#define CONFIG_$key 1" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done
-for key in QCOM_UFS ADRENO_A6XX VIRTIO_BLK IOKIT_MEDIA MODEM_SM7325; do
+for key in QCOM_UFS ADRENO_A6XX IOKIT_MEDIA MODEM_SM7325; do
     grep -qx "#define CONFIG_$key 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done
-if [[ $variant == system || $variant == startup ]]; then
+grep -qx "#define CONFIG_VIRTIO_BLK $virtio" "$XNU_SRC/bsd/dev/board/kconfig.h"
+if [[ $variant == vtrace ]]; then
+    cmp "$XNU_SRC/bsd/dev/board/virtio_blk.c" drivers/board/virtio_blk.c
+fi
+if [[ $variant == system || $variant == startup || $variant == vtrace ]]; then
     cmp "$XNU_SRC/bsd/dev/board/sparse.c" drivers/board/sparse.c
     expected=1
 else

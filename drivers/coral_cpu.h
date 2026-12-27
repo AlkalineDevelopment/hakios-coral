@@ -84,6 +84,8 @@ static int sysctl_coral_profile SYSCTL_HANDLER_ARGS
     if (PE_parse_boot_argn("apfs_sparse",&offset,sizeof(offset)) && offset==(4ULL<<20)) mask|=16u;
 #if !CONFIG_QCOM_UFS && !CONFIG_VIRTIO_BLK && !CONFIG_IOKIT_MEDIA && !CONFIG_APFS_CHECK
     mask|=32u;
+#elif !CONFIG_QCOM_UFS && CONFIG_VIRTIO_BLK && !CONFIG_IOKIT_MEDIA && !CONFIG_APFS_CHECK
+    mask|=64u;
 #endif
     return SYSCTL_OUT(req,&mask,sizeof(mask));
 }

@@ -84,7 +84,14 @@ static void end(struct writer *w)
 #ifndef CORAL_RESIDENT
 #error "The timed iOS startup trial requires resident md0"
 #endif
+#ifdef CORAL_VM_TRACE
+#ifndef CORAL_VIRT
+#error "A read-through disk is supported only by the QEMU HVC fixture"
+#endif
+#define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=5400 virtio_blk=1"
+#else
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=180"
+#endif
 #else
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS
 #endif

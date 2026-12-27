@@ -150,13 +150,23 @@ static void check_profile(void)
 #ifdef CORAL_SPARSE
     result.profile=feature("kern.hakios.coral_profile");
     say("CORAL KERNEL mask="); say_number(result.profile); say("\n");
-    if (result.profile!=63 || !same(board,"coral") || !same(soc,"sm8150") || active!=8 ||
+#ifdef CORAL_VM_TRACE
+    const unsigned expected=95;  // read-only virtual storage, no phone storage
+#else
+    const unsigned expected=63;
+#endif
+    if (result.profile!=expected || !same(board,"coral") || !same(soc,"sm8150") || active!=8 ||
         !has_arg(args,"cpus=8") || !has_arg(args,"console_screen=1") ||
         !has_arg(args,"coral_first=7") || !has_arg(args,"apfs_sparse=4194304"))
         finish_volumes(3,4);
 #ifdef CORAL_RAM_STARTUP
-    if (!has_arg(args,"coral_reset_after=180") ||
-        !has_arg(args,"exec_deny=PerfPowerServices,driverkitd")) finish_volumes(3,6);
+    if (!has_arg(args,"exec_deny=PerfPowerServices,driverkitd")) finish_volumes(3,6);
+#ifdef CORAL_VM_TRACE
+    if (!has_arg(args,"coral_reset_after=5400") || !has_arg(args,"serial=3") ||
+        !has_arg(args,"virtio_blk=1")) finish_volumes(3,6);
+#else
+    if (!has_arg(args,"coral_reset_after=180")) finish_volumes(3,6);
+#endif
 #endif
 #else
     if (!same(board,"qemu-virt") || !same(soc,"qemu-virt") || active!=CORAL_GUEST_CPUS ||

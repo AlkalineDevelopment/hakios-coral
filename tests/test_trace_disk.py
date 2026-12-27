@@ -1,0 +1,76 @@
+"""Exercise the VM-only APFS backing path on generated data."""
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from ios_sparse import assemble
+from packed_blocks import BLOCK
+from resident import STAGE
+from trace_disk import check_backing, gaps, prepare, read_set
+
+
+def header(count):
+    data = bytearray(BLOCK)
+    struct.pack_into("<4sIQ", data, 32, b"NXSB", BLOCK, count)
+    return data
+
+
+def read(block):
+    return f"virtio_blk_handle_read vdev 0x1 req 0x2 sector {block * 8} nsectors 8\n"
+
+
+class ReadThrough(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.source, self.stage, self.disk, self.image, self.serial, self.trace = (
+            root / name for name in ("source", "stage", "disk", "image", "serial", "trace"))
+        self.source.write_bytes((header(2) + bytes(BLOCK)) * 3)
+        self.stage.write_bytes(header(STAGE // BLOCK) + bytes(STAGE - BLOCK))
+        self.image.write_bytes(b"CORAL BACKING block=\0serial=3 coral_reset_after=5400 virtio_blk=1")
+        self.inputs = (self.source, self.disk, self.image, self.serial, self.trace)
+        self.lines = [read(i) for i in (0, 2, 4, 4, 5)]
+
+    def test_host_reads_and_missing_blocks(self):
+        seed = prepare(self.source, self.stage, self.disk)
+        self.assertEqual(seed, 1)
+        check_backing(*self.inputs)
+        count, seen = read_set(self.lines, [0, 2, 4], 6)
+        self.assertEqual((count, seen), (5, {0, 2, 4, 5}))
+        self.assertEqual(gaps(self.disk, 6, seen | {seed}), seen)
+        self.trace.write_text("".join(self.lines[:-1]))
+        reference = self.source.parent / "reference"
+        assemble(self.source, [self.trace], self.stage, reference, resident=True, packed=True)
+        self.assertEqual(gaps(reference, 6, seen), {5})
+        with self.assertRaises(ValueError):
+            gaps(reference, 7, seen)
+
+    def test_refuse_wrong_disk_or_log(self):
+        prepare(self.source, self.stage, self.disk)
+        for path in (self.source, self.stage):
+            with self.assertRaises(ValueError):
+                prepare(self.source, self.stage, path)
+        with self.assertRaises(ValueError):
+            check_backing(*self.inputs[:-1], self.source)
+        self.serial.touch()
+        with self.assertRaises(ValueError):
+            check_backing(*self.inputs)
+        self.serial.unlink()
+        self.source.write_bytes(header(2) + b"A" * BLOCK + (header(2) + bytes(BLOCK)) * 2)
+        with self.assertRaises(ValueError):
+            check_backing(*self.inputs)
+        self.image.write_bytes(b"serial=3 coral_reset_after=180")
+        with self.assertRaises(ValueError):
+            check_backing(*self.inputs)
+
+    def test_refuse_bad_reads(self):
+        for event in (read(6), read(0).replace("read", "write"), read(0).replace("0x1", "0x2"),
+                      read(0).replace("sector 0", "sector 1"), read(0).replace("nsectors 8", "nsectors 1")):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                read_set(self.lines + [event], [0, 2, 4], 6)
+        with self.assertRaises(ValueError):
+            read_set(self.lines[1:], [0, 2, 4], 6)

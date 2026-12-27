@@ -9,6 +9,7 @@
 #include <kern/clock.h>
 #include <kern/locks.h>
 #include <kern/sched_prim.h>
+#include <mach/vm_param.h>
 #include <console/video_console.h>
 #include "kernel.h"
 #include "coral_boot_log.h"
@@ -18,6 +19,7 @@
 #include "coral_glyphs.h"
 
 extern struct vc_info vinfo;
+extern unsigned long debugger_panic_caller;
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -71,11 +73,16 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
     coral_reason(fb,reason,timer ? MINT : AMBER);
-    if (!timer && length) {
-        char site[CORAL_SITE_LENGTH], pid[16];
+    if (!timer && length && coral_span_has(log,length,"panic(cpu ")) {
+        char site[CORAL_SITE_LENGTH], pid[16], name[17];
         if (coral_panic_site(log,length,site))
-            label(fb,SIDE,2620,strlen(site)>22 ? 7 : 9,AMBER,site);
-        if (coral_panic_pid(log,length,pid)) label(fb,SIDE,2760,10,AMBER,pid);
+            label(fb,SIDE,2570,strlen(site)>22 ? 7 : 9,AMBER,site);
+        else if (coral_panic_index(vm_kernel_stext,vm_kernel_etext,debugger_panic_caller,site))
+            label(fb,SIDE,2570,10,AMBER,site);
+        if (coral_panic_task(log,length,pid,name)) {
+            label(fb,SIDE,2680,10,AMBER,pid);
+            label(fb,SIDE,2790,10,AMBER,name);
+        }
     }
     return true;
 }
@@ -200,7 +207,7 @@ static void coral_startup_init(void)
     if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") ||
         strcmp(board->soc,"sm8150") ||
         !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
-        seconds<30 || seconds>240) return;
+        seconds<30 || (seconds>240 && !(CONFIG_VIRTIO_BLK && seconds==5400))) return;
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);
     thread_t thread;

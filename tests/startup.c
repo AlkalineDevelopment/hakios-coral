@@ -65,17 +65,28 @@ int main(void)
         "<Critical>: rebooting due to critical process crashes: anotherd")),"CRITICAL JOB EXIT"));
     const char report[]="debug\0panic(cpu 3 caller 0x1234): test @example_file.cpp:8765\n"
         "Panicked task 0x5678: 512 pages, 14 threads: pid 65: backboardd\n";
-    char site[CORAL_SITE_LENGTH], task[16];
+    char site[CORAL_SITE_LENGTH], task[16], name[17];
     assert(coral_panic_site(report,sizeof(report),site));
     assert(!strcmp(site,"EXAMPLE_FILE.CPP 8765"));
-    assert(coral_panic_pid(report,sizeof(report),task));
-    assert(!strcmp(task,"TASK PID 65"));
+    assert(coral_panic_task(report,sizeof(report),task,name));
+    assert(!strcmp(task,"TASK PID 65") && !strcmp(name,"BACKBOARDD"));
+    const char bad_name[]="panic(cpu 3 caller 0x0): test\nPanicked task 0: 3 threads: pid 2: /foo/bar\n";
+    assert(coral_panic_task(bad_name,sizeof(bad_name),task,name) && !name[0]);
+    assert(coral_panic_index(100,120,104,site) && !strcmp(site,"SITE 0"));
+    assert(coral_panic_index(100,120,120,site) && !strcmp(site,"SITE 4"));
+    assert(!coral_panic_index(100,120,100,site) && !site[0]);
+    assert(!coral_panic_index(100,120,119,site));
+    assert(!coral_panic_index(100,120,124,site));
+    assert(!coral_panic_index(0,120,100,site));
+    assert(!coral_panic_index(100,UINTPTR_MAX,UINTPTR_MAX-3,site));
+    assert(coral_panic_index(100,UINTPTR_MAX,100+64*1024*1024,site));
+    assert(!strcmp(site,"SITE 16777215"));
     const char assertion[]="panic(cpu 3 caller 0x0): recount.c:585 Assertion failed";
     assert(coral_panic_site(assertion,sizeof(assertion)-1,site));
     assert(!strcmp(site,"RECOUNT.C 585"));
-    assert(!coral_panic_pid(assertion,sizeof(assertion),task));
+    assert(!coral_panic_task(assertion,sizeof(assertion),task,name));
     assert(!coral_panic_site(NULL,0,site));
-    assert(!coral_panic_pid(NULL,0,task));
+    assert(!coral_panic_task(NULL,0,task,name));
     const char *invalid[]={
         "example.c:11", "panic(cpu 0): @unrelated.h:3",
         "panic(cpu 0): text @/private/path/name.c:88",
@@ -90,7 +101,7 @@ int main(void)
     };
     for (unsigned i=0; i<sizeof(invalid)/sizeof(*invalid); i++) {
         assert(!coral_panic_site(invalid[i],strlen(invalid[i]),site) && !*site);
-        assert(!coral_panic_pid(invalid[i],strlen(invalid[i]),task) && !*task);
+        assert(!coral_panic_task(invalid[i],strlen(invalid[i]),task,name) && !*task);
     }
     // Copy every possible truncated buffer so ASan sees its true extent.
     for (size_t len=1; len<sizeof(report); ++len) {
@@ -98,7 +109,7 @@ int main(void)
         assert(partial);
         memcpy(partial,report,len);
         (void)coral_panic_site(partial,len,site);
-        (void)coral_panic_pid(partial,len,task);
+        (void)coral_panic_task(partial,len,task,name);
         free(partial);
     }
     return 0;

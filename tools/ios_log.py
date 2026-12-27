@@ -26,7 +26,7 @@ def check_vmstat(log):
         raise ValueError("Missing or invalid vm_stat child result")
 
 
-def outcome(log, build, cpus, vmstat=False):
+def outcome(log, build, cpus, vmstat=False, *, coral_trace=False):
     """Only use the original boot, never a repeat in the panic dump."""
     head, panic, dump = log.replace("\r", "").partition("panic(")
     for error in (
@@ -47,6 +47,14 @@ def outcome(log, build, cpus, vmstat=False):
         if panic or "CORAL STAGE exec" in head:
             raise ValueError("Unexpected end of utility test")
     tail = head
+    board = "coral soc=sm8150" if coral_trace else "qemu-virt soc=qemu-virt"
+    if coral_trace:
+        if build != "24B156" or cpus != 8 or vmstat or "CORAL BACKING ERROR" in head:
+            raise ValueError("Invalid Coral read-through test")
+        for mark in ("CORAL STARTUP RESET ARMED 5400", "virtio-blk: /dev/rvblk0",
+                     "CORAL BACKING block=0 ", "CORAL KERNEL mask=95\n"):
+            if mark not in head:
+                raise ValueError(f"Missing VM backing evidence {mark}")
     for mark in (
         "CORAL STAGE PID 1",
         "CORAL STAGE mounted /flash",
@@ -54,7 +62,7 @@ def outcome(log, build, cpus, vmstat=False):
         "CORAL STAGE mounted /private/preboot/Cryptexes/App",
         "CORAL STAGE writable var in RAM",
         "CORAL STAGE OS cache readable",
-        f"CORAL PROFILE board=qemu-virt soc=qemu-virt active={cpus}",
+        f"CORAL PROFILE board={board} active={cpus}",
         "CORAL PROFILE PASS",
         f"CORAL RELEASE {KNOWN[build][0]} / {build}",
         f"CORAL VOLUMES stage=7 error=0 readonly=3 matched={len(checked)} total={len(checked)} bytes={size}",

@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|startup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|startup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -50,6 +50,7 @@ elif [[ $mode != probe ]]; then
     kernel="$lab/artifacts/xnu-ram"
     ramdisk="$lab/artifacts/coral-root.img"
     profile=${mode#v}
+    if [[ $mode == vtrace ]]; then profile=startup; fi
     if [[ $profile == system || $profile == resident || $profile == startup ]]; then
         kernel="$lab/artifacts/xnu-system"
         ramdisk="$lab/artifacts/coral-system.img"
@@ -58,15 +59,25 @@ elif [[ $mode != probe ]]; then
     fi
     python3 -c 'import os, sys; open(sys.argv[1], "wb").write(os.urandom(256))' "$out/seed"
     rd_entry="ramdisk=$ramdisk"
+    disk="$lab/artifacts/$profile.img"
     if [[ $profile == startup ]]; then
         kernel="$lab/artifacts/xnu-startup"
+        if [[ $mode == vtrace ]]; then
+            flags+=(-DCORAL_VM_TRACE)
+            disk="$lab/artifacts/vtrace.img"
+            kernel="$lab/artifacts/xnu-vtrace"
+            grep -aFq 'CORAL BACKING block=' "$kernel" || { echo "Missing VM disk reader" >&2; exit 1; }
+        elif grep -aFq 'CORAL BACKING block=' "$kernel"; then
+            echo "Refusing a VM tracking kernel for a standalone image" >&2
+            exit 1
+        fi
         grep -aq 'CORAL STARTUP RESET ARMED' "$kernel" || { echo "Missing timed boot kernel" >&2; exit 1; }
         python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h"
         flags+=(-DCORAL_RAM_STARTUP)
     fi
     if [[ $profile == resident || $profile == startup ]]; then
         flags+=(-DCORAL_RESIDENT)
-        python3 -B tools/resident.py "$lab/artifacts/$profile.img" "$out/resident.bin" --kernel "$kernel"
+        python3 -B tools/resident.py "$disk" "$out/resident.bin" --kernel "$kernel"
         rd_entry="rdresident=$out/resident.bin"
     elif [[ ($mode == system || $mode == vsystem) && $(wc -c < "$ramdisk") -gt 41943040 ]]; then
         python3 tools/pack_ramdisk.py "$ramdisk" "$out/rdpages.bin"
@@ -77,7 +88,7 @@ elif [[ $mode != probe ]]; then
     flags+=(-I"$boot/src" -I"$out")
     case $mode in
         virt) flags+=(-DCORAL_VIRT) ;;
-        vprime|vsystem|vresident|vstartup) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
+        vprime|vsystem|vresident|vstartup|vtrace) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
         prime|system|resident|startup) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
         virt[248]) flags+=(-DCORAL_VIRT "-DCORAL_CORES=${mode#virt}") ;;
         smp[248]) flags+=(-DCORAL_TIMED "-DCORAL_CORES=${mode#smp}") ;;

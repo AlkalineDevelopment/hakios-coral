@@ -31,7 +31,7 @@ def symbol(image, name):
 class Machine:
     def __init__(
         self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False, cpus=1,
-        resident=None, *, pause_on_reset=False,
+        resident=None, *, pause_on_reset=False, backing=None, reads=None,
     ):
         require(cpus in (1, 2, 4, 8), 'unsupported CPU count')
         self.work = work
@@ -98,6 +98,21 @@ class Machine:
                 ]
             )
         extra = []
+        if (backing is None) != (reads is None):
+            raise ValueError("A VM backing file requires a separate read trace")
+        if backing is not None:
+            from trace_disk import check_backing
+            require(resident is not None and xnu and cpus == 8 and serial and not pixel and not ufs,
+                    "Read-through storage is exclusive to the eight-core serial VM")
+            check_backing(backing, resident, image, serial, reads)
+            (work / "events").write_text("virtio_blk_handle_read\nvirtio_blk_handle_write\n")
+            args.extend([
+                "-global", "virtio-mmio.force-legacy=false",
+                "-drive", "if=none,id=system,format=raw,readonly=on,file=" +
+                          str(backing.resolve()).replace(",", ",,"),
+                "-device", "virtio-blk-device,drive=system",
+                "-trace", f"events={work}/events,file={str(reads).replace(',', ',,')}",
+            ])
         if resident is not None:
             from resident import ADDRESS, describe
             require(xnu and not ufs and cpus == 8, "resident disk requires eight-core XNU")

@@ -1,0 +1,78 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -818,5 +818,5 @@
+ #if defined(GENERIC_PSCI_SMP)
+ 	if (PE_parse_boot_argn("coral_reset_after", &seconds, sizeof(seconds)) &&
+-	    seconds >= 30 && seconds <= 240) {
++	    seconds == 5400) {
+ 		thread_call_t reset = thread_call_allocate(coral_deadline, NULL);
+ 		if (!reset) {
+diff --git a/drivers/board/virtio_blk.c b/drivers/board/virtio_blk.c
+--- a/drivers/board/virtio_blk.c
++++ b/drivers/board/virtio_blk.c
+@@ -242,4 +242,26 @@
+ }
+
++/* Coral QEMU only. The host attaches one read-only image. A short
++ * request still reads a whole page, so its exact block is in the trace. */
++bool coral_vm_read(uint64_t block, uint64_t total, uint8_t *out, uint32_t skew, size_t length);
++static LCK_MTX_DECLARE(coral_read_lock, &blk_lck_grp);
++static uint8_t coral_page[4096];
++
++bool
++coral_vm_read(uint64_t block, uint64_t total, uint8_t *out, uint32_t skew, size_t length)
++{
++	if (!blk_ready || !out || total > UINT64_MAX / 4096 || block >= total ||
++	    blk_dev.capacity != total * 8 || !length || skew >= 4096 || length > 4096 - skew) {
++		return false;
++	}
++	lck_mtx_lock(&coral_read_lock);
++	int error = blk_read(&blk_dev, block * 4096, coral_page, sizeof(coral_page));
++	if (!error) {
++		memcpy(out, coral_page + skew, length);
++	}
++	lck_mtx_unlock(&coral_read_lock);
++	return error == 0;
++}
++
+ /* ---- the block device ---- */
+
+@@ -456,5 +478,10 @@
+ 	/* nothing in the low half is wanted; bit 32 is VIRTIO_F_VERSION_1 */
+ 	reg_write(d, VIRTIO_DRIVER_FEATURES_SEL, 0);
+-	reg_write(d, VIRTIO_DRIVER_FEATURES, 0);
++	reg_write(d, VIRTIO_DEVICE_FEATURES_SEL, 0);
++	if (!(reg_read(d, VIRTIO_DEVICE_FEATURES) & (1u << 5))) {
++		printf("CORAL BACKING ERROR writable disk\n");
++		return false;
++	}
++	reg_write(d, VIRTIO_DRIVER_FEATURES, 1u << 5); /* VIRTIO_BLK_F_RO */
+ 	reg_write(d, VIRTIO_DRIVER_FEATURES_SEL, 1);
+ 	reg_write(d, VIRTIO_DRIVER_FEATURES, 1);
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -33,4 +33,5 @@
+ #include <sys/systm.h>
+ #include <sys/board/sparse.h>
++#include <sys/proc.h>
+
+ #include "kernel.h"
+@@ -77,5 +78,15 @@
+ 	memcpy(&entry, sparse_table + block * 4, sizeof(entry));
+ 	if (!entry) {
+-		return false;
++		extern bool coral_vm_read(uint64_t, uint64_t, uint8_t *, uint32_t, size_t);
++		if (!coral_vm_read(block, sparse_block_count, out, skew, n)) {
++			return false;
++		}
++		static unsigned samples;
++		/* Virtio records every read. Keep the serial console inexpensive. */
++		if (__atomic_fetch_add(&samples, 1, __ATOMIC_RELAXED) < 96) {
++			printf("CORAL BACKING block=%llu offset=%u length=%lu pid=%d\n",
++			    (unsigned long long)block, skew, (unsigned long)n, proc_selfpid());
++		}
++		return true;
+ 	}
+ 	if (n == CORAL_PAGE) {

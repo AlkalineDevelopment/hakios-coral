@@ -1,0 +1,54 @@
+# Which parts of iOS does the Coral guest read?
+
+Run the eight-core Cortex-A76 guest with the **complete, read-only iOS 27.2.1 (24B156) disk**. Use the read trace to measure how much of a particular boot the Pixel RAM disk could cover. No phone is connected to this guest.
+
+## Why trace the boot?
+
+[HakiOS mksparse](https://github.com/oosexgang/hakios-xnu-kernel/blob/common/tools/apfs/mksparse.py) records the blocks needed for a chosen filesystem walk. A launchd startup can vary across runs. In [run 54](hardware.md#2026-12-27--run-54--lz4-hc-and-panic-location) the Pixel had all four blocks missing in run 53, then requested six other blocks that were absent. Stopping at the first I/O failure hides later requests.
+
+The VM uses the [HakiOS virtio block driver](https://github.com/oosexgang/hakios-xnu-kernel/blob/common/drivers/board/virtio_blk.c) to fetch missing pages from the Mac. Its resident disk contains the four MiB test root, the packed index and one source page. The page is outside the three container headers. This forces the guest to read all three headers through virtio. The trace records each backing read in 512-byte sectors, eight sectors per 4 KiB page. The single resident page is absent from the trace, so include it separately when packing the result.
+
+### Files behind the missing pages
+
+The host walked the APFS directory, inode, external attribute and extent records in the original 24B156 image. It then looked up each path in the reverse direction and confirmed the physical page number. For regular data in the shared cache, the host also matched the 4 KiB page against the same offset in the mounted file. The System entries below were in compressed files' resource forks.
+
+| Observation | System | OS Cryptex shared cache files |
+| --- | --- | --- |
+| Pixel run 53 | `assistantd`, `locationd` | `.03`, `.48` |
+| Pixel run 54, six distinct numbers visible | `SystemConfiguration.framework/Localizable.loctable`, `wirelessinsightsd`, `langid.inv` | `.01`, `.07`, `.25.dylddata` |
+| Longer A76 test with the run 52 disk | | `.11`, `.59` |
+
+Cache suffixes refer to `dyld_shared_cache_arm64e`. Mapping a block to its file does not identify which process requested it. In particular, many processes share cache pages. These observations cannot establish what caused a kernel panic.
+
+## Reproduce locally
+
+Follow the [local 24B156 preparation](userspace.md) and the [timed startup prerequisites](relay.md#timed-launchd-trial). Keep the restore and all generated files outside this checkout. Set `CORAL_LAB` as in the other lab recipes. Use a new output directory for each run.
+
+```sh
+bash lab/trace-vm.sh build
+run="$CORAL_LAB/logs/vtrace-$(date -u +%Y%m%d-%H%M%S)"
+bash lab/trace-vm.sh run "$run"
+bash lab/trace-vm.sh report "$run" "$CORAL_LAB/artifacts/startup.img"
+```
+
+The last command compares the trace with an existing packed phone disk made from the **same three source containers in the same order**. Matching geometry alone cannot establish that the build and contents agree. Reported gaps are distinct requested pages missing from that disk. Repeated reads count once toward the space requirement.
+
+The default observation lasts up to 5,300 seconds of host time. Pass a shorter limit after the output directory, or create a file named `stop` there to finish early. The monitor checks the memory guards and saves the private serial log, disk trace and final display. When it observes a BGRA swap it also saves the first and latest sampled frames. Inspect those images before claiming any visible UI. A successful early boot or a running SpringBoard process alone cannot establish that a home screen appeared.
+
+## Measure a candidate
+
+Use the original **phone** stage from `bash lab/ios-stage.sh startup 24B156 8` for the following size check. The command creates a separate candidate. It leaves the tested phone disk in place.
+
+```sh
+dir="$CORAL_LAB/private/apple/24B156/test"
+python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/startup-stage.apfs" \
+    "$run/candidate.img" "$run/disk.trace" --resident --lz4-hc --include-block 1
+```
+
+For this restore page 1 is the resident seed. For a combined estimate, pass other traces from the same disk after `disk.trace` and include additional known phone reads with `--include-block` or `--include-range`. The printed size includes the stage, index, compressed records and alignment. This is a lower bound for a different run. Use the [hardware log](hardware.md) to compare it with actual transfers and keep room for variation.
+
+## Isolation
+
+The [VM patch](../patches/vtrace/0001-read-through.patch) applies in a separate HakiOS worktree. It adds a virtual disk to a temporary copy of the board description. Only `vtrace` uses this kernel, the HVC serial path, a 5,400-second reset and storage profile mask 95. QEMU opens a regular file read-only. The guest checks the read-only device feature, disk capacity and page bounds. It fetches only absent pages. Corrupt records and failed reads still return errors.
+
+The phone profile keeps UFS and virtio disabled, mask 63 and the 180-second reset. The Pixel has a mixed CPU cluster and the packed disk occupies more of its RAM. A virtual read trace can identify gaps and measure space. It cannot guarantee identical scheduling, storage requests or graphics on hardware.

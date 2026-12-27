@@ -72,9 +72,10 @@ static inline bool coral_panic_site(const char *buf, size_t n, char out[CORAL_SI
 }
 
 // The task is the one current at the panic, not necessarily its cause.
-static inline bool coral_panic_pid(const char *buf, size_t n, char out[16])
+static inline bool coral_panic_task(const char *buf, size_t n, char out[16], char name[17])
 {
     out[0]=0;
+    name[0]=0;
     const char *panic=coral_find_span(buf,n,"panic(cpu ");
     if (!panic) return false;
     const char *end=buf+n;
@@ -91,6 +92,41 @@ static inline bool coral_panic_pid(const char *buf, size_t n, char out[16])
     memcpy(out,"TASK PID ",9);
     memcpy(out+9,pid,(size_t)(p-pid));
     out[9+(p-pid)]=0;
+    // Only the short executable name in the kernel's task record. Never
+    // copy a path, arguments or free-form text from a panic description.
+    if (limit-p>2 && p[1]==' ' && limit-p<=18 && limit<end) {
+        p+=2;
+        for (const char *s=p; s<limit; s++) {
+            char c=*s;
+            if (c>='a' && c<='z') c=(char)(c-'a'+'A');
+            if (!((c>='A' && c<='Z') || (c>='0' && c<='9') || c=='_' || c=='-' || c=='.')) {
+                name[0]=0;
+                return true;
+            }
+            name[s-p]=c;
+        }
+        name[limit-p]=0;
+    }
+    return true;
+}
+
+// ARM64 reports the return address of the panic call. Keep only the
+// instruction index in the linked kernel. Never print a live address.
+static inline bool coral_panic_index(uintptr_t base, uintptr_t end, uintptr_t caller, char out[16])
+{
+    out[0]=0;
+    if (!base || caller<=base || caller>end || (caller-base)%4 || caller-base>64*1024*1024)
+        return false;
+    unsigned index=(unsigned)((caller-base)/4-1);
+    char digits[8];
+    unsigned count=0;
+    do {
+        digits[count++]=(char)('0'+index%10);
+        index/=10;
+    } while (index);
+    memcpy(out,"SITE ",5);
+    for (unsigned i=0; i<count; ++i) out[5+i]=digits[count-1-i];
+    out[5+count]=0;
     return true;
 }
 
@@ -100,6 +136,10 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
     if (!coral_span_has(buf,n,"panic(cpu")) return "XNU RETURN";
     if (coral_span_has(buf,n,"initproc exited")) return "PANIC INIT EXIT";
     if (coral_span_has(buf,n,"watchdog timeout")) return "PANIC WATCHDOG";
+    if (coral_span_has(buf,n,"userspace panic: ")) return "USERSPACE PANIC";
+    if (coral_span_has(buf,n," -- exit reason namespace ")) return "PANIC PROCESS EXIT";
+    if (coral_span_has(buf,n," -- no exit reason available --")) return "PANIC PROCESS EXIT";
+    if (coral_span_has(buf,n,"unexpected SIGKILL")) return "PANIC SIGKILL";
     if (coral_span_has(buf,n,"recount.c:")) return "PANIC RECOUNT";
     if (coral_span_has(buf,n,"Kernel data abort")) return "PANIC DATA ABORT";
     if (coral_span_has(buf,n,"Assertion failed")) return "PANIC ASSERT";

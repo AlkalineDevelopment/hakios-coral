@@ -126,6 +126,22 @@ class Result(unittest.TestCase):
             self.assertEqual(outcome(start + cache + early + tail, "24B156", 8), "early")
         self.assertEqual(outcome(start + cache + early + display + swap, "24B156", 8), "framebuffer")
 
+    def test_coral_read_through_is_separate(self):
+        markers = ["CORAL STARTUP RESET ARMED 5400", "virtio-blk: /dev/rvblk0",
+                   "CORAL BACKING block=0 offset=0 length=4096 pid=1", "CORAL KERNEL mask=95"]
+        log = "\n".join(markers) + "\n" + self.boot.partition("panic(")[0].replace(
+            "board=qemu-virt soc=qemu-virt", "board=coral soc=sm8150")
+        log += "Cache sent to launchd successfully\nEarly boot complete. Continuing system boot.\n"
+        self.assertEqual(outcome(log, "24B156", 8, coral_trace=True), "early")
+        for marker in markers:
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                outcome(log.replace(marker, ""), "24B156", 8, coral_trace=True)
+        for failure in ["CORAL BACKING ERROR writable disk", "coral: missing APFS block 48", "panic(cpu 3)"]:
+            with self.subTest(failure=failure), self.assertRaises(ValueError):
+                outcome(log + failure, "24B156", 8, coral_trace=True)
+        with self.assertRaises(ValueError):
+            outcome(log, "24B156", 8)
+
     def test_incomplete_or_corrupt_evidence(self):
         for marker in [
             "CORAL PROFILE PASS",
