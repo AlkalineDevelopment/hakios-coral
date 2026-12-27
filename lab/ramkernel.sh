@@ -9,11 +9,18 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 case "$lab" in *" "*) echo "Use a CORAL_LAB path without spaces" >&2; exit 1;; esac
 upstream=${HAKIOS:-"$lab/hakios-dev"}
 work="$lab/hakios-ram"
-patches=("$repo"/patches/*.patch)
 if [[ ${1:-ram} == vtrace ]]; then
     work="$lab/hakios-vtrace"
-    patches+=("$repo"/patches/vtrace/*.patch)
 fi
+# The first trace worktree was built on top of 0012. Keep it a valid
+# prefix when appending changes shared with the phone.
+patches=()
+for patch in "$repo"/patches/*.patch; do
+    patches+=("$patch")
+    if [[ ${1:-ram} == vtrace && ${patch##*/} == 0012-startup-return.patch ]]; then
+        patches+=("$repo"/patches/vtrace/*.patch)
+    fi
+done
 if [[ ! -e $work ]]; then
     git -C "$upstream" worktree add --detach "$work" "$COMMON_SHA"
 fi

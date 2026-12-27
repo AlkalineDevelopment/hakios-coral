@@ -571,3 +571,43 @@ The [read-through A76 guest](trace.md) stopped separately with a failed assertio
 * ARM64 second stage SHA-256 `1306d82455a5223486981a7aec409150160537d191df94a17f2226b5ffd586bd`
 * XNU SHA-256 `ce8731b79b90301958ecf2584a8aa81ea57f4a00dea7c10d6fcfc178efd916d3`
 * USB md0 SHA-256 `a249f5575dec4a9975c1b3e855228716389b93dd4f2c90ec1d8398cc1b2b8691`
+
+## 2026-12-27 · Run 57 · Software watchdog
+
+The 24B156 daemon's launch job names `IOWatchdog`. An earlier Cortex-A76 guest recorded a trap at the lookup of the absent provider. This build registers a [software watchdog and boot-stage recorder](relay.md#watchdog-service-for-timed-boots). The timer at 180 seconds remains independent of daemon activity.
+
+The disk kept every page of run 56. The new coverage check combined 23 traces from the same restore, 31 distinct serial omissions, 18 recorded phone block numbers and the affected extents. Filling the contiguous gaps containing measured reads added 19,312 pages. All 707,363 included pages matched the source, and the independent reader rejected the 3,068,637 absent entries. The final comparison ran at 06:28:23.118 UTC immediately before leaving Android. The two read-through VM traces then covered 270,619 distinct backing pages.
+
+The A76 fixture with the phone Image saw the watchdog register, launchd start and all 15 files pass. The short trial paused after 32.12 seconds of host time with no missing reads and intact memory guards. Fastboot accepted the 64 MiB temporary relay at 06:28:37.932 UTC.
+
+The relay acknowledged all 1,706,934,272 bytes at 06:29:36.388 UTC after 43.82 seconds of transfer. Linux showed load timers at 30, 60 and 90 seconds. At 06:31:36 the screen showed `ENTERING XNU`. The load finished before the four-minute recovery timer.
+
+At 06:32:10 UTC the phone showed `02 XNU HANDOFF` and `RAM MAP CLEAR`. This marker runs after the loader has checked placement and before XNU takes control. The display remained there through 06:35:23 UTC. Neither ADB nor fastboot was available. We have no evidence of a running XNU timer, an APFS read or a daemon check-in on this trial. The operator was asked to restart the phone.
+
+The Google logo appeared at 06:36:06 UTC. Android completed boot on the original slot A at 06:36:19.253 UTC, 461.32 seconds after the request. The boot reason was `reboot,longkey`.
+
+* Android container SHA-256 `f41ff2602aff06008fa04d382ac337710928a0ccc887793af526a1e016d536a4`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `8041d5009a4c1893c5941c4394664aeec72480443c0129b9179e3f771cc78053`
+* XNU SHA-256 `fe74d460c64c70e3ac00dc754778b236a2507d262309d87ad75f4b4750bceff4`
+* USB md0 SHA-256 `bcbde925a3cfa10ea808199c1b0d2a930838faad49cab1147e9bee40249a5586`
+
+## 2026-12-27 · Run 58 · Watchdog trial at 1,585 MiB
+
+This run kept the Linux Image, XNU and 4 MiB stage from run 57. It retained every page from run 56 and every observed read. It removed 17,674 extra pages that had filled the remaining space between reads in the shared cache. The 689,689 included pages matched the source and the independent reader rejected every omitted offset. The resulting 1,661,992,960-byte disk still covered the latest observations from all 23 traces and all reported misses at 06:36:30.240 UTC, immediately before the bootloader request.
+
+The A76 fixture with this phone Image and disk passed the startup screen and memory guard checks at 32.15 seconds. Its log showed both the startup reset and the software watchdog. Fastboot accepted the temporary relay at 06:36:46.839 UTC.
+
+The relay verified the disk at 06:37:43.820 UTC after 42.68 seconds. By 06:37:52 the screen showed `ENTERING XNU`, less than nine seconds after the transfer. The previous trial took over 90 seconds at this step.
+
+The phone showed 15 matching files at two seconds and the launchd banner at four seconds. At 140 seconds it displayed three accepted watchdog check-ins, SpringBoard PID 31 and backboardd PID 65. The missing read count went from 21 to 29 by 144 seconds. The last sample showed 104 processes and the same two PIDs. There was no visible iOS frame.
+
+The six distinct block IDs visible in the last sample map to the resource fork of `analyticsd`, the ICU data file and four parts of the dyld cache. The count includes retries and the display held only the first six IDs. We do not know how many other distinct blocks were requested.
+
+The Google logo returned by 06:41:21 UTC, before the 180-second timer. Android finished booting at 06:41:36.163 UTC on the original slot A. It reported `watchdog` as the boot reason. We missed the final XNU screen, so we cannot attribute the reset to a specific service or timer.
+
+* Android container SHA-256 `7433c6af334e1eec3cef6552449c1f60bb9da959a52b6a069beaaea214ce27c7`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `bb8d1537bdae639b7a4cb9c83b6eba445d0b90523e5a441a4759d9f54fb84b60`
+* XNU SHA-256 `fe74d460c64c70e3ac00dc754778b236a2507d262309d87ad75f4b4750bceff4`
+* USB md0 SHA-256 `f4ea92d9dd560c48b86debfbc68044a3b6e4abb20e7576864014913353822b0b`

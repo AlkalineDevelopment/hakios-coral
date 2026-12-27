@@ -20,6 +20,7 @@
 
 extern struct vc_info vinfo;
 extern unsigned long debugger_panic_caller;
+unsigned coral_watchdog_beats(void);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -175,6 +176,8 @@ static void coral_refresh(struct coral_tasks tasks)
         coral_number(fb,1525,"BB PID",tasks.backboard,tasks.backboard!=0,MINT);
         coral_number(fb,1670,"PROCESSES",tasks.total,true,WHITE);
         coral_number(fb,1815,"ELAPSED S",sec,true,WHITE);
+        unsigned beats=coral_watchdog_beats();
+        coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
         coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
         for (unsigned i=0; i<CORAL_MISS_SLOTS; ++i) {
             uint64_t id=__atomic_load_n(&coral_missing[i],__ATOMIC_RELAXED);

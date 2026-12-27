@@ -5,9 +5,41 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../drivers/coral_boot_log.h"
+#include "../drivers/coral_heartbeat.h"
+
+static void test_watchdog(void)
+{
+    struct coral_heartbeat clock={180,0,false};
+    assert(coral_watch_beat(&clock,65,110) && clock.count==1);
+    assert(!coral_watch_beat(&clock,80,80) && clock.deadline==110);
+    assert(coral_watch_beat(&clock,105,150) && clock.count==2);
+    assert(!coral_watch_due(&clock,110)); // a stale timer event
+    assert(!coral_watch_due(&clock,149));
+    assert(coral_watch_due(&clock,150));
+    assert(!coral_watch_beat(&clock,151,196) && clock.count==2);
+    assert(!coral_watch_beat(&clock,148,193)); // an expired timer stays expired
+    struct coral_heartbeat initial={180,0,false};
+    assert(!coral_watch_beat(&initial,180,225));
+    assert(initial.expired && initial.count==0);
+    assert(coral_watch_method(0,0,1,0,0)==CORAL_WD_ENABLED);
+    assert(coral_watch_method(5,0,1,0,0)==CORAL_WD_DEFANGED);
+    assert(coral_watch_method(1,0,0,0,0)==CORAL_WD_BEAT);
+    assert(coral_watch_method(2,0,0,2048,0)==CORAL_WD_REPORT);
+    assert(coral_watch_method(9,0,0,0,2)==CORAL_WD_IOKIT);
+    assert(coral_watch_method(2,0,0,2047,0)==CORAL_WD_INVALID);
+    assert(coral_watch_method(2,0,0,2049,0)==CORAL_WD_INVALID);
+    assert(coral_watch_method(0,0,0,0,0)==CORAL_WD_INVALID);
+    assert(coral_watch_method(1,1,0,0,0)==CORAL_WD_INVALID);
+    assert(coral_watch_method(1,0,0,1,0)==CORAL_WD_INVALID);
+    assert(coral_watch_method(1,0,0,0,1)==CORAL_WD_INVALID);
+    assert(coral_watch_method(5,0,2,0,0)==CORAL_WD_INVALID);
+    assert(coral_watch_method(9,0,0,0,1)==CORAL_WD_INVALID);
+    assert(coral_watch_method(3,0,0,0,0)==CORAL_WD_UNSUPPORTED);
+}
 
 int main(void)
 {
+    test_watchdog();
     static const char *lines[]={
         "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",
         "com.apple.xpc.launchd|date <Notice>: Darwin Bootstrapper Version 7.0",

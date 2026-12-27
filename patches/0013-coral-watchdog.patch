@@ -1,0 +1,13 @@
+diff --git a/drivers/iokit/GenericARMPE.cpp b/drivers/iokit/GenericARMPE.cpp
+--- a/drivers/iokit/GenericARMPE.cpp
++++ b/drivers/iokit/GenericARMPE.cpp
+@@ -24,3 +24,4 @@
+ #include "MiniDrivers.h"
+ #include "build_date.h"
++#include "../../bsd/dev/board/coral_watchdog.h"
+
+@@ -415,3 +416,4 @@ GenericARMPE::start(IOService * provider)
+ 	MiniIOReportStart();
++	coral_watchdog_start();
+ 	registerWakeSettings();
+ 	return true;

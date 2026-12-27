@@ -109,8 +109,23 @@ Only a timed Coral boot with the sparse disk starts the [diagnostic display](../
 
 The next rows show current process IDs for SpringBoard (`SB`) and backboardd (`BB`) and the number of processes sampled. Elapsed time starts at driver initialization. The APFS counter includes repeat requests. Below it the driver records up to six distinct missing block numbers in order, left to right. Older builds showed only the first number.
 
+After [run 56](hardware.md#2026-12-27--run-56--watchdogd-exit), the startup screen also shows `WD BEATS`. Each increment is a heartbeat accepted from the watchdog client. Zero can mean the client has yet to open or has opened without checking in. A registration message alone cannot establish that the daemon is working.
+
 The line under early boot can identify a launchd shutdown or a reported critical job crash. On kernel exit, `TIMED RESET` identifies the scheduled reset. `XNU PANIC` or a more specific panic label requires a panic marker in the bounded debug buffer. `XNU RETURN` means the kernel took the early return path without a recognized panic or launchd shutdown message. An abrupt reset may leave no indicator. The timer gives the final label two seconds on the diagnostic screen.
 
 On a panic, look below the missing blocks for a source filename and line number. For example, `RECOUNT.C 585` means that XNU named line 585 of `recount.c`. When the location is missing, `SITE` can give the ARM64 instruction index of the call from the start of the matching kernel text. Use the unstripped symbols from the same build. The optional `TASK PID` and short executable name identify the task current at the panic. Its presence alone does not establish what caused the panic. The panel omits paths, live addresses and free-form log text.
 
 When the first IOSurface reaches the display driver, the diagnostic stops writing to the panel. A process ID alone cannot establish that the Apple logo or a working home screen appeared. Verify the corresponding screen separately.
+
+### Watchdog service for timed boots
+
+The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 guest reported a trap in the daemon while looking for this service. In run 56, XNU on the Pixel panicked during a critical exit with `watchdogd` as the current process. The [software watchdog](../drivers/coral_watchdog.h) registers the service for the two timed Coral profiles and keeps boot-stage reports in memory. Opening the client and submitting a heartbeat require administrator privilege and the watchdog entitlement.
+
+| Profile | First check-in deadline | Interval after a heartbeat | Independent reset |
+| --- | ---: | ---: | ---: |
+| Pixel and its short A76 fixture | 180 s | 45 s | 180 s |
+| Full read-through A76 guest | 1,800 s | 300 s | 5,400 s |
+
+Only a valid daemon check-in renews the software watchdog. Disconnecting leaves it armed. On expiry, XNU takes its panic path. The separate startup timer remains fixed. Both timers depend on a functioning kernel scheduler. Neither uses the Qualcomm hardware watchdog.
+
+An independent full-disk Cortex-A76 guest opened the watchdog client and logged its first heartbeat after 1,164 seconds of host time. The Pixel recorded three check-ins by 144 seconds of its startup trial.

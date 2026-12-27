@@ -16,10 +16,12 @@ from startup_vm import check_guards
 from trace_disk import report
 
 CHECKPOINTS = (
+    "CORAL WATCHDOG ready", "CORAL WATCHDOG client opened", "CORAL WATCHDOG beats=1\n",
     "CORAL BACKING block=0 ", "CORAL VOLUMES PASS", "Darwin Bootstrapper Version",
     "Cache sent to launchd successfully", "Early boot complete.", "MiniIOMobileFramebuffer: backboardd[",
 )
 ERRORS = (
+    "CORAL WATCHDOG registration failed",
     "panic(cpu ", "CORAL STAGE ERROR", "CORAL BACKING ERROR", "CORAL VOLUMES FAILED",
     "coral: missing APFS block", "rebooting due to critical process crashes",
 )

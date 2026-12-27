@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
-**On the Pixel**, Apple's original `/sbin/launchd` completed early boot from RAM. In [run 56](docs/hardware.md#2026-12-27--run-56--watchdogd-exit), SpringBoard and backboardd kept their process IDs through the last sample at 130 seconds with zero missing APFS reads. XNU panicked when `watchdogd` exited. The phone returned to Android automatically. We have yet to see the first iOS frame on hardware.
+**On the Pixel**, Apple's original `/sbin/launchd` completed early boot from RAM. In [run 58](docs/hardware.md#2026-12-27--run-58--watchdog-trial-at-1585-mib), the software watchdog accepted three check-ins. At 144 seconds the Pixel showed process IDs for SpringBoard and backboardd, along with 29 failed disk reads. It returned to Android automatically. We have yet to see the first iOS frame on hardware.
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
