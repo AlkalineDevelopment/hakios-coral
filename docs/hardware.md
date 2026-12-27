@@ -555,3 +555,19 @@ The Pixel displayed `TIMED RESET` at 06:12:44 UTC. The last sample showed 178 se
 * ARM64 second stage SHA-256 `c1e1cfcebd1a4bd1bc5d09ac6e8e89ebb1271a6d3b58fe3cea0b557b9249271c`
 * XNU SHA-256 `ce8731b79b90301958ecf2584a8aa81ea57f4a00dea7c10d6fcfc178efd916d3`
 * USB md0 SHA-256 `fd09406c7ee5ace965f3787b93d4cfe25990926bc232ec0f8c7c4f2daffbf5aa`
+
+## 2026-12-27 · Run 56 · watchdogd exit
+
+The Pixel used the same XNU and 4 MiB startup stage as run 55. The disk retained all 686,680 pages of run 54 and added the measured omissions, the rest of the affected System file streams and complete 16 KiB cache pages for the recorded faults. A separate reader compared all 688,051 pages with the original disk and rejected the other 3,087,949 offsets. A second build using [the previous disk as a base](trace.md#keep-pages-from-an-earlier-phone-disk) produced the identical 1,657,356,288 bytes in 11.1 seconds, including source comparisons.
+
+The exact phone Image and disk reached launchd in the short A76 check. The guest reported no missing reads. The Pixel accepted the 64 MiB temporary boot at 06:14:11.870 UTC and verified the disk at 06:15:09.389 UTC after 43.05 seconds of transfer. At four seconds the phone showed 15 file matches and the launchd banner. At 56 seconds it showed cache delivery and early boot. Samples from 70 through 130 seconds showed SpringBoard PID 31 and backboardd PID 65. The last sample showed 104 processes and zero missing reads.
+
+The phone displayed `PANIC PROCESS EXIT`, `SITE 3382170`, `TASK PID 142` and `WATCHDOGD`. The index in the matching unstripped build resolves to the call to `panic_with_options` at `proc_prepareexit.cold.2 + 0x78`. This is the [critical exit path in XNU](https://github.com/apple-oss-distributions/xnu/blob/ac9718fb1af618d5ce8678d0dc6e8a58f252216f/bsd/kern/kern_exit.c#L1990-L2048). The final APFS sample precedes the panic. It cannot rule out a read between samples. We saw no iOS frame. Android completed boot on slot A at 06:18:44.265 UTC, 272.39 seconds after the request.
+
+The [read-through A76 guest](trace.md) stopped separately with a failed assertion in `recount.c` at line 585. Two CPU time samples differed by 2,500 ticks in the wrong direction. Run 56 included every one of its 270,595 distinct backing pages. The longer packed guest and two earlier VM traces had additional reads outside this disk. Subsequent builds check those logs as well.
+
+* Android container SHA-256 `2345577e90327b59ae9167de6db4d0561f868c0ade5de5f3537a091f19f0f2b9`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `1306d82455a5223486981a7aec409150160537d191df94a17f2226b5ffd586bd`
+* XNU SHA-256 `ce8731b79b90301958ecf2584a8aa81ea57f4a00dea7c10d6fcfc178efd916d3`
+* USB md0 SHA-256 `a249f5575dec4a9975c1b3e855228716389b93dd4f2c90ec1d8398cc1b2b8691`

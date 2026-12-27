@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
-**On the Pixel**, Apple's original `/sbin/launchd` completed early boot from RAM. In [run 53](docs/hardware.md#2026-12-27--run-53--startup-diagnostics), SpringBoard and backboardd kept the same process IDs from 72 to 136 seconds. The phone reported four missing APFS blocks and a kernel panic, then returned to Android automatically.
+**On the Pixel**, Apple's original `/sbin/launchd` completed early boot from RAM. In [run 56](docs/hardware.md#2026-12-27--run-56--watchdogd-exit), SpringBoard and backboardd kept their process IDs through the last sample at 130 seconds with zero missing APFS reads. XNU panicked when `watchdogd` exited. The phone returned to Android automatically. We have yet to see the first iOS frame on hardware.
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
@@ -14,7 +14,7 @@ XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlie
 
 **Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
 
-**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo. Apple's `launchd` completed early boot and `backboardd` presented the first frame. We haven't verified that logo on the Pixel or an interactive SpringBoard on either platform.
+**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. A separate run with the Pixel's packed RAM disk displayed a startup bar at 1440 × 3040. An interactive SpringBoard remains unverified on both targets.
 
 See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 

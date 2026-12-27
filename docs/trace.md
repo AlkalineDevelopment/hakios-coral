@@ -64,6 +64,23 @@ python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/startup-stage.apfs" \
 
 The output gets the supplied stage and a fresh index. The packer copies existing compressed or raw records in block order and compresses only new pages. It decodes every output record and compares it with the source before replacing the destination. A mismatch, malformed record or size overrun leaves the previous output in place. Keep the input disk separate from the output.
 
+### Recheck the finished disk before a phone boot
+
+Pass the serial logs of the packed guests with `--serial` as well as the read traces from full-disk guests. Keep each trace separate. Include physical block numbers recorded on the phone. For example, with `packed_log` pointing to a packed A76 serial log, the following Bash commands use the same inputs to build a new disk and check its coverage.
+
+```bash
+inputs=("$dir/system.apfs" "$dir/startup-stage.apfs" "$run/next.img"
+        "$run/disk.trace" --resident --lz4-hc
+        --base "$CORAL_LAB/artifacts/startup.img" --serial "$packed_log"
+        --include-block 1 --include-range 2559175 4)
+python3 -B tools/ios_sparse.py "${inputs[@]}"
+python3 -B tools/ios_sparse.py "${inputs[@]}" --check-coverage
+```
+
+The second command rereads the logs and checks the stage and packed index without writing anything. Repeat it just before handing the disk to the relay. If a running VM requested another page, rebuild the disk and the relay that carries its digest. Use complete trace records. A partial record or missing input is a reason to take a fresh snapshot.
+
+The serial path records up to 16 failed reads including repeats. The panel shows up to six distinct blocks. The full read-through guest records each backing read without these limits. Coverage only applies to observed requests. Keep the independent byte checks and the relay's digest check.
+
 ## Isolation
 
 The [VM patch](../patches/vtrace/0001-read-through.patch) applies in a separate HakiOS worktree. It adds a virtual disk to a temporary copy of the board description. Only `vtrace` uses this kernel, the HVC serial path, a 5,400-second reset and storage profile mask 95. QEMU opens a regular file read-only. The guest checks the read-only device feature, disk capacity and page bounds. It fetches only absent pages. Corrupt records and failed reads still return errors.

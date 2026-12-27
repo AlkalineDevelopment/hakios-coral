@@ -93,14 +93,33 @@ def neighbors(blocks, total, radius):
     return covered
 
 
+def serial_misses(logs, total):
+    """Read every reported sparse disk miss, including first-block summaries."""
+    missed = set()
+    for log in logs:
+        text = log.read_bytes()
+        matches = re.findall(rb"coral: missing APFS block ([0-9]+)(?=\s)", text)
+        if len(matches) != text.count(b"coral: missing APFS block "):
+            raise ValueError("Malformed APFS miss in serial log")
+        for summary in re.finditer(rb"CORAL TRACE [^\r\n]*? misses=[1-9][0-9]* ", text):
+            first = re.compile(rb"first=([0-9]+)(?=\s)").match(text, summary.end())
+            if not first:
+                raise ValueError("Malformed first block in serial log")
+            matches.append(first[1])
+        missed.update(int(value) for value in matches)
+    if any(i >= total for i in missed):
+        raise ValueError("Serial miss outside system disk")
+    return missed
+
+
 def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0, packed=False,
-             high_compression=False, base=None):
+             high_compression=False, base=None, logs=(), check_coverage=False):
     packed = packed or high_compression
     if packed and not resident:
         raise ValueError("Packed blocks require a resident disk")
-    if base is not None and not packed:
-        raise ValueError("A packed base requires a packed output")
-    if output.resolve() in {f.resolve() for f in [disk, stage, base, *traces] if f is not None}:
+    if (base is not None or check_coverage) and not packed:
+        raise ValueError("A base or coverage check requires a packed output")
+    if output.resolve() in {f.resolve() for f in [disk, stage, base, *traces, *logs] if f is not None}:
         raise ValueError("Output aliases an input")
     if stage.stat().st_size != STAGE:
         raise ValueError("Expected 4 MiB stage")
@@ -116,6 +135,7 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
         if margin:
             blocks = neighbors(blocks, total, margin)
         blocks.update(extra)
+        blocks.update(serial_misses(logs, total))
         previous = None
         if base is not None:
             from packed_blocks import PackedBase
@@ -128,6 +148,17 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
         if not traces or (not packed and len(blocks) > budget // BLOCK):
             raise ValueError("Missing trace or RAM budget exceeded")
         ordered = sorted(blocks)
+        if check_coverage:
+            from packed_blocks import PackedBase
+            with output.open("rb") as image:
+                if image.read(STAGE) != first:
+                    raise ValueError("RAM disk stage mismatch")
+                candidate = PackedBase(image, STAGE, total)
+                absent = [i for i in ordered if not 0 <= i < total or not candidate.slots[i]]
+            if absent:
+                raise ValueError(f"{len(absent)} required pages absent, first 12 {absent[:12]}")
+            print(f"All {len(ordered)} required pages present in the packed index")
+            return len(ordered)
         with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
             path = Path(tmp.name)
         try:
@@ -177,7 +208,12 @@ if __name__ == "__main__":
     parser.add_argument("--include-range", nargs=2, type=int, action="append", default=[],
                         metavar=("FIRST", "COUNT"), help="additional range of source blocks")
     parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
-    parser.add_argument("--base", type=Path, help="retain all records of a previous packed disk and verify them against the source")
+    parser.add_argument("--base", type=Path,
+                        help="retain all records of a previous packed disk and verify them against the source")
+    parser.add_argument("--serial", action="append", type=Path, default=[],
+                        help="include reported APFS misses from a QEMU serial log (repeatable)")
+    parser.add_argument("--check-coverage", action="store_true",
+                        help="check the existing output index against all inputs without writing")
     compression = parser.add_mutually_exclusive_group()
     compression.add_argument("--lz4", action="store_true", help="pack resident blocks independently for XNU")
     compression.add_argument("--lz4-hc", action="store_true",
@@ -189,4 +225,4 @@ if __name__ == "__main__":
         args.include_block.extend(range(start, start+count))
     assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
              resident=args.resident, margin=args.margin, packed=args.lz4, high_compression=args.lz4_hc,
-             base=args.base)
+             base=args.base, logs=args.serial, check_coverage=args.check_coverage)

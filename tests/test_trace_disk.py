@@ -86,6 +86,33 @@ class ReadThrough(unittest.TestCase):
                  resident=True, high_compression=True)
         self.assertEqual(self.image.read_bytes(), self.serial.read_bytes())
 
+    def test_gate_reads_again_after_packing(self):
+        self.trace.write_text("".join(self.lines[:-1]))
+        self.serial.write_bytes(b"coral: missing APFS block 1\r\n" * 2)
+        second = self.source.parent / "second.log"
+        second.write_bytes(b"CORAL TRACE seconds=3 events=3 sb=0 bb=0 misses=2 first=3\n")
+        args = self.source, [self.trace], self.stage, self.disk
+        opts = {"resident": True, "high_compression": True, "logs": [self.serial, second]}
+        self.assertEqual(assemble(*args, **opts), 5)
+        original = self.disk.read_bytes()
+        opts["check_coverage"] = True
+        self.assertEqual(assemble(*args, **opts), 5)
+        with self.assertRaisesRegex(ValueError, "required pages absent"):
+            assemble(*args, extra=[5], **opts)
+        self.trace.write_text("".join(self.lines))
+        with self.assertRaisesRegex(ValueError, "required pages absent"):
+            assemble(*args, **opts)
+        self.trace.write_text("".join(self.lines[:-1]))
+        for msg in (b"5", b"6", b"bad"):
+            second.write_bytes(b"coral: missing APFS block " + msg + b"\n")
+            with self.assertRaises(ValueError):
+                assemble(*args, **opts)
+        for line in (b"coral: missing APFS block 2", b"CORAL TRACE seconds=9 misses=1 first=oops\n"):
+            second.write_bytes(line)
+            with self.assertRaisesRegex(ValueError, "Malformed"):
+                assemble(*args, **opts)
+        self.assertEqual(self.disk.read_bytes(), original)
+
     def test_reject_bad_base_without_replacing_output(self):
         self.trace.write_text("".join(self.lines))
         assemble(self.source, [self.trace], self.stage, self.disk, resident=True, packed=True)

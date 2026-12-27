@@ -20,7 +20,9 @@ In [run 51](docs/hardware.md#2026-12-27--run-51--wider-apfs-coverage) Linux was 
 
 [Run 55](docs/hardware.md#2026-12-27--run-55--measuring-the-startup-disk) replaced the margins around the VM traces with the files behind earlier misses. The Pixel reported a SpringBoard crash at 82 seconds. All six block numbers on screen had been covered by run 54. A longer A76 test with the run 54 disk presented a 1440 × 3040 startup bar. The Pixel has yet to display it.
 
-The [full-disk Coral VM](docs/trace.md) reads the three 24B156 containers from a read-only virtio drive. With a 19,316,736-byte resident disk it passed all 15 file checks and completed launchd early boot. At 373 seconds the guest showed SpringBoard PID 32 and backboardd PID 65. These process observations are separate from the earlier VM startup logo.
+[Run 56](docs/hardware.md#2026-12-27--run-56--watchdogd-exit) restored all run 54 pages and added 1,371 more. The last Pixel sample showed zero misses with both service IDs present. The panic site resolved to XNU's critical process exit handler with `watchdogd` current. Android recovered on slot A.
+
+The [full-disk Coral VM](docs/trace.md) reads the three 24B156 containers from a read-only virtio drive. With a 19,316,736-byte resident disk it passed all 15 file checks and completed launchd early boot. At 373 seconds the guest showed SpringBoard PID 32 and backboardd PID 65. That guest later hit a separate CPU accounting assertion in `recount.c` before the first frame. Run 56 covered all 270,595 distinct backing pages it requested.
 
 Earlier [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six reference startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell.
 
