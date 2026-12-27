@@ -15,6 +15,7 @@
 extern "C" {
 #include "board.h"
 unsigned coral_watchdog_beats(void);
+bool coral_trial_finished(void);
 }
 
 namespace CoralWatch {
@@ -38,11 +39,15 @@ static bool authorized(task_t owner)
 // Client disconnect never cancels supervision. Only the daemon can renew it.
 static void check(thread_call_param_t, thread_call_param_t)
 {
+    // The timed reset has its own short display interval. Once the trial
+    // has ended there is no further check-in to request from user space.
+    if (coral_trial_finished()) return;
     IOLockLock(lock);
     bool expired=coral_watch_due(&state,mach_absolute_time());
     if (!expired) thread_call_enter_delayed(timer,state.deadline);
     IOLockUnlock(lock);
-    if (expired) panic("watchdog timeout: Coral missed a watchdogd heartbeat");
+    if (expired && !coral_trial_finished())
+        panic("watchdog timeout: Coral missed a watchdogd heartbeat");
 }
 
 static IOReturn receive()
@@ -108,7 +113,7 @@ bool IOWatchdog::start(IOService *provider)
     }
     // Initial launch may take many minutes under software emulation. The
     // independent loader_return hard reset remains armed on both targets.
-    unsigned initial=CONFIG_VIRTIO_BLK ? 1800 : 180;
+    unsigned initial=CONFIG_VIRTIO_BLK ? 1800 : 240;
     CoralWatch::period=CONFIG_VIRTIO_BLK ? 300 : 45;
     clock_interval_to_deadline(initial,kSecondScale,&CoralWatch::state.deadline);
     thread_call_enter_delayed(CoralWatch::timer,CoralWatch::state.deadline);

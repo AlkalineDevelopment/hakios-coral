@@ -135,8 +135,10 @@ The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 g
 
 | Profile | First check-in deadline | Interval after a heartbeat | Independent reset |
 | --- | ---: | ---: | ---: |
-| Pixel and its short A76 fixture | 180 s | 45 s | 240 s |
+| Pixel and its short A76 fixture | 240 s | 45 s | 240 s |
 | Full read-through A76 guest | 1,800 s | 300 s | 5,400 s |
+
+In run 60 the slower A76 fixture had reached cache delivery at the original 180-second first check-in deadline. It panicked before the extended 240-second trial could reach its timer. The first deadline now matches the duration of the phone test. Once the independent reset starts, the software watchdog stops expecting check-ins during the six-second report. A report from the daemon about an expired service still triggers a panic.
 
 Only a valid daemon check-in renews the software watchdog. Disconnecting leaves it armed. On expiry, XNU takes its panic path. The separate startup timer remains fixed. Both timers depend on a functioning kernel scheduler. Neither uses the Qualcomm hardware watchdog.
 

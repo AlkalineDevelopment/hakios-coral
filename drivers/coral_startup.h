@@ -29,6 +29,7 @@ static uint64_t coral_view_start;
 static bool coral_cleared;
 static unsigned coral_panel_users, coral_swaps;
 static bool coral_graphics;
+static bool coral_finished;
 static uint64_t coral_sample;
 static unsigned coral_exits[CORAL_EXIT_SERVICES];
 
@@ -36,6 +37,7 @@ void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
 void coral_startup_close(void);
 bool coral_present_begin(void);
+bool coral_trial_finished(void);
 void coral_present_done(void);
 bool coral_startup_end(bool timer, const char *log, size_t length);
 static void coral_summary(volatile uint32_t *fb);
@@ -119,7 +121,13 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
 
 bool coral_startup_end(bool timer, const char *log, size_t length)
 {
+    if (timer) __atomic_store_n(&coral_finished,true,__ATOMIC_RELEASE);
     return coral_draw_exit(timer,log,length);
+}
+
+bool coral_trial_finished(void)
+{
+    return __atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE);
 }
 
 bool coral_present_begin(void)
