@@ -115,6 +115,10 @@ Only a timed Coral boot with the sparse disk starts the [diagnostic display](../
 
 The next rows show current process IDs for SpringBoard (`SB`) and backboardd (`BB`) and the number of processes sampled. Elapsed time starts at driver initialization. The APFS counter includes repeat requests. Below it the driver records up to six distinct missing block numbers in order, left to right. With seven or more distinct misses, the four early boot rows give way to a grid. Its 30 rows store two block numbers each. The lower six numeric labels stay visible so the reader can check the orientation. A full grid may omit further reads.
 
+From run 64 onward, the final report expands to 60 rows when more than 60 distinct pages are missing. For the taller grid pass `--slots 120` to the reader. The reset reason moves above the grid and the compact counters below it show the two PIDs, elapsed seconds (`T`), presentations (`SW`), watchdog beats (`WD`) and total failed reads (`M`). A full grid of either size is a lower bound.
+
+An optional `BB` or `SB` followed by a page number immediately above the grid identifies the first omitted page requested directly in that process context. The driver cannot attribute a read completed on a kernel worker to a particular application. A missing page alone cannot establish the cause of a service exit.
+
 For an upright private photo, measure the four outer corners of the white grid clockwise from the top left. Pass those eight coordinates, the dimensions in pixels and the six printed numbers to [the reader](../tools/miss_grid.py). It reads one frame of 8-bit grayscale pixels on standard input. The example assumes a corrected photo and a shell array for each set of values.
 
 ```bash

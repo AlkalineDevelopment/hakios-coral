@@ -735,3 +735,31 @@ Android completed its automatic restart on slot A at 07:38:06.121 UTC, 427.01 se
 * ARM64 second stage SHA-256 `0a002506f768ec385f01b708c288ecf148cdec92abdb2e09bd32232aa5461a97`
 * XNU SHA-256 `05efecdd87b0c105941dc95a0ddd587918851e0032cd8bd8e2fb481e7edddd96`
 * USB md0 SHA-256 `55842c1d4aab8e993401ad8fb7325d3494c6b4db277d88ac54640378714fd494`
+
+## 2026-12-27 · Run 64 · Setup resources and synchronous composition
+
+The last phone report filled all 60 slots. Run 64 retained every earlier page, added the 60 captured omissions, the complete affected system files and adjacent cache pages, and included mapped resources for Setup, PosterBoard, UIKitCore, QuartzCore and related frameworks. The kernel can display up to 120 distinct missing pages in the final report. It records the first missing page it sees in the direct context of backboardd or SpringBoard.
+
+A [comparison with the Mi 9 port](comparison.md#mi-9-startup-on-ios-2721) identified 20 PreBoard pages still missing from the first candidate. The corrected disk covered all the file extents for PreBoard, Setup, SpringBoard, fsck and the system launchd. The loader also requested the Mi 9 software compositor setting for backboardd. The watchdog remained active. As both the coverage and rendering setting changed, this test cannot isolate their individual effects.
+
+A host compression pass used a smaller zlib stream where available, retaining the same V4 layout. The intermediate disk with the contents of run 63 measured 1,530.98 MiB. The expanded disk measured 1,674,428,416 bytes (1,596.86 MiB) with 998,477 pages and all 2,777,523 absent offsets rejected by the independent reader. The Cortex-A76 test paused at 32.22 seconds with the new arguments, 15 successful checks, launchd, zero failed reads and intact memory guards.
+
+At 07:44:24.910 UTC, the last preflight covered 26 traces, including the two active full-disk guests with 274,639 and 34,445 reads, and the 251 previously recorded device page numbers. Fastboot accepted the temporary image at 07:44:43.700 UTC.
+
+The Pixel verified the disk at 07:45:41.184 UTC after 42.99 seconds of USB transfer. By 07:46:18 the screen showed `LOADING 30 S` and `ENTERING XNU`. The first full-disk guest finished during the transfer. A new comparison covered all 278,568 of its backing reads, including 272,745 distinct pages. Its watchdog reported an expired backboardd service with zero missing reads.
+
+The Pixel was showing XNU by 07:46:58 UTC. At four seconds the diagnostic panel showed all 15 file matches, launchd and no failed reads.
+
+The phone completed early boot by 66 seconds. SpringBoard PID 31 appeared by 70 seconds and backboardd PID 65 by 72. At 132 seconds both were present and no reads had failed. The startup bar was visible at 07:50:55 UTC and still on screen at the five-minute mark. We saw no interactive interface.
+
+At 07:52:17 UTC the phone showed **PANIC WD THERMAL**. The last sample at 317 seconds showed the original SpringBoard and backboardd IDs, 192 completed presentations and 20 accepted watchdog check-ins. The report came from watchdogd PID 56. Its first failed check-in named thermalmonitord. The exit field `TM 61/9/20` recorded the watchdog killing thermalmonitord PID 61. This identifies a service timeout. It does not establish a high temperature or identify a missing sensor.
+
+The 252 failed reads including retries reduced to 37 distinct absent pages. The grid decoded identically at all thresholds from 224 through 243. All 37 mapped to file extents, including the dyld cache, installd, contactsd, deleted and PlugInKitDaemon. Neither UI process registered a direct failed read. The disk already covered all 63 mapped pages of thermalmonitord, all five of its N104AP configuration and all 70 of backboardd. This check leaves open the possibility of missing shared resources.
+
+Android completed its automatic restart on slot A at 07:52:52.833 UTC, 489.13 seconds after fastboot accepted the image.
+
+* Android container SHA-256 `8f8db69309c07713e0f17f54c6660e05f2de3a8a3bdd0e45fa184b999e56683d`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `0a0d904cab4be19a7e63a23fe639f38f510c662c54b6139934a6c454709d45be`
+* XNU SHA-256 `2160df515efe1ec0c430ff816ad72a00e85ffbcd60d1105413c9b5db764e5cd0`
+* USB md0 SHA-256 `1b946757d38830184577cd91f0649ef3aa6bc17e6e86edece8fc61dc898124ee`

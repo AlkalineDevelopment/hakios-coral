@@ -1,5 +1,22 @@
 # What transfers to Coral
 
+## Mi 9 startup on iOS 27.2.1
+
+The [Mi 9 README](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/README.md) reports SpringBoard on build 24B156 with its system volume on UFS. The project also has a separate RAM recipe. Both use a prepared file layout.
+
+| Path | What lives in RAM | Where later reads go |
+| --- | --- | --- |
+| [Mi 9 UFS boot](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/boot-ufs.py#L120-L132) | Loader, kernel and 4 MiB bootstrap | A system volume on a device-specific `darwin` partition |
+| [Mi 9 RAM build](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L26-L40) | A prepared root and a system image of at most 3,392 MiB | Files in that prepared image |
+| [Coral read-through QEMU](trace.md) | Small stage, index and one source page | All three containers on a read-only 15,466,496,000-byte host file |
+| [Coral phone](relay.md) | The stage, index and selected compressed pages | Resident pages only. An absent page returns an I/O error |
+
+Our [resident disk slot](../loader/layout.h) allows 1,792 MiB. This limit is separate from the firmware download limit and from the phone's storage capacity. Doubling run 64's 1,596.86 MiB disk would also exceed the [Linux relay's limit of half the available RAM for kexec segments](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/kernel/kexec_core.c#214). The [read-only Pixel UFS probe](storage.md) has not established an XNU system volume on the phone. The Mi 9 partition layout and its storage write profile do not apply here.
+
+The Mi 9 script checks for SpringBoard, Setup, PreBoard, fsck and both names in its launchd arrangement. Coral's [first process](../user/stage.c) switches roots and executes the system's original `/sbin/launchd` directly. The first run 64 candidate had all mapped blocks of the Setup executable but lacked the 14 blocks of PreBoard's executable. We added those and six other PreBoard blocks before any transfer to the phone.
+
+The Mi 9 [graphics setting](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L153-L157) addresses an asynchronous QuartzCore failure after Setup opens. The Coral trial requests synchronous composition for backboardd alone. Run 63 did not establish that its bus error had the same cause. The Mi 9 [root preparation](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L129-L140) also checks for SpringBoard and backlight libraries. Its [userspace notes](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/userland/root26-darwin.sh#L303-L307) describe a display notification server and a timeout when it is absent. Coral has yet to establish whether the same wait occurs here.
+
 ## Starting on a performance CPU
 
 The [Mi 9 port](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/tree/3a3c33d22a643915d79405bdcf04f4825266c57d) targets the same Snapdragon 855. The following observations come from source inspection.

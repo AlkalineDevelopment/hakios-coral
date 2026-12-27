@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
-**The Pixel 4 XL displayed the iOS startup bar from RAM** in [run 59](docs/gallery.md#ios-startup-bar--run-59). In [run 61](docs/hardware.md#2026-12-27--run-61--grouped-startup-disk), SpringBoard and backboardd were still running at 238 seconds. The phone then reported a userspace panic and automatically returned to Android on slot A. **An interactive home screen remains unverified.**
+**The Pixel 4 XL displayed the iOS startup bar from RAM** in [run 59](docs/gallery.md#ios-startup-bar--run-59). In [run 64](docs/hardware.md#2026-12-27--run-64--setup-resources-and-synchronous-composition), SpringBoard and backboardd kept their original process IDs through the 317-second sample. A thermalmonitord watchdog timeout ended the test. Android restarted automatically on slot A. **An interactive home screen remains unverified.**
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 

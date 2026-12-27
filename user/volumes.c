@@ -160,7 +160,8 @@ static void check_profile(void)
         !has_arg(args,"coral_first=7") || !has_arg(args,"apfs_sparse=4194304"))
         finish_volumes(3,4);
 #ifdef CORAL_RAM_STARTUP
-    if (!has_arg(args,"exec_deny=PerfPowerServices,driverkitd")) finish_volumes(3,6);
+    if (!has_arg(args,"exec_deny=PerfPowerServices,driverkitd") ||
+        !has_arg(args,"exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1")) finish_volumes(3,6);
 #ifdef CORAL_VM_TRACE
     if (!has_arg(args,"coral_reset_after=5400") || !has_arg(args,"serial=3") ||
         !has_arg(args,"virtio_blk=1")) finish_volumes(3,6);

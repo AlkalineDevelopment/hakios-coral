@@ -216,7 +216,8 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
 // Zero marks an empty slot. Store distinct block IDs plus one.
 // The APFS geometry limits block numbers to well below UINT64_MAX.
 #define CORAL_MISS_LABELS 6
-#define CORAL_MISS_SLOTS 60
+#define CORAL_MISS_PREVIEW 60
+#define CORAL_MISS_SLOTS 120
 // One camera-readable row holds two 22-bit page IDs, each with an eight
 // bit check digit bound to the slot. The 24B156 disk has 3,776,000 pages.
 static inline uint32_t coral_miss_word(uint64_t id, unsigned slot)
@@ -233,6 +234,20 @@ static inline void coral_note_miss(uint64_t *slots, uint64_t block)
         if (__atomic_compare_exchange_n(&slots[i],&old,block+1,false,
                                         __ATOMIC_RELAXED,__ATOMIC_RELAXED) || old==block+1) break;
     }
+}
+
+// A direct read can run in the caller's context. Asynchronous faults can
+// instead arrive on a kernel thread. Leave those unattributed.
+static inline void coral_note_ui_read(unsigned first[2], const char *task, uint64_t block)
+{
+    if (!task || block>=3776000u) return;
+    unsigned index;
+    if (!strcmp(task,"backboardd")) index=0;
+    else if (!strcmp(task,"SpringBoard")) index=1;
+    else return;
+    unsigned none=0;
+    __atomic_compare_exchange_n(&first[index],&none,(unsigned)block+1,false,
+                                __ATOMIC_RELAXED,__ATOMIC_RELAXED);
 }
 
 // HakiOS exit_with_reason() already sends signalled exits with a reason to

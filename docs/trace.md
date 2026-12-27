@@ -82,7 +82,7 @@ python3 -B tools/ios_sparse.py "${inputs[@]}" --check-coverage
 
 The second command rereads the logs and checks the stage and packed index without writing anything. Repeat it just before handing the disk to the relay. If a running VM requested another page, rebuild the disk and the relay that carries its digest. Use complete trace records. A partial record or missing input is a reason to take a fresh snapshot.
 
-The serial path records up to 16 failed reads including repeats. The panel prints the first six distinct blocks. From run 59 onward, a [camera-readable grid](relay.md#reading-the-startup-console) can hold up to 60 distinct blocks. The full read-through guest records each backing read without these limits. Coverage only applies to observed requests. Keep the independent byte checks and the relay's digest check.
+The serial path records up to 16 failed reads including repeats. The panel prints the first six distinct blocks. The [camera-readable grid](relay.md#reading-the-startup-console) holds 60 distinct blocks from run 59. The final report can expand to 120 from run 64. The full read-through guest records each backing read without these limits. Coverage only applies to observed requests. Keep the independent byte checks and the relay's digest check.
 
 ## Full-disk service failure
 

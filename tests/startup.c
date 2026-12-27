@@ -124,6 +124,17 @@ int main(void)
     assert(!coral_miss_word(0,0) && !coral_miss_word(1u<<22,0));
     assert(!coral_miss_word(1,CORAL_MISS_SLOTS));
     assert(coral_miss_word(3776000,59)>>8==3776000);
+    assert(coral_miss_word(3776000,119)>>8==3776000);
+    unsigned first[2]={0};
+    coral_note_ui_read(first,NULL,101);
+    coral_note_ui_read(first,"kernel_task",12);
+    coral_note_ui_read(first,"SpringBoardHelper",13);
+    coral_note_ui_read(first,"backboardd",3776000);
+    assert(!first[0] && !first[1]);
+    coral_note_ui_read(first,"backboardd",0);
+    coral_note_ui_read(first,"backboardd",9);
+    coral_note_ui_read(first,"SpringBoard",3775999);
+    assert(first[0]==1 && first[1]==3776000);
     const char missed[]="panic(cpu 1 caller example): watchdog timeout: Coral missed a watchdogd heartbeat";
     const char expired[]="panic(cpu 1 caller example): userspace panic: watchdogd reported an expired service";
     assert(!strcmp(coral_exit_label(false,missed,sizeof(missed)),"PANIC WD TIMEOUT"));
