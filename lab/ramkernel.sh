@@ -37,6 +37,7 @@ stage=$(mktemp -d "$lab/coral-drivers.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 export CORAL_DRIVERS="../${stage##*/}"
 cp "$repo"/drivers/*.[ch] "$stage/"
+sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
 case ${1:-ram} in
     ram) cp "$repo/coral/ram.config" "$lab/ram.config"; variant=ram ;;
     system|startup)
@@ -54,6 +55,8 @@ kernel/build.sh "-j$JOBS" 2>&1 | tee "$lab/logs/ram-kernel.log"
 [[ $(git -C "$XNU_SRC" rev-parse upstream) == ac9718fb1af618d5ce8678d0dc6e8a58f252216f ]]
 grep -q '\.name = "coral"' "$XNU_SRC/bsd/dev/board/board_table.h"
 cmp "$XNU_SRC/iokit/Kernel/GenericARMPE.cpp" drivers/iokit/GenericARMPE.cpp
+cmp "$XNU_SRC/iokit/Kernel/MiniIOMobileFramebuffer.cpp" drivers/iokit/MiniIOMobileFramebuffer.cpp
+cmp "$XNU_SRC/osfmk/arm64/loader_return.c" arch/arm64/kernel/loader_return.c
 cmp "$XNU_SRC/osfmk/arm64/gic_v3_irq.c" arch/arm64/kernel/gic_v3_irq.c
 for src in "$stage"/*.[ch]; do cmp "$XNU_SRC/bsd/dev/board/${src##*/}" "$src"; done
 for src in buttons.c input.c drivers.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "drivers/board/$src"; done

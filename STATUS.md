@@ -10,6 +10,8 @@ On iOS 27.2.1 (24B156), the eight-core Cortex-A76 VM completed launchd early boo
 
 [Run 49](docs/hardware.md#2026-12-27--run-49--timed-startup) brought a 1.56 GiB disk into RAM over USB. The Pixel reached a scrolling console and returned to Android. The serial A76 fixture with that disk recorded Apple's launchd completing early boot. The camera did not resolve that line on the Pixel.
 
+[Run 50](docs/hardware.md#2026-12-27--run-50--apple-launchd-on-the-pixel) confirmed launchd early boot on the physical Pixel using the same RAM disk. The [startup console](docs/relay.md#reading-the-startup-console) briefly showed SpringBoard PID 31 and backboardd PID 65. The disk missed 27 reads starting at OS Cryptex block 3,737,499. Both process IDs disappeared and no graphical screen was observed. Android returned to slot A.
+
 Earlier [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six reference startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell.
 
 ## 2026-12-26

@@ -75,4 +75,10 @@ The first command records block reads from the complete disk. The `--margin` opt
 
 The loader reads five names from the local restore for Darwin's target and product queries. It keeps the Pixel's own memory, timing, CPU topology and display geometry. No unit serial numbers are imported. The stage creates its writable directories in RAM. With no Linux process left after kexec, XNU arms a 180-second PSCI reset before PID 1 starts. The panic return path also requests a reset. Neither protects against a completely stalled kernel. Keep this separate from the file-test profile, whose original PID 1 remains responsible for shutdown.
 
-The serial fixture requires the timer, boot profile, volume matches, launchd banner and timed return. The SMC fixture checks placement conflicts, the guard pages, a changing screen and reset time. A console changing on schedule cannot establish that the logo or a working home screen appeared. Verify the corresponding screen separately before reporting either milestone.
+The serial fixture requires the timer, boot profile, volume matches, launchd banner and timed return. The SMC fixture checks placement conflicts, memory guards and reset time. At 65 seconds both fixtures read the displayed glyphs for 15 file matches, the launchd banner and zero missing reads.
+
+### Reading the startup console
+
+Only a timed Coral boot with the sparse disk starts the [diagnostic display](../drivers/coral_startup.h). The first four rows report messages seen in the console log. A dash means that the observer has no evidence for that step yet. In particular, the test program announcing its intent to start launchd leaves the launchd row blank until the Darwin Bootstrapper banner arrives.
+
+The next rows show current process IDs for SpringBoard (`SB`) and backboardd (`BB`) and the number of processes sampled. The APFS rows count missing reads and give the first omitted block number. Elapsed time starts at driver initialization. When the first IOSurface reaches the display driver, the diagnostic stops writing to the panel. A process ID alone cannot establish that the Apple logo or a working home screen appeared. Verify the corresponding screen separately.

@@ -1,11 +1,13 @@
 """Check the target-name selection and minimum evidence for timed RAM startup."""
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from startup_vm import check_log
+from startup_vm import FRAME, check_log, check_view
 from target_profile import profile
 from ios_sparse import neighbors
 
@@ -22,6 +24,19 @@ def target_blob(target=b"N104\x00"):
 
 
 class Startup(unittest.TestCase):
+    def test_blank_or_short_console_is_not_evidence(self):
+        for frame in (b"", bytes(FRAME), bytes([255]) * FRAME):
+            with self.assertRaises(ValueError):
+                check_view(frame)
+
+    def test_screen_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "startup"
+            subprocess.run(["clang", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            Path(__file__).with_name("startup.c"), "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
     def test_neighbors(self):
         blocks = {0, 5, 6, 11}
         self.assertEqual(neighbors(blocks, 12, 1), {0, 1, 4, 5, 6, 7, 10, 11})

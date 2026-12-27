@@ -1,0 +1,44 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+index f4db0ff7..2dba5761 100644
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -277,2 +277,4 @@ loader_keep_char(char c)
+ 	loader_keep_line[loader_keep_line_len] = 0;
++	extern void coral_startup_line(const char *line);
++	coral_startup_line(loader_keep_line);
+ 	if (loader_keep_wanted(loader_keep_line) && loader_keep_len + loader_keep_line_len + 1 < LOADER_KEEP_SIZE) {
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+index 70f5d96f..d462c789 100644
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -26,2 +26,3 @@
+ #include "log.h"
++#include "coral_startup.h"
+
+@@ -82,2 +83,3 @@ hakios_drivers_init(void)
+ 	/* the processor */
++	coral_startup_init();
+ 	if (CONFIG_QCOM_SCMI_PERF) {
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+index e57866f9..918d3ebf 100644
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -137,2 +137,6 @@ sparse_strategy(buf_t bp)
+ 		src = sparse_block(blk);
++		if (!src) {
++			extern void coral_startup_miss(uint64_t block);
++			coral_startup_miss(blk);
++		}
+ 		if (src == NULL) {
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+index 0a760168..a1e23c62 100644
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -37,2 +37,3 @@ extern "C" {
+ extern struct vc_info vinfo;            /* the boot framebuffer, as the text console knows it */
++void coral_startup_close(void);
+ }
+@@ -2683,2 +2684,3 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
+ 				/* the first picture: the kernel's text console must stop drawing over it */
++				coral_startup_close();
+ 				fGraphics = true;

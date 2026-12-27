@@ -2,7 +2,9 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
-**On the Pixel**, XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). The phone has displayed a native 1440 × 3040 IOSurface, tracked touch and mounted three read-only iOS volumes from RAM. [Reproduce the kernel and graphics tests locally](docs/direct.md).
+**On the Pixel**, Apple's original `/sbin/launchd` completed early boot from RAM in [run 50](docs/hardware.md#2026-12-27--run-50--apple-launchd-on-the-pixel). SpringBoard and backboardd briefly ran as processes. The RAM disk lacked some requested APFS blocks and both processes disappeared before we saw a graphical screen.
+
+XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 

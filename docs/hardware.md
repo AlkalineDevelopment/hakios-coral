@@ -434,3 +434,18 @@ The serial Cortex-A76 fixture logged three read-only mounts, all 15 file matches
 * Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
 * ARM64 second stage SHA-256 `0240be8bf2023e980281d40f574bb67d9d173728c8c3baf967e17ce10e4aa102`
 * USB md0 SHA-256 `1734206d549e312487c7ef8c5c855215eb793d353d3245b71701ac30b9e9cc23`
+
+## 2026-12-27 · Run 50 · Apple launchd on the Pixel
+
+The same 24B156 disk ran with a new [startup console](relay.md#reading-the-startup-console). The 64 MiB temporary boot completed its fastboot handshake at 04:45:01.452 UTC. The relay acknowledged all 1,674,756,096 bytes at 04:45:58.717 UTC after 42.99 seconds of transfer. At 04:47:20 UTC the Pixel displayed 15 of 15 OS files, the launchd banner indicator and zero missing APFS reads. The indicator requires a Darwin Bootstrapper message from Apple's launchd. Neither a file check nor the test process announcing its next exec can set it.
+
+The phone reported cache delivery and early boot completion. At 72 seconds it showed SpringBoard PID 31. At 76 seconds it also showed backboardd PID 65, 78 processes and three missing reads. By 82 seconds the SpringBoard row was empty. At 112 seconds both rows were empty, the process count was two and the missing-read count was 27. The first missing block, 3,737,499 in the OS Cryptex, was absent from the sparse table. That establishes an I/O error. It does not identify which service requested the block or why the two processes disappeared.
+
+No Apple logo or interactive SpringBoard was observed. Android completed boot on the same build and slot A at 04:50:44.616 UTC, 343.16 seconds after the request. The phone used no internal storage driver under XNU.
+
+The eight-core Cortex-A76 fixture used the same ARM64 Image and disk as the phone. The test read the displayed glyphs at 65 seconds and checked memory guards before the scheduled reset at 180.44 seconds. A separate run inspected the guest log after the reset request and found the Darwin Bootstrapper banner and successful cache delivery, with no missing reads.
+
+* Android container SHA-256 `a5f7b808b160882ce8d0310439fc669cd991ae94edd0e73b6f28cb0139b9dccd`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `75d57d26cad994d238f0591332007f27c6a701ca3baa57e61bb4d81acdbf1b0c`
+* USB md0 SHA-256 `1734206d549e312487c7ef8c5c855215eb793d353d3245b71701ac30b9e9cc23`

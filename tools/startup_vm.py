@@ -9,7 +9,20 @@ from pathlib import Path
 
 from handoff import FB, FRAME, GUARD, Machine
 from inputs import require, sha
-from pixel_vm import check_absent_cpu, verify_conflict
+from pixel_vm import DIGITS, MINT, check_absent_cpu, sample, verify_conflict
+
+
+def check_view(frame):
+    """Read the diagnostic cells independently of the guest's serial port."""
+    require(len(frame) == FRAME, "Short Coral framebuffer")
+    font = {str(n): glyph for n, glyph in enumerate(DIGITS)}
+    font.update({"/": (96, 16, 8, 4, 3), "S": (38, 73, 73, 73, 50),
+                 "E": (127, 73, 73, 73, 65), "N": (127, 4, 8, 16, 127)})
+    for y, value in ((680, "15/15"), (855, "SEEN"), (2020, "0")):
+        for i, char in enumerate(value):
+            glyph = tuple(sum((sample(frame, 845 + i * 60 + x * 10, y + 5 + row * 10)
+                               == MINT) << row for row in range(7)) for x in range(5))
+            require(glyph == font[char], f"Expected {value} on startup console at row {y}")
 
 
 def check_log(text):
@@ -60,6 +73,8 @@ def test(image, tree, disk, log, frame, pixel):
                 digest = sha(raw)
                 if at == 65:
                     require(prior != digest, "display did not advance beyond early boot")
+                    check_view(raw)
+                    print("PASS: startup console shows 15/15, launchd banner and zero missing reads")
                 prior = digest
                 print(f"{at} s, guards intact, frame {digest}", flush=True)
             code = m.p.wait(timeout=65)
