@@ -2,6 +2,27 @@
 // The loader already frames console messages. Only classify complete lines.
 // Runs under the existing log lock with interrupts masked.
 #pragma once
+
+// Stamp the first request and subsequent reply per process role. Each
+// field uses elapsed seconds plus one so zero still means unobserved.
+enum { CORAL_LOG_BB, CORAL_LOG_SB, CORAL_LOG_DAEMON, CORAL_LOG_ROLES };
+static inline void coral_log_sample(unsigned timing[CORAL_LOG_ROLES],
+                                    const char *name, bool reply, bool outgoing, unsigned seconds)
+{
+    if (!name || seconds>=65535) return;
+    unsigned role;
+    if (!strcmp(name,"backboardd")) role=CORAL_LOG_BB;
+    else if (!strcmp(name,"SpringBoard")) role=CORAL_LOG_SB;
+    else if (!strcmp(name,"logd")) role=CORAL_LOG_DAEMON;
+    else return;
+    if ((outgoing==reply)!=(role==CORAL_LOG_DAEMON)) return;
+    unsigned *slot=&timing[role];
+    unsigned word=__atomic_load_n(slot,__ATOMIC_RELAXED);
+    if (reply ? (!word || (word>>16)!=0) : word!=0) return;
+    unsigned next=word | ((seconds+1)<<(reply ? 16 : 0));
+    __atomic_compare_exchange_n(slot,&word,next,false,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+}
+
 // The sampler knows only whether each task was in a process snapshot.
 // Low bits retain earlier sightings, high bits describe the latest sample.
 static inline unsigned coral_setup_task(const char *name)

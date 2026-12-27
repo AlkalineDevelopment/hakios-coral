@@ -65,6 +65,7 @@ void coral_main(const void *tree)
 #if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
     p.tsens=valid && coral_tsens_allowed(&r,READ(midr_el1));
     p.gauge=p.tsens && r.gauge;
+    p.digitizer=p.gauge && r.touch && r.buttons;
 #endif
     if (!valid || !materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) {
 #ifdef CORAL_RESIDENT

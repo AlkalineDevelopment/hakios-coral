@@ -173,6 +173,21 @@ static void test_exit_lines(void)
 
 int main(void)
 {
+    unsigned logs[CORAL_LOG_ROLES]={0};
+    coral_log_sample(logs,"backboardd",true,false,2);
+    coral_log_sample(logs,"logd",false,true,3);
+    coral_log_sample(logs,"notlogd",false,false,3);
+    assert(!logs[0] && !logs[1] && !logs[2]);
+    coral_log_sample(logs,"backboardd",false,true,5);
+    coral_log_sample(logs,"backboardd",false,true,7);
+    coral_log_sample(logs,"logd",false,false,8);
+    coral_log_sample(logs,"logd",true,true,9);
+    coral_log_sample(logs,"backboardd",true,false,10);
+    coral_log_sample(logs,"backboardd",true,false,12);
+    coral_log_sample(logs,"SpringBoard",false,true,0);
+    assert(logs[CORAL_LOG_BB]==(6u|(11u<<16)));
+    assert(logs[CORAL_LOG_DAEMON]==(9u|(10u<<16)));
+    assert(logs[CORAL_LOG_SB]==1);
     test_iohid_temperature();
     assert(coral_setup_task("com.apple.datamigrator")==1);
     assert(coral_setup_task("Setup")==2 && coral_setup_task("PreBoard")==4);

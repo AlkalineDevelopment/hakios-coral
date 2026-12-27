@@ -142,6 +142,24 @@ static unsigned check_engine(void)
 #include "coral_power.h"
 #include "coral_geni.h"
 #include "coral_contacts.h"
+#include "coral_digitizer.h"
+
+extern bool coral_digitizer_allowed(void);
+extern bool coral_trial_finished(void);
+extern void coral_vote_lock(void);
+extern void coral_vote_unlock(void);
+extern uint64_t coral_touch_begin(void);
+extern void coral_touch_send(void *bytes,unsigned length);
+extern void coral_touch_end(void);
+
+// Only stage and error are needed by the panic display. Do not take the
+// hardware or publication locks from that path.
+static unsigned fts_progress;
+unsigned coral_fts_progress(void);
+unsigned coral_fts_progress(void)
+{
+    return __atomic_load_n(&fts_progress,__ATOMIC_ACQUIRE);
+}
 
 static void ft_wait(unsigned ms)
 {
@@ -249,11 +267,18 @@ static unsigned scan_contacts(void)
     if (err) return err;
     r->stage=FTS_ACTIVE;
     publish();
+    uint64_t sender=0;
+    if (r->mode==4) {
+        sender=coral_touch_begin();
+        if (!sender) return 84;
+        __atomic_store_n(&fts_progress,r->stage<<8,__ATOMIC_RELEASE);
+    }
     // Use the active-low IRQ line as a hint. The periodic fallback reads
     // also keep a missed edge from leaving a contact down indefinitely.
     uint64_t end;
-    clock_interval_to_deadline(130,NSEC_PER_SEC,&end);
-    for (unsigned tick=0; tick<17000 && mach_absolute_time()<end; ++tick) {
+    clock_interval_to_deadline(sender ? 420 : 130,NSEC_PER_SEC,&end);
+    for (unsigned tick=0; tick<(sender ? 53000u : 17000u) && mach_absolute_time()<end; ++tick) {
+        if (sender && coral_trial_finished()) return 0;
         uint32_t irq=read32(ft.gpio,PIN_IRQ*4096+4);
         if (irq==0xffffffff) return 81;
         r->irq=irq&1;
@@ -272,7 +297,12 @@ static unsigned scan_contacts(void)
                 if (s.action==CONTACT_NONE) continue;
                 uint32_t type=s.action==CONTACT_DOWN ? HAKIOS_TOUCH_DOWN :
                               s.action==CONTACT_MOVE ? HAKIOS_TOUCH_MOVE : HAKIOS_TOUCH_UP;
-                hakios_touch_post(type,s.id,s.x,s.y);
+                if (sender) {
+                    struct coral_digitizer_frame frame;
+                    unsigned n=coral_digitizer_encode(&frame,&state,s,mach_absolute_time(),sender);
+                    if (!n) return 85;
+                    coral_touch_send(&frame,n);
+                } else hakios_touch_post(type,s.id,s.x,s.y);
                 r->contacts++;
             }
             publish();
@@ -286,19 +316,27 @@ static void probe(void *arg, wait_result_t result)
 {
 #pragma unused(arg,result)
     unsigned err=check_platform();
+    // SE4 and the battery gauge on SE7 share a clock vote register.
+    coral_vote_lock();
     if (!err) err=check_engine();
+    coral_vote_unlock();
     if (!err && ft.report.mode>=2) err=identify();
-    if (!err && ft.report.mode==3) err=scan_contacts();
+    if (!err && ft.report.mode>=3) err=scan_contacts();
+    if (ft.report.mode==4) coral_touch_end();
     if (ft_owned && !pin_restore() && !err) err=74;
     if (ft.clock_added) {
+        coral_vote_lock();
         uint32_t v=read32(ft.gcc,CORAL_VOTE_REG);
         if (v==0xffffffff) err=34;
         else {
             write32(ft.gcc,CORAL_VOTE_REG,v&~CORAL_SE4_VOTE);
             if (read32(ft.gcc,CORAL_VOTE_REG)&CORAL_SE4_VOTE) err=35;
         }
+        coral_vote_unlock();
     }
     ft.report.error=err;
+    if (ft.report.mode==4)
+        __atomic_store_n(&fts_progress,(ft.report.stage<<8)|err,__ATOMIC_RELEASE);
     publish();
     thread_terminate(current_thread());
 }
@@ -308,14 +346,19 @@ void coral_fts_init(void)
 {
     const struct hakios_board *b=hakios_board();
     uint32_t mode=0;
-    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || (mode<1 || mode>3) ||
+    if (!PE_parse_boot_argn("coral_fts",&mode,sizeof(mode)) || (mode<1 || mode>4) ||
         !b || strcmp(b->name,"coral") || strcmp(b->soc,"sm8150")) return;
+    if (mode==4) {
+        if (!coral_digitizer_allowed()) return;
+        __atomic_store_n(&fts_progress,FTS_MAP<<8,__ATOMIC_RELEASE);
+    }
     ft.report.mode=mode;
     publish();
     thread_t thread;
     if (kernel_thread_start(probe,NULL,&thread)==KERN_SUCCESS) thread_deallocate(thread);
     else {
         ft.report.error=99;
+        if (mode==4) __atomic_store_n(&fts_progress,99,__ATOMIC_RELEASE);
         publish();
     }
 }

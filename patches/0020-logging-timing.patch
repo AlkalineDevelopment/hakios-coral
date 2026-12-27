@@ -1,0 +1,36 @@
+diff --git a/kernel/patches/0004-mach.patch b/kernel/patches/0004-mach.patch
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -185,4 +185,32 @@
+  ipc_sec_policy_config_get(ipc_sec_policy_t p)
+  {
++diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
++--- a/osfmk/ipc/mach_msg.c
+++++ b/osfmk/ipc/mach_msg.c
++@@ -114,4 +114,7 @@
++ #include <sys/kdebug.h>
++ #include <sys/proc_ro.h>
+++
+++/* Timed Coral boots record only the first two logging preference timestamps. */
+++extern void coral_logging_time(bool reply, bool outgoing);
++
++ #ifndef offsetof
++@@ -348,4 +351,7 @@
++ 	ipc_voucher_receive_postprocessing(kmsg, options);
++
+++	if (ikm_header(kmsg)->msgh_id == 11703 || ikm_header(kmsg)->msgh_id == 11603) {
+++		coral_logging_time(ikm_header(kmsg)->msgh_id == 11703, false);
+++	}
++ 	/* Save destination port context for the trailer before copyout */
++ 	msgr.msgr_context = ikm_header(kmsg)->msgh_remote_port->ip_context;
++@@ -723,4 +729,8 @@
++
++ 	mr = ipc_kmsg_send(kmsg, options, msg_timeout);
+++	if (mr == MACH_MSG_SUCCESS && (send_uctx->send_header.msgh_id == 11603 ||
+++	    send_uctx->send_header.msgh_id == 11703)) {
+++		coral_logging_time(send_uctx->send_header.msgh_id == 11703, true);
+++	}
++
++ 	if (mr != MACH_MSG_SUCCESS) {
+ diff --git a/osfmk/ipc/mach_port.c b/osfmk/ipc/mach_port.c
+ --- a/osfmk/ipc/mach_port.c

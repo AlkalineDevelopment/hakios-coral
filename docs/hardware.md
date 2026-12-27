@@ -947,3 +947,23 @@ The watchdog still ended the trial with `PANIC WD THERMAL` after 20 check-ins. T
 * ARM64 second stage SHA-256 `aedd3883b88fd59f8fb7c5218efe91c6ab67c189394212632d5fd56a58b26a32`
 * XNU SHA-256 `acab15920340eab47374eb0b8df57ef2b00b25a8d3de9a866e582d83d3b77906`
 * USB md0 SHA-256 `06e67d18e4a552729631d62bbf0bd29aa00b945df2fa0d20095e37d8007a07bc`
+
+## 2026-12-27 · Run 73 · Touchscreen and logging startup
+
+The [A76 backboardd trace](relay.md#logging-preferences-at-startup) first sampled backboardd PID 65 at 326 seconds. From 491 through 1,291 seconds its only thread appeared in the same logging preference request in 41 consecutive samples. The watchdog client opened at 1,297 seconds. At 1,311 seconds backboardd had a second thread. By 1,351 seconds it was waiting on RunningBoard. Backboardd and thermalmonitord both exited with signal 9 in namespace 20. We did not see a frame in this interval. This guest had the three full APFS containers, with the run 70 data layout.
+
+The new phone build records the first logging preference request and reply IDs for both UI processes and logd. It also connects the existing [FTM5 decoder to a digitizer service](touch.md#touch-during-the-timed-ios-startup) on verified hardware. The event format passed 15,360 offline comparisons with the Mac HID framework. The timing report never stores a log message, and the contact counters retain no coordinates.
+
+The earlier disk already had every page of logd, logd_helper and notifyd. Run 73 adds the 19 missing pages of diagnosticd and syslogd, all 25 distinct misses from run 72 and the rest of the affected regular files. It fills the remaining mapped code of CloudKit, MessageProtection, Transparency and AppIntentsIndex. The 1,706,459,136-byte disk passed 1,019,977 original-page comparisons. The other 2,756,023 offsets returned errors.
+
+The phone image reached launchd on the Cortex-A76 fixture with all 15 checks and no missing pages. The live backing check passed at 09:38:43.367 UTC. Android had reported 100% at 32.2 °C on slot A. Fastboot completed the RAM boot request at 09:38:59.386 UTC and the receiver acknowledged the disk after 43.87 seconds.
+
+The Pixel showed launchd at six seconds, then SpringBoard PID 32 and backboardd PID 65 at 76 seconds. The disk reported zero failed reads through 145 seconds. At 167 seconds the panel showed 126 processes, six watchdog check-ins and the first failed read at page 349384. That page starts the 27-page extent for ctkd. The first fuel gauge sample failed the range check. This build did not identify which measurement failed.
+
+Android was back on slot A at 09:46:09.161 UTC, 429.77 seconds after the fastboot request completed. No final screen was captured. The cause of this earlier return, the touch status and the logging reply times are unknown. No interactive screen was observed.
+
+* Android container SHA-256 `b4da3fc6e673c0b606ae27d912beda1135887f33e1fcb7140beaafcaa89a07c7`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `fbafb84795b152f93b58a8572da23475540d9cbce4e5827428532ab88aae1f89`
+* XNU SHA-256 `0bd6668dee9bfc74ed76935b0c05bd948ba9424847d836d53ca02ea1b5ead105`
+* USB md0 SHA-256 `f79b95fc633e6c894b984c76e8c221c84f040883b0a16a1e191d505ebfeb29ac`

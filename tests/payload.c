@@ -262,7 +262,11 @@ int main(int argc, char **argv)
 #endif
     assert(!strcmp(a->commandLine,command));
 #if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
-    assert(!p.tsens && !p.gauge);
+    assert(!p.tsens && !p.gauge && !p.digitizer);
+    p.digitizer=true;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strcmp(a->commandLine,command));
+    p.digitizer=false;
     p.tsens=true;
     assert(materialize(base,&p,19200000,0));
     assert(strlen(command)+sizeof(" coral_tsens=1")<=sizeof(command));
@@ -272,6 +276,11 @@ int main(int argc, char **argv)
     assert(materialize(base,&p,19200000,0));
     assert(strlen(command)+sizeof(" coral_gauge=1")<=sizeof(command));
     strcat(command," coral_gauge=1");
+    assert(!strcmp(a->commandLine,command));
+    p.digitizer=true;
+    assert(materialize(base,&p,19200000,0));
+    assert(strlen(command)+sizeof(" coral_fts=4")<=sizeof(command));
+    strcat(command," coral_fts=4");
     assert(!strcmp(a->commandLine,command));
 #endif
 #elif CORAL_FTS == 3

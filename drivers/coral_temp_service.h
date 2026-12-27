@@ -49,6 +49,8 @@ class IOHIDEventService : public IOService {
     uint64_t stamp;
 public:
     bool configure(unsigned ch);
+    bool configureHID(unsigned pageNumber,unsigned usageNumber,const char *product,
+                      unsigned location,unsigned queueBytes,const char *client);
     void update(bool valid,int temperature);
     unsigned index() const { return channel; }
     bool read(coral_temp_event *event);
@@ -70,8 +72,16 @@ OSDefineMetaClassAndStructors(IOHIDEventServiceUserClient,IOUserClient);
 bool IOHIDEventService::configure(unsigned ch)
 {
     channel=ch;
-    OSNumber *page=OSNumber::withNumber(0xff00,32);
-    OSNumber *usage=OSNumber::withNumber(5,32);
+    return ch<CORAL_TEMP_COUNT &&
+        configureHID(0xff00,5,CoralTemp::products[ch],ch+1,0,"IOHIDEventServiceUserClient") &&
+        setProperty("ReportInterval",0ULL,32);
+}
+
+bool IOHIDEventService::configureHID(unsigned pageNumber,unsigned usageNumber,const char *product,
+                                    unsigned location,unsigned queueBytes,const char *client)
+{
+    OSNumber *page=OSNumber::withNumber(pageNumber,32);
+    OSNumber *usage=OSNumber::withNumber(usageNumber,32);
     OSArray *pairs=OSArray::withCapacity(1);
     OSDictionary *pair=OSDictionary::withCapacity(2);
     OSDictionary *plugins=OSDictionary::withCapacity(2);
@@ -81,12 +91,12 @@ bool IOHIDEventService::configure(unsigned ch)
         pairs->setObject(pair) && setProperty("DeviceUsagePairs",pairs) &&
         setProperty("PrimaryUsagePage",page) && setProperty("PrimaryUsage",usage) &&
         setProperty("Built-In",kOSBooleanTrue) && setProperty("HIDServiceSupport",kOSBooleanTrue) &&
-        setProperty("Product",CoralTemp::products[ch]) && setProperty("QueueSize",0ULL,32) &&
-        setProperty("ReportInterval",0ULL,32) && setProperty("LocationID",ch+1,32) &&
+        setProperty("Product",product) && setProperty("QueueSize",queueBytes,32) &&
+        setProperty("LocationID",location,32) &&
         plugins->setObject("7DDEECA8-A7B4-11DA-8A0E-0014519758EF",lib) &&
         plugins->setObject("FA12FA38-6F1A-11D4-BA0C-0005028F18D5",lib) &&
         setProperty("IOCFPlugInTypes",plugins) &&
-        setProperty(kIOUserClientClassKey,"IOHIDEventServiceUserClient");
+        setProperty(kIOUserClientClassKey,client);
     OSSafeReleaseNULL(lib);
     OSSafeReleaseNULL(plugins);
     OSSafeReleaseNULL(pair);
@@ -212,3 +222,5 @@ extern "C" void coral_temp_publish(unsigned ch,bool valid,int celsius100)
     s->registerService();
     CoralTemp::mark(ch,CORAL_TEMP_PUBLISHED);
 }
+
+#include "coral_touch_service.h"

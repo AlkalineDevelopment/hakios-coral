@@ -305,9 +305,13 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
     static const char tsens[]=" coral_tsens=1";
     static const char gauge[]=" coral_gauge=1";
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)-2<=BOOT_LINE_LENGTH,"command line too long");
+    static const char digitizer[]=" coral_fts=4";
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)-3<=BOOT_LINE_LENGTH,
+                   "command line too long");
     if (p->tsens) memcpy(ba->commandLine+sizeof(ARGS)-1,tsens,sizeof(tsens));
     if (p->tsens && p->gauge) memcpy(ba->commandLine+sizeof(ARGS)+sizeof(tsens)-2,gauge,sizeof(gauge));
+    if (p->tsens && p->gauge && p->digitizer)
+        memcpy(ba->commandLine+sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)-3,digitizer,sizeof(digitizer));
 #endif
     return ba->deviceTreeLength != 0;
 }

@@ -38,6 +38,14 @@ void coral_temp_publish(unsigned channel, bool valid, int celsius100);
 uint64_t coral_temp_activity(void);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
+static LCK_MTX_DECLARE(coral_geni_lock,&coral_view_group);
+void coral_vote_lock(void);
+void coral_vote_unlock(void);
+void coral_vote_lock(void) { lck_mtx_lock(&coral_geni_lock); }
+void coral_vote_unlock(void) { lck_mtx_unlock(&coral_geni_lock); }
+bool coral_digitizer_allowed(void);
+unsigned coral_touch_activity(void);
+unsigned coral_fts_progress(void);
 static unsigned coral_listening, coral_seen, coral_misses;
 static uint64_t coral_missing[CORAL_MISS_SLOTS];
 static uint64_t coral_view_start;
@@ -49,11 +57,19 @@ static uint64_t coral_sample;
 static unsigned coral_exits[CORAL_EXIT_SERVICES];
 static unsigned coral_setup_sample;
 static unsigned coral_service_reads[3];
+static unsigned coral_log_times[CORAL_LOG_ROLES];
 static vm_offset_t coral_tm[2];
 static uint64_t coral_temperature;
 static struct coral_gauge_bus coral_gauge;
 static bool coral_gauge_enabled;
 static uint64_t coral_battery;
+
+bool coral_digitizer_allowed(void)
+{
+    return !CONFIG_VIRTIO_BLK && CONFIG_SPARSE_IMAGE && coral_tm[0] && coral_tm[1] &&
+        coral_gauge.gcc && coral_gauge.south && coral_gauge.se7 &&
+        __atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE);
+}
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
@@ -63,6 +79,19 @@ bool coral_trial_finished(void);
 void coral_present_done(void);
 bool coral_startup_end(bool timer, const char *log, size_t length);
 static void coral_summary(volatile uint32_t *fb, bool expanded);
+
+// Called only for the two numeric Firehose preference IDs. No arguments,
+// ports, log contents or other message data cross this boundary.
+void coral_logging_time(bool reply, bool outgoing);
+void coral_logging_time(bool reply, bool outgoing)
+{
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_tm[0]) return;
+    proc_t proc=current_proc();
+    if (!proc) return;
+    uint64_t ns=0;
+    absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
+    coral_log_sample(coral_log_times,proc_best_name(proc),reply,outgoing,(unsigned)(ns/NSEC_PER_SEC));
+}
 
 void coral_startup_line(const char *line)
 {
@@ -138,7 +167,9 @@ static void coral_sample_gauge(void)
     static unsigned samples;
     if (!coral_gauge_enabled) return;
     struct coral_gauge_sample sample;
+    coral_vote_lock();
     unsigned code=coral_gauge_poll(&coral_gauge,&sample);
+    coral_vote_unlock();
     bool published=coral_gauge_publish(code==FG_OK,sample.centigrade100,
                                        sample.mv,sample.percent);
     if (!code && !published) code=FG_RESTORE+1;
@@ -349,6 +380,9 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
     uint64_t activity=coral_temp_activity();
+    unsigned fts=coral_fts_progress();
+    unsigned role=0;
+    static const char *const tags[CORAL_LOG_ROLES]={"LB","LS","LD"};
     for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
         unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
         char line[32];
@@ -357,6 +391,17 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
                 coral_temp_label(line,activity);
                 label(fb,SIDE+640*(i%2),125+85*(i/2),6,MINT,line);
                 activity=0;
+            } else if (fts) {
+                snprintf(line,sizeof(line),"FT %u/%u H%u",fts>>8,fts&255,coral_touch_activity());
+                label(fb,SIDE+640*(i%2),125+85*(i/2),7,(fts&255) ? AMBER : MINT,line);
+                fts=0;
+            } else if (role<CORAL_LOG_ROLES && coral_tm[0]) {
+                unsigned times=__atomic_load_n(&coral_log_times[role],__ATOMIC_ACQUIRE);
+                if (!times) snprintf(line,sizeof(line),"%s -",tags[role]);
+                else if (!(times>>16)) snprintf(line,sizeof(line),"%s %u/-",tags[role],times-1);
+                else snprintf(line,sizeof(line),"%s %u/%u",tags[role],(times&65535)-1,(times>>16)-1);
+                label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);
+                ++role;
             }
             continue;
         }
