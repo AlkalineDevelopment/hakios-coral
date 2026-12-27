@@ -94,6 +94,7 @@ class Startup(unittest.TestCase):
     def test_startup_log(self):
         markers = [
             "CORAL STARTUP RESET ARMED 420", "CORAL STAGE PID 1",
+            "CORAL STAGE data template ready",
             "CORAL STAGE fresh var version ready", "CORAL KERNEL mask=63",
             "CORAL PROFILE PASS", "CORAL RELEASE 27.2.1 / 24B156",
             "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",

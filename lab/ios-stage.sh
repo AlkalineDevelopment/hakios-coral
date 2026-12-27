@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Make the small open stage. All firmware and build products stay in a private lab.
+# Build a private 4 MiB stage. Startup includes restore data from the local firmware.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -58,6 +58,18 @@ case "$mode" in
             [[ $build == 24B156 && $cpus == 8 ]] || { echo "Startup requires 24B156 and eight CPUs" >&2; exit 2; }
             flags+=(-DCORAL_SPARSE -DCORAL_RAM_STARTUP -DCORAL_HOLD=6)
             sources+=(user/surface.c)
+            git -C "$common" diff --exit-code HEAD -- fs/apfs
+            (
+                if [[ $(uname -s) == Darwin ]]; then
+                    ssl=$(brew --prefix openssl@3)
+                    export CPATH="$ssl/include${CPATH:+:$CPATH}"
+                    export LIBRARY_PATH="$ssl/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+                    export TOOL_CFLAGS=-D_DARWIN_C_SOURCE
+                fi
+                bash "$common/tools/apfs/build-tool.sh" "$work/apfs-tool"
+            )
+            python3 -B tools/var_template.py "$work/apfs-tool" "$out/system.apfs" \
+                "$fw/mounted/root" "$work/var_template.inc"
             # ios_checks verified the mounted system's ProductBuildVersion.
             python3 - "$build" > "$work/var_version.inc" <<'PYTHON'
 import plistlib, sys

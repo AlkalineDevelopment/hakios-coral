@@ -41,6 +41,7 @@ def check_log(text):
     for event in (
             "CORAL STARTUP RESET ARMED 420",
             "CORAL STAGE PID 1",
+            "CORAL STAGE data template ready",
             "CORAL STAGE fresh var version ready",
             "CORAL KERNEL mask=63",
             "CORAL PROFILE PASS",

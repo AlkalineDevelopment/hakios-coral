@@ -60,6 +60,7 @@ def outcome(log, build, cpus, vmstat=False, *, coral_trace=False):
         "CORAL STAGE mounted /flash",
         "CORAL STAGE mounted /private/preboot/Cryptexes/OS",
         "CORAL STAGE mounted /private/preboot/Cryptexes/App",
+        *(("CORAL STAGE data template ready",) if coral_trace else ()),
         "CORAL STAGE writable var in RAM",
         *(("CORAL STAGE fresh var version ready",) if coral_trace else ()),
         "CORAL STAGE OS cache readable",

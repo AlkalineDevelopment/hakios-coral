@@ -42,18 +42,50 @@ static void directory(const char *path, unsigned mode, unsigned uid, unsigned gi
     if ((err=syscall6(15,(long)path,mode,0,0,0,0))) stop(path,err);
 }
 
+#ifdef CORAL_RAM_STARTUP
+struct var_entry {
+    char path[128];
+    unsigned mode, uid, gid, file, offset, length;
+};
+#include "var_template.inc"
+
+static void restore_entry(const struct var_entry *e)
+{
+    if (!e->file) {
+        directory(e->path,e->mode,e->uid,e->gid);
+        return;
+    }
+    if (e->offset>sizeof(var_bytes) || e->length>sizeof(var_bytes)-e->offset)
+        stop("template range",-22);
+    long fd=syscall6(SYS_open,(long)e->path,0xa01,0600,0,0,0);
+    if (fd<0) stop(e->path,fd);
+    unsigned at=0;
+    while (at<e->length) {
+        long n=syscall6(SYS_write,fd,(long)(var_bytes+e->offset+at),e->length-at,0,0,0);
+        if (n<=0 || n>e->length-at) stop(e->path,n<0?n:-5);
+        at+=(unsigned)n;
+    }
+    long err=syscall6(SYS_close,fd,0,0,0,0,0);
+    if (err) stop(e->path,err);
+    if ((err=syscall6(16,(long)e->path,e->uid,e->gid,0,0,0))) stop(e->path,err);
+    if ((err=syscall6(15,(long)e->path,e->mode,0,0,0,0))) stop(e->path,err);
+}
+#endif
+
 static void writable_var(void)
 {
     long err=syscall6(167,(long)"ramfs",(long)"/private/var",0,0,0,0);
     if (err) stop("mount var",err);
+#ifdef CORAL_RAM_STARTUP
+    for (unsigned i=0; i<sizeof(var_entries)/sizeof(var_entries[0]); ++i)
+        restore_entry(&var_entries[i]);
+    directory("/private/var/mobile/tmp",0700,501,501);
+    say("CORAL STAGE data template ready\n");
+#else
     directory("/private/var/tmp",01777,0,0);
     directory("/private/var/run",0775,0,1);
     directory("/private/var/db",0755,0,0);
     directory("/private/var/db/timezone",0755,0,0);
-    if ((err=syscall6(57,(long)"/usr/share/zoneinfo.default",
-                      (long)"/private/var/db/timezone/zoneinfo",0,0,0,0))) stop("zoneinfo",err);
-    if ((err=syscall6(57,(long)"/var/db/timezone/zoneinfo/US/Pacific",
-                      (long)"/private/var/db/timezone/localtime",0,0,0,0))) stop("localtime",err);
     directory("/private/var/log",0755,0,0);
     directory("/private/var/root",0755,0,0);
     directory("/private/var/root/Library",0700,0,0);
@@ -62,6 +94,11 @@ static void writable_var(void)
     directory("/private/var/mobile/Library",0700,501,501);
     directory("/private/var/mobile/tmp",0700,501,501);
     directory("/private/var/mobile/Library/Preferences",0700,501,501);
+#endif
+    if ((err=syscall6(57,(long)"/usr/share/zoneinfo.default",
+                      (long)"/private/var/db/timezone/zoneinfo",0,0,0,0))) stop("zoneinfo",err);
+    if ((err=syscall6(57,(long)"/var/db/timezone/zoneinfo/US/Pacific",
+                      (long)"/private/var/db/timezone/localtime",0,0,0,0))) stop("localtime",err);
     say("CORAL STAGE writable var in RAM\n");
 }
 
@@ -89,7 +126,6 @@ static void fresh_var_version(void)
     // host identifier, hence the two adjacent dots in the ByHost path.
 #define ROOT_PREFS "/private/var/root/Library/Preferences"
 #define MOBILE_PREFS "/private/var/mobile/Library/Preferences"
-    directory(ROOT_PREFS,0700,0,0);
     directory(ROOT_PREFS "/ByHost",0700,0,0);
     directory(MOBILE_PREFS "/ByHost",0700,501,501);
     version_file(ROOT_PREFS "/com.apple.migration.plist",0);

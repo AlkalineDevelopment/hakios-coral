@@ -7,7 +7,7 @@ Google's Android bootloader (ABL) loads a Linux-format ARM64 Image. The program 
 Use full Xcode with an iPhoneOS SDK, the command line tools, Homebrew and Docker Desktop. The lab was tested with Xcode 27.3, a 12 GiB ARM64 Docker VM, Python 3.12, Homebrew LLVM 23 and Debian trixie. Default output is `~/Developer/coral-lab`. Set `CORAL_LAB` to an absolute path without spaces outside Git for a separate lab. The checkout itself can contain spaces.
 
 ```sh
-brew install gawk llvm lld python@3.12 xz autoconf automake qemu dtc lz4 ffmpeg
+brew install gawk llvm lld python@3.12 xz autoconf automake qemu dtc lz4 ffmpeg openssl@3
 export PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 bash lab/common.sh fetch
 bash lab/common.sh check

@@ -885,3 +885,25 @@ The report showed `H 127/0/0`. All seven services registered. No client complete
 * ARM64 second stage SHA-256 `a6da3639ff8553cf817a8e15ba130a9c4e18920ec236a7a1d9e9b0a6f91e719f`
 * XNU SHA-256 `9a518d46ee9696473f16e0d85bb5b717c7652c6feffc13085c8c7fe91d3a761a`
 * USB md0 SHA-256 `b08cd01839401ad91bfac161149bf244219e74069fffccf4ecb91c093bfdb56c`
+
+## 2026-12-27 · Run 70 · Restoring the data volume template
+
+The previous build identified direct misses from SpringBoard and backboardd. The [data volume template](relay.md#fresh-data-volume-template) now supplies the 117 directories, ten regular files and timezone arrangement from the local 24B156 system outside the staged apps and asset payloads. The host compared the original inode metadata to the Mac mount and checked 45,106 bytes of file contents. On the A76 fixture the new stage completed both template checkpoints and all 15 standard checks before launchd.
+
+The XNU binary is unchanged from run 69. The disk adds 2,827 pages around all five missing pages. This includes the entire mapped code segments of DialogEngine, ServiceDiscovery and SpotlightKnowledgeDaemon. The shared link-edit page recorded under backboardd intersects two compressed chunks. They include export tables of several frameworks. The page alone cannot identify which library the client requested.
+
+The disk measured 1,699,971,072 bytes. The independent reader compared all 1,009,797 pages and rejected all 2,766,203 absent offsets. The final check included both the cold and preloaded read-through guests. Fastboot completed the RAM boot request at 08:59:54.683 UTC. The same Pixel started on slot A with 97% and a temperature of 32.9 °C. The receiver acknowledged the transfer after 43.73 seconds.
+
+At six seconds the Pixel showed launchd and all 15 checks. At 76 seconds it had SpringBoard PID 31 and backboardd PID 65. There were no missing reads through the sample at 138 seconds. At 146 seconds the first two page numbers were in MobileActivation data and mobilerepaird. At 304 seconds both original UI processes were still present alongside 159 other processes.
+
+The final sample at 306 seconds had 20 watchdog check-ins and zero presentations. The panel read `PANIC WD THERMAL` with `TM 61/9/20`. DataMigrator was still present and neither Setup nor PreBoard had appeared in a sample. The console stayed on screen.
+
+For the first time, [all seven temperature channels](relay.md#polled-temperature-devices) recorded an authorized open and a successful read. The masks were `H 127/127/127`. The independent watchdog report changed from `8003FFFFFFFFF7FF` to `8003FFFFC01FF7FE`. The missing list fell from 49 names to 39. The battery entry `TG0B` and all nine `Tc0`, `Tc1` and `Tc2` entries cleared. The seven channels do not map one to one to the ten names. The report does not identify how iOS derived each value.
+
+The battery service published 149 samples, last at 32.7 °C and 4,193 mV. All 28 TSENS inputs were valid, with the hottest at 55.4 °C. The 256 failed reads resolved to 26 distinct pages at every decoding threshold from 219 to 243. None was attributed directly to either UI process on the panel. Android completed boot automatically on slot A at 09:08:57.740 UTC, 543.05 seconds after the RAM boot request.
+
+* Android container SHA-256 `b403ec89884a86d04035ad50d814fbfba5e17972f9bba0845125a49de4f6fd7a`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `7faa4391aec4372502fbf7d5d26df070c81be7bff17fa13bb5c7f0a3b77cce76`
+* XNU SHA-256 `9a518d46ee9696473f16e0d85bb5b717c7652c6feffc13085c8c7fe91d3a761a`
+* USB md0 SHA-256 `67eef93a98bda62cb23a73992db6027282a8bb9cbf7a606962cc1b1c4d290cb6`
