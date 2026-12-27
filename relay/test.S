@@ -17,6 +17,14 @@ start:
     movk w1,#0xedfe,lsl #16
     cmp w1,w2
     b.ne fail
+    mov x1,#0xc8000000
+    ldrb w2,[x1]
+    cmp w2,#0xb7
+    b.ne fail
+    add x1,x1,#0x4000
+    ldurb w2,[x1,#-1]
+    cmp w2,#0x47
+    b.ne fail
     mov x1,#0x09000000
     adr x2,message
 1:  ldrb w3,[x2],#1

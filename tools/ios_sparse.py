@@ -77,7 +77,7 @@ def block_at(source, block):
     return data
 
 
-def assemble(disk, traces, stage, output, *, extra=()):
+def assemble(disk, traces, stage, output, *, extra=(), resident=False):
     if output.resolve() in {f.resolve() for f in [disk, stage, *traces]}:
         raise ValueError("Output aliases an input")
     if stage.stat().st_size != STAGE:
@@ -91,7 +91,11 @@ def assemble(disk, traces, stage, output, *, extra=()):
         for trace in traces:
             with trace.open("r", encoding="ascii") as events:
                 blocks.update(trace_blocks(events, starts, total))
-        if not traces or len(blocks) > (256 << 20) // BLOCK:
+        budget = 256 << 20
+        if resident:
+            from resident import MAXIMUM
+            budget = MAXIMUM - STAGE - BLOCK - 4 * total
+        if not traces or len(blocks) > budget // BLOCK:
             raise ValueError("Missing trace or RAM budget exceeded")
         ordered = sorted(blocks)
         table = layout(total, ordered)
@@ -129,5 +133,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("traces", type=Path, nargs="+")
     parser.add_argument("--include-block", action="append", type=int, default=[])
+    parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
     args = parser.parse_args()
-    assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block)
+    assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block, resident=args.resident)

@@ -93,9 +93,9 @@ static struct kexec_segment segment(const void *data, size_t size, uintptr_t add
         .memsz=(size+4095u)&~(size_t)4095u};
 }
 
-static const uint8_t *payload(size_t *length)
+#if defined(CORAL_USB) || defined(CORAL_DISK)
+static const uint8_t *receive(size_t *length)
 {
-#ifdef CORAL_USB
     struct {
         char magic[8];
         uint64_t size,address;
@@ -106,11 +106,23 @@ static const uint8_t *payload(size_t *length)
     struct stat info;
     if (manifest<0 || fstat(manifest,&info) || info.st_size!=sizeof(request) ||
         read(manifest,&request,sizeof(request))!=sizeof(request) ||
-        memcmp(request.magic,"CORALUSB",8) || request.size<64 ||
-        request.size>IMAGE_MAX || request.address) fail("manifest");
+        memcmp(request.magic,"CORALUSB",8)) fail("manifest");
+#ifdef CORAL_DISK
+    if (request.address!=CORAL_MD0 || request.size<=0x401000 ||
+        request.size>CORAL_MD0_MAX || request.size%16384) fail("disk bounds");
+#else
+    if (request.size<64 || request.size>IMAGE_MAX || request.address) fail("image bounds");
+#endif
     close(manifest);
     *length=request.size;
     return receive_disk(*length,request.digest);
+}
+#endif
+
+static const uint8_t *payload(size_t *length)
+{
+#ifdef CORAL_USB
+    return receive(length);
 #else
     int fd=open("/Image",O_RDONLY);
     struct stat st;
@@ -139,12 +151,25 @@ int main(void)
     memcpy(header,image+8,sizeof(header));
     if (memcmp(image+56,"ARM\x64",4) || header[0]!=0x80000 ||
         header[1]!=length || header[2]!=10) fail("ARM64 header");
+#ifdef CORAL_DISK
+    size_t bytes=0;
+    const uint8_t *disk=receive(&bytes);
+    if (memcmp(disk+32,"NXSB",4) || memcmp(disk+0x400000,"HAKIOSSPARSE1\0\0",16))
+        fail("disk header");
+#elif defined(RELAY_QEMU)
+    static const uint8_t disk[16384]={[0]=0xb7,[16383]=0x47};
+    const size_t bytes=sizeof(disk);
+#endif
     struct kexec_segment parts[]={
         segment(image,length,DATA),segment(tree,dt_size,TREE),
-        segment(jump,sizeof(jump),STUB)
+        segment(jump,sizeof(jump),STUB),
+#if defined(CORAL_DISK) || defined(RELAY_QEMU)
+        segment(disk,bytes,CORAL_MD0),
+#endif
     };
     step("LOADING IMAGE");
-    if (syscall(SYS_kexec_load,STUB,3,parts,KEXEC_ARCH_AARCH64)) fail("kexec_load");
+    const size_t count=sizeof(parts)/sizeof(parts[0]);
+    if (syscall(SYS_kexec_load,STUB,count,parts,KEXEC_ARCH_AARCH64)) fail("kexec_load");
     dprintf(2,"CORAL RELAY loaded %zu bytes and %zu FDT bytes\n",length,dt_size);
     step("ENTERING XNU");
     sleep(4);

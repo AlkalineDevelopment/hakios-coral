@@ -410,3 +410,14 @@ Fastboot acknowledged the 64 MiB relay at 04:10:32.144 UTC. The USB receiver app
 * Linux initramfs SHA-256 `ec8588c0b17f314db3dfdb5ecece5db1ff55316125d25540630e9036f37df35f`
 * USB second stage SHA-256 `5852c0e7700357520b0720654480a74c03c73cf2b8efcda05cbddd7c7846d7c9`
 * Android container SHA-256 `7ef2a2e0896917d6f0a27d1e6b7b07c2b715f00d2fd7729354dcab50faae0486`
+
+## 2026-12-27 · Run 48 · 347 MiB in RAM
+
+A 64 MiB first boot contained Linux and the XNU Image. After boot, the receiver accepted a 363,937,792-byte disk in 9.37 seconds. The 84,139 included APFS blocks came from the iOS 27.2.1 Cortex-A76 startup and utility traces. The host compared each block to the three source containers and verified the complete resident disk. The relay checked SHA-256 and placed md0 at `0xc8000000`. The Coral shim checked the disk's position before writing the kernel. The utility needed only a subset of those blocks.
+
+Both [the phone and the Cortex-A76 simulation](gallery.md#ram-disk-above-the-bootloader-limit--run-48) displayed three read-only mounts, 16 matches, PID 2, wait status 0, page size 16,384 and three recognized labels. The simulated phone reset on an absent disk, rejected three placement conflicts and matched the serial fixture's frame. The actual Pixel boot request completed at 04:18:31.518 UTC. The USB transfer was acknowledged at 04:18:53.557 UTC. Android returned on the same build and slot A at 04:20:25.020 UTC, 113.50 seconds after the boot request. XNU used no UFS driver and this test did not run launchd.
+
+* Android container SHA-256 `97132bcb1c4cb29fea14cf9297507eeed73440f1bb5ed37affcbd5fdeff6bdad`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `bada2108dd83ef83259962728794317ec724e5cb578a3da8bbc10f60c46bdafe`
+* USB md0 SHA-256 `baef460c2b60e56fd24211e47c6ef0925a990cc703571cb46f535568a8f8ed28`

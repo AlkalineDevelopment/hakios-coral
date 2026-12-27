@@ -270,7 +270,7 @@ def check_absent_cpu(image, tree, cpus):
             m.close()
 
 
-def run(image, tree, expected, output, quick, fixture, load=False, vmstat=False):
+def run(image, tree, expected, output, quick, fixture, load=False, vmstat=False, resident=None):
     cpus = SMP.get(fixture, 1)
     if fixture in SMP:
         os.environ["CORAL_TEST_AFF1"] = "1"
@@ -283,8 +283,17 @@ def run(image, tree, expected, output, quick, fixture, load=False, vmstat=False)
     print(f"Testing {image} sha256={sha(image.read_bytes())}", flush=True)
     for where in ("first", "DMA", "final"):
         verify_conflict(image, tree, where)
+    if resident is not None:
+        with tempfile.TemporaryDirectory() as tmp:
+            m = Machine(Path(tmp), image, tree, pixel=True, xnu=True, cpus=cpus)
+            try:
+                m.cmd("cont")
+                require(m.p.wait(timeout=12) == 0, "missing resident disk did not reset")
+                print("PASS: absent resident disk requested reset", flush=True)
+            finally:
+                m.close()
     with tempfile.TemporaryDirectory() as tmp:
-        m = Machine(Path(tmp), image, tree, pixel=True, xnu=True, cpus=cpus)
+        m = Machine(Path(tmp), image, tree, pixel=True, xnu=True, cpus=cpus, resident=resident)
         try:
             m.cmd("cont")
             started = time.monotonic()
@@ -368,9 +377,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("--load", action="store_true")
     parser.add_argument("--vmstat", action="store_true")
+    parser.add_argument("--resident", type=Path)
     args = parser.parse_args()
-    if args.vmstat and args.fixture != "system":
-        parser.error("--vmstat requires the system fixture")
+    if (args.vmstat or args.resident) and args.fixture != "system":
+        parser.error("--vmstat and --resident require the system fixture")
     if args.load and args.fixture not in ("smp8", "prime"):
         parser.error("--load requires smp8 or prime")
-    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture, args.load, args.vmstat)
+    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture, args.load,
+        args.vmstat, args.resident)

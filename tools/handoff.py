@@ -30,7 +30,8 @@ def symbol(image, name):
 
 class Machine:
     def __init__(
-        self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False, cpus=1
+        self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False, cpus=1,
+        resident=None,
     ):
         require(cpus in (1, 2, 4, 8), 'unsupported CPU count')
         self.work = work
@@ -96,9 +97,17 @@ class Machine:
                     f"events={work}/events,file={work}/trace",
                 ]
             )
+        extra = []
+        if resident is not None:
+            from resident import ADDRESS, describe
+            require(xnu and not ufs and cpus == 8, "resident disk requires eight-core XNU")
+            require(image.read_bytes().count(describe(resident)) == 1,
+                    "resident disk differs from the selected image")
+            extra.append((ADDRESS, resident))
         for addr, path in [
             (KERNEL, image),
             (TREE, dtb),
+            *extra,
             (FB - GUARD, work / "guard"),
             (FB + FRAME, work / "guard"),
             (self.arena_start, work / "guard"),

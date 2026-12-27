@@ -132,7 +132,18 @@ int main(int argc, char **argv)
     change(blob, len, blob+8, 'X', 1);
     change(blob, len, blob+24, UINT32_MAX, 4);
     change(blob, len, blob+28, 1, 4);
+#ifdef CORAL_RESIDENT
+    assert(p.rd==RESIDENT_RD_OFFSET && !p.page_flags && p.rd_span==p.ramdisk_size);
+    change(blob,len,p.ramdisk-88,'X',1);
+    change(blob,len,p.ramdisk-64,'X',1);
+    change(blob,len,p.ramdisk-56,UINT64_MAX,8);
+    change(blob,len,p.ramdisk-56,p.ramdisk_size-1,8);
+    change(blob,len,p.ramdisk-48,CORAL_MD0+4096,8);
+    change(blob,len,p.ramdisk-8,1,1);
+    change(blob,len,p.ramdisk+4096,'X',1);
+#else
     change(blob, len, p.page_flags ? p.page_flags-40 : p.ramdisk-24, 'X', 1);
+#endif
     change(blob, len, p.ramdisk+32, 'Y', 1);
     change(blob, len, p.seed-8, SEED_SIZE-1, 4);
     change(blob, len, blob+len-1, 1, 1);
@@ -170,6 +181,17 @@ int main(int argc, char **argv)
     assert(base != MAP_FAILED);
     base[p.seg[0].offset-1] = base[p.top] = base[RAM_SIZE+PANIC_LOG_SIZE] = 0xa5;
     memset(base+p.tree, 0x5a, p.top-p.tree);
+#ifdef CORAL_RESIDENT
+    assert(!materialize(base,&p,19200000,0));
+    file=fopen(argv[2],"rb");
+    assert(file && fread(base+p.rd,1,p.ramdisk_size,file)==p.ramdisk_size);
+    fclose(file);
+    base[p.rd+0x400000]^=1;
+    assert(!materialize(base,&p,19200000,0));
+    base[p.rd+0x400000]^=1;
+    assert(base[p.tree]==0x5a && base[p.seg[0].offset]==0);
+    puts("PASS absent or misplaced resident disk rejected before writes");
+#endif
     assert(materialize(base, &p, 19200000, 0));
     assert(base[p.seg[0].offset-1] == 0xa5 && base[p.top] == 0xa5 && base[RAM_SIZE+PANIC_LOG_SIZE] == 0xa5);
     for (unsigned i = 0; i < p.count; i++) {

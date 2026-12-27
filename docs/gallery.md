@@ -238,10 +238,10 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 
 For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.
 
-## Two-stage RAM boot · run 47
+## RAM disk above the bootloader limit · run 48
 
-| Cortex-A76 QEMU · same XNU image | Pixel 4 XL · run 47 |
+| Cortex-A76 QEMU · 347 MiB disk | Pixel 4 XL · same disk |
 | :---: | :---: |
-| <img src="system-profile-qemu.png" height="450" alt="Cortex-A76 reference showing all 15 iOS file checks passed"> | <img src="photos/system-usb-47.png" height="450" alt="The Pixel displays all 15 matches and no errors after receiving XNU over USB"> |
+| <img src="vmstat-qemu.png" height="450" alt="A76 simulation of the resident disk reporting 16 matches and vm_stat exit status 0"> | <img src="photos/resident-48.png" height="450" alt="Pixel showing the same 16 matches and vm_stat exit status 0 after receiving 347 MiB over USB"> |
 
-The Pixel now runs the same iOS 27.2.1 file test through a [temporary Linux loader](relay.md). [Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) carried XNU inside the boot image. [Run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) received it separately over USB. The left image is the reference for the unchanged second stage first tested in run 35. Both displays show three read-only mounts, 15 matches and CPU mask 255.
+[Run 48](hardware.md#2026-12-27--run-48--347-mib-in-ram) transferred a 347 MiB iOS 27.2.1 disk after Linux started. That exceeds the 256 MiB maximum reported by the Pixel bootloader. Both tests ran Apple's `vm_stat` and saw 16 KiB pages. The QEMU capture for this disk matched the run 36 frame byte for byte. The Pixel photo is from run 48. The earlier [handoff](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) and [USB test](hardware.md#2026-12-27--run-47--second-stage-over-usb) are in the hardware log.

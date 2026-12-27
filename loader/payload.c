@@ -111,6 +111,23 @@ static bool macho(struct plan *p)
 // A zero here always means a full page of known zero bytes.
 static bool ramdisk(struct cursor *c, struct plan *p)
 {
+#ifdef CORAL_RESIDENT
+    // kexec places md0 directly in the HakiOS resident slot. The metadata
+    // carries the first APFS block and the sparse header for a placement check.
+    const uint8_t *meta;
+    size_t length;
+    uint64_t bytes, address;
+    if (!item(c,"rdresident",&meta,&length) || length!=64+4096+64 ||
+        memcmp(meta,"CORALRD1",8) || zero(meta+24,32) || !zero(meta+56,8)) return false;
+    memcpy(&bytes,meta+8,8);
+    memcpy(&address,meta+16,8);
+    if (address!=CORAL_MD0 || bytes<=0x401000 || bytes>CORAL_MD0_MAX ||
+        bytes%PAGE_SIZE_MAX || memcmp(meta+64+4096,"HAKIOSSPARSE1\0\0",16) ||
+        memcmp(meta+64+4096+16,"\0\x10\0\0",4)) return false;
+    p->ramdisk=meta+64;
+    p->ramdisk_size=bytes;
+    return true;
+#else
     if (item(c, "ramdisk", &p->ramdisk, &p->ramdisk_size)) return true;
 #ifdef CORAL_SYSTEM
     const uint8_t *data;
@@ -137,6 +154,7 @@ static bool ramdisk(struct cursor *c, struct plan *p)
 #else
     return false;
 #endif
+#endif
 }
 
 bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out)
@@ -155,12 +173,19 @@ bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out)
         zero(p.seed, seed_size) || c.left != sizeof(struct payload_entry) || !zero(c.next, c.left) ||
         p.ramdisk_size < 4096 || p.ramdisk_size % 4096 || memcmp(p.ramdisk+32, "NXSB", 4) ||
         !macho(&p)) return false;
-    // Inputs are capped at 64 MiB and all prior offsets are below 1 GiB.
+#ifdef CORAL_RESIDENT
+    _Static_assert(CORAL_XNU_BASE+RESIDENT_RD_OFFSET==CORAL_MD0,"resident address");
+    if (p.rd>RESIDENT_RD_OFFSET) return false;
+    p.rd=RESIDENT_RD_OFFSET;
+#endif
     p.rd_span = (p.ramdisk_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
     p.tree = p.rd + p.rd_span;
     p.args = p.tree + TREE_ROOM;
     p.top = p.args + PAGE_SIZE_MAX;
     if (p.top + USABLE_FLOOR > RAM_SIZE) return false;
+#ifdef CORAL_RESIDENT
+    if (p.top + RESIDENT_RD_RESERVE > RAM_SIZE) return false;
+#endif
     *out = p;
     return true;
 }

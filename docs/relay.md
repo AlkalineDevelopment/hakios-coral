@@ -7,7 +7,8 @@ A 64 MiB Android v2 container starts a small Linux kernel and initramfs. Linux r
 | Mode | How XNU reaches RAM | Hardware evidence |
 | --- | --- | --- |
 | `bundle` | The first image contains the compressed second stage. | [Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) |
-| `usb-image` | A temporary FunctionFS receiver accepts exactly one matching Image after Linux has started. | [Run 47](gallery.md#two-stage-ram-boot--run-47) |
+| `usb-image` | A temporary FunctionFS receiver accepts exactly one matching Image after Linux has started. | [Run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) |
+| `usb-disk` | Linux carries the XNU Image. A separately verified disk goes straight to the resident md0 location. | [Run 48](gallery.md#ram-disk-above-the-bootloader-limit--run-48) |
 
 The Linux USB serial is `coralram`. The receiver implements a few fastboot queries and a single bounded download. There is no shell, flash command, file retrieval or partition access. A build-time manifest fixes the byte count and SHA-256. The host cannot select a load address. The hash checks transfer integrity against the local build. It does not provide a verified boot chain. These experiments require a previously unlocked development handset and supervision. Do not install the relay.
 
@@ -29,3 +30,23 @@ The [Linux display diagnostic](../relay/panel.c) checks the live Coral panel and
 The Cortex-A76 VM executes the audited Linux Image twice. A test init checks USB framing over a socket pair, verifies a known SHA-256 digest, rejects a one-byte change and passes the FDT to a small arm64 test through kexec. The production init must reject the virtual board before it can open USB. The VM does not emulate the physical cable or Qualcomm display bus. Check the original second-stage image separately with the [phone fixture](userspace.md#run-the-phone-profile-in-two-emulators). Only a live run demonstrates the entire path.
 
 Logs, user-supplied restore data, compiled images and camera originals stay in the private lab. The gallery contains cropped phone photographs and QEMU frames.
+
+## Check a separately delivered RAM disk
+
+After building the [arm64e utility test](userspace.md#run-the-arm64e-child-test), use the following sequence for the resident disk profile. Run from the repository with `CORAL_LAB` set as in the lab setup.
+
+```sh
+dir="$CORAL_LAB/private/apple/24B156/test"
+python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/vmstat-ram-stage.apfs" \
+    "$CORAL_LAB/artifacts/resident.img" "$dir/vmstat-8.trace" --resident
+bash lab/arm64.sh vresident
+python3 -B tools/boot_xnu.py --system --cpus 8 --resident --vmstat
+bash lab/arm64.sh resident
+bash lab/verify.sh resident
+bash lab/relay.sh usb-disk
+bash lab/phone-vm.sh resident --vmstat
+```
+
+The example uses only the utility trace. Run 48 also supplied a prefix of the larger A76 startup trace as a second trace argument. Traces must come from the same three containers in the same order. Disk size depends on the blocks read. The host accepts at most 1,792 MiB in the resident profile. This is a build budget. Only the measured sizes in the hardware log are confirmed.
+
+The XNUP entry contains the expected address, length, SHA-256, first APFS block and sparse header. The Linux build checks that the descriptor matches the selected disk. Its USB receiver checks the length and digest again before kexec. The Coral shim rejects an overlap with the kernel, a missing APFS header or mismatched placement before writing the upper bank. The disk stays in place. A direct boot of the second stage alone has no disk to use.

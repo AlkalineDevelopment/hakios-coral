@@ -8,7 +8,12 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 name=${CORAL_CONTAINER:-coral-xnu}
 kind=xnu
 fixture=none
-if [[ ${1:-} == smp[248] || ${1:-} == prime || ${1:-} == system ]]; then
+if [[ ${1:-} == resident ]]; then
+    kind=resident
+    fixture=system
+    shift
+    set -- --resident resident.img "$@"
+elif [[ ${1:-} == smp[248] || ${1:-} == prime || ${1:-} == system ]]; then
     kind=$1
     fixture=$1
     shift
@@ -52,12 +57,17 @@ if [[ "$kind" != xnu ]]; then suffix="-$fixture"; fi
 tree="$lab/private/google/coral10-fixture.dtb"
 frame="$lab/artifacts/virt/xnu.png"
 if [[ $kind == smp[248] ]]; then frame="$lab/artifacts/virt${kind#smp}/xnu.png"; fi
-if [[ $kind == prime || $kind == system ]]; then frame="$lab/artifacts/v$kind/xnu.png"; fi
+if [[ $kind == prime || $kind == system || $kind == resident ]]; then frame="$lab/artifacts/v$kind/xnu.png"; fi
 expected=$(ffmpeg -v error -i "$frame" -f rawvideo -pix_fmt bgra pipe:1 | shasum -a 256 | cut -d' ' -f1)
 cmp "$image" "$out/Image"
 wd=$(docker exec "$name" mktemp -d /tmp/coral-test.XXXXXX)
 [[ "$wd" == /tmp/coral-test.?????? ]]
 trap 'docker exec "$name" rm -rf -- "$wd"' EXIT
+if [[ $kind == resident ]]; then
+    docker cp tools/resident.py "$name:$wd/"
+    docker cp "$lab/artifacts/resident.img" "$name:$wd/"
+    suffix=-resident
+fi
 for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$out/symbols.txt" "$tree"; do
     docker cp "$f" "$name:$wd/"
 done

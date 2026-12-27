@@ -61,8 +61,15 @@ void coral_main(const void *tree)
     }
 #endif
     struct plan p;
-    if (!plan_payload(payload_start, end-payload, &p)) return;
-    if (!materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) return;
+    if (!plan_payload(payload_start, end-payload, &p) ||
+        !materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) {
+#ifdef CORAL_RESIDENT
+        extern _Noreturn void probe_reset(void);
+        probe_reset();
+#else
+        return;
+#endif
+    }
     marker((volatile uint32_t *)r.framebuffer, &r, 2, 1, granule, freq/100000);
 #ifdef CORAL_PRIME
     launch_prime(CORAL_XNU_BASE+p.entry,CORAL_XNU_BASE+p.args,freq);

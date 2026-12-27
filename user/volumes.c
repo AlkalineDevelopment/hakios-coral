@@ -49,7 +49,13 @@ static void finish_volumes(unsigned step, unsigned error)
         result.hold=6;
         error=1;
     }
-    say("CORAL HOLD seconds="); say_number(result.hold); say("\n");
+    // Keep the duration in one console write so a framebuffer message
+    // on another CPU cannot split the numeric field.
+    char timing[48];
+    size_t offset=append(timing,0,sizeof(timing),"CORAL HOLD seconds=");
+    offset=append_number(timing,offset,sizeof(timing),result.hold);
+    append(timing,offset,sizeof(timing),"\n");
+    say(timing);
 #endif
     say(error ? "CORAL VOLUMES FAILED\n" : "CORAL VOLUMES PASS\n");
 #ifdef CORAL_SPARSE

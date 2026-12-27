@@ -117,15 +117,20 @@ def verify_mount(log, vmstat=False):
     return int(hold[0])
 
 
-def run(quick, cpus=1, load=False, prime=False, system=False, vmstat=False):
+def run(quick, cpus=1, load=False, prime=False, system=False, vmstat=False, resident=False):
     profile = "vprime" if prime else "virt" if cpus == 1 else f"virt{cpus}"
     root = LAB / "artifacts" / ("vsystem" if system else profile)
+    disk = None
+    if resident:
+        root = LAB / "artifacts/vresident"
+        disk = LAB / "artifacts/resident.img"
     log = LAB / "logs/direct-virt.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_bytes(b"")
     with tempfile.TemporaryDirectory() as tmp:
         m = Machine(
-            Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log, xnu=True, cpus=cpus
+            Path(tmp), root / "Image", GOOGLE / "coral10-fixture.dtb", log, xnu=True, cpus=cpus,
+            resident=disk,
         )
         try:
             m.cmd("cont")
@@ -181,14 +186,17 @@ if __name__ == "__main__":
     parser.add_argument("--load", action="store_true", help="check the 2 GiB eight-worker RAM root")
     parser.add_argument("--prime", action="store_true", help="expect a handoff to physical CPU 7")
     parser.add_argument("--system", action="store_true", help="read-only iOS volume test on CPU 7")
+    parser.add_argument("--resident", action="store_true", help="preload md0 in the relay slot")
     parser.add_argument("--vmstat", action="store_true", help="require arm64e vm_stat output and exit 0")
     args = parser.parse_args()
     if args.vmstat and not args.system:
         parser.error("--vmstat requires --system")
+    if args.resident and not args.system:
+        parser.error("--resident requires --system")
     if args.system and (args.cpus != 8 or args.load or args.prime):
         parser.error("--system requires --cpus 8 without --prime or --load")
     if args.prime and args.cpus != 8:
         parser.error("--prime requires --cpus 8")
     if args.load and args.cpus != 8:
         parser.error("--load requires --cpus 8")
-    run(args.quick, args.cpus, args.load, args.prime, args.system, args.vmstat)
+    run(args.quick, args.cpus, args.load, args.prime, args.system, args.vmstat, args.resident)

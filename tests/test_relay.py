@@ -3,11 +3,13 @@ import gzip
 import hashlib
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from relay_root import archive
+from resident import ADDRESS, MAXIMUM, STAGE, describe
 
 
 def read_cpio(blob):
@@ -64,6 +66,36 @@ class Relay(unittest.TestCase):
                     self.image.replace(b"ARM\x64", b"xxxx")):
             with self.assertRaises(ValueError):
                 archive(self.init, bad, usb_image=True)
+
+    def test_disk_identity_and_bounds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            disk = Path(temp) / "disk"
+            with disk.open("wb") as stream:
+                stream.truncate(STAGE + 16384)
+                stream.seek(32)
+                stream.write(struct.pack("<4sIQ", b"NXSB", 4096, 1024))
+                stream.seek(STAGE)
+                stream.write(struct.pack("<16sIQQQQ", b"HAKIOSSPARSE1", 4096, 2, 1, 4096, 4104))
+                stream.seek(STAGE + 4096)
+                stream.write(struct.pack("<I", 1))
+            image = bytearray(self.image)
+            meta = describe(disk)
+            image[256:256+len(meta)] = meta
+            files = read_cpio(archive(self.init, image, disk=disk))
+            self.assertEqual(files["Image"][1], image)
+            manifest = struct.unpack("<8sQQ32s", files["ram.usb"][1])
+            self.assertEqual(manifest, (b"CORALUSB", disk.stat().st_size, ADDRESS,
+                                        hashlib.sha256(disk.read_bytes()).digest()))
+            with disk.open("r+b") as stream:
+                stream.seek(STAGE + 4104)
+                stream.write(b"x")
+            with self.assertRaises(ValueError):
+                archive(self.init, image, disk=disk)
+            for size in (STAGE, STAGE + 16385, STAGE + 32768, MAXIMUM + 16384):
+                with disk.open("r+b") as stream:
+                    stream.truncate(size)
+                with self.assertRaises(ValueError):
+                    describe(disk)
 
 
 if __name__ == "__main__":

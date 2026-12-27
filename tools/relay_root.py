@@ -9,7 +9,7 @@ import struct
 from pathlib import Path
 
 
-def archive(init, image, *, usb_image=False):
+def archive(init, image, *, usb_image=False, disk=None):
     data = bytearray()
 
     def add(name, mode, content=b"", major=0, minor=0):
@@ -29,7 +29,15 @@ def archive(init, image, *, usb_image=False):
         add(directory, 0o40755)
     add("dev/console", 0o20600, major=5, minor=1)
     add("init", 0o100700, init)
-    if usb_image:
+    if disk is not None:
+        from resident import META, describe
+        meta = describe(disk)
+        if usb_image or image.count(meta) != 1:
+            raise ValueError("Image and resident disk do not match")
+        _, length, address, digest = META.unpack_from(meta)
+        add("Image", 0o100400, image)
+        add("ram.usb", 0o100400, struct.pack("<8sQQ32s", b"CORALUSB", length, address, digest))
+    elif usb_image:
         # The receiver only accepts the exact local image reviewed at build time.
         add("ram.usb", 0o100400, struct.pack(
             "<8sQQ32s", b"CORALUSB", len(image), 0, hashlib.sha256(image).digest()
@@ -46,9 +54,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("init", "image", "output"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--usb-image", action="store_true")
+    transport = parser.add_mutually_exclusive_group()
+    transport.add_argument("--usb-image", action="store_true")
+    transport.add_argument("--disk", type=Path)
     args = parser.parse_args()
-    if args.output.resolve() in {args.init.resolve(), args.image.resolve()}:
+    if any(args.output.resolve() == f.resolve() for f in (args.init, args.image, args.disk) if f):
         parser.error("output would overwrite an input")
     args.output.write_bytes(archive(args.init.read_bytes(), args.image.read_bytes(),
-                                    usb_image=args.usb_image))
+                                    usb_image=args.usb_image, disk=args.disk))

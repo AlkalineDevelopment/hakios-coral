@@ -236,12 +236,20 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t mpidr)
 {
     if (!p->count || p->top + USABLE_FLOOR > RAM_SIZE || !clock || !base) return false;
+#ifdef CORAL_RESIDENT
+    // Validate the kexec placement before the first write to the upper bank.
+    // The Linux relay has already verified the digest of the entire disk.
+    if (p->rd!=RESIDENT_RD_OFFSET || !p->ramdisk ||
+        memcmp(base+p->rd,p->ramdisk,4096) ||
+        memcmp(base+p->rd+0x400000,p->ramdisk+4096,64)) return false;
+#endif
     memset(base + RAM_SIZE, 0, PANIC_LOG_SIZE);
     for (unsigned i = 0; i < p->count; i++) {
         const struct segment *s = p->seg+i;
         memcpy(base+s->offset, p->kernel+s->file, s->filesz);
         memset(base+s->offset+s->filesz, 0, s->memsz-s->filesz);
     }
+#ifndef CORAL_RESIDENT
     if (p->page_flags) {
         const uint8_t *src=p->ramdisk;
         for (size_t i=0; i<p->ramdisk_size/4096; i++) {
@@ -252,6 +260,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
             } else memset(dst,0,4096);
         }
     } else memcpy(base+p->rd, p->ramdisk, p->ramdisk_size);
+#endif
     memset(base+p->rd+p->ramdisk_size, 0, p->top - p->rd - p->ramdisk_size);
     struct boot_args *ba = (struct boot_args *)(base+p->args);
     ba->revision = ba->version = 2;
