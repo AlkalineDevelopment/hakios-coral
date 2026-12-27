@@ -106,6 +106,39 @@ static bool macho(struct plan *p)
     return false;
 }
 
+// The smaller system tests still use an ordinary XNUP ramdisk entry.
+// rdpages describes the *already assembled* md0, not the APFS block map.
+// A zero here always means a full page of known zero bytes.
+static bool ramdisk(struct cursor *c, struct plan *p)
+{
+    if (item(c, "ramdisk", &p->ramdisk, &p->ramdisk_size)) return true;
+#ifdef CORAL_SYSTEM
+    const uint8_t *data;
+    size_t size;
+    if (!item(c, "rdpages", &data, &size) || size < 16 || memcmp(data,"CORALZP1",8)) return false;
+    uint32_t pages, present;
+    memcpy(&pages,data+8,4);
+    memcpy(&present,data+12,4);
+    if (!pages || pages > IMAGE_MAX/4096 || pages%4 || !present || present>pages) return false;
+    size_t map = (pages+15u) & ~15u;
+    if (size != 16 + map + present*4096u) return false;
+    const uint8_t *flags = data+16;
+    if (flags[0]!=1 || !zero(flags+pages,map-pages)) return false;
+    unsigned count=0;
+    for (unsigned i=0; i<pages; i++) {
+        if (flags[i]>1) return false;
+        count+=flags[i];
+    }
+    if (count!=present) return false;
+    p->page_flags=flags;
+    p->ramdisk=flags+map;
+    p->ramdisk_size=pages*4096u;
+    return true;
+#else
+    return false;
+#endif
+}
+
 bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out)
 {
     struct plan p = {0};
@@ -117,7 +150,7 @@ bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out)
     if (h.magic != PAYLOAD_MAGIC || h.size != len - sizeof(h)) return false;
     struct cursor c = {bytes + sizeof(h), h.size};
     if (!item(&c, "kernel", &p.kernel, &p.kernel_size) ||
-        !item(&c, "ramdisk", &p.ramdisk, &p.ramdisk_size) ||
+        !ramdisk(&c, &p) ||
         !item(&c, "seed", &p.seed, &seed_size) || seed_size != SEED_SIZE ||
         zero(p.seed, seed_size) || c.left != sizeof(struct payload_entry) || !zero(c.next, c.left) ||
         p.ramdisk_size < 4096 || p.ramdisk_size % 4096 || memcmp(p.ramdisk+32, "NXSB", 4) ||

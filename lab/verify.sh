@@ -34,5 +34,9 @@ case "$kind" in
 esac
 clang "${flags[@]}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$common/arch/arm64/boot/src" tests/payload.c loader/payload.c loader/adt.c -o "$lab/artifacts/test-payload-$kind"
-"$lab/artifacts/test-payload-$kind" "$lab/artifacts/$kind/payload.bin"
+if [[ $kind == system ]]; then
+    "$lab/artifacts/test-payload-$kind" "$lab/artifacts/$kind/payload.bin" "$lab/artifacts/coral-system.img"
+else
+    "$lab/artifacts/test-payload-$kind" "$lab/artifacts/$kind/payload.bin"
+fi
 python3 tools/bootimg.py --kind "$kind" --check

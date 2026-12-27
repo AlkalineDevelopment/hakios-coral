@@ -31,7 +31,7 @@ struct segment {
 
 // All destinations are bounded offsets into a single physically contiguous bank.
 struct plan {
-    const uint8_t *kernel, *ramdisk, *seed;
+    const uint8_t *kernel, *ramdisk, *seed, *page_flags;
     size_t kernel_size, ramdisk_size;
     struct segment seg[MAX_SEGMENTS];
     unsigned count;

@@ -16,7 +16,17 @@ CHECKED = [
 ]
 
 
-def outcome(log, build, cpus):
+def check_vmstat(log):
+    request = "CORAL REQUEST /usr/bin/vm_stat"
+    results = re.findall(
+        r"CORAL VMSTAT pid=2 reaped=1 status=0 page=16384 fields=3 bytes=([1-9][0-9]*)$", log, re.MULTILINE
+    )
+    if (log.count(request) != 1 or log.count("CORAL VMSTAT") != 1 or len(results) != 1
+            or int(results[0]) > 4096 or log.index(request) > log.index("CORAL VMSTAT")):
+        raise ValueError("Missing or invalid vm_stat child result")
+
+
+def outcome(log, build, cpus, vmstat=False):
     """Only use the original boot, never a repeat in the panic dump."""
     head, panic, dump = log.replace("\r", "").partition("panic(")
     for error in (
@@ -28,6 +38,14 @@ def outcome(log, build, cpus):
             raise ValueError("Stage, transfer or disk error")
     if cpus not in (4, 8) or build not in KNOWN:
         raise ValueError("Unknown VM profile")
+    checked = CHECKED.copy()
+    size = SIZE[build]
+    if vmstat:
+        checked.insert(-2, "/usr/bin/vm_stat")
+        size += 52704
+        check_vmstat(head.partition("CORAL VOLUMES stage=")[0])
+        if panic or "CORAL STAGE exec" in head:
+            raise ValueError("Unexpected end of utility test")
     tail = head
     for mark in (
         "CORAL STAGE PID 1",
@@ -39,18 +57,18 @@ def outcome(log, build, cpus):
         f"CORAL PROFILE board=qemu-virt soc=qemu-virt active={cpus}",
         "CORAL PROFILE PASS",
         f"CORAL RELEASE {KNOWN[build][0]} / {build}",
-        f"CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes={SIZE[build]}",
+        f"CORAL VOLUMES stage=7 error=0 readonly=3 matched={len(checked)} total={len(checked)} bytes={size}",
         "CORAL VOLUMES PASS",
     ):
         _, found, tail = tail.partition(mark + "\n")
         if not found:
             raise ValueError(f"Missing or out of order: {mark}")
-    if re.findall(r"^CORAL CHECK (/.+)$", head, re.MULTILINE) != CHECKED:
+    if re.findall(r"^CORAL CHECK (/.+)$", head, re.MULTILINE) != checked:
         raise ValueError("Missing, duplicate or unexpected file checks")
     if "CORAL STAGE exec" not in head:
         if panic or "Darwin Bootstrapper Version" in head:
             raise ValueError("Unexpected result in volume-only test")
-        return "volumes"
+        return "vmstat" if vmstat else "volumes"
     _, requested, startup = tail.partition("CORAL STAGE exec /sbin/launchd\n")
     if not requested or "Darwin Bootstrapper Version" not in startup:
         raise ValueError("Apple launchd startup not observed")
@@ -65,16 +83,19 @@ def outcome(log, build, cpus):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("log", type=Path)
-    p.add_argument("expected", choices=["trace", "boot"])
+    p.add_argument("expected", choices=["trace", "vmstat", "boot"])
     p.add_argument("build", choices=KNOWN)
     p.add_argument("cpus", type=int, choices=(4, 8))
     args = p.parse_args()
-    result = outcome(args.log.read_text(errors="replace"), args.build, args.cpus)
+    result = outcome(args.log.read_text(errors="replace"), args.build, args.cpus, args.expected == "vmstat")
     if result == "amfi":
         print(
             "STOP: Apple launchd started. launchd_cache_loader exited. Unable to find AMFI."
         )
         raise SystemExit(3 if args.expected == "boot" else 1)
+    if result == "vmstat":
+        print("PASS: 16 transfers and arm64e vm_stat output, child exited 0")
+        raise SystemExit(0)
     if args.expected != "trace":
         raise SystemExit("Unexpected mount-only result")
     print(

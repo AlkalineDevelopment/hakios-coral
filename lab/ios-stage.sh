@@ -25,15 +25,21 @@ if [[ $(uname -s) == Darwin ]]; then
 fi
 q="$common/tools/qemu-init"
 flags=(-Wall -Wextra -Werror -I"$q" -I"$common/include" -I"$work")
-python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build"
 sources=(user/stage.c user/volumes.c "$q/text.c")
-if [[ $mode != mount && $mode != monitor ]]; then
+if [[ $mode == vmstat || $mode == vmstat-ram ]]; then
+    flags+=(-DCORAL_VMSTAT)
+    sources+=(user/vmstat.c)
+    python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build" --vmstat
+else
+    python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build"
+fi
+if [[ $mode == trace || $mode == boot || $mode == vmstat ]]; then
     flags+=("-DCORAL_GUEST_CPUS=$cpus")
 fi
 case "$mode" in
-    trace|mount|monitor)
+    trace|mount|monitor|vmstat|vmstat-ram)
         flags+=(-DCORAL_MOUNT_ONLY)
-        if [[ $mode == mount || $mode == monitor ]]; then
+        if [[ $mode == mount || $mode == monitor || $mode == vmstat-ram ]]; then
             hold=${CORAL_HOLD:-45}
             case "$hold" in 25|45) ;; *) echo "Expected a 25 or 45 second display" >&2; exit 2 ;; esac
             if [[ $mode == monitor ]]; then
@@ -46,7 +52,7 @@ case "$mode" in
             sources+=(user/surface.c)
         fi ;;
     boot) flags+=(-DCORAL_FULL_DISK) ;;
-    *) echo "Usage: $0 [trace|mount|monitor|boot] [24B119|24B156] [4|8]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [trace|mount|monitor|vmstat|vmstat-ram|boot] [24B119|24B156] [4|8]" >&2; exit 2 ;;
 esac
 objects=()
 for src in "${sources[@]}"; do

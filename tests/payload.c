@@ -89,7 +89,11 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
 
 int main(int argc, char **argv)
 {
+#ifdef CORAL_SYSTEM
+    assert(argc == 3);
+#else
     assert(argc == 2);
+#endif
     FILE *file = fopen(argv[1], "rb");
     assert(file && !fseek(file, 0, SEEK_END));
     long length = ftell(file);
@@ -104,8 +108,14 @@ int main(int argc, char **argv)
     assert(p.kernel == blob+32 && p.count >= 2);
 #ifdef CORAL_SYSTEM
     assert(p.rd_span == p.ramdisk_size && p.rd_span > 0x401000);
-    assert(!memcmp(p.ramdisk+0x400000, "HAKIOSSPARSE1\0\0", 16));
-    assert(!memcmp(p.ramdisk+0x400000+0x10, "\0\x10\0\0", 4));
+    if (p.page_flags) {
+        change(blob,len,p.page_flags-16,'X',1);
+        change(blob,len,p.page_flags-8,UINT32_MAX,4);
+        change(blob,len,p.page_flags-4,0,4);
+        change(blob,len,p.page_flags,0,1);
+        change(blob,len,p.page_flags+1,2,1);
+        change(blob,len,p.page_flags+2,!p.page_flags[2],1);
+    }
 #else
     assert(p.rd_span == 0x400000);
 #endif
@@ -122,7 +132,7 @@ int main(int argc, char **argv)
     change(blob, len, blob+8, 'X', 1);
     change(blob, len, blob+24, UINT32_MAX, 4);
     change(blob, len, blob+28, 1, 4);
-    change(blob, len, p.ramdisk-24, 'X', 1);
+    change(blob, len, p.page_flags ? p.page_flags-40 : p.ramdisk-24, 'X', 1);
     change(blob, len, p.ramdisk+32, 'Y', 1);
     change(blob, len, p.seed-8, SEED_SIZE-1, 4);
     change(blob, len, blob+len-1, 1, 1);
@@ -167,7 +177,22 @@ int main(int argc, char **argv)
         assert(!memcmp(base+s->offset, h+s->file, s->filesz));
         for (size_t n=s->filesz; n<s->memsz; n++) assert(!base[s->offset+n]);
     }
+#ifdef CORAL_SYSTEM
+    assert(!memcmp(base+p.rd+0x400000, "HAKIOSSPARSE1\0\0", 16));
+    assert(!memcmp(base+p.rd+0x400010, "\0\x10\0\0", 4));
+    file=fopen(argv[2],"rb");
+    assert(file);
+    uint8_t page[4096];
+    for (size_t at=0;at<p.ramdisk_size;at+=sizeof(page)) {
+        assert(fread(page,1,sizeof(page),file)==sizeof(page));
+        assert(!memcmp(base+p.rd+at,page,sizeof(page)));
+    }
+    assert(fgetc(file)==EOF && !ferror(file));
+    fclose(file);
+    puts("PASS reconstructed md0 matches the complete input byte for byte");
+#else
     assert(!memcmp(base+p.rd, p.ramdisk, p.ramdisk_size));
+#endif
     const struct boot_args *a = (const void *)(base+p.args);
     assert(a->revision == 2 && a->version == 2 && a->bootFlags == 0 && a->memSize == RAM_SIZE);
     assert(a->deviceTreeLength < TREE_ROOM && a->deviceTreeLength > NVRAM_BANK_SIZE);

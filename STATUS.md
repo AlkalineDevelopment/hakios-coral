@@ -2,6 +2,8 @@
 
 ## 2026-12-27 UTC
 
+[Run 35](docs/gallery.md#updated-ram-boot-profile--run-35) confirmed the updated RAM boot profile on the phone. [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) started the iOS 27.2.1 arm64e vm_stat child on the Pixel and observed its output and status 0. Android returned to slot A after 90.68 seconds. The newer full-disk A76 VM reached the end of launchd early boot. No interactive SpringBoard result yet.
+
 [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six Apple startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell. No lock screen or new hardware result.
 
 ## 2026-12-26

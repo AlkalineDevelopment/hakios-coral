@@ -4,19 +4,13 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on 
 
 Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. The [latest memory test](docs/memory.md) ran XNU with **5,119 MiB and all eight CPUs**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-**Development only.** The phone runs our open first process. The [system volume test](docs/userspace.md) mounted three read-only APFS containers and matched 15 files on both [iOS 27.2](docs/gallery.md#ios-272-volume-reads--run-30) and [iOS 27.2.1](docs/gallery.md#ios-2721-volume-reads--run-31). In [six Mac QEMU boots with a clean upstream kernel](docs/qemu-reference.md), Apple’s launchd ran early startup tasks until the cache loader reported `Unable to find AMFI`. SpringBoard and Settings have yet to start. XNU has no access to the phone's internal storage in these tests. Do not flash the timed image.
+**Development only.** [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's `/usr/bin/vm_stat` from the iOS 27.2.1 System volume on the Pixel. The original arm64e program reported 16 KiB pages and exited with status 0. The phone automatically returned to Android on slot A. The open first process drew the result and handled the reset. XNU had no access to the phone's internal storage. Do not flash the timed image.
 
-| QEMU · iOS 27.2.1 volume reads | Pixel 4 XL · run 31 |
+| QEMU · audited phone image | Pixel 4 XL · run 36 |
 | :---: | :---: |
-| <img src="docs/system-24B156-qemu.png" height="430" alt="QEMU matching 15 iOS files from read-only mounts"> | <img src="docs/photos/system-31.png" height="430" alt="Pixel 4 XL showing APFS READ PASS, 15 files matched, and CPU feature masks"> |
+| <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
 
-The [kernel profile](docs/userspace.md#checking-the-boot-profile) checks the active board and boot settings. [Runs 32 and 33](docs/hardware.md#usb-timing-evidence) provide USB timing evidence. [Run 34](docs/gallery.md#kernel-profile-on-hardware--run-34) shows all six checks passing on the phone using the same image as run 33.
-
-See the [camera gallery](docs/gallery.md) and [hardware results](docs/hardware.md) for the earlier [button](docs/buttons.md), display and input milestones.
-
-| QEMU · emulated framebuffer | Pixel 4 XL · camera photo |
-| :---: | :---: |
-| <img src="docs/xnu-13-qemu.png" width="234" alt="QEMU running the open XNU graphics test"> | <img src="docs/photos/xnu-13.png" width="234" alt="Photo of a real Pixel 4 XL showing XNU OK, APFS and exit code zero"> |
+The [hardware record](docs/hardware.md) and [gallery](docs/gallery.md) distinguish reads of system files from execution. See [user space](docs/userspace.md) for the RAM disk and separate full-disk VM tests. A working SpringBoard and lock screen have yet to be demonstrated.
 
 ## All eight CPUs
 

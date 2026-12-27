@@ -93,6 +93,26 @@ class Result(unittest.TestCase):
             with self.subTest(build=build, cpus=cpus), self.assertRaises(ValueError):
                 outcome(self.boot, build, cpus)
 
+    def test_vmstat(self):
+        utility = self.trace.replace(
+            "CORAL CHECK " + CHECKED[-2],
+            "CORAL CHECK /usr/bin/vm_stat\nCORAL CHECK " + CHECKED[-2],
+        ).replace(
+            "CORAL VOLUMES stage=",
+            "CORAL REQUEST /usr/bin/vm_stat\n"
+            "CORAL VMSTAT pid=2 reaped=1 status=0 page=16384 fields=3 bytes=1247\n"
+            "CORAL VOLUMES stage=",
+        ).replace("15 total=15 bytes=9160110", "16 total=16 bytes=9212814")
+        self.assertEqual(outcome(utility, "24B156", 8, True), "vmstat")
+        with self.assertRaises(ValueError):
+            outcome(utility, "24B156", 8)
+        for marker in ("reaped=1", "status=0", "page=16384", "fields=3",
+                       "pid=2", "bytes=1247", "CORAL REQUEST", "CORAL CHECK /usr/bin/vm_stat"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                outcome(utility.replace(marker, "bad"), "24B156", 8, True)
+        with self.assertRaises(ValueError):
+            outcome(utility + "panic(cpu 0): fault", "24B156", 8, True)
+
     def test_incomplete_or_corrupt_evidence(self):
         for marker in [
             "CORAL PROFILE PASS",

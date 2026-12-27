@@ -313,22 +313,38 @@ int show_volumes(const struct volume_result *v)
     fill(surface,0,0,WIDTH,26,accent);
     fill(surface,0,HEIGHT-26,WIDTH,26,accent);
     label(surface,SIDE,160,12,MINT,"HAKIOS / CORAL");
+#ifdef CORAL_VMSTAT
+    label(surface,SIDE,360,22,WHITE,"VM STAT");
+#else
     label(surface,SIDE,360,22,WHITE,"IOS FILES");
+#endif
     if (v->release) label(surface,SIDE,665,14,MUTED,v->release);
     metric(surface,815,"KERNEL MASK",v->profile);
     fill(surface,SIDE,950,WIDTH-2*SIDE,156,accent);
+#ifdef CORAL_VMSTAT
+    label(surface,SIDE+44,985,12,DARK,v->error ? "INCOMPLETE" : "ARM64E PASS");
+#else
     label(surface,SIDE+44,985,12,DARK,v->error ? "INCOMPLETE" : "APFS READ PASS");
+#endif
     metric(surface,1200,"READ ONLY",v->mounted);
     metric(surface,1350,"MATCHED",v->matched);
     metric(surface,1500,"TOTAL",v->checked);
     metric(surface,1650,"STAGE",v->stage);
     metric(surface,1800,"ERROR",v->error);
     fill(surface,SIDE,1950,WIDTH-2*SIDE,4,MUTED);
+#ifdef CORAL_VMSTAT
+    metric(surface,2040,"CHILD PID",v->pid);
+    metric(surface,2190,"WAIT STATUS",v->child_status);
+    metric(surface,2340,"PAGE BYTES",v->page_bytes);
+    metric(surface,2490,"VM FIELDS",v->fields);
+    label(surface,SIDE,2700,10,accent,"/USR/BIN/VM_STAT");
+#else
     metric(surface,2040,"BOOT CORE",v->first);
     metric(surface,2190,"CPU MASK",v->sampled);
     metric(surface,2340,"PAC ADDR",v->pa_address);
     metric(surface,2490,"PAC GENERIC",v->pa_generic);
     label(surface,SIDE,2700,10,accent,"NO APPLE EXECUTION");
+#endif
     label(surface,SIDE,2860,9,MUTED,v->hold==75 ? "STARTING MONITOR" :
           v->hold==45 ? "RESET AFTER 45 S" :
           v->hold==25 ? "RESET AFTER 25 S" : "RESET AFTER 6 S");

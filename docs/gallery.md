@@ -221,3 +221,19 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 | <img src="system-profile-qemu.png" height="450" alt="Emulated APFS and kernel profile checks"> | <img src="photos/profile-34.png" height="450" alt="The Pixel reports kernel mask 63, 15 matches, stage 7, error 0 and boot core 7"> |
 
 [Run 34](hardware.md#2026-12-27--run-34--visual-check-of-the-kernel-profile) reused the 45-second image from run 33. The camera original was rotated 180 degrees and cropped to the screen with macOS sips. The faint reversed lettering is a reflection of the Photo Booth preview. All 15 file checks passed. No Apple executable was started by this test.
+
+## Updated RAM boot profile · run 35
+
+| QEMU · Coral firmware fixture | Pixel 4 XL · Photo Booth |
+| :---: | :---: |
+| <img src="system-profile-qemu.png" height="450" alt="QEMU verified 15 file reads, kernel mask 63 and zero errors"> | <img src="photos/profile-35.png" height="450" alt="Physical Pixel reports APFS READ PASS, 15 matches, boot core 7 and CPU mask 255"> |
+
+[Run 35](hardware.md#2026-12-27--run-35--updated-ram-boot-profile) used the rebuilt image. Its QEMU capture was byte-for-byte identical to the one above. The phone photo was rotated 180 degrees and cropped. The first process still stopped after the file checks.
+
+## Running Apple’s vm_stat · run 36
+
+| QEMU · audited phone image | Pixel 4 XL · Photo Booth |
+| :---: | :---: |
+| <img src="vmstat-qemu.png" height="450" alt="XNU ran the arm64e vm_stat child and received a 16 KiB page report"> | <img src="photos/vmstat-36.png" height="450" alt="Pixel shows child PID 2, wait status 0, page size 16384 and three VM fields"> |
+
+For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.

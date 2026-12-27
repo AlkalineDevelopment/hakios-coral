@@ -332,3 +332,25 @@ Rebooted the **unchanged run 33 image** from RAM. The checksums for the kernel, 
 [The phone display](gallery.md#kernel-profile-on-hardware--run-34) reported 27.2.1 / 24B156, kernel mask 63, three read-only volumes, 15 matches out of 15, stage 7, error 0, boot core 7, CPU mask 255 and zero for both pointer authentication masks. This is direct visual evidence for this run. The first process performed file checks only.
 
 Fastboot acknowledged the temporary boot at 02:45:52.898 UTC. Android completed startup at 02:47:22.527 UTC, after 89.63 s. The estimated Android kernel start was 75.72 s after fastboot. ADB verified the same device, stock build and slot A.
+
+## 2026-12-27 · Run 35 · Updated RAM boot profile
+
+[Source 4b556b9](https://github.com/AlkalineDevelopment/hakios-coral/commit/4b556b9), iOS 27.2.1 build 24B156. The independent payload test checked the updated kernel command line. Both emulators drew the same frame and reset. The [phone photo](gallery.md#updated-ram-boot-profile--run-35) shows three read-only volumes, 15 of 15 file checks, kernel mask 63, CPU mask 255, boot core 7 and zero errors. No Apple programs ran.
+
+Fastboot acknowledged the RAM boot at 03:26:03.138 UTC. ADB confirmed the same Pixel on Android TP1A.221005.002.B2, slot A, at 03:27:31.911 UTC, 88.77 seconds later. The recovery archive matched the published checksum. No partition was flashed.
+
+* ARM64 Image SHA-256 `5852c0e7700357520b0720654480a74c03c73cf2b8efcda05cbddd7c7846d7c9`
+* Android container SHA-256 `84eca52408dc82dbf62c7efdab7ca45dfa12bfffb00b490dcb0fe85f925f3661`
+
+## 2026-12-27 · Run 36 · Apple vm_stat on the Pixel
+
+The first Apple executable observed on this handset was `/usr/bin/vm_stat` from iOS 27.2.1, build 24B156. The Mac checked its signature and arm64e architecture. The open first process mounted three read-only APFS containers, verified 16 file transfers (9,212,814 bytes), spawned the executable as PID 2, read its stdout and waited for the child. The [camera and emulator](gallery.md#running-apples-vm_stat--run-36) show the same status 0, 16,384-byte page size and all three expected field names. The first process drew the result. This test does not launch SpringBoard.
+
+The serial fixture recorded 1,247 output bytes. XNU warned that the `host_statistics64` count from vm_stat exceeded its expected count (104 versus 62). This test checks the program’s output format and exit status. It does not establish that its counters are accurate. The emulated phone produced the same framebuffer and reset after 51.2 seconds.
+
+Fastboot accepted the temporary image at 03:31:57.003 UTC. The same Pixel returned to Android TP1A.221005.002.B2 on slot A at 03:33:27.681 UTC (90.68 seconds). The ramdisk contained 10,069 traced blocks. The loader restored the complete 60,555,264-byte md0 from 38,775,248 bytes. The host compared every restored byte. XNU had no UFS driver.
+
+* XNU SHA-256 `e00002f1af4d89e0d6da932708428b06db5bf3e14ee38fd8b064e8708afc3373`
+* Reconstructed md0 SHA-256 `441e4cfca84e8ef992cbc9f0403aaa32cbbcac4fb7ce7c541f3c7d986fbebea0`
+* ARM64 Image SHA-256 `b097ba702d6f650edab5dc00f301b16bc37af5f2c738e663dbc2f41520198f90`
+* Android container SHA-256 `3adaee9601f78272f23d5f0438b5a9688c2cd42f9ae66407f619cd89c5faeb6c`

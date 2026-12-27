@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// First process of a temporary RAM root. The phone build only reads files.
+// First process of a temporary RAM root. The optional vmstat test runs one child.
 // Only the isolated, full-disk VM build can execute the original launchd.
 #include <init.h>
 #include "volumes.h"
@@ -9,7 +9,7 @@
 #endif
 
 #if defined(CORAL_SPARSE) && !defined(CORAL_MOUNT_ONLY)
-#error "The RAM-only profile is a read-only volume test"
+#error "The RAM-only profile must retain its timed first process"
 #endif
 #ifdef CORAL_SPARSE
 #define SOURCE "/dev/rsp0"

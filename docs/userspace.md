@@ -1,8 +1,8 @@
 # What starts on the Pixel
 
-**Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. The handset has yet to execute Apple's iOS launchd.
+**Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. In [run 36](gallery.md#running-apples-vm_stat--run-36), the first process also ran Apple’s `vm_stat` as a child. The handset has yet to execute Apple's iOS launchd.
 
-**Apple startup experiment.** On the Mac, a separate QEMU guest runs the ported XNU with an emulated CPU that implements pointer authentication. The first process mounts the complete set of three containers and replaces itself with Apple's unmodified `/sbin/launchd`. Both iOS 27.2 and 27.2.1 reached the Darwin Bootstrapper banner, attempted early boot tasks and stopped when `launchd_cache_loader` exited with `Unable to find AMFI`. There is no demonstrated lock screen, SpringBoard, Settings session or persistent iOS install.
+**Earlier Apple startup experiment.** The initial Mac QEMU runs used an emulated CPU with pointer authentication. The first process mounts the complete set of three containers and replaces itself with Apple's unmodified `/sbin/launchd`. Both iOS 27.2 and 27.2.1 reached the Darwin Bootstrapper banner, attempted early boot tasks and stopped when `launchd_cache_loader` exited with `Unable to find AMFI`. There is no demonstrated lock screen, SpringBoard, Settings session or persistent iOS install.
 
 ![QEMU displaying Apple launchd boot tasks and an AMFI lookup error](launchd-24B119-qemu.png)
 
@@ -25,7 +25,7 @@
 
 The stock job list describes 732 launch daemons, including the MobileFileIntegrity job. The Mac's `codesign --verify --strict` check succeeded on launchd, dyld, launchd_cache_loader, cc_fips_test and amfid, plus the two original startup lists with their paired detached signatures. The launchd list and its signature differ across releases. The launchd, cache loader and amfid executables match across releases. Verify each release independently.
 
-The Mac checks establish internal consistency of the selected inputs. They do not reproduce iOS platform trust. The port's boot log calls its kernel AMFI policy a stand-in. The last observed fatal event was a lookup failure, with no observed signature rejection. The presence of the executable `amfid` on disk alone does not establish a working kernel service. The startup list determines which jobs to run. It cannot supply missing kernel functionality. See Apple's [code signing overview](https://support.apple.com/guide/security/app-code-signing-process-sec7c917bf14/web).
+The Mac checks establish internal consistency of the selected inputs. They do not reproduce iOS platform trust. The port's boot log calls its kernel AMFI policy a stand-in. The original tests ended at a lookup failure with no observed signature rejection. The presence of the executable `amfid` on disk alone does not establish a working kernel service. The startup list determines which jobs to run. It cannot supply missing kernel functionality. See Apple's [code signing overview](https://support.apple.com/guide/security/app-code-signing-process-sec7c917bf14/web).
 
 ## Checking the boot profile
 
@@ -33,7 +33,7 @@ The [Coral defconfig](../coral/system_defconfig) uses the upstream HakiOS format
 
 * On the Pixel and its serial fixture, [XNU reports](../drivers/coral_cpu.h) which settings it actually received. A mask of 63 means all six conditions below held. The open first process independently checks the board, active CPUs, visible boot arguments, mount flags and selected files.
 * The full-disk VM uses its own virtual board, interrupt controller and virtio disk. It gets the common RAM-root selection through HakiOS's defconfig reader. The VM launcher chooses four or eight CPUs. The host verifies the selected programs and lists, then the guest checks its own profile and 15 file transfers before requesting Apple's launchd.
-* The VM reached the same AMFI error with four and eight CPUs on both 24B119 and 24B156. The profile supplies hardware settings only.
+* The VM reached the same AMFI error with four and eight CPUs on both 24B119 and 24B156. The subsequent profile includes `launchd_unsecure_cache=1`. The newer Cortex-A76 VM runs use the kernel's software instruction emulation and skip the unsupported DriverKit daemon. On 24B156, launchd received its cache and reported early boot complete. This experiment does not establish an Apple chain of trust or a usable UI.
 
 | Bit value | Condition checked by XNU |
 | ---: | --- |
@@ -91,3 +91,25 @@ python3 tests/volume_error_vm.py
 The default success display lasts 45 seconds. For the shorter measurement, run `export CORAL_HOLD=25` before the trace and keep it set through the phone simulation. The negative test omits the mapping for block zero in a temporary copy of the virtual RAM disk. It requires an I/O error, no success marker and a reset after six seconds.
 
 The serial fixture checks the guest report. The second emulator checks the actual ARM64 Image recovered from the Android container, exercises reservation conflicts, compares its full displayed frame and tests the reset. Each boot image includes a fresh random seed, so its digest changes on rebuild. The [hardware record](hardware.md) gives the exact inputs tested on the Pixel.
+
+### Run the arm64e child test
+
+With the same prepared disk and pinned tools, use a separate trace for the extra executable and its shared libraries. The `vmstat` mode checks the Mac signature and architecture, traces read requests on a Cortex-A76 guest, and packages the original APFS blocks with a timed PID 1. The commands below replace generated artifacts under the lab only.
+
+```sh
+build=24B156
+bash lab/ios-vm.sh vmstat "$build" 8
+cp "$CORAL_LAB/private/apple/$build/test/coral-vmstat.img" "$CORAL_LAB/artifacts/coral-system.img"
+bash lab/ramkernel.sh system
+bash lab/arm64.sh vsystem
+python3 tools/boot_xnu.py --system --cpus 8 --vmstat
+bash lab/arm64.sh system
+python3 tools/bootimg.py --kind system
+bash lab/verify.sh system
+bash lab/phone-vm.sh system --vmstat
+python3 tests/volume_error_vm.py
+```
+
+The [packer](../tools/pack_ramdisk.py) stores one flag per 4 KiB page of the assembled md0 and includes all nonzero pages in order. The loader validates the map before writing RAM. The host payload test compares the reconstructed disk against the entire original file. An untraced APFS block still returns an I/O error. This distinction matters because the omitted zero-filled pages include unused portions of the block table.
+
+The [parent](../user/vmstat.c) checks for the utility’s 16 KiB page heading and the free, active and wired field names on a pipe, then requires a clean wait status. It reports a failure if the child times out. The result panel is drawn by the port. See the [run 36 log](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel) for the statistics-count warning and the limits of this measurement.

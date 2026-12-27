@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from handoff import Machine
 from inputs import GOOGLE, LAB, require
 from ios_sparse import BLOCK, HEADER, MAGIC
+from pack_ramdisk import pack
 
 
 def missing_root_index(image):
@@ -37,7 +38,13 @@ def run():
     with tempfile.TemporaryDirectory() as tmp:
         wd = Path(tmp)
         image = wd / "Image"
-        image.write_bytes(missing_root_index((root / "Image").read_bytes()))
+        data = (root / "Image").read_bytes()
+        raw = (LAB / "artifacts/coral-system.img").read_bytes()
+        damaged = missing_root_index(raw)
+        if raw not in data:
+            raw, damaged = pack(raw), pack(damaged)
+        require(len(raw) == len(damaged) and data.count(raw) == 1, "RAM disk mismatch")
+        image.write_bytes(data.replace(raw, damaged, 1))
         shutil.copyfile(root / "symbols.txt", wd / "symbols.txt")
         log = wd / "serial.log"
         m = Machine(wd, image, GOOGLE / "coral10-fixture.dtb", log, xnu=True, cpus=8)

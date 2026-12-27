@@ -83,7 +83,15 @@ def screenshot(m, out):
         m.cmd("cont")
 
 
-def verify_mount(log):
+def verify_mount(log, vmstat=False):
+    count = 16 if vmstat else 15
+    if vmstat:
+        from ios_log import check_vmstat
+        check_vmstat(log.partition("CORAL VOLUMES stage=")[0])
+        require("CORAL CHECK /usr/bin/vm_stat\n" in log, "missing utility transfer")
+    else:
+        require("CORAL VMSTAT" not in log and "CORAL REQUEST" not in log, "unexpected child")
+
     for message in (
         *CHECKS[:4], *CHECKS[-2:],
         "CORAL STAGE PID 1",
@@ -92,7 +100,7 @@ def verify_mount(log):
         "CORAL KERNEL mask=63",
         "CORAL PROFILE PASS",
         "CORAL ISAR1 sampled=255 address=0 generic=0 first=7 active=8",
-        "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=",
+        f"CORAL VOLUMES stage=7 error=0 readonly=3 matched={count} total={count} bytes=",
         "CORAL VOLUMES PASS",
     ):
         require(message in log, f"missing {message}")
@@ -101,15 +109,15 @@ def verify_mount(log):
         require(message not in log, f"unexpected {message}")
     require(re.search(r"^CORAL RELEASE (27\.2 / 24B119|27\.2\.1 / 24B156)$", log, re.MULTILINE),
             "incorrect system version")
-    require(len(set(re.findall(r"^CORAL CHECK (/.+)$", log, re.MULTILINE))) == 15,
+    require(len(set(re.findall(r"^CORAL CHECK (/.+)$", log, re.MULTILINE))) == count,
             "incorrect set of check records")
     hold = re.findall(r"^CORAL HOLD seconds=(25|45)$", log, re.MULTILINE)
     require(len(hold) == 1, "missing or ambiguous success hold")
-    print("PASS: kernel mask 63, System, OS and App read-only, 15 transfers, eight ISAR1 samples")
+    print(f"PASS: kernel mask 63, System, OS and App read-only, {count} transfers, eight ISAR1 samples")
     return int(hold[0])
 
 
-def run(quick, cpus=1, load=False, prime=False, system=False):
+def run(quick, cpus=1, load=False, prime=False, system=False, vmstat=False):
     profile = "vprime" if prime else "virt" if cpus == 1 else f"virt{cpus}"
     root = LAB / "artifacts" / ("vsystem" if system else profile)
     log = LAB / "logs/direct-virt.log"
@@ -137,7 +145,7 @@ def run(quick, cpus=1, load=False, prime=False, system=False):
                 )
                 time.sleep(0.20)
             if system:
-                hold = verify_mount(lines)
+                hold = verify_mount(lines, vmstat)
             else:
                 verify_serial(lines, m.mib, cpus, load)
                 require(f"CORAL BOOT CORE={7 if prime else 0}\n" in lines, "wrong physical boot CPU")
@@ -173,11 +181,14 @@ if __name__ == "__main__":
     parser.add_argument("--load", action="store_true", help="check the 2 GiB eight-worker RAM root")
     parser.add_argument("--prime", action="store_true", help="expect a handoff to physical CPU 7")
     parser.add_argument("--system", action="store_true", help="read-only iOS volume test on CPU 7")
+    parser.add_argument("--vmstat", action="store_true", help="require arm64e vm_stat output and exit 0")
     args = parser.parse_args()
+    if args.vmstat and not args.system:
+        parser.error("--vmstat requires --system")
     if args.system and (args.cpus != 8 or args.load or args.prime):
         parser.error("--system requires --cpus 8 without --prime or --load")
     if args.prime and args.cpus != 8:
         parser.error("--prime requires --cpus 8")
     if args.load and args.cpus != 8:
         parser.error("--load requires --cpus 8")
-    run(args.quick, args.cpus, args.load, args.prime, args.system)
+    run(args.quick, args.cpus, args.load, args.prime, args.system, args.vmstat)

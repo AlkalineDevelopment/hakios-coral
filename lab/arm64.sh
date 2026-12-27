@@ -56,7 +56,12 @@ elif [[ $mode != probe ]]; then
         flags+=(-DCORAL_SYSTEM)
     fi
     python3 -c 'import os, sys; open(sys.argv[1], "wb").write(os.urandom(256))' "$out/seed"
-    python3 "$boot/mkpayload.py" -o "$out/payload.bin" kernel="$kernel" ramdisk="$ramdisk" seed="$out/seed"
+    rd_entry="ramdisk=$ramdisk"
+    if [[ ($mode == system || $mode == vsystem) && $(wc -c < "$ramdisk") -gt 41943040 ]]; then
+        python3 tools/pack_ramdisk.py "$ramdisk" "$out/rdpages.bin"
+        rd_entry="rdpages=$out/rdpages.bin"
+    fi
+    python3 "$boot/mkpayload.py" -o "$out/payload.bin" kernel="$kernel" "$rd_entry" seed="$out/seed"
     entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
     flags+=(-I"$boot/src" -I"$out")
     case $mode in

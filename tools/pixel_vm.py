@@ -270,7 +270,7 @@ def check_absent_cpu(image, tree, cpus):
             m.close()
 
 
-def run(image, tree, expected, output, quick, fixture, load=False):
+def run(image, tree, expected, output, quick, fixture, load=False, vmstat=False):
     cpus = SMP.get(fixture, 1)
     if fixture in SMP:
         os.environ["CORAL_TEST_AFF1"] = "1"
@@ -318,9 +318,14 @@ def run(image, tree, expected, output, quick, fixture, load=False):
             elif fixture == "system":
                 rows = (815, 1200, 1350, 1500, 1650, 1800, 2040, 2190, 2340, 2490)
                 values = tuple(metric(frame, y) for y in rows)
-                require(values == (63, 3, 15, 15, 7, 0, 7, 255, 0, 0),
-                        f"unexpected read-only APFS result {values}")
-                print(f"PASS: three read-only mounts, 15 file comparisons, ISAR1 {values}", flush=True)
+                if vmstat:
+                    require(values == (63, 3, 16, 16, 7, 0, 2, 0, 16384, 3),
+                            f"unexpected vm_stat result {values}")
+                    print(f"PASS: vm_stat child 2, status 0, 16 KiB pages, three fields {values}", flush=True)
+                else:
+                    require(values == (63, 3, 15, 15, 7, 0, 7, 255, 0, 0),
+                            f"unexpected read-only APFS result {values}")
+                    print(f"PASS: three read-only mounts, 15 file comparisons, ISAR1 {values}", flush=True)
             elif fixture in SMP:
                 values = tuple(metric(frame, y) for y in (1690, 1840, 1990, 2140, 2290, 2440))
                 require(values == (cpus, cpus, (1 << cpus) - 1, m.mib - 1, 2, 0),
@@ -362,7 +367,10 @@ if __name__ == "__main__":
         "--fixture", choices=("keys", "idle", "denied", "none", *ENGINE, *CONTACT, *SMP), default="none"
     )
     parser.add_argument("--load", action="store_true")
+    parser.add_argument("--vmstat", action="store_true")
     args = parser.parse_args()
+    if args.vmstat and args.fixture != "system":
+        parser.error("--vmstat requires the system fixture")
     if args.load and args.fixture not in ("smp8", "prime"):
         parser.error("--load requires smp8 or prime")
-    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture, args.load)
+    run(args.image, args.tree, args.expected, args.output, args.quick, args.fixture, args.load, args.vmstat)

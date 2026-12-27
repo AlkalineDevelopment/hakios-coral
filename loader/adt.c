@@ -242,7 +242,16 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
         memcpy(base+s->offset, p->kernel+s->file, s->filesz);
         memset(base+s->offset+s->filesz, 0, s->memsz-s->filesz);
     }
-    memcpy(base+p->rd, p->ramdisk, p->ramdisk_size);
+    if (p->page_flags) {
+        const uint8_t *src=p->ramdisk;
+        for (size_t i=0; i<p->ramdisk_size/4096; i++) {
+            uint8_t *dst=base+p->rd+i*4096;
+            if (p->page_flags[i]) {
+                memcpy(dst,src,4096);
+                src+=4096;
+            } else memset(dst,0,4096);
+        }
+    } else memcpy(base+p->rd, p->ramdisk, p->ramdisk_size);
     memset(base+p->rd+p->ramdisk_size, 0, p->top - p->rd - p->ramdisk_size);
     struct boot_args *ba = (struct boot_args *)(base+p->args);
     ba->revision = ba->version = 2;

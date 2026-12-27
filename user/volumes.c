@@ -219,6 +219,10 @@ void check_volumes(void)
             say("CORAL RELEASE "); say(result.release); say("\n");
         }
     }
+#ifdef CORAL_VMSTAT
+    int fault=run_vmstat(&result);
+    if (fault) finish_volumes(8,(unsigned)fault);
+#endif
 #ifdef CORAL_FULL_DISK
     report_volumes(7,0);
     say("CORAL VOLUMES PASS\n");

@@ -58,16 +58,23 @@ def verify(root, build):
     )
 
 
-def checks(mount, build):
+def checks(mount, build, vmstat=False):
     verify(mount / "root", build)
     version = KNOWN[build][0]
     text = [
         f'#define IOS_RELEASE "{version} / {build}"',
         "static const struct file_check files[] = {",
     ]
+    paths_on_root = READS
+    if vmstat:
+        program = mount / "root/usr/bin/vm_stat"
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", program], check=True)
+        if subprocess.check_output(["/usr/bin/lipo", "-archs", program], text=True).strip() != "arm64e":
+            raise ValueError("Expected the arm64e vm_stat")
+        paths_on_root += ("usr/bin/vm_stat",)
     size = 0
     for part, paths in (
-        ("root", READS),
+        ("root", paths_on_root),
         ("os", (CACHE,)),
         ("app", ("usr/libexec/webinspectord",)),
     ):
@@ -97,5 +104,6 @@ if __name__ == "__main__":
     parser.add_argument("mount", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", required=True, choices=KNOWN)
+    parser.add_argument("--vmstat", action="store_true")
     args = parser.parse_args()
-    args.output.write_text(checks(args.mount, args.build))
+    args.output.write_text(checks(args.mount, args.build, args.vmstat))
