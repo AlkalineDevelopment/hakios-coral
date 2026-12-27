@@ -315,6 +315,7 @@ int show_volumes(const struct volume_result *v)
     label(surface,SIDE,160,12,MINT,"HAKIOS / CORAL");
     label(surface,SIDE,360,22,WHITE,"IOS FILES");
     if (v->release) label(surface,SIDE,665,14,MUTED,v->release);
+    metric(surface,815,"KERNEL MASK",v->profile);
     fill(surface,SIDE,950,WIDTH-2*SIDE,156,accent);
     label(surface,SIDE+44,985,12,DARK,v->error ? "INCOMPLETE" : "APFS READ PASS");
     metric(surface,1200,"READ ONLY",v->mounted);
@@ -328,7 +329,8 @@ int show_volumes(const struct volume_result *v)
     metric(surface,2340,"PAC ADDR",v->pa_address);
     metric(surface,2490,"PAC GENERIC",v->pa_generic);
     label(surface,SIDE,2700,10,accent,"NO APPLE EXECUTION");
-    label(surface,SIDE,2860,9,MUTED,"RESET AFTER 45 S");
+    label(surface,SIDE,2860,9,MUTED,v->hold==45 ? "RESET AFTER 45 S" :
+          v->hold==25 ? "RESET AFTER 25 S" : "RESET AFTER 6 S");
     return swap_display();
 }
 #endif

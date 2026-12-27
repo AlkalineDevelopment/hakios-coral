@@ -62,7 +62,7 @@ for f in tools/{inputs,handoff,boot_xnu,pixel_vm}.py "$image" "$out/symbols.txt"
     docker cp "$f" "$name:$wd/"
 done
 rc=0
-docker exec -w "$wd" "$name" python3 pixel_vm.py Image.audited coral10-fixture.dtb "$expected" frame.bgra --fixture "$fixture" "$@" \
+docker exec -w "$wd" -e "CORAL_HOLD=${CORAL_HOLD:-45}" "$name" python3 pixel_vm.py Image.audited coral10-fixture.dtb "$expected" frame.bgra --fixture "$fixture" "$@" \
     | tee "$lab/logs/pixel-vm$suffix.log" || rc=$?
 if docker exec "$name" test -f "$wd/frame.bgra"; then
     docker cp "$name:$wd/frame.bgra" "$out/frame$suffix.bgra"

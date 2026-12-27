@@ -67,33 +67,38 @@ static void end(struct writer *w)
 #define UART_HANDLE 0x75617274
 #define STRING_INNER(x) #x
 #define STRING(x) STRING_INNER(x)
+#ifdef CORAL_VIRT
+#define CONDUIT "hvc"
+#define EARLY_ARGS "-v debug=0x8 serial=3 "
+#else
+#define CONDUIT "smc"
+#define EARLY_ARGS "-v debug=0x8 "
+#endif
+
 #ifdef CORAL_SYSTEM
 #if !defined(CORAL_PRIME) || CORAL_CORES != 8
 #error "The sparse system test requires the eight-core prime profile"
 #endif
-#define POLICY " coral_first=7 apfs_sparse=4194304"
-#elif defined(CORAL_PRIME)
+#include <system_profile.h>
+#define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS
+#else
+#ifdef CORAL_PRIME
 #define POLICY " coral_first=7"
 #elif CORAL_CORES == 8
 #define POLICY " coral_spill=1"
 #else
 #define POLICY ""
 #endif
-#ifdef CORAL_VIRT
-#define CONDUIT "hvc"
-#define ARGS "-v debug=0x8 serial=3 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0" POLICY
-#else
-#define CONDUIT "smc"
 #if CORAL_FTS == 3
-#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"
+#define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"
 #elif CORAL_FTS == 2
-#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=2"
+#define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 coral_fts=2"
 #elif CORAL_FTS == 1
-#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=1"
+#define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 coral_fts=1"
 #elif defined(CORAL_BUTTONS)
-#define ARGS "-v debug=0x8 cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5"
+#define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 buttons=1 buttons_steps=5"
 #else
-#define ARGS "-v debug=0x8 cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0" POLICY
+#define ARGS EARLY_ARGS "cpus=" STRING(CORAL_CORES) " console_screen=1 rd=md0" POLICY
 #endif
 #endif
 

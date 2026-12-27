@@ -52,6 +52,7 @@ elif [[ $mode != probe ]]; then
     if [[ $mode == system || $mode == vsystem ]]; then
         kernel="$lab/artifacts/xnu-system"
         ramdisk="$lab/artifacts/coral-system.img"
+        python3 -B tools/coral_profile.py "$common" native "$out/system_profile.h"
         flags+=(-DCORAL_SYSTEM)
     fi
     python3 -c 'import os, sys; open(sys.argv[1], "wb").write(os.urandom(256))' "$out/seed"

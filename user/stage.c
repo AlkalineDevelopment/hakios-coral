@@ -2,9 +2,10 @@
 // First process of a temporary RAM root. The phone build only reads files.
 // Only the isolated, full-disk VM build can execute the original launchd.
 #include <init.h>
-#ifdef CORAL_MOUNT_ONLY
-void check_volumes(void) __attribute__((noreturn));
-void volume_error(long error) __attribute__((noreturn));
+#include "volumes.h"
+
+#if defined(CORAL_MOUNT_ONLY) == defined(CORAL_FULL_DISK)
+#error "Pick exactly one of the read test or the full-disk VM"
 #endif
 
 #if defined(CORAL_SPARSE) && !defined(CORAL_MOUNT_ONLY)
@@ -23,11 +24,7 @@ static __attribute__((noreturn)) void stop(const char *what, long error)
     say(" ");
     say_error(error);
     say("\n");
-#ifdef CORAL_MOUNT_ONLY
     volume_error(error);
-#else
-    for (;;) sleep_us(1000000);
-#endif
 }
 
 static void readonly_volume(const char *path, const char *device)
@@ -92,9 +89,8 @@ void start(void)
         stop("read cache",n<0?n:-22);
     syscall6(SYS_close,shared,0,0,0,0,0);
     say("CORAL STAGE OS cache readable\n");
-#ifdef CORAL_MOUNT_ONLY
     check_volumes();
-#else
+#ifdef CORAL_FULL_DISK
     char *argv[]={"/sbin/launchd",NULL};
     char *env[]={"PATH=/usr/bin:/bin:/usr/sbin:/sbin",NULL};
     say("CORAL STAGE exec /sbin/launchd\n");

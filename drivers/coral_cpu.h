@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: APSL-2.0
-// HakiOS overlay, 2026-12-26. Only included by bsd/dev/board/input.c.
-// Runs on the joining CPU with interrupts masked. No allocations or prints.
+// HakiOS overlay, 2026-12-27. Only included by bsd/dev/board/input.c.
+// The CPU join hook runs with interrupts masked. No allocations or prints.
 #pragma once
 
 #include "kconfig.h"
@@ -68,4 +68,26 @@ static int sysctl_coral_isa SYSCTL_HANDLER_ARGS
 
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_isa, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
             NULL,0,sysctl_coral_isa,"I","ISAR1 masks: sampled, address, generic");
+
+// Verify the loader inputs as seen by the kernel itself. User space may
+// receive a shortened kern.bootargs. Export only the matching bits.
+static int sysctl_coral_profile SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    uint32_t mask=0, cores=0, first=0, console=0;
+    uint64_t offset=0;
+    char root[16]={0};
+    if (PE_parse_boot_argn("cpus",&cores,sizeof(cores)) && cores==8) mask|=1u;
+    if (PE_parse_boot_argn("coral_first",&first,sizeof(first)) && first==7) mask|=2u;
+    if (PE_parse_boot_argn("console_screen",&console,sizeof(console)) && console==1) mask|=4u;
+    if (PE_parse_boot_argn("rd",root,sizeof(root)) && !memcmp(root,"md0",4)) mask|=8u;
+    if (PE_parse_boot_argn("apfs_sparse",&offset,sizeof(offset)) && offset==(4ULL<<20)) mask|=16u;
+#if !CONFIG_QCOM_UFS && !CONFIG_VIRTIO_BLK && !CONFIG_IOKIT_MEDIA && !CONFIG_APFS_CHECK
+    mask|=32u;
+#endif
+    return SYSCTL_OUT(req,&mask,sizeof(mask));
+}
+
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_profile, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+            NULL,0,sysctl_coral_profile,"I","Coral RAM boot settings and storage isolation");
 #endif

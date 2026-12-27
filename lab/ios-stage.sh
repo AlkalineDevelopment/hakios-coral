@@ -14,6 +14,8 @@ build=${2:-24B119}
 case "$build" in 24B119|24B156) ;; *) exit 2 ;; esac
 fw="$lab/private/apple/$build"
 out="$fw/test"
+cpus=${3:-4}
+case "$cpus" in 4|8) ;; *) exit 2 ;; esac
 mkdir -p "$out"
 work=$(mktemp -d "$out/build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -23,18 +25,22 @@ if [[ $(uname -s) == Darwin ]]; then
 fi
 q="$common/tools/qemu-init"
 flags=(-Wall -Wextra -Werror -I"$q" -I"$common/include" -I"$work")
-sources=(user/stage.c "$q/text.c")
+python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build"
+sources=(user/stage.c user/volumes.c "$q/text.c")
+if [[ $mode != mount ]]; then
+    flags+=("-DCORAL_GUEST_CPUS=$cpus")
+fi
 case "$mode" in
     trace|mount)
-        python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build"
         flags+=(-DCORAL_MOUNT_ONLY)
-        sources+=(user/volumes.c)
         if [[ $mode == mount ]]; then
-            flags+=(-DCORAL_SPARSE)
+            hold=${CORAL_HOLD:-45}
+            case "$hold" in 25|45) ;; *) echo "Expected a 25 or 45 second display" >&2; exit 2 ;; esac
+            flags+=(-DCORAL_SPARSE "-DCORAL_HOLD=$hold")
             sources+=(user/surface.c)
         fi ;;
-    boot) ;;
-    *) echo "Usage: $0 [trace|mount|boot] [24B119|24B156]" >&2; exit 2 ;;
+    boot) flags+=(-DCORAL_FULL_DISK) ;;
+    *) echo "Usage: $0 [trace|mount|boot] [24B119|24B156] [4|8]" >&2; exit 2 ;;
 esac
 objects=()
 for src in "${sources[@]}"; do

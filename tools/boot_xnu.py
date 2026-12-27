@@ -88,6 +88,9 @@ def verify_mount(log):
         *CHECKS[:4], *CHECKS[-2:],
         "CORAL STAGE PID 1",
         "CORAL STAGE OS cache readable",
+        "CORAL PROFILE board=coral soc=sm8150 active=8",
+        "CORAL KERNEL mask=63",
+        "CORAL PROFILE PASS",
         "CORAL ISAR1 sampled=255 address=0 generic=0 first=7 active=8",
         "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=",
         "CORAL VOLUMES PASS",
@@ -100,7 +103,10 @@ def verify_mount(log):
             "incorrect system version")
     require(len(set(re.findall(r"^CORAL CHECK (/.+)$", log, re.MULTILINE))) == 15,
             "incorrect set of check records")
-    print("PASS: System, OS and App read-only, 15 transfers match, eight ISAR1 samples")
+    hold = re.findall(r"^CORAL HOLD seconds=(25|45)$", log, re.MULTILINE)
+    require(len(hold) == 1, "missing or ambiguous success hold")
+    print("PASS: kernel mask 63, System, OS and App read-only, 15 transfers, eight ISAR1 samples")
+    return int(hold[0])
 
 
 def run(quick, cpus=1, load=False, prime=False, system=False):
@@ -131,7 +137,7 @@ def run(quick, cpus=1, load=False, prime=False, system=False):
                 )
                 time.sleep(0.20)
             if system:
-                verify_mount(lines)
+                hold = verify_mount(lines)
             else:
                 verify_serial(lines, m.mib, cpus, load)
                 require(f"CORAL BOOT CORE={7 if prime else 0}\n" in lines, "wrong physical boot CPU")
@@ -141,6 +147,8 @@ def run(quick, cpus=1, load=False, prime=False, system=False):
                 start = time.monotonic()
                 require(m.p.wait(timeout=85) == 0, "QEMU exit status")
                 seconds = time.monotonic() - start
+                if system:
+                    require(hold - 4 <= seconds <= hold + 8, "wrong restart interval")
                 result = log.read_text(errors="replace")
                 require(
                     "CORAL RESET REQUEST" in result

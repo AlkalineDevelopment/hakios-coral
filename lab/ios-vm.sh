@@ -21,21 +21,22 @@ git -C "$common" diff --exit-code HEAD -- arch/arm64/boot tools/qemu-kernel.sh
 [[ -s $out/identity.bin && -s $out/system.apfs ]]
 export TMPDIR=/tmp QEMU_MEMORY=6G QEMU_ACCEL=tcg,tb-size=384 QEMU_CPU=max,pauth=on
 PATH="$(brew --prefix llvm)/bin:$(brew --prefix python@3.12)/libexec/bin:$PATH"
-bash lab/ios-stage.sh "$mode" "$build"
+python3 -B tools/coral_profile.py "$common" guest "$out/guest_defconfig"
+bash lab/ios-stage.sh "$mode" "$build" "$cpus"
 qargs="-nic none"
-until='panic\(|CORAL STAGE ERROR'
+until='panic\(|CORAL STAGE ERROR|CORAL VOLUMES FAILED'
 extra=()
 log="$out/$mode-$cpus.log"
 if [[ $mode == trace ]]; then
     printf 'virtio_blk_handle_read\nvirtio_blk_handle_write\n' > "$out/reads.events"
     qargs+=" -trace events=$out/reads.events,file=$out/reads-$cpus.trace"
-    until+='|CORAL VOLUMES (PASS|FAILED)'
+    until+='|CORAL VOLUMES PASS'
 else
     extra+=(--screen "$out/launchd-$cpus.png")
 fi
 cd "$common"
 bash tools/qemu-kernel.sh --cpus "$cpus" --seconds 120 --no-devices --qemu "$qargs" \
-    --ramdisk "$out/$mode-stage.apfs" --boot-args rd=md0 --until "$until" --log "$log" \
+    --ramdisk "$out/$mode-stage.apfs" --defconfig "$out/guest_defconfig" --until "$until" --log "$log" \
     --identity "$out/identity.bin" --disk "$out/system.apfs" ${extra[@]+"${extra[@]}"} \
     "$lab/artifacts/xnu-coral-mac"
 cd "$repo"

@@ -1,0 +1,7 @@
+# Pixel 4 XL, timed read-only system volume test. HakiOS defconfig format.
+# The Linux Image shim selects the boot CPU before handing control to XNU.
+cpus=8
+console_screen=1
+rd=md0
+coral_first=7
+apfs_sparse=4194304

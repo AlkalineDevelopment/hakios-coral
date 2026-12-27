@@ -20,25 +20,36 @@ struct mount64 {
 };
 _Static_assert(sizeof(struct mount64)==2168, "Darwin statfs64");
 
-static void finish_volumes(unsigned step, unsigned error) __attribute__((noreturn));
-static void finish_volumes(unsigned step, unsigned error)
+static void report_volumes(unsigned step, unsigned error)
 {
-    result.error=error;
-    result.stage=step;
     say("CORAL VOLUMES stage="); say_number(step);
     say(" error="); say_number(error);
     say(" readonly="); say_number(result.mounted);
     say(" matched="); say_number(result.matched);
     say(" total="); say_number(result.checked);
     say(" bytes="); say_number(result.bytes); say("\n");
+}
+
+static void finish_volumes(unsigned step, unsigned error) __attribute__((noreturn));
+static void finish_volumes(unsigned step, unsigned error)
+{
+    result.error=error;
+    result.stage=step;
+    report_volumes(step,error);
 #ifdef CORAL_SPARSE
     sleep_us(1500000);
+    result.hold=error ? 6 : CORAL_HOLD;
     if (show_volumes(&result)) say("CORAL IOSURFACE SWAP PASS\n");
-    else say("CORAL IOSURFACE FAILED\n");
+    else {
+        say("CORAL IOSURFACE FAILED\n");
+        result.hold=6;
+        error=1;
+    }
+    say("CORAL HOLD seconds="); say_number(result.hold); say("\n");
 #endif
     say(error ? "CORAL VOLUMES FAILED\n" : "CORAL VOLUMES PASS\n");
 #ifdef CORAL_SPARSE
-    sleep_us(45000000);
+    sleep_us((int64_t)result.hold*1000000);
     say("CORAL RESET REQUEST\n");
     const char *name="kern.hakios.restart_phone";
     int request=1;
@@ -76,7 +87,6 @@ static void check_mounts(void)
     }
 }
 
-#ifdef CORAL_SPARSE
 static uint32_t feature(const char *name)
 {
     uint32_t value=0;
@@ -86,6 +96,57 @@ static uint32_t feature(const char *name)
     return value;
 }
 
+static void get_text(const char *name, char *out, size_t size)
+{
+    size_t n=size;
+    if (syscall6(SYS_sysctlbyname,(long)name,(long)length(name),(long)out,(long)&n,0,0) ||
+        !n || n>size || out[n-1]!=0) finish_volumes(3,3);
+}
+
+// Check whole tokens and reject conflicting or repeated keys. XNU reports
+// the RAM root separately, so storage is checked through the mounts.
+static int has_arg(const char *line, const char *arg)
+{
+    size_t prefix=0, want=length(arg);
+    while (prefix<want && arg[prefix]!='=') prefix++;
+    unsigned matches=0;
+    while (*line) {
+        while (*line==' ') line++;
+        const char *at=line;
+        while (*line && *line!=' ') line++;
+        size_t n=(size_t)(line-at);
+        if (n<prefix || !bytes_same(at,arg,prefix) || (n>prefix && at[prefix]!='=')) continue;
+        if (n!=want || !bytes_same(at,arg,want)) return 0;
+        matches++;
+    }
+    return matches==1;
+}
+
+static void check_profile(void)
+{
+    char board[64], soc[64], args[1024];
+    get_text("hw.board.name",board,sizeof(board));
+    get_text("hw.board.soc",soc,sizeof(soc));
+    get_text("kern.bootargs",args,sizeof(args));
+    unsigned active=feature("hw.activecpu");
+    say("CORAL PROFILE board="); say(board); say(" soc="); say(soc);
+    say(" active="); say_number(active); say("\n");
+#ifdef CORAL_SPARSE
+    result.profile=feature("kern.hakios.coral_profile");
+    say("CORAL KERNEL mask="); say_number(result.profile); say("\n");
+    if (result.profile!=63 || !same(board,"coral") || !same(soc,"sm8150") || active!=8 ||
+        !has_arg(args,"cpus=8") || !has_arg(args,"console_screen=1") ||
+        !has_arg(args,"coral_first=7") || !has_arg(args,"apfs_sparse=4194304"))
+        finish_volumes(3,4);
+#else
+    if (!same(board,"qemu-virt") || !same(soc,"qemu-virt") || active!=CORAL_GUEST_CPUS ||
+        !has_arg(args,CORAL_GUEST_CPUS==8 ? "cpus=8" : "cpus=4") ||
+        !has_arg(args,"virtio_blk=1")) finish_volumes(3,5);
+#endif
+    result.active=active;
+}
+
+#ifdef CORAL_SPARSE
 static void check_cpu(void)
 {
     uint32_t id=feature("kern.hakios.coral_isa");
@@ -94,7 +155,6 @@ static void check_cpu(void)
     result.pa_address=(id>>8)&255;
     result.pa_generic=(id>>16)&255;
     result.first=(cpu>>24)&7;
-    result.active=feature("hw.activecpu");
     say("CORAL ISAR1 sampled="); say_number(result.sampled);
     say(" address="); say_number(result.pa_address);
     say(" generic="); say_number(result.pa_generic);
@@ -132,9 +192,11 @@ void check_volumes(void)
 {
     result.checked=sizeof(files)/sizeof(files[0]);
     check_mounts();
+    check_profile();
 #ifdef CORAL_SPARSE
     check_cpu();
 #endif
+    say("CORAL PROFILE PASS\n");
     for (unsigned i=0;i<256;i++) {
         uint32_t r=i;
         for (unsigned k=0;k<8;k++) r=(r>>1)^((r&1) ? 0xedb88320u : 0);
@@ -147,5 +209,10 @@ void check_volumes(void)
             say("CORAL RELEASE "); say(result.release); say("\n");
         }
     }
+#ifdef CORAL_FULL_DISK
+    report_volumes(7,0);
+    say("CORAL VOLUMES PASS\n");
+#else
     finish_volumes(7,0);
+#endif
 }

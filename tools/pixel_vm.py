@@ -316,9 +316,9 @@ def run(image, tree, expected, output, quick, fixture, load=False):
                         f"unexpected load result {values}")
                 print(f"PASS: Aff1 eight-worker load {values}", flush=True)
             elif fixture == "system":
-                rows = (1200, 1350, 1500, 1650, 1800, 2040, 2190, 2340, 2490)
+                rows = (815, 1200, 1350, 1500, 1650, 1800, 2040, 2190, 2340, 2490)
                 values = tuple(metric(frame, y) for y in rows)
-                require(values == (3, 15, 15, 7, 0, 7, 255, 0, 0),
+                require(values == (63, 3, 15, 15, 7, 0, 7, 255, 0, 0),
                         f"unexpected read-only APFS result {values}")
                 print(f"PASS: three read-only mounts, 15 file comparisons, ISAR1 {values}", flush=True)
             elif fixture in SMP:
@@ -336,6 +336,11 @@ def run(image, tree, expected, output, quick, fixture, load=False):
                 result = m.p.wait(timeout=115)
                 elapsed = time.monotonic() - started
                 minimum = 70 if fixture in CONTACT else 40
+                if fixture == "system":
+                    hold = int(os.environ.get("CORAL_HOLD", "45"))
+                    require(hold in (25, 45), "invalid expected display time")
+                    minimum = hold - 1
+                    require(elapsed < hold + 17, "late system profile restart")
                 require(result == 0 and minimum <= elapsed <= 150, "unexpected termination")
                 print(
                     f"PASS: QEMU exited on simulated SMC reset ({elapsed:.1f}s)",
