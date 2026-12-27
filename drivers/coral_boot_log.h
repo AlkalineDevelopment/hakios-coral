@@ -33,6 +33,29 @@ static inline unsigned coral_setup_task(const char *name)
     return 0;
 }
 
+static inline unsigned coral_service_mask(const char *name)
+{
+    static const char *const names[]={
+        "runningboardd", "accessoryd", "logd", "logd_helper",
+        "watchdogd", "thermalmonitord", "transparencyd", "deleted"
+    };
+    if (name) for (unsigned i=0; i<8; ++i) if (!strcmp(name,names[i])) return 1u<<i;
+    return 0;
+}
+
+// Record if each service appeared and whether it was in the last sample.
+static inline unsigned coral_service_update(unsigned prior, unsigned sample)
+{
+    return ((prior|sample)&255) | ((sample&255)<<8);
+}
+
+static inline void coral_service_label(unsigned sample, char out[24])
+{
+    memcpy(out,"R0 A0 L0 H0 W0 T0 X0 D0",24);
+    for (unsigned i=0; i<8; ++i)
+        out[3*i+1]+=(sample&(256u<<i)) ? 2 : (sample>>i)&1;
+}
+
 static inline unsigned coral_setup_update(unsigned previous, unsigned now)
 {
     return ((previous|now)&7) | ((now&7)<<3);
@@ -99,6 +122,27 @@ static inline const char *coral_find_span(const char *buf, size_t n, const char 
 static inline bool coral_span_has(const char *buf, size_t n, const char *word)
 {
     return coral_find_span(buf,n,word)!=NULL;
+}
+
+// A PID 1 panic does not necessarily name the process that failed. Report
+// only keywords found in the bounded first line, never the message itself.
+static inline unsigned coral_launchd_hint(const char *buf, size_t n)
+{
+    static const char prefix[]="userspace panic: ";
+    static const char *const words[]={
+        "crash", "critical", "timeout", "watchdog", "thermalmonitord", "backboardd",
+        "SpringBoard", "runningboardd", "logd", "accessoryd", "transparencyd",
+        "memory", "shutdown", "initproc", "failed", "(null)"
+    };
+    const char *msg=coral_find_span(buf,n,prefix);
+    if (!msg) return 0;
+    msg+=sizeof(prefix)-1;
+    size_t len=0;
+    while (msg+len<buf+n && len<512 && msg[len] && msg[len]!='\n' && msg[len]!='\r') ++len;
+    unsigned hint=(unsigned)len<<16;
+    for (unsigned i=0; i<16; ++i)
+        if (coral_span_has(msg,len,words[i])) hint|=1u<<i;
+    return hint;
 }
 
 // Restrict the diagnosis to the first job in launchd's crash report.

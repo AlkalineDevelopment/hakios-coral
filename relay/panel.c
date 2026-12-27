@@ -22,6 +22,7 @@
 #define BASE_PA 0x9c400000UL
 #define FRAME (WIDTH*HEIGHT*4)
 #include "coral_glyphs.h"
+#include "coral_touch_bus.h"
 
 static uint32_t *panel;
 static unsigned row;
@@ -128,6 +129,8 @@ static int __init coral_panel_init(void)
     label(panel,SIDE,365,20,WHITE,"RAM RELAY");
     __flush_dcache_area(panel,FRAME);
     draw("LINUX 4.14",MINT);
+    if (coral_reserve_touch_bus()) draw("SE4 RESERVED",MINT);
+    else draw("SE4 UNCHANGED",AMBER);
     if (strstr(saved_command_line,"skip_initramfs")) draw("SKIP INITRAMFS",AMBER);
     atomic_notifier_chain_register(&panic_notifier_list,&panic_nb);
     if (sysfs_create_file(kernel_kobj,&relay_attr.attr)) draw("NO STATUS FILE",AMBER);

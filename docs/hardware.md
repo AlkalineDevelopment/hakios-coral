@@ -1013,3 +1013,31 @@ Android returned automatically on slot A at 10:12:58.418 UTC, 451.77 seconds aft
 * ARM64 second stage SHA-256 `acdfb1f2b098828cbbdd9b6c275654c06a41ad2db3d365b25e8195809c1857ba`
 * XNU SHA-256 `5333a79e7ba36aaaaa75a6eadb682d065bcf8ce96c8014cc7c06fe7ba1a97f56`
 * USB md0 SHA-256 `e3aaa818158db5c352876a45b789204ebd91f06920b4d366571d93c108a98dac`
+
+## 2026-12-27 · Run 76 · Leave the touchscreen bus to XNU
+
+The [temporary relay](touch.md#touchscreen-ownership-during-the-relay) now skips Linux device registration for the Pixel's touchscreen bus. The rebuilt Linux configuration was identical to the previous one. The original flattened device tree still feeds the XNU loader, and the XNU pin and engine checks are unchanged.
+
+This disk includes the four failed reads from run 75, the rest of transparencyd, GRDBv7Internal code and the other images sharing the missed export group. The A76 sample placed backboardd in CoreAccessories and later in a RunningBoard connection. The full-disk guest did not read accessoryd itself. The prior disk had every runningboardd executable page and 36 of 341 accessoryd pages. This build adds the other 305. The host and standalone reader both verified 1,078,329 pages on a 1,704,525,824-byte disk. The other 2,697,671 offsets returned errors.
+
+All 85 host tests passed. Logging times now distinguish the [first send attempt](relay.md#logging-preferences-at-startup) from acceptance and reply. [The service report](relay.md#service-and-panic-fields) tracks eight more process names and keeps the pin and exit rows separate.
+
+The short Cortex-A76 handoff test reached launchd with all 15 checks, no missed reads and the 420-second reset armed. It does not emulate this phone's QUP controller. The host also tested the Linux USB framing, disk checksum, load timer, kexec handoff and rejection of the wrong board. The final coverage check passed at 10:17:54.531 UTC with 278,102 distinct full-disk backing pages observed. Android had reported 97% at 31.0 °C on slot A. The RAM boot request completed at 10:18:09.830 UTC.
+
+The phone displayed `SE4 RESERVED` at 10:18:20 UTC. The USB receiver acknowledged the disk after 43.84 seconds. The same console showed `BOARD CHECKED` and `SHA256 OK` before the 30-second loading checkpoint.
+
+The Pixel displayed the 90-second loading checkpoint and `ENTERING XNU`. The startup console showed 15 of 15 checks at two seconds and launchd at four. It now reported `P 00000010 10000000 C03C0`, matching the [direct boot survey](touch.md#physical-readings--run-16). All eight pins were in GPIO mode with outputs disabled before the probe. The XNU touchscreen driver reached `FT 7/0 H1`. That requires the FTM5 identity check, both rail acknowledgements, the sensing command and a published digitizer. The initial sample alone cannot confirm an event reached iOS.
+
+At 74 seconds the phone showed SpringBoard PID 31, backboardd PID 65 and 79 processes. At 169 seconds there were 117 processes and five check-ins with zero failed reads. Backboardd's first logging attempt, accepted send and reply all registered at 137 seconds. SpringBoard recorded all three at 138 seconds. There was no multi-second delay inside either of those calls.
+
+At the same sample the touch field read `FT 7/0 H15`. An authorized client had opened the digitizer, obtained the event queue mapping descriptor and registered its notification port. The driver was still scanning. These cumulative flags do not identify the client or demonstrate a gesture in a visible app.
+
+The first failed disk read appeared between 193 and 199 seconds. At 225 seconds the screen showed 157 processes, ten watchdog check-ins, nine failed reads and the same two UI process IDs. Six offsets transcribed from the live screen matched unbacked pages for a shared cache export group, SocialLayer, a CoreSpotlight schema, a Transparency model, a Health Bluetooth plug-in and a ScreenTime model index. This is a partial reading without a final grid checksum.
+
+The phone was already at the bootloader warning on the next camera check. The final report was missed, so the reset cause, total missed reads and last presentation count are unknown. We saw no interactive UI. Android completed startup automatically at 10:27:05 UTC on the same slot with 96% battery at 31.6 °C.
+
+* Android container SHA-256 `ce391945b494602ccc078aeecde858707222c25f725fe3100e0063eda7598369`
+* Linux Image SHA-256 `b6d80fdee3e284153fc9f6df448753a30b2c9661cf7f50a951e13790e941635c`
+* ARM64 second stage SHA-256 `d5e4b1a362743e8cdb878826d98befe86d851cb39d4abe8cac3f8466c9c7857e`
+* XNU SHA-256 `4c7f6c62f5f4d0fbb14547a34f2a52ef810a853ef477f6b81d09e239fdbfd8b7`
+* USB md0 SHA-256 `2b0f7cea670ef39d4026d28a56a34e146899a2612d7d1ae678464fc89912a5de`

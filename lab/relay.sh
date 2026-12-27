@@ -19,7 +19,7 @@ esac
 mkdir -p "$dest" "$lab/logs"
 docker exec "$name" mkdir -p "$src"
 if [[ $mode == kernel ]]; then
-    for f in relay/{kernel.sh,devfreq.patch,floral.patch,panel.c} loader/pixels.h; do
+    for f in relay/{kernel.sh,devfreq.patch,floral.patch,panel.c,touch_bus.h} loader/pixels.h; do
         docker cp "$f" "$name:$src/"
     done
     docker exec -e JOBS="${JOBS:-5}" "$name" bash "$src/kernel.sh" \

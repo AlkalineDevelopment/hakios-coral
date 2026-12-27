@@ -14,7 +14,7 @@ fi
 [[ $(git -C "$linux" rev-parse HEAD) == "$rev" ]]
 [[ $(uname -m) == aarch64 ]]
 # Only unpack committed files. Reuse a build directory for identical sources.
-id=$(sha256sum "$0" "$src"/{floral.patch,devfreq.patch,panel.c,pixels.h} | sha256sum | cut -c1-16)
+id=$(sha256sum "$0" "$src"/{floral.patch,devfreq.patch,panel.c,pixels.h,touch_bus.h} | sha256sum | cut -c1-16)
 dir="$base/build-$id"
 mkdir -p "$dir"
 if [[ ! -f $dir/ready ]]; then
@@ -23,6 +23,7 @@ if [[ ! -f $dir/ready ]]; then
     cd "$tmp"
     git apply "$src/floral.patch" "$src/devfreq.patch"
     cp "$src/panel.c" kernel/coral_panel.c
+    cp "$src/touch_bus.h" kernel/coral_touch_bus.h
     sed '/#include "layout.h"/d' "$src/pixels.h" > kernel/coral_glyphs.h
     printf '\nobj-y += coral_panel.o\n' >> kernel/Makefile
     echo "$tmp" > "$dir/ready"

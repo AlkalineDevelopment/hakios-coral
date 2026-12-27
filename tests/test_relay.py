@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,14 @@ def read_cpio(blob):
 
 
 class Relay(unittest.TestCase):
+    def test_touch_bus_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "touch"
+            subprocess.run(["clang", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            Path(__file__).with_name("relay_touch.c"), "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
     def setUp(self):
         self.init = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00" + bytes(96)
         image = bytearray(8192)

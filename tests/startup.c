@@ -197,6 +197,18 @@ int main(void)
     sample=coral_setup_update(sample,6);
     assert(coral_setup_state(sample,1)==1 && coral_setup_state(sample,2)==2);
     assert(coral_setup_state(sample,4)==2 && coral_setup_update(sample,0)==7);
+    char service_row[24];
+    unsigned active=coral_service_mask("runningboardd")|coral_service_mask("accessoryd");
+    assert(active==3 && coral_service_mask("accessoryd.other")==0 && !coral_service_mask(NULL));
+    active=coral_service_update(coral_service_update(0,active),0xfe);
+    coral_service_label(active,service_row);
+    assert(!strcmp(service_row,"R1 A2 L2 H2 W2 T2 X2 D2"));
+    coral_service_label(coral_service_update(active,0),service_row);
+    assert(!strcmp(service_row,"R1 A1 L1 H1 W1 T1 X1 D1"));
+    const char hint[]="userspace panic: critical process crash logd\nwatchdogd";
+    assert(coral_launchd_hint(hint,sizeof(hint))==((27u<<16)|0x103));
+    assert(!coral_launchd_hint(hint,17));
+    assert(!coral_launchd_hint(NULL,0));
     // A final report is permitted only when no writer owns the panel.
     unsigned users=0, idle=0;
     assert(coral_panel_enter(&users));

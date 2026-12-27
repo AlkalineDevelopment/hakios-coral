@@ -57,8 +57,10 @@ static bool coral_finished;
 static uint64_t coral_sample;
 static unsigned coral_exits[CORAL_EXIT_SERVICES];
 static unsigned coral_setup_sample;
+static unsigned coral_service_sample;
 static unsigned coral_service_reads[3];
 static unsigned coral_log_times[CORAL_LOG_ROLES];
+static unsigned coral_attempt_times[2];
 static unsigned coral_log_seen;
 static vm_offset_t coral_tm[2];
 static uint64_t coral_temperature;
@@ -84,6 +86,25 @@ static void coral_summary(volatile uint32_t *fb, bool expanded);
 
 // Called only for the two numeric Firehose preference IDs. No arguments,
 // ports, log contents or other message data cross this boundary.
+void coral_logging_attempt(void);
+void coral_logging_attempt(void)
+{
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_tm[0]) return;
+    proc_t proc=current_proc();
+    if (!proc) return;
+    const char *name=proc_best_name(proc);
+    if (!name) return;
+    unsigned role;
+    if (!strcmp(name,"backboardd")) role=CORAL_LOG_BB;
+    else if (!strcmp(name,"SpringBoard")) role=CORAL_LOG_SB;
+    else return;
+    uint64_t ns=0;
+    absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
+    unsigned empty=0;
+    __atomic_compare_exchange_n(&coral_attempt_times[role],&empty,(unsigned)(ns/NSEC_PER_SEC)+1,
+                                false,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+}
+
 void coral_logging_time(bool reply, bool outgoing);
 void coral_logging_time(bool reply, bool outgoing)
 {
@@ -276,6 +297,13 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
         if (coral_panic_task(log,length,pid,name)) {
             label(fb,SIDE,2680,10,AMBER,pid);
             label(fb,SIDE,2790,10,AMBER,name);
+            if (!strcmp(pid,"TASK PID 1") && !strcmp(name,"LAUNCHD") &&
+                !strcmp(reason,"USERSPACE PANIC")) {
+                unsigned hint=coral_launchd_hint(log,length);
+                char row[20];
+                snprintf(row,sizeof(row),"U%u %04X",hint>>16,hint&0xffff);
+                label(fb,SIDE+660,2790,8,WHITE,row);
+            }
         }
     }
     // A thermal report already identifies the panic site. Keep the
@@ -333,13 +361,14 @@ void coral_startup_close(void)
     lck_mtx_unlock(&coral_view_lock);
 }
 
-struct coral_tasks { unsigned springboard, backboard, total, setup; };
+struct coral_tasks { unsigned springboard, backboard, total, setup, services; };
 static int coral_task(proc_t proc, void *arg)
 {
     struct coral_tasks *tasks=arg;
     const char *name=proc_best_name(proc);
     tasks->total++;
     tasks->setup|=coral_setup_task(name);
+    tasks->services|=coral_service_mask(name);
     if (!strcmp(name,"SpringBoard")) tasks->springboard=(unsigned)proc_pid(proc);
     if (!strcmp(name,"backboardd")) tasks->backboard=(unsigned)proc_pid(proc);
     return PROC_RETURNED;
@@ -376,14 +405,19 @@ static void coral_log_label(char *line, size_t size, unsigned role)
 {
     static const char *const tags[CORAL_LOG_ROLES]={"LB","LS","LD"};
     unsigned times=__atomic_load_n(&coral_log_times[role],__ATOMIC_ACQUIRE);
-    if (!times) snprintf(line,size,"%s -",tags[role]);
+    unsigned at=role<2 ? __atomic_load_n(&coral_attempt_times[role],__ATOMIC_ACQUIRE) : 0;
+    if (at) {
+        if (!times) snprintf(line,size,"%s %u/-/-",tags[role],at-1);
+        else if (!(times>>16)) snprintf(line,size,"%s %u/%u/-",tags[role],at-1,times-1);
+        else snprintf(line,size,"%s %u/%u/%u",tags[role],at-1,(times&65535)-1,(times>>16)-1);
+    } else if (!times) snprintf(line,size,"%s -",tags[role]);
     else if (!(times>>16)) snprintf(line,size,"%s %u/-",tags[role],times-1);
     else snprintf(line,size,"%s %u/%u",tags[role],(times&65535)-1,(times>>16)-1);
 }
 
 // The camera can see this before an early restart, even if the final
 // report has no spare slots. Never draw over an IOSurface.
-static void coral_pin_row(volatile uint32_t *fb)
+static void coral_pin_row(volatile uint32_t *fb, bool final)
 {
     uint64_t pins;
     uint32_t vote;
@@ -396,8 +430,9 @@ static void coral_pin_row(volatile uint32_t *fb)
         for (unsigned i=0; i<4; ++i) line[21+i]=digits[(vote>>(12-4*i))&15];
     }
     line[27]=digits[__atomic_load_n(&coral_log_seen,__ATOMIC_RELAXED)&15];
-    fill(fb,SIDE,300,WIDTH-2*SIDE,62,DARK);
-    label(fb,SIDE,300,7,WHITE,sampled ? line : line+26);
+    // The third pair of exit fields occupies rows 295 through 343.
+    if (!final) fill(fb,SIDE,300,WIDTH-2*SIDE,62,DARK);
+    label(fb,SIDE,final ? 346 : 300,final ? 6 : 7,WHITE,sampled ? line : line+26);
 }
 
 static void coral_live_services(volatile uint32_t *fb)
@@ -405,7 +440,7 @@ static void coral_live_services(volatile uint32_t *fb)
     if (!coral_tm[0]) return;
     char line[32];
     fill(fb,SIDE,125,WIDTH-2*SIDE,170,DARK);
-    coral_pin_row(fb);
+    coral_pin_row(fb,false);
     for (unsigned i=0; i<CORAL_LOG_ROLES; i++) {
         coral_log_label(line,sizeof(line),i);
         label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);
@@ -428,8 +463,12 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     unsigned misses=__atomic_load_n(&coral_misses,__ATOMIC_ACQUIRE);
     unsigned swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED);
     fill(fb,0,0,WIDTH,HEIGHT,DARK);
-    if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
-    coral_pin_row(fb);
+    if (!expanded && coral_tm[0]) {
+        char row[24];
+        coral_service_label(__atomic_load_n(&coral_service_sample,__ATOMIC_ACQUIRE),row);
+        label(fb,SIDE,405,8,MINT,row);
+    } else if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
+    coral_pin_row(fb,true);
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
     uint64_t activity=coral_temp_activity();
     unsigned fts=coral_fts_progress();
@@ -494,6 +533,8 @@ static void coral_refresh(struct coral_tasks tasks)
     uint64_t ns;
     absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
+    unsigned prior=__atomic_load_n(&coral_service_sample,__ATOMIC_RELAXED);
+    __atomic_store_n(&coral_service_sample,coral_service_update(prior,tasks.services),__ATOMIC_RELEASE);
     unsigned before=__atomic_load_n(&coral_setup_sample,__ATOMIC_RELAXED);
     unsigned setup=coral_setup_update(before,tasks.setup);
     if (setup!=before) {
