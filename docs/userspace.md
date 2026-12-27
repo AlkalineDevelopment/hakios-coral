@@ -2,7 +2,7 @@
 
 **Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. In [run 36](gallery.md#running-apples-vm_stat--run-36), the first process also ran Apple’s `vm_stat` as a child. The handset has yet to execute Apple's iOS launchd.
 
-**Cortex-A76 VM.** Apple's `/sbin/launchd` reported early boot complete with the full iOS 27.2.1 (24B156) disk. The serial log recorded a SpringBoard process. We have yet to verify its UI or input.
+**Cortex-A76 VM.** Apple's `/sbin/launchd` reported early boot complete with the full iOS 27.2.1 (24B156) disk. The serial log recorded a SpringBoard process. After `backboardd` submitted its first BGRA surface, the [QEMU framebuffer showed the Apple logo](gallery.md#apple-startup-logo--cortex-a76--ios-2721). We have yet to verify a home screen or input.
 
 The full-disk stage mounts a writable RAM overlay on `/usr/lib` to expose the original libobjc and libffi trampoline libraries on the OS Cryptex. Services can traverse the mount directories. The RAM-backed `/var` starts with an empty persona dictionary. The stage leaves the original APFS containers read-only.
 

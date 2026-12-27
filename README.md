@@ -12,7 +12,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 **Two-stage RAM boot** works on the Pixel. A temporary [Linux loader](docs/relay.md) handed the display and device tree to XNU in [run 46](docs/gallery.md#two-stage-ram-boot--run-46). In [run 47](docs/gallery.md#second-stage-over-usb--run-47) the phone received XNU over USB after Linux started. All 15 iOS file checks passed, then the phone restarted Android automatically.
 
-**In the Cortex-A76 VM**, Apple's `launchd` completed early boot on iOS 27.2.1. The serial log shows a SpringBoard process. We haven't verified a working home screen or lock screen.
+**In the Cortex-A76 VM**, iOS 27.2.1 reached the [Apple startup logo](docs/gallery.md#apple-startup-logo--cortex-a76--ios-2721). Apple's `launchd` completed early boot and `backboardd` presented the first frame. We haven't verified that logo on the Pixel or an interactive SpringBoard on either platform.
 
 See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 

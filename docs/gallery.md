@@ -263,3 +263,9 @@ The second photo located the failed cleanup in the device-frequency driver. Afte
 | <img src="system-profile-qemu.png" height="405" alt="Cortex-A76 reference for run 35's second stage"> | <img src="photos/relay-usb-47.png" height="405" alt="The Pixel reports USB ready, SHA256 OK and entering XNU"> | <img src="photos/system-usb-47.png" height="405" alt="XNU displays 15 matched iOS 27.2.1 files and no errors after the USB transfer"> |
 
 In [run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) the Pixel received the second stage over USB after Linux had started. The [relay](relay.md) verified the file, then handed control to the same XNU image used in runs 35 and 46. The center and right photos are two moments from this boot. The QEMU frame is the reference for that unchanged image.
+
+## Apple startup logo · Cortex-A76 · iOS 27.2.1
+
+<img src="startup-a76-24B156.png" width="480" alt="The first backboardd frame on eight emulated Cortex-A76 CPUs shows the white Apple logo on black">
+
+The first framebuffer swap on build 24B156 replaced the console with the Apple logo. The full-disk guest ran with `-cpu cortex-a76 -smp 8`. QEMU captured this 800 × 600 screen directly. The guest scaled an 828 × 1792 surface to that display, which explains the wide logo. This is a VM milestone. A visible SpringBoard and touch response still need separate verification.

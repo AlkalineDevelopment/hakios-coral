@@ -4,7 +4,7 @@
 
 [Run 35](docs/gallery.md#updated-ram-boot-profile--run-35) confirmed the updated RAM boot profile on the phone. [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) started the iOS 27.2.1 arm64e vm_stat child on the Pixel and observed its output and status 0. Android returned to slot A after 90.68 seconds.
 
-On iOS 27.2.1 (24B156), the Cortex-A76 VM completed launchd early boot and logged a SpringBoard process. An interactive home screen remains unverified.
+On iOS 27.2.1 (24B156), the eight-core Cortex-A76 VM completed launchd early boot and displayed the [Apple startup logo](docs/gallery.md#apple-startup-logo--cortex-a76--ios-2721). The serial log records a SpringBoard process and a backboardd framebuffer swap. An interactive home screen remains unverified.
 
 [Run 46](docs/gallery.md#two-stage-ram-boot--run-46) confirmed the Linux-to-XNU handoff on the Pixel. The image carried its own payload. It preserved firmware scanout and reproduced the 15-file read test. Android restarted on slot A after 94.29 seconds. [Run 47](docs/gallery.md#second-stage-over-usb--run-47) reproduced that result with a separate USB transfer.
 
