@@ -255,3 +255,13 @@ For the first time in this series, the Pixel [ran an Apple program](hardware.md#
 Both runs reached the end of early boot in iOS 27.2.1. Apple's launchd received its cache and backboardd was running as PID 65. The [XNU startup console](relay.md#reading-the-startup-console) reports those observations. SpringBoard appeared briefly on the [phone](hardware.md#2026-12-27--run-50--apple-launchd-on-the-pixel) before the photo. Its PID is absent in both frames. We did not see a home screen.
 
 The Pixel photo shows 82 seconds. The A76 guest used the wider [run 51 disk](hardware.md#2026-12-27--run-51--wider-apfs-coverage) and a longer VM timer. Its frame shows 369 seconds. The missing reads occurred at different blocks. The original phone image was rotated 180° and cropped, with no screen content changed.
+
+## iOS startup bar · run 59
+
+| QEMU · eight Cortex-A76 CPUs | Pixel 4 XL · run 59 |
+| :---: | :---: |
+| <img src="startup-bar-qemu.png" height="450" alt="First backboardd frame in the A76 guest with a narrow gray startup bar on black"> | <img src="photos/startup-bar-59.png" height="450" alt="Photo of the Pixel 4 XL showing the startup bar after the XNU console disappeared"> |
+
+The Pixel displayed its first iOS 27.2.1 (24B156) startup frame in [run 59](hardware.md#2026-12-27--run-59--covering-the-later-a76-reads). The bar appeared about 138 seconds into startup and stayed visible for at least 39 seconds. The last console sample showed SpringBoard PID 32, backboardd PID 65 and zero failed reads. The phone returned to Android automatically. We have yet to see a home screen.
+
+The images show the same milestone on different builds. The A76 guest used the [run 54 RAM disk](hardware.md#2026-12-27--run-54--lz4-hc-and-panic-location) and a longer timer. Its first 1440 × 3040 BGRA swap came from backboardd after 2,238 seconds of emulation. The phone used the expanded disk and a software watchdog. We rotated the Photo Booth image 180° and cropped it to the display. The bright strip below the bar is a reflection of the Mac.

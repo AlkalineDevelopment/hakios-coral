@@ -2,19 +2,19 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
-**On the Pixel**, Apple's original `/sbin/launchd` completed early boot from RAM. In [run 58](docs/hardware.md#2026-12-27--run-58--watchdog-trial-at-1585-mib), the software watchdog accepted three check-ins. At 144 seconds the Pixel showed process IDs for SpringBoard and backboardd, along with 29 failed disk reads. It returned to Android automatically. We have yet to see the first iOS frame on hardware.
+**The Pixel 4 XL displayed the iOS startup bar from RAM.** In [run 59](docs/hardware.md#2026-12-27--run-59--covering-the-later-a76-reads), Apple's `launchd` completed early boot. The last diagnostic sample showed SpringBoard and backboardd running with zero missing reads. The bar replaced the console and remained visible for at least 39 seconds before the phone restarted into Android on slot A. **An interactive home screen remains unverified.**
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-| QEMU · Cortex-A76 | Pixel 4 XL · [run 50](docs/gallery.md#apple-launchd-completes-early-boot--run-50) |
+| QEMU · Cortex-A76 · run 54 disk | Pixel 4 XL · [run 59](docs/gallery.md#ios-startup-bar--run-59) |
 | :---: | :---: |
-| <img src="docs/early-boot-qemu.png" height="430" alt="QEMU after early boot with backboardd running"> | <img src="docs/photos/early-boot-50.png" height="430" alt="Pixel after early boot with backboardd running"> |
+| <img src="docs/startup-bar-qemu.png" height="430" alt="Startup bar in the Cortex-A76 guest at the first backboardd swap"> | <img src="docs/photos/startup-bar-59.png" height="430" alt="Pixel 4 XL showing the iOS startup bar on black"> |
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 
 **Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
 
-**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. A separate run with the Pixel's packed RAM disk displayed a startup bar at 1440 × 3040. An interactive SpringBoard remains unverified on both targets.
+**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. The image above shows the first 1440 × 3040 frame from a separate run with a packed RAM disk.
 
 See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 

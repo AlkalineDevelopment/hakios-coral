@@ -18,11 +18,13 @@ In [run 51](docs/hardware.md#2026-12-27--run-51--wider-apfs-coverage) Linux was 
 
 [Run 54](docs/hardware.md#2026-12-27--run-54--lz4-hc-and-panic-location) supplied every block missing from run 53. The phone showed zero missing reads at 134 seconds. The final sample at 138 seconds showed eight missing reads at new locations. XNU reported a panic with task PID 143. The link between the errors and the panic remains unresolved.
 
-[Run 55](docs/hardware.md#2026-12-27--run-55--measuring-the-startup-disk) replaced the margins around the VM traces with the files behind earlier misses. The Pixel reported a SpringBoard crash at 82 seconds. All six block numbers on screen had been covered by run 54. A longer A76 test with the run 54 disk presented a 1440 × 3040 startup bar. The Pixel has yet to display it.
+[Run 55](docs/hardware.md#2026-12-27--run-55--measuring-the-startup-disk) replaced the margins around the VM traces with the files behind earlier misses. The Pixel reported a SpringBoard crash at 82 seconds. All six block numbers on screen had been covered by run 54. A longer A76 test with the run 54 disk presented a 1440 × 3040 startup bar. The Pixel first displayed it in [run 59](docs/gallery.md#ios-startup-bar--run-59).
 
 [Run 56](docs/hardware.md#2026-12-27--run-56--watchdogd-exit) restored all run 54 pages and added 1,371 more. The last Pixel sample showed zero misses with both service IDs present. The panic site resolved to XNU's critical process exit handler with `watchdogd` current. Android recovered on slot A.
 
 [Run 57](docs/hardware.md#2026-12-27--run-57--software-watchdog) stalled at the XNU handoff and required a manual restart. [Run 58](docs/hardware.md#2026-12-27--run-58--watchdog-trial-at-1585-mib) kept the same kernel and all measured reads in a smaller disk. The Pixel registered three watchdog check-ins and still showed SpringBoard PID 31 and backboardd PID 65 at 144 seconds. The console recorded 29 failed reads. Android returned automatically before the startup deadline. We did not capture the final XNU message.
+
+[Run 59](docs/hardware.md#2026-12-27--run-59--covering-the-later-a76-reads) reached the [first iOS startup frame on the Pixel](docs/gallery.md#ios-startup-bar--run-59). The phone showed a bar on black for at least 39 seconds. The last pre-frame sample showed three watchdog check-ins, zero failed reads and both service IDs. Android returned to the original slot automatically. The test did not establish home screen access or touch input in iOS.
 
 The [full-disk Coral VM](docs/trace.md) reads the three 24B156 containers from a read-only virtio drive. With a 19,316,736-byte resident disk it passed all 15 file checks and completed launchd early boot. At 373 seconds the guest showed SpringBoard PID 32 and backboardd PID 65. That guest later hit a separate CPU accounting assertion in `recount.c` before the first frame. Run 56 covered all 270,595 distinct backing pages it requested.
 

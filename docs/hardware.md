@@ -611,3 +611,25 @@ The Google logo returned by 06:41:21 UTC, before the 180-second timer. Android f
 * ARM64 second stage SHA-256 `bb8d1537bdae639b7a4cb9c83b6eba445d0b90523e5a441a4759d9f54fb84b60`
 * XNU SHA-256 `fe74d460c64c70e3ac00dc754778b236a2507d262309d87ad75f4b4750bceff4`
 * USB md0 SHA-256 `f4ea92d9dd560c48b86debfbc68044a3b6e4abb20e7576864014913353822b0b`
+
+## 2026-12-27 · Run 59 · Covering the later A76 reads
+
+The full-disk A76 VM opened the watchdog client at 1,164 seconds. It requested the same first absent page as the Pixel in run 58. Its backboardd PID disappeared at 1,277 seconds. After 20 check-ins, the daemon reported an expired service and XNU panicked. The driver did not identify the service. The guest made 278,881 backing reads across 273,008 distinct pages.
+
+Run 59 retained all 689,689 pages from the previous Pixel boot. It covered the six gaps shown on the phone, including the entire resource fork for `analyticsd`. An additional eight-page request in shared cache file `.36` arrived during the first check. We rebuilt before contacting the phone and included surrounding cache pages as well. The independent reader compared all 695,703 included pages with the source and rejected all 3,080,297 absent offsets.
+
+The A76 fixture with the revised phone Image and 1,674,231,808-byte disk passed its checks at 32.19 seconds. It saw the watchdog register, 15 file matches, the launchd banner and zero missing reads. The last comparison at 06:46:57.581 UTC verified all 23 traces, all known serial and Pixel omissions, and every page of the run 58 disk. The Pixel accepted the 64 MiB relay at 06:47:13.055 UTC.
+
+The relay verified the disk at 06:48:09.642 UTC after 43.24 seconds. The display showed the 30-second Linux loading marker followed by `ENTERING XNU`. All 15 file checks passed at two seconds. The launchd banner was visible at four seconds and the cache had been sent at 48 seconds. The 68-second sample showed early boot complete, SpringBoard PID 32 and backboardd PID 65. The 112-second sample still showed both IDs with 79 processes and zero missing reads.
+
+The watchdog accepted two check-ins by 120 seconds and three by 130 seconds. The last diagnostic screen, sampled at 06:51:40 UTC, showed 132 seconds, 104 processes, the same two PIDs and zero missing reads. By 06:51:44 UTC the diagnostics had given way to a [startup bar on black](gallery.md#ios-startup-bar--run-59). The bar was still visible at 06:52:23. We saw no Apple logo, lock screen or home screen on the phone.
+
+On the first IOSurface the [framebuffer driver](../patches/0010-startup-console.patch) retires the diagnostics. The photo records the new frame. It cannot tell us whether the services stayed alive, whether later reads failed or how much of startup completed.
+
+By 06:52:28 UTC the bootloader had returned. The timing is consistent with the independent 180-second timer. Android reported `watchdog`, which does not identify the exact trigger. The original Android build completed boot on slot A at 06:52:54.491 UTC, 341.43 seconds after the boot request. The phone required no intervention.
+
+* Android container SHA-256 `f4f06c2308bf59c888ca67fda55dc907e9415590c17824f972e6315a7648de8a`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `67bbd9a0d848c153eedd3e9150fa29164763838dd93df1ed338a7c135f01fa14`
+* XNU SHA-256 `8c398f747f5a0c0d29e12cc9fdc5c80f39d8d507acdd62fb6f5b80b00e53a61c`
+* USB md0 SHA-256 `ce63c84458e327d49119c96bc9bdc42d292c2a0aae66a17d105cea6b1ce200d3`
