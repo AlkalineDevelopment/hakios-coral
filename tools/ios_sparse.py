@@ -113,8 +113,8 @@ def serial_misses(logs, total):
 
 
 def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0, packed=False,
-             high_compression=False, base=None, logs=(), check_coverage=False):
-    packed = packed or high_compression
+             high_compression=False, base=None, logs=(), check_coverage=False, grouped=False):
+    packed = packed or high_compression or grouped
     if packed and not resident:
         raise ValueError("Packed blocks require a resident disk")
     if (base is not None or check_coverage) and not packed:
@@ -167,7 +167,7 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
                 if packed:
                     from packed_blocks import check_records, write_records
                     table, size = write_records(image, source, total, ordered, budget,
-                                                high_compression=high_compression, base=previous)
+                                                high_compression=high_compression, base=previous, grouped=grouped)
                 else:
                     table = layout(total, ordered)
                     image.write(table)
@@ -208,6 +208,8 @@ if __name__ == "__main__":
     parser.add_argument("--include-range", nargs=2, type=int, action="append", default=[],
                         metavar=("FIRST", "COUNT"), help="additional range of source blocks")
     parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
+    parser.add_argument("--grouped", action="store_true",
+                        help="use shared LZ4 records for complete aligned runs of 16 pages")
     parser.add_argument("--base", type=Path,
                         help="retain all records of a previous packed disk and verify them against the source")
     parser.add_argument("--serial", action="append", type=Path, default=[],
@@ -225,4 +227,4 @@ if __name__ == "__main__":
         args.include_block.extend(range(start, start+count))
     assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
              resident=args.resident, margin=args.margin, packed=args.lz4, high_compression=args.lz4_hc,
-             base=args.base, logs=args.serial, check_coverage=args.check_coverage)
+             base=args.base, logs=args.serial, check_coverage=args.check_coverage, grouped=args.grouped)

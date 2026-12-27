@@ -1,0 +1,45 @@
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -63,4 +63,6 @@
+ static LCK_SPIN_DECLARE(packed_lock, &packed_lck_grp);
+ static uint8_t packed_partial[CORAL_PAGE];
++static bool packed_groups;
++static struct coral_group_cache packed_cache[4];
+
+ /* Ordinary page reads decode to the destination. Only a short or unaligned
+@@ -77,2 +79,12 @@
+ 	memcpy(&entry, sparse_table + block * 4, sizeof(entry));
++	if (entry & CORAL_SHARED) {
++		if (!packed_groups) {
++			return false;
++		}
++		lck_spin_lock(&packed_lock);
++		ok = coral_group_read(&packed_cache[(block / CORAL_GROUP) % 4], sparse_table,
++		    sparse_block_count, sparse_data, packed_bytes, entry, block, skew, out, n);
++		lck_spin_unlock(&packed_lock);
++		return ok;
++	}
+ 	if (!entry) {
+@@ -304,10 +316,11 @@
+ 	}
+ 	hdr = (const struct sparse_header *)(base + off);
+-	if (memcmp(hdr->sh_magic, CORAL_PACKED_MAGIC, sizeof(hdr->sh_magic)) == 0) {
++	packed_groups = memcmp(hdr->sh_magic, CORAL_GROUP_MAGIC, sizeof(hdr->sh_magic)) == 0;
++	if (packed_groups || memcmp(hdr->sh_magic, CORAL_PACKED_MAGIC, sizeof(hdr->sh_magic)) == 0) {
+ 		if (!sparse_inside(off, sizeof(*hdr), 1, sizeof(packed_bytes), size)) {
+ 			return;
+ 		}
+ 		memcpy(&packed_bytes, (const uint8_t *)hdr + sizeof(*hdr), sizeof(packed_bytes));
+-		if (!packed_bytes || packed_bytes > UINT32_MAX || hdr->sh_block_size != CORAL_PAGE ||
++		if (!packed_bytes || packed_bytes >= CORAL_SHARED || hdr->sh_block_size != CORAL_PAGE ||
+ 		    hdr->sh_block_count > (UINT32_MAX - CORAL_PAGE) / 4 || hdr->sh_table_off != CORAL_PAGE ||
+ 		    hdr->sh_data_off != CORAL_PAGE + hdr->sh_block_count * 4 ||
+@@ -315,4 +328,7 @@
+ 			printf("coral: invalid LZ4 RAM disk extent\n");
+ 			return;
++		}
++		if (packed_groups) {
++			printf("coral: grouped LZ4, %u pages per record\n", CORAL_GROUP);
+ 		}
+ 		printf("coral: LZ4 RAM disk %llu bytes\n", (unsigned long long)packed_bytes);

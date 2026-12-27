@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from ios_sparse import assemble
-from packed_blocks import BLOCK, INDEX, LENGTH
-from resident import STAGE
+from packed_blocks import BLOCK, INDEX, LENGTH, GROUP_MAGIC
+from resident import STAGE, describe
 from trace_disk import check_backing, gaps, prepare, read_set
 
 
@@ -48,6 +48,29 @@ class ReadThrough(unittest.TestCase):
         self.assertEqual(gaps(reference, 6, seen), {5})
         with self.assertRaises(ValueError):
             gaps(reference, 7, seen)
+
+    def test_grouped_coverage_and_conversion(self):
+        self.source.write_bytes((header(16) + bytes(15 * BLOCK)) * 3)
+        self.trace.write_text("".join(read(i) for i in (0, 16, 32)))
+        args = self.source, [self.trace], self.stage
+        base = self.source.parent / "v2"
+        assemble(*args, base, resident=True, packed=True, extra=range(15))
+        self.serial.write_text("coral: missing APFS block 15\n")
+        opts = dict(base=base, logs=[self.serial], grouped=True, resident=True)
+        self.assertEqual(assemble(*args, self.disk, **opts), 18)
+        self.assertEqual(describe(self.disk)[-64:-48], GROUP_MAGIC)
+        self.assertEqual(gaps(self.disk, 48, set(range(17))), set())
+        self.assertEqual(assemble(*args, self.disk, check_coverage=True, **opts), 18)
+        self.serial.write_text("coral: missing APFS block 17\n")
+        with self.assertRaises(ValueError):
+            assemble(*args, self.disk, check_coverage=True, **opts)
+        original = self.disk.read_bytes()
+        with self.source.open("r+b") as s:
+            s.seek(3 * BLOCK)
+            s.write(b"different")
+        with self.assertRaises(ValueError):
+            assemble(*args, self.disk, extra=[15], **opts)
+        self.assertEqual(self.disk.read_bytes(), original)
 
     def test_refuse_wrong_disk_or_log(self):
         prepare(self.source, self.stage, self.disk)

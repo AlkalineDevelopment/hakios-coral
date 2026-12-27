@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from ios_sparse import assemble
-from packed_blocks import BLOCK, HEADER, INDEX, LENGTH, MAGIC, Codec, write_records, check_records
+from packed_blocks import (BLOCK, HEADER, INDEX, LENGTH, MAGIC, GROUP_MAGIC, SHARED,
+                           Codec, PackedBase, write_records, check_records)
 from resident import STAGE, describe
 
 
@@ -63,6 +64,42 @@ class PackedDisk(unittest.TestCase):
                 write_records(io.BytesIO(), self.source, 3, blocks, 3 * BLOCK)
         with self.assertRaises(ValueError):
             write_records(io.BytesIO(), self.source, 3, [2], BLOCK + 1)
+
+    def test_grouped_incremental_and_missing_pages(self):
+        raw = b"".join(bytes([i]) * BLOCK for i in range(48))
+        def build(numbers, prior=None, grouped=False):
+            image = io.BytesIO()
+            table, size = write_records(image, io.BytesIO(raw), 48, numbers, len(raw),
+                                        base=prior, grouped=grouped)
+            image.write(bytes(-image.tell() % 16384))
+            image.seek(0)
+            check_records(image, io.BytesIO(raw), table, numbers, size)
+            return PackedBase(image, 0, 48)
+
+        old = build(list(range(15)))
+        partial = build([i for i in range(48) if i != 31], old, True)
+        self.assertEqual(partial.stream.getvalue()[:16], GROUP_MAGIC)
+        self.assertEqual(list(partial.slots[:16]), [SHARED + 1] * 16)
+        self.assertTrue(all(0 < x < SHARED for x in partial.slots[16:31]))
+        self.assertEqual(partial.slots[31], 0)
+        final = build(list(range(48)), partial)
+        self.assertTrue(all(x & SHARED for x in final.slots))
+        self.assertEqual(len(set(final.slots)), 3)
+        self.assertEqual(final.stream.getvalue(), build(list(range(48)), grouped=True).stream.getvalue())
+        for invalid in (1, SHARED, SHARED | 2, 0xffffffff):
+            damaged = bytearray(final.stream.getvalue())
+            INDEX.pack_into(damaged, BLOCK + 4, invalid)
+            with self.assertRaises(ValueError):
+                PackedBase(io.BytesIO(damaged), 0, 48)
+
+    def test_grouped_raw_fallback(self):
+        raw = random.Random(46).randbytes(16 * BLOCK)
+        image = io.BytesIO()
+        table, size = write_records(image, io.BytesIO(raw), 16, range(16),
+                                    16 * (BLOCK + 2), grouped=True)
+        self.assertFalse(any(entry & SHARED for entry in struct.unpack_from("<16I", table, BLOCK)))
+        image.seek(0)
+        check_records(image, io.BytesIO(raw), table, range(16), size)
 
     def test_high_compression_uses_existing_decoder_and_bounds(self):
         other = Codec(high_compression=True)

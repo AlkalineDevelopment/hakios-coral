@@ -66,6 +66,10 @@ For more room, use `--resident --lz4-hc` in place of `--resident --lz4`. The hos
 
 The `CORALSPARSE2` header adds the packed data length after the original table and data offsets. Each record starts with a two-byte little-endian length. A length of 4,096 identifies a raw page. Smaller records must expand to exactly 4,096 bytes. The host reads every record back and compares it with the source before replacing the private disk. The driver decodes full pages directly into the read buffer. Short reads use a shared scratch page under a lock. No expanded copy of the entire disk is required.
 
+Add `--grouped` to either packed mode to use `CORALSPARSE3`. The stage and logical block numbers stay the same. An aligned group of 16 present pages can share one compressed record that expands to 64 KiB. The upper bit of each of its 16 entries marks the group. The low 31 bits store the one-based byte offset. A group with a hole or an incompressible payload falls back to independent page records. A previous grouped disk passed through `--base` keeps the format.
+
+The [kernel reader](../drivers/coral_packed.h) checks every group member before decoding. It uses four fixed buffers under the packed-disk lock and can serve short reads from a validated group. A failed decode invalidates its cache slot. Both the loader and the relay need to recognize the new header. Rebuild the kernel, both second stages and the relay before testing the new format.
+
 For a timed startup build, substitute this example for the disk assembly step below. Adjust the ranges to the known reads of your own trace. Additional traces must refer to the same source image. Both emulated profiles and the relay must be rebuilt when the disk changes.
 
 ```sh

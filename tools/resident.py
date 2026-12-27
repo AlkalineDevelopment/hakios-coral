@@ -24,7 +24,7 @@ def describe(disk):
         stream.seek(STAGE)
         sparse = stream.read(64)
         magic, unit, blocks, used, index, data = struct.unpack_from("<16sIQQQQ", sparse)
-        if magic == b"CORALSPARSE2".ljust(16, b"\0"):
+        if magic in (b"CORALSPARSE2".ljust(16, b"\0"), b"CORALSPARSE3".ljust(16, b"\0")):
             payload, = struct.unpack_from("<Q", sparse, 52)
             if not 3 * used <= payload <= (4096 + 2) * used:
                 raise ValueError("Invalid packed payload size")
@@ -54,5 +54,8 @@ if __name__ == "__main__":
     if (descriptor[-64:].startswith(b"CORALSPARSE2") and args.kernel is not None
             and b"coral: LZ4 RAM disk" not in args.kernel.read_bytes()):
         parser.error("Missing XNU packed disk reader")
+    if (descriptor[-64:].startswith(b"CORALSPARSE3") and args.kernel is not None
+            and b"coral: grouped LZ4" not in args.kernel.read_bytes()):
+        parser.error("Missing XNU grouped disk reader")
     args.output.write_bytes(descriptor)
     print(f"Resident disk at {ADDRESS:#x}, {args.disk.stat().st_size} bytes")

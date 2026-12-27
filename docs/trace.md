@@ -18,6 +18,8 @@ The host walked the APFS directory, inode, external attribute and extent records
 | Pixel run 54, six distinct numbers visible | `SystemConfiguration.framework/Localizable.loctable`, `wirelessinsightsd`, `langid.inv` | `.01`, `.07`, `.25.dylddata` |
 | Pixel run 55, six distinct numbers visible | | `.19`, `.46` (two), `.73`, `.77.dylddata` (two) |
 | Pixel run 58, six distinct numbers visible | `analyticsd`, `icudt78l.dat` | `.01`, `.54.dylddata`, `.77.dylddata`, `.79.dyldlinkedit` |
+| Pixel run 60, examples from 60 distinct numbers | `deviceaccessd`, `audioaccessoryd`, `linkd`, `profiled` | `.01`, `.03`, `.11`, `.54.dylddata`, `.77.dylddata` |
+| Pixel run 61, examples from 53 distinct numbers | `SpringBoard.loctable`, `CommCenter`, `sharingd` | `.01`, `.03`, `.19`, `.54.dylddata`, `.77.dylddata` |
 | Longer A76 test with the run 52 disk | | `.11`, `.59` |
 | Longer A76 test with the run 54 disk, through the first eight swaps | | `.11` |
 
@@ -81,6 +83,12 @@ python3 -B tools/ios_sparse.py "${inputs[@]}" --check-coverage
 The second command rereads the logs and checks the stage and packed index without writing anything. Repeat it just before handing the disk to the relay. If a running VM requested another page, rebuild the disk and the relay that carries its digest. Use complete trace records. A partial record or missing input is a reason to take a fresh snapshot.
 
 The serial path records up to 16 failed reads including repeats. The panel prints the first six distinct blocks. From run 59 onward, a [camera-readable grid](relay.md#reading-the-startup-console) can hold up to 60 distinct blocks. The full read-through guest records each backing read without these limits. Coverage only applies to observed requests. Keep the independent byte checks and the relay's digest check.
+
+## Full-disk service failure
+
+The A76 guest running alongside [run 61](hardware.md#2026-12-27--run-61--grouped-startup-disk) passed all 15 checks and completed launchd early boot. At 305 seconds it showed SpringBoard PID 32 and backboardd PID 65. At 1,454 seconds the backboardd PID was gone. The process reappeared as PID 238 at 1,507 seconds and was absent again at 1,515 seconds. Both exits recorded signal 9 and reason namespace 20 (watchdog). After 20 accepted check-ins, watchdogd named backboardd in its panic report. The guest had not presented an iOS frame.
+
+All 275,420 backing reads succeeded. The run 61 phone disk contained all 269,720 distinct pages they addressed. The Pixel drew the startup bar and later reported 53 other page numbers. This guest can reveal service failures even with the entire disk available, but it cannot predict every phone read.
 
 ## Isolation
 

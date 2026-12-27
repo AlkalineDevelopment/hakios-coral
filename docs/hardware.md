@@ -659,3 +659,27 @@ The phone's diagnostic grid held 60 distinct page numbers. The reader returned t
 * ARM64 second stage SHA-256 `94281eaf8628c7a0b6f3b2b85772ca0e1d7a31c5373c65959aafa0112435c498`
 * XNU SHA-256 `db55fc50bf14cfd5f09989f668a9c2397458699600a584e2983759589a35debb`
 * USB md0 SHA-256 `c4e43e49b94d32aea9df844a2804d0c5bd173d8289ffcc461d93c326edd28ff2`
+
+## 2026-12-27 · Run 61 · Grouped startup disk
+
+This build retained all 695,703 pages from run 60, added the 60 pages decoded from the phone and included their surrounding ranges. It also includes the remaining pages from run 57, the ICU data stream and all 55,341 distinct filesystem leaves in the local directory, stream and extent index. The expanded disk has 779,257 pages, of which 709,984 use shared 64 KiB records. The result is 1,566,638,080 bytes (1,494.06 MiB), 102.61 MiB smaller than run 60.
+
+The [new reader](relay.md#packed-resident-blocks) returns errors for omitted pages. An independent C check compared all 779,257 retained pages against the original system disk, exercised short reads of the shared records and rejected all 2,996,743 absent offsets. The short Cortex-A76 trial with the exact phone Image reported the grouped decoder, watchdog registration, all 15 matches, launchd and no failed reads at 32.07 seconds. The final check at 07:09:52.810 UTC covered all 24 traces, including 148,810 reads from the latest full-disk guest, and all recorded omissions. Fastboot accepted the temporary relay at 07:10:11.117 UTC.
+
+The first check-in deadline now follows the four-minute startup trial. With the older run 60 disk, a separate A76 guest reached `TIMED RESET` with zero failed reads and returned at 246.26 seconds. This repeated the case where the earlier timer had fired at 180 seconds. That fixture reached launchd, without proving the iOS graphical screen.
+
+The relay verified the new disk at 07:11:05.604 UTC after 40.25 seconds. By 07:11:14 it showed `ENTERING XNU`, less than nine seconds after the transfer. Run 60 took over 30 seconds at the same step.
+
+The camera showed the XNU console at 07:11:50 UTC. The four-second sample showed all 15 file matches, launchd and zero failed reads. At 50 seconds the cache was present. The same startup bar as run 59 appeared by 07:14:16 and remained visible at 07:14:52.
+
+The bar was still visible at 07:15:49. The next frame showed `USERSPACE PANIC` with PID 1, launchd. The last two-second sample at 238 seconds still listed SpringBoard PID 32 and backboardd PID 65. The final counters showed **148 completed presentations** and **17 watchdog check-ins**. A presentation can repeat a frame. We did not see a home screen.
+
+The panic call site (instruction index 3,391,210) resolves to `panic_kernel` in the matching XNU build. This is the userspace panic request path. It does not identify the job that failed. The disk reported 240 failed reads including retries. At four brightness thresholds, the grid yielded the same 53 distinct page numbers. All 53 were absent from the packed index. They covered shared cache ranges, the SpringBoard localization table, CommCenter and other services. We have no evidence that any particular page caused the panic.
+
+Android completed its automatic restart on slot A at 07:16:26.107 UTC, 374.99 seconds after the boot request.
+
+* Android container SHA-256 `e0dabcde5a4cb023500995235fbdf399693a4d090ed88fcc927877aedd12b6ca`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `be8c0b0e86387ed84d8f389ec575372082d1cbfaf69e8f06e8f19ef353e59fed`
+* XNU SHA-256 `75e7685bc636a0448234c7cadd05a6105c0dbf8815d92b7ac0c507cc89f2f000`
+* USB md0 SHA-256 `d6b5b43cc8e76462bdf80cb4571716cad6b1fa7af624e1c5527db74f6073aa17`

@@ -16,8 +16,48 @@ static size_t lz4raw_decode_buffer(uint8_t *dst, size_t capacity,
 
 #include "../drivers/coral_packed.h"
 
+static void test_group(void)
+{
+    struct coral_group_cache cache={0};
+    uint8_t data[65538], original[65536], out[CORAL_PAGE];
+    uint32_t entries[CORAL_GROUP];
+    uint32_t entry=CORAL_SHARED|1;
+    for (unsigned i=0; i<CORAL_GROUP; i++) {
+        entries[i]=entry;
+        memset(original+i*CORAL_PAGE,(int)(43+i),CORAL_PAGE);
+    }
+    int n=LZ4_compress_default((const char *)original,(char *)data+2,sizeof(original),65535);
+    assert(n>2 && n<65536);
+    data[0]=(uint8_t)n;
+    data[1]=(uint8_t)(n>>8);
+    const uint8_t *table=(const uint8_t *)entries;
+    for (unsigned i=0; i<CORAL_GROUP; i++) {
+        assert(coral_group_read(&cache,table,16,data,n+2,entry,i,0,out,CORAL_PAGE));
+        assert(!memcmp(out,original+i*CORAL_PAGE,CORAL_PAGE));
+        assert(coral_group_read(&cache,table,16,data,n+2,entry,i,4000,out,96));
+        assert(!memcmp(out,original+i*CORAL_PAGE+4000,96));
+    }
+    assert(!coral_group_read(&cache,table,16,data,n+2,entry,16,0,out,1));
+    assert(!coral_group_read(&cache,table,16,data,n+2,entry,0,4095,out,2));
+    assert(!coral_group_read(&cache,table,16,data,n+2,entry,0,0,out,0));
+    cache.offset=0;
+    assert(!coral_group_read(&cache,table,15,data,n+2,entry,0,0,out,1));
+    assert(!coral_group_read(&cache,table,16,data,n+2,CORAL_SHARED,0,0,out,1));
+    assert(!coral_group_read(&cache,table,16,data,n+2,UINT32_MAX,0,0,out,1));
+    for (int len=0; len<n+2; len++)
+        assert(!coral_group_read(&cache,table,16,data,len,entry,0,0,out,1));
+    entries[15]=0;
+    assert(!coral_group_read(&cache,table,16,data,n+2,entry,0,0,out,1));
+    entries[15]=entry;
+    data[0]=1;
+    data[1]=0;
+    assert(!coral_group_read(&cache,table,16,data,n+2,entry,0,0,out,1));
+    assert(cache.offset==0);
+}
+
 int main(void)
 {
+    test_group();
     uint8_t data[CORAL_PAGE+3]={0}, out[CORAL_PAGE], raw[CORAL_PAGE];
     memset(raw,0x3a,sizeof(raw));
     int n=LZ4_compress_default((const char *)raw,(char *)data+3,CORAL_PAGE,CORAL_PAGE-1);
