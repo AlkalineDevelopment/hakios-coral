@@ -927,3 +927,23 @@ The display recorded 153 failed reads. The 24 distinct numbers decoded identical
 * ARM64 second stage SHA-256 `c09ddf214ce47a31bdd8f9b54763c7d13de8f874a8c27a802069536d09b94eae`
 * XNU SHA-256 `9a518d46ee9696473f16e0d85bb5b717c7652c6feffc13085c8c7fe91d3a761a`
 * USB md0 SHA-256 `f3bd5a34728cf03e303c504ca94454d9f4061d9c0cd760aab3753962d72a8a1e`
+
+## 2026-12-27 · Run 72 · GPU and neural processor temperatures
+
+The iOS thermal service asked for two GPU averages, a GPU maximum and a pair of neural processor temperatures. The Pixel has [physical sensors for each zone](relay.md#polled-temperature-devices). The new kernel reads them in the same scan as the CPU probes. The GPU maximum requires both inputs. The startup stage, watchdog and thermal limits are unchanged.
+
+The disk contains all 24 missing pages from run 71. It covers all 1,808 mapped pages of identityservicesd and all 867 of wifip2pd. We also filled the remaining code of CalendarLink, IMDaemonCore, DeviceActivity, ModelManagerServices and MapsSync. The [V4 packer](relay.md#packed-resident-blocks) found 1,401 partial groups where adding a total of 4,347 real pages reduced the space required by about 7.75 MiB. With all additions the disk grew by 2,342,912 bytes to 1,705,132,032 bytes. All 1,019,219 retained pages passed the independent comparison. The other 2,756,781 offsets returned errors.
+
+The A76 fixture reached launchd with all 15 checks, zero missing reads, the 420-second reset and intact guards. The last comparison with the backing disk traces passed at 09:23:30.594 UTC. On slot A Android reported 100% and 33.4 °C. The RAM boot request completed at 09:23:49.419 UTC. The receiver acknowledged the transfer after 43.82 seconds.
+
+On the Pixel, launchd appeared at four seconds. At 76 seconds the console showed SpringBoard PID 32, backboardd PID 65 and 80 processes. The first 146 seconds had zero failed reads. At 192 seconds there were 15 failed reads and eight watchdog check-ins. At 301 seconds the same two UI processes remained alongside 163 others.
+
+The last sample at 305 seconds showed `HX 0FFF/0FFF/0FFF`. All 12 services registered, opened and returned readings. The watchdog reported `80001F8FC01FF7FE`, a drop from 39 to 31 missing names. The eight names that cleared were the expected `Tg2`, `Tg3` and `Ta0` entries. The maximum across the 28 on-chip inputs was 55.8 °C. The last of 151 battery readings was 33.1 °C at 4,180 mV.
+
+The watchdog still ended the trial with `PANIC WD THERMAL` after 20 check-ins. The panel showed `TM 61/9/20`, `DM2 SU0 PB0` and zero presentations. Of the 158 failed reads, 25 were distinct. They decoded identically at all thresholds from 222 through 243. Android returned automatically on slot A at 09:33:02.842 UTC, 553.42 seconds after fastboot completed the RAM boot request.
+
+* Android container SHA-256 `ea4f4998949987f4ff71cdc2de903bfb9b26fce552323462faba37ab2fcce172`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `aedd3883b88fd59f8fb7c5218efe91c6ab67c189394212632d5fd56a58b26a32`
+* XNU SHA-256 `acab15920340eab47374eb0b8df57ef2b00b25a8d3de9a866e582d83d3b77906`
+* USB md0 SHA-256 `06e67d18e4a552729631d62bbf0bd29aa00b945df2fa0d20095e37d8007a07bc`

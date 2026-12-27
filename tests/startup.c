@@ -25,6 +25,36 @@ static void test_iohid_temperature(void)
     assert(!coral_cluster_celsius100(tm,CORAL_PRIME_MAX,&value));
     assert(!coral_cluster_celsius100(tm,CORAL_CELL_TEMP,&value));
     assert(coral_cluster_celsius100(tm,CORAL_PERF_MAX,&value) && value==2300);
+    int32_t tm1[12]={[8]=372,[11]=410};
+    assert(coral_accel_celsius100(tm,tm1,CORAL_GPU0_AVG,&value) && value==2500);
+    assert(coral_accel_celsius100(tm,tm1,CORAL_GPU1_AVG,&value) && value==4100);
+    assert(coral_accel_celsius100(tm,tm1,CORAL_GPU_MAX,&value) && value==4100);
+    tm[15]=453;
+    assert(coral_accel_celsius100(tm,tm1,CORAL_GPU_MAX,&value) && value==4530);
+    tm1[11]=-2730;
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_GPU_MAX,&value));
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_GPU1_AVG,&value));
+    assert(coral_accel_celsius100(tm,tm1,CORAL_GPU0_AVG,&value) && value==4530);
+    tm[15]=1501; tm1[11]=400;
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_GPU_MAX,&value));
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_GPU0_AVG,&value));
+    assert(coral_accel_celsius100(tm,tm1,CORAL_NPU_AVG,&value) && value==3720);
+    assert(coral_accel_celsius100(tm,tm1,CORAL_NPU_MAX,&value) && value==3720);
+    tm1[8]=-401;
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_NPU_MAX,&value));
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_CELL_TEMP,&value));
+    assert(!coral_accel_celsius100(NULL,tm1,CORAL_NPU_MAX,&value));
+    assert(!coral_accel_celsius100(tm,tm1,CORAL_GPU1_AVG,NULL));
+    uint64_t a=0;
+    for (unsigned i=0; i<CORAL_TEMP_COUNT; ++i) {
+        a|=coral_temp_bit(i,CORAL_TEMP_PUBLISHED);
+        if (i!=CORAL_GPU1_AVG) a|=coral_temp_bit(i,CORAL_TEMP_OPENED);
+    }
+    a|=coral_temp_bit(CORAL_NPU_MAX,CORAL_TEMP_COPIED);
+    assert(!coral_temp_bit(CORAL_TEMP_COUNT,0) && !coral_temp_bit(1,64));
+    char hx[18];
+    coral_temp_label(hx,a);
+    assert(!strcmp(hx,"HX 0FFF/0DFF/0800"));
     struct coral_temp_event e;
     memset(&e,0xff,sizeof(e));
     assert(coral_temp_encode(&e,2325,11,100,104,5));

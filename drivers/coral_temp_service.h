@@ -16,24 +16,28 @@
 #include "coral_hid_temp.h"
 
 extern "C" void coral_temp_publish(unsigned channel, bool valid, int celsius100);
-extern "C" unsigned coral_temp_activity(void);
+extern "C" uint64_t coral_temp_activity(void);
 
 namespace CoralTemp {
-static const char *const products[CORAL_TEMP_COUNT]={
+static const char *const products[]={
     "Avg: pACC Temp Sensor0", "Max: pACC Temp Sensor0",
     "Avg: pACC Temp Sensor1", "Max: pACC Temp Sensor1",
-    "Avg: eACC Temp Sensor0", "Max: eACC Temp Sensor0", "TG0B"
+    "Avg: eACC Temp Sensor0", "Max: eACC Temp Sensor0", "TG0B",
+    "Avg: GPU MTR Temp Sensor2", "Max: GPU MTR Temp Sensor2",
+    "Avg: GPU MTR Temp Sensor3", "Avg: ANE MTR Temp Sensor0", "Max: ANE MTR Temp Sensor0"
 };
+static_assert(sizeof(products)/sizeof(products[0])==CORAL_TEMP_COUNT && CORAL_TEMP_COUNT<=16,
+              "temperature products and activity masks must cover every channel");
 static IOLock *lock;
 static uint64_t lifetime;
-static unsigned activity; // one bit per service for published, opened, copied
+static uint64_t activity;
 static void mark(unsigned channel,unsigned shift)
 {
-    __atomic_fetch_or(&activity,1u<<(channel+shift),__ATOMIC_RELEASE);
+    __atomic_fetch_or(&activity,coral_temp_bit(channel,shift),__ATOMIC_RELEASE);
 }
 }
 
-extern "C" unsigned coral_temp_activity(void)
+extern "C" uint64_t coral_temp_activity(void)
 {
     return __atomic_load_n(&CoralTemp::activity,__ATOMIC_ACQUIRE);
 }
@@ -141,7 +145,7 @@ IOReturn IOHIDEventServiceUserClient::externalMethod(uint32_t selector,
         bool previous=__atomic_exchange_n(&opened,selector==0,__ATOMIC_ACQ_REL);
         if (!selector) {
             if (previous) return kIOReturnStillOpen;
-            CoralTemp::mark(source->index(),8);
+            CoralTemp::mark(source->index(),CORAL_TEMP_OPENED);
         }
         return kIOReturnSuccess;
     }
@@ -171,7 +175,7 @@ IOReturn IOHIDEventServiceUserClient::externalMethod(uint32_t selector,
         memcpy(args->structureOutput,&event,sizeof(event));
         args->structureOutputSize=sizeof(event);
     }
-    CoralTemp::mark(source->index(),16);
+    CoralTemp::mark(source->index(),CORAL_TEMP_COPIED);
     return kIOReturnSuccess;
 }
 
@@ -206,5 +210,5 @@ extern "C" void coral_temp_publish(unsigned ch,bool valid,int celsius100)
     s->update(true,celsius100);
     services[ch]=s;
     s->registerService();
-    CoralTemp::mark(ch,0);
+    CoralTemp::mark(ch,CORAL_TEMP_PUBLISHED);
 }

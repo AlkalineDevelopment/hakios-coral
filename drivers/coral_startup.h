@@ -35,7 +35,7 @@ unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
 bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent);
 void coral_temp_publish(unsigned channel, bool valid, int celsius100);
-unsigned coral_temp_activity(void);
+uint64_t coral_temp_activity(void);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -88,13 +88,14 @@ static void coral_sample_temperature(void)
 {
     if (!coral_tm[0] || !coral_tm[1]) return;
     int32_t hot=TH_NONE;
-    int32_t tm0[16];
+    int32_t tm0[16],tm1[12];
     unsigned count=0;
     for (unsigned c=0; c<2; c++) {
         for (unsigned i=0; i<(c ? 12u : 16u); i++) {
             const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[c]+0xa0+4*i);
             int32_t t=th_tsens_tenths(*reg);
             if (c==0) tm0[i]=t;
+            else tm1[i]=t;
             if (t==TH_NONE) continue;
             count++;
             if (t>hot) hot=t;
@@ -108,6 +109,11 @@ static void coral_sample_temperature(void)
     for (unsigned ch=0; ch<CORAL_CELL_TEMP; ++ch) {
         int temp=0;
         bool valid=coral_cluster_celsius100(tm0,ch,&temp);
+        coral_temp_publish(ch,valid,temp);
+    }
+    for (unsigned ch=CORAL_GPU0_AVG; ch<CORAL_TEMP_COUNT; ++ch) {
+        int temp=0;
+        bool valid=coral_accel_celsius100(tm0,tm1,ch,&temp);
         coral_temp_publish(ch,valid,temp);
     }
 }
@@ -342,14 +348,14 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     fill(fb,0,0,WIDTH,HEIGHT,DARK);
     if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
-    unsigned activity=coral_temp_activity();
+    uint64_t activity=coral_temp_activity();
     for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
         unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
         char line[32];
         if (!word) {
             if (activity) {
-                snprintf(line,sizeof(line),"H %u/%u/%u",activity&127,(activity>>8)&127,(activity>>16)&127);
-                label(fb,SIDE+640*(i%2),125+85*(i/2),7,MINT,line);
+                coral_temp_label(line,activity);
+                label(fb,SIDE+640*(i%2),125+85*(i/2),6,MINT,line);
                 activity=0;
             }
             continue;

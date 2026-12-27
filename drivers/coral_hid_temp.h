@@ -7,8 +7,32 @@
 
 enum {
     CORAL_PERF_AVG, CORAL_PERF_MAX, CORAL_PRIME_AVG, CORAL_PRIME_MAX,
-    CORAL_EFF_AVG, CORAL_EFF_MAX, CORAL_CELL_TEMP, CORAL_TEMP_COUNT
+    CORAL_EFF_AVG, CORAL_EFF_MAX, CORAL_CELL_TEMP,
+    CORAL_GPU0_AVG, CORAL_GPU_MAX, CORAL_GPU1_AVG,
+    CORAL_NPU_AVG, CORAL_NPU_MAX, CORAL_TEMP_COUNT
 };
+
+// Three independent masks, one bit per channel. Preserve the original
+// seven bit positions when adding the GPU and neural processor probes.
+enum { CORAL_TEMP_PUBLISHED=0, CORAL_TEMP_OPENED=16, CORAL_TEMP_COPIED=32 };
+static inline uint64_t coral_temp_bit(unsigned channel, unsigned shift)
+{
+    if (channel>=CORAL_TEMP_COUNT || (shift!=CORAL_TEMP_PUBLISHED &&
+        shift!=CORAL_TEMP_OPENED && shift!=CORAL_TEMP_COPIED)) return 0;
+    return 1ULL<<(channel+shift);
+}
+
+// The physical panel has no lowercase hex glyphs. Seventeen characters
+// fit in the existing 640-pixel service field at a six-pixel scale.
+static inline void coral_temp_label(char out[18], uint64_t activity)
+{
+    out[0]='H'; out[1]='X'; out[2]=' ';
+    for (unsigned field=0; field<3; ++field) {
+        for (unsigned n=0; n<4; ++n)
+            out[3+field*5+n]="0123456789ABCDEF"[(activity>>(field*16+12-n*4))&15];
+        out[7+field*5]=field<2 ? '/' : 0;
+    }
+}
 
 // Zero-based TSENS0 input numbers. Two sensors per performance core,
 // including the prime core. A partial group cannot yield a valid maximum.
@@ -28,6 +52,30 @@ static inline bool coral_cluster_celsius100(const int32_t tm0[16], unsigned chan
     }
     if (!count) return false;
     *out=(channel&1) ? peak*10 : sum*10/count;
+    return true;
+}
+
+// The SM8150 map has one probe in each of gpuss-0, gpuss-1 and npu.
+// Advertise one GPU maximum across both zones only if both are valid.
+// The NPU has a single probe, so its spatial average and maximum agree.
+static inline bool coral_accel_celsius100(const int32_t tm0[16], const int32_t tm1[12],
+                                          unsigned channel, int *out)
+{
+    if (!tm0 || !tm1 || !out) return false;
+    int32_t t;
+    switch (channel) {
+    case CORAL_GPU0_AVG: t=tm0[15]; break;
+    case CORAL_GPU_MAX:
+        if (tm0[15] < -400 || tm0[15] > 1500 || tm1[11] < -400 || tm1[11] > 1500)
+            return false;
+        t=tm0[15]>tm1[11] ? tm0[15] : tm1[11];
+        break;
+    case CORAL_GPU1_AVG: t=tm1[11]; break;
+    case CORAL_NPU_AVG: case CORAL_NPU_MAX: t=tm1[8]; break;
+    default: return false;
+    }
+    if (t < -400 || t > 1500) return false;
+    *out=t*10;
     return true;
 }
 

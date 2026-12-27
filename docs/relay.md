@@ -70,6 +70,8 @@ Add `--grouped` to either packed mode to use `CORALSPARSE3`. The stage and logic
 
 Use `--deflate-groups` for `CORALSPARSE4`. A complete group uses one zlib stream. Single pages still use the LZ4 or raw V2 record format. The kernel uses the same libdeflate decoder as the APFS driver. It allocates the decoder once at disk registration, with access serialized under the cache lock. A short output, a failed checksum or trailing bytes fail the read. A V4 base keeps its format automatically. Converting a V3 base checks the original group against the source before replacing it.
 
+For an existing V4 base, `--fill-smaller-groups` checks partial groups against the full input disk. It only adds the missing pages if compressing all 16 together costs fewer bytes than the base records already occupy. It skips empty groups, groups containing a container header and the short group at the end of a disk. The assembler still verifies every selected page against the input and keeps every previously covered offset. Separate optional additions can consume the savings. The index and kernel formats stay unchanged.
+
 The [kernel reader](../drivers/coral_packed.h) checks every group member before decoding. It uses four fixed buffers under the packed-disk lock and can serve short reads from a validated group. A failed decode invalidates its cache slot. Both the loader and the relay need to recognize the new header. Rebuild the kernel, both second stages and the relay before testing the new format.
 
 For a timed startup build, substitute this example for the disk assembly step below. Adjust the ranges to the known reads of your own trace. Additional traces must refer to the same source image. Both emulated profiles and the relay must be rebuilt when the disk changes.
@@ -198,10 +200,16 @@ The [Google SM8150 thermal map](https://android.googlesource.com/kernel/msm/+/6e
 | 2, 3 | Average and maximum for pACC group 1 | CPU 7, inputs 10 and 14 |
 | 4, 5 | Average and maximum for eACC group 0 | CPU 0–3, inputs 1–4 |
 | 6 | TG0B | Live single-cell gauge temperature |
+| 7 | Average for GPU MTR group 2 | TSENS0 input 15, gpuss-0 |
+| 8 | Maximum for GPU MTR group 2 | Hottest of gpuss-0 and gpuss-1 |
+| 9 | Average for GPU MTR group 3 | TSENS1 input 11, gpuss-1 |
+| 10, 11 | Average and maximum for ANE MTR group 0 | TSENS1 input 8, Qualcomm NPU |
+
+The [SM8150 thermal zones](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#329) supply two GPU probes and [one NPU probe](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#464). Each single-probe zone has a spatial average equal to the current measurement. The NPU maximum is the same measurement. The GPU maximum follows [Google's gpuss-max-step](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/qcom/qti_virtual_sensor.c#107) and requires both inputs to be valid. No clocks, throttling settings or temperature limits change. These are Coral's physical zones. The iOS product names describe their role in the interface and do not establish equivalent silicon or thermal limits.
 
 The [IOKit service](../drivers/coral_temp_service.h) implements a polled subset of [IOHIDEventService](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/Info-IOHIDFamily-Embedded.plist#L53-L75). It uses the [service client entitlement](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/IOHIDEventServiceUserClient.cpp#L225-L244). No writable hardware link or event queue is exposed. An invalidated sample or a sample at least five seconds old is unavailable. A [temperature event](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/IOHIDEvent.cpp#L632-L649) carries a signed 16.16 value in degrees Celsius. A host test serialized 761 synthetic values between −40 and 150 °C. The Mac HID framework read and returned each event byte for byte. That test never sent an event to a device.
 
-The `H` line gives three decimal masks. From left to right they record registration, a completed open and a successful event copy. A bit remains set for the rest of that boot. A successful copy shows that an authorized client obtained a reading. It cannot identify which subsequent consumer used it. The iOS watchdog report is independent.
+Runs 69–71 used three decimal masks on the `H` line. Starting with run 72, `HX` gives the three masks in hexadecimal. Each has 16 bits. A value of `0FFF` sets all 12 defined bits. From left to right they record registration, a completed open and a successful event copy. A bit remains set for the rest of that boot. A successful copy shows that an authorized client obtained a reading. It cannot identify which subsequent consumer used it. The iOS watchdog report is independent.
 
 ### Fresh data volume template
 

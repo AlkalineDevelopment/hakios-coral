@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from ios_sparse import assemble
 from packed_blocks import (BLOCK, HEADER, INDEX, LENGTH, MAGIC, GROUP_MAGIC, DEFLATE_MAGIC, SHARED,
-                           Codec, PackedBase, write_records, check_records, inflate_group)
+                           Codec, PackedBase, write_records, check_records, inflate_group, smaller_groups)
 from resident import STAGE, describe
 
 
@@ -114,6 +114,36 @@ class PackedDisk(unittest.TestCase):
         final = build(range(48), disk)
         self.assertTrue(final.deflate and final.slots[47] & SHARED)
         self.assertEqual(final.stream.getvalue(), build(range(48), deflate=True).stream.getvalue())
+
+    def test_smaller_groups_preserve_source_and_skip_expensive_holes(self):
+        noisy = random.Random(911).randbytes(16 * BLOCK)
+        raw = self.noisy * 16 + noisy + bytes(32 * BLOCK) + self.plain
+        numbers = [*range(15), *range(16, 31), *range(32, 47), 48, 64]
+        def build(ordered, base=None):
+            out = io.BytesIO()
+            table, size = write_records(out, io.BytesIO(raw), 65, ordered, len(raw),
+                                        deflate=True, base=base)
+            out.write(bytes(-out.tell() % 16384))
+            out.seek(0)
+            check_records(out, io.BytesIO(raw), table, ordered, size)
+            return PackedBase(out, 0, 65)
+        old = build(numbers)
+        position = old.stream.tell()
+        self.assertEqual(smaller_groups(io.BytesIO(raw), old, [32]), {15})
+        self.assertEqual(smaller_groups(io.BytesIO(raw), old, []), {15, 47})
+        self.assertEqual(old.stream.tell(), position)
+        new = build(sorted(numbers + [15]), old)
+        self.assertLess(new.end, old.end)
+        self.assertTrue(new.slots[15] & SHARED)
+        self.assertEqual(new.slots[31], 0)
+        self.assertEqual(new.slots[47], 0)
+        self.assertEqual(new.slots[63], 0)
+        self.assertEqual(smaller_groups(io.BytesIO(raw), new, [32]), set())
+        with self.assertRaises(ValueError):
+            smaller_groups(io.BytesIO(raw), None, [])
+        with self.assertRaises(ValueError):
+            smaller_groups(io.BytesIO(b""), new, [])
+        self.assertEqual(new.stream.tell(), new.start)
 
     def test_one_exact_group_per_stream(self):
         raw = b"A" * (16 * BLOCK)

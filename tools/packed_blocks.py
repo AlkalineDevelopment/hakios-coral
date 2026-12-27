@@ -131,6 +131,33 @@ class PackedBase:
         return data
 
 
+def smaller_groups(source, base, starts):
+    """Add real source pages when the complete V4 record is smaller than the retained pages."""
+    if base is None or not base.deflate:
+        raise ValueError("Filling groups requires a V4 base")
+    extra = set()
+    before = base.stream.tell()
+    try:
+        for first in range(0, len(base.slots) - GROUP + 1, GROUP):
+            entries = base.slots[first:first + GROUP]
+            # Keep complete records and empty groups untouched. Do not
+            # bridge container boundaries or add an unobserved header.
+            if (entries.count(0) in (0, GROUP) or
+                    any(first <= start < first + GROUP for start in starts)):
+                continue
+            # The writer validates and consumes these same records in order.
+            offset = next(value for value in entries if value)
+            base.stream.seek(base.start + offset - 1)
+            occupied = sum(LENGTH.size + len(base.read(first + i))
+                           for i, value in enumerate(entries) if value)
+            data = zlib.compress(source_page(source, first, GROUP), 5)
+            if len(data) < GROUP * BLOCK and LENGTH.size + len(data) < occupied:
+                extra.update(first + i for i, value in enumerate(entries) if not value)
+    finally:
+        base.stream.seek(before)
+    return extra
+
+
 def write_records(image, source, total, ordered, budget, *, high_compression=False, base=None,
                   grouped=False, deflate=False):
     """Use one-based byte offsets so offset zero always means a missing page."""

@@ -113,7 +113,8 @@ def serial_misses(logs, total):
 
 
 def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0, packed=False,
-             high_compression=False, base=None, logs=(), check_coverage=False, grouped=False, deflate=False):
+             high_compression=False, base=None, logs=(), check_coverage=False, grouped=False,
+             deflate=False, fill_smaller_groups=False):
     packed = packed or high_compression or grouped or deflate
     if packed and not resident:
         raise ValueError("Packed blocks require a resident disk")
@@ -141,6 +142,9 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
             from packed_blocks import PackedBase
             previous = PackedBase(inputs.enter_context(base.open("rb")), STAGE, total)
             blocks.update(i for i, slot in enumerate(previous.slots) if slot)
+        if fill_smaller_groups:
+            from packed_blocks import smaller_groups
+            blocks.update(smaller_groups(source, previous, starts))
         budget = 256 << 20
         if resident:
             from resident import MAXIMUM
@@ -215,6 +219,8 @@ if __name__ == "__main__":
                         help="use shared LZ4 records for complete aligned runs of 16 pages")
     parser.add_argument("--base", type=Path,
                         help="retain all records of a previous packed disk and verify them against the source")
+    parser.add_argument("--fill-smaller-groups", action="store_true",
+                        help="complete partial V4 groups only when doing so saves RAM")
     parser.add_argument("--serial", action="append", type=Path, default=[],
                         help="include reported APFS misses from a QEMU serial log (repeatable)")
     parser.add_argument("--check-coverage", action="store_true",
@@ -231,4 +237,4 @@ if __name__ == "__main__":
     assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
              resident=args.resident, margin=args.margin, packed=args.lz4, high_compression=args.lz4_hc,
              base=args.base, logs=args.serial, check_coverage=args.check_coverage,
-             grouped=args.grouped, deflate=args.deflate_groups)
+             grouped=args.grouped, deflate=args.deflate_groups, fill_smaller_groups=args.fill_smaller_groups)
