@@ -16,6 +16,27 @@ FILE = 8
 LINK = 10
 
 
+def with_service_directories(entries):
+    """Complete the empty RAM volume without changing any restore metadata."""
+    # The HakiOS and Cepheus mkvarskel.py scripts also prepare these before
+    # launchd. On 24B156 the restore already supplies both Preferences
+    # directories and mobile's Library/Caches and Library/Logs.
+    result = entries.copy()
+    for uid, mode, paths in (
+        (272, 0o755, ("db/uuidtext", "db/diagnostics/timesync")),
+        (0, 0o755, ("containers", "containers/Data", "containers/Shared", "containers/Bundle")),
+        (501, 0o755, ("mobile/Containers", "mobile/Containers/Data", "mobile/Containers/Shared")),
+        (0, 0o700, ("root/Library/Caches", "root/Library/Logs")),
+    ):
+        for name in paths:
+            path = ROOT / name
+            if path.parent != ROOT and result.get(path.parent, (None,))[0] != DIR:
+                raise ValueError(f"Invalid service parent {path.parent}")
+            if result.setdefault(path, (DIR, mode, uid, uid, 0))[0] != DIR:
+                raise ValueError(f"Service path is not a directory: {path}")
+    return result
+
+
 def inventory(lines):
     """Use APFS inode ownership. A Mac mount can show the local user on every file."""
     entries = {}
@@ -96,7 +117,10 @@ def generate(tool, disk, mount):
             raise ValueError(f"Mounted template bytes differ at {path}")
         return data
 
-    return render(entries, read)
+    complete = with_service_directories(entries)
+    if len(complete) != len(entries) + 11:
+        raise ValueError("Unexpected 24B156 service directory inventory")
+    return render(complete, read)
 
 
 if __name__ == "__main__":
@@ -108,3 +132,4 @@ if __name__ == "__main__":
     with args.output.open("x", encoding="ascii") as f:
         f.write(text)
     print("Checked 117 directories, 10 data files and the timezone link against the 24B156 restore")
+    print("Added 11 empty service directories for the fresh RAM volume")

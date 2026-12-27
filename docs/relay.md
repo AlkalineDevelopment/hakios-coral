@@ -137,7 +137,7 @@ Check the detected IDs against the disk index before using them. The reader reje
 
 After [run 56](hardware.md#2026-12-27--run-56--watchdogd-exit), the startup screen also shows `WD BEATS`. Each increment is a heartbeat accepted from the watchdog client. Zero can mean the client has yet to open or has opened without checking in. A registration message alone cannot establish that the daemon is working.
 
-The line under early boot can identify a launchd shutdown or a reported critical job crash. On kernel exit, `TIMED RESET` identifies the scheduled reset. `XNU PANIC` or a more specific panic label requires a panic marker in the bounded debug buffer. `XNU RETURN` means the kernel took the early return path without a recognized panic or launchd shutdown message. An abrupt reset may leave no indicator. The startup timer now allows six seconds for the final report before the PSCI reset. A panic return allows eight seconds.
+The line under early boot can identify a launchd shutdown or a reported critical job crash. On kernel exit, `TIMED RESET` identifies the scheduled reset. `XNU PANIC` or a more specific panic label requires a panic marker in the bounded debug buffer. `XNU RETURN` means the kernel took the early return path without a recognized panic or launchd shutdown message. An abrupt reset may leave no indicator. The startup timer now allows six seconds for the final report before the PSCI reset. On the early return path, [the kernel](../patches/0022-startup-report-time.patch) leaves a successfully drawn report visible for 20 seconds. It retains an eight-second delay if it cannot safely draw the report. This interval starts after the trial has ended. The startup and service deadlines are unchanged.
 
 On a panic, look below the missing blocks for a source filename and line number. For example, `RECOUNT.C 585` means that XNU named line 585 of `recount.c`. When the location is missing, `SITE` can give the ARM64 instruction index of the call from the start of the matching kernel text. Use the unstripped symbols from the same build. The optional `TASK PID` and short executable name identify the task current at the panic. Its presence alone does not establish what caused the panic. The panel omits paths, live addresses and free-form log text.
 
@@ -223,6 +223,15 @@ The `startup` and `vtrace` builds need the mounted 24B156 restore and the matchi
 
 The generator excludes the staged system apps and the contents of MobileAsset. It keeps the empty MobileAsset directory. The ten regular files total 45,106 bytes. The template includes the local directory-service data and global preferences from this restore. The original localtime link is checked before the stage creates the timezone links. The stage, generated include file and disk contain private firmware data. Keep them in the private lab.
 
+The [Mi 9 volume builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/tools/mkvarskel.py#L23-L39) supplements the restore with 15 service directories. On 24B156 the restore supplies four of them. Run 75 keeps those four unchanged and adds the other 11 after verifying the original 117 directories. They are empty at creation.
+
+| Paths relative to `/private/var` | Owner and group | Mode |
+| --- | --- | --- |
+| `db/uuidtext`, `db/diagnostics/timesync` | 272, 272 (logd) | 0755 |
+| `containers` and its `Data`, `Shared` and `Bundle` subdirectories | 0, 0 | 0755 |
+| `mobile/Containers` and its `Data` and `Shared` subdirectories | 501, 501 | 0755 |
+| `root/Library/Caches`, `root/Library/Logs` | 0, 0 | 0700 |
+
 PID 1 creates the template only after mounting a fresh RAM file system. It applies directory modes and ownership in parent-first order and creates files exclusively. A failed operation stops before launchd. `CORAL STAGE data template ready` marks completion. The template does not import user data from an earlier run or touch Android storage.
 
 ### Shared cache coverage
@@ -247,6 +256,25 @@ The [run 71](hardware.md#2026-12-27--run-71--framework-coverage) disk contained 
 
 In both the preloaded and cold guests the watchdog terminated the first backboardd. The preloaded guest recorded this at 1,240 seconds and the cold guest at 1,295 seconds. Each showed a different backboardd PID after the termination. The watchdog later reported an expired backboardd in both. This reproduced a display service failure with the full disk available. The phone's own final report is required to identify which service expired on hardware.
 
+### Checking the Mi 9 service list
+
+The [Mi 9 budget tool](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/tools/ram-budget/cache_images.py#L24-L31) lists 22 jobs. It estimates what to include in a RAM image. The [Mi 9 RAM builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L26-L41) expects a separately prepared system. Its maximum of 3,392 MiB already exceeds the Pixel relay's 1,792 MiB budget.
+
+For the Pixel comparison, resolve the 22 labels against the 24B156 launchd plists. Add xpcproxy and launchd. The two preference jobs share one binary, leaving 23 distinct executable paths. Resolve PlugInKitDaemon from the OS Cryptex. Walk the Mach-O load, weak, re-export and upward references, then map the segments and export tries to original APFS pages. This does not predict every dynamic load. A listed page might never be read, and an executable present in the disk might never run.
+
+On run 74, all 22 job definitions were present. The remaining 67 executable pages belonged to wifid. Of 164 directly linked cache images, seven had gaps in their mapped code or exports. The table gives cumulative sizes computed with the V5 encoder, including the stage, index and alignment.
+
+| Cumulative selection from run 74 | Extra pages | Disk MiB |
+| --- | ---: | ---: |
+| Run 74 | 0 | 1,588.67 |
+| Complete the 23 executables and 164 directly linked images | 858 | 1,590.03 |
+| Also cover mapped data and exports across the resolved library graph | 2,006 | 1,593.86 |
+| Also follow the required links from backboardd, logd and runningboardd | 20,747 | 1,620.50 |
+| Also follow those three services' optional links | 30,517 | 1,631.23 |
+| Follow all resolved links from all 23 executables | 190,166 | 1,849.64 |
+
+The run 75 candidate uses the 1,620.50 MiB selection and adds 212 pages of Spotlight settings. All 492 required cache images reachable from backboardd, 125 from logd and 131 from runningboardd passed the segment and export checks. Those sets overlap. The host verified all 1,076,710 retained pages and the standalone decoder repeated the comparison. The disk still reports an I/O error for an omitted page.
+
 ### Logging preferences at startup
 
 We sampled the A76 guest to find out whether backboardd was drawing, waiting for input, or still in initialization. The guest exposed the full system disk and used the same fresh data template as the phone. Starting at 491 seconds, its only backboardd thread repeatedly appeared in a synchronous request for logging preferences. Apple's [Firehose client](https://github.com/apple-oss-distributions/libdispatch/blob/a641558f447659d90ad002ef0ee6f0212273fbfc/src/firehose/firehose_buffer.c#L584-L603) sends that request to the logd port. The [interface](https://github.com/apple-oss-distributions/libdispatch/blob/a641558f447659d90ad002ef0ee6f0212273fbfc/src/firehose/firehose.defs#L26-L63) defines the call. The trace alone cannot tell us whether logd is delayed on the Pixel.
@@ -254,3 +282,5 @@ We sampled the A76 guest to find out whether backboardd was drawing, waiting for
 For a [physical comparison](../patches/0020-logging-timing.patch), a timed Coral kernel records first observations of two message IDs in the relevant processes. We verified request 11603 and reply 11703 with Apple's MIG compiler against the lab's pinned libdispatch. A different system implementation could use other IDs. The [sampler](../drivers/coral_startup.h) keeps only whole seconds since the console started. It reads no message bodies. It changes no message, reply or timeout.
 
 The physical console and the final report show `LB` for backboardd and `LS` for SpringBoard. The two values are the first successful send and the first subsequent matching reply ID received by that process name. `LD` shows the first such request received by logd and its first subsequent reply with that ID, across clients. These fields do not correlate individual calls or validate their returned contents. Equal numbers denote the same second. A dash means unobserved. Recorded process exits have priority if the panel runs out of fields.
+
+The single hex digit after `L` summarizes sightings of those two numeric IDs across all callers before process-name filtering. Bits 0 and 1 record a sent and received request. Bits 2 and 3 record a sent and received reply. The mask retains no destinations, names, message contents or return values. These are separate first observations and may involve unrelated clients.

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from var_template import inventory, render
+from var_template import ROOT, inventory, render, with_service_directories
 
 
 def inode(name, kind=4, mode="040755", size=0, uid=501):
@@ -12,6 +12,31 @@ def inode(name, kind=4, mode="040755", size=0, uid=501):
 
 
 class FreshVolume(unittest.TestCase):
+    def test_service_directories(self):
+        entries = inventory([inode(p) for p in ("db", "db/diagnostics", "root", "root/Library",
+                                                "mobile", "mobile/Library")])
+        result = with_service_directories(entries)
+        self.assertEqual(len(entries), 6)
+        self.assertEqual(len(result), 17)
+        self.assertEqual(with_service_directories(result), result)
+        self.assertEqual(result[ROOT / "db/diagnostics"], entries[ROOT / "db/diagnostics"])
+        for name in ("db/diagnostics/timesync", "db/uuidtext"):
+            self.assertEqual(result[ROOT / name], (4, 0o755, 272, 272, 0))
+        self.assertEqual(result[ROOT / "containers/Bundle"], (4, 0o755, 0, 0, 0))
+        self.assertEqual(result[ROOT / "mobile/Containers/Data"], (4, 0o755, 501, 501, 0))
+        self.assertEqual(result[ROOT / "root/Library/Logs"], (4, 0o700, 0, 0, 0))
+        output = render(result, lambda _: self.fail("Only empty directories expected"))
+        self.assertLess(output.index('"/private/var/containers"'), output.index("containers/Data"))
+        self.assertLess(output.index('"/private/var/db/diagnostics"'), output.index("diagnostics/timesync"))
+        # Never widen an existing directory, traverse a link, or overwrite a file.
+        entries[ROOT / "containers"] = (4, 0o700, 99, 99, 0)
+        self.assertEqual(with_service_directories(entries)[ROOT / "containers"], (4, 0o700, 99, 99, 0))
+        for path, kind in (("db/uuidtext", 8), ("db/diagnostics", 10), ("mobile/Containers", 8)):
+            with self.assertRaises(ValueError):
+                with_service_directories({**entries, ROOT / path: (kind, 0o755, 0, 0, 0)})
+        with self.assertRaises(ValueError):
+            with_service_directories({})
+
     def test_owners_modes_order_and_data(self):
         entries = inventory([inode("mobile/info", 8, "100444", 3), inode("mobile", mode="040711"),
                              inode("MobileAsset"), inode("MobileAsset/cache"),

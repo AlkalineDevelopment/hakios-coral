@@ -2,6 +2,7 @@
 // Sample the clock controller, TLMM and RPMh metadata. Never access the
 // serial engine with its clocks off. No SPI, pin or power writes in this probe.
 #include "pixels.h"
+#include "../drivers/coral_report.h"
 #include "../drivers/coral_vrm.h"
 
 #define READ(reg) ({ uint64_t v_; __asm__ volatile("mrs %0," #reg : "=r"(v_)); v_; })
@@ -32,7 +33,7 @@ static uint32_t read32(uintptr_t base, unsigned off)
 static uint32_t pin(unsigned n)
 {
     uint32_t cfg = read32(SOUTH, n*4096), io = read32(SOUTH, n*4096+4);
-    return ((cfg >> 2) & 15) | ((io & 3)<<4) | ((cfg>>3)&64);
+    return coral_pin_sample(cfg,io);
 }
 
 static uint32_t branch(unsigned off)

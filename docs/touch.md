@@ -136,3 +136,9 @@ The report field `FT stage/error Hflags` uses the [FTS stage numbers](../drivers
 | 128 | The sensor thread stopped |
 
 Even a successful queue write does not show whether an iOS view handled a gesture. That requires an actual change on screen.
+
+### Touch pins after the Linux relay
+
+The direct test begins with the bootloader's pin state. The RAM startup path passes through Linux. In run 74, the Pixel reported `FT 2/6 H0`. At least one of the eight pins was in another function or configured as an output. The probe stopped before requesting the SPI clock, changing pins or registering the digitizer.
+
+The `P` row records the same eight input bytes as the direct [pin survey](../loader/touch.c), in hexadecimal. The first word covers GPIO 51, 52, 53 and 54. The second covers GPIO 122, 126, 127 and 128. In each byte bits 0–3 describe the function, bit 4 the input, bit 5 the output latch and bit 6 output enable. The four digits after `C` show the wrapper and SE4 clock votes. The snapshot uses the inherited state only. The report never reads the registers during a panic.

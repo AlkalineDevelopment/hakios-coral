@@ -31,6 +31,20 @@ static struct {
     bool clock_added;
 } ft;
 static struct coral_report published;
+static uint64_t inherited_pins;
+static uint32_t inherited_vote;
+
+// One writer publishes the initial TLMM state before any pin or clock
+// change. A terminal report needs no locks and performs no hardware I/O.
+bool coral_fts_inherited(uint64_t *pins, uint32_t *vote);
+bool coral_fts_inherited(uint64_t *pins, uint32_t *vote)
+{
+    uint32_t value=__atomic_load_n(&inherited_vote,__ATOMIC_ACQUIRE);
+    if (!value) return false;
+    *pins=__atomic_load_n(&inherited_pins,__ATOMIC_RELAXED);
+    *vote=value&0xffff;
+    return true;
+}
 static LCK_GRP_DECLARE(fts_lck_grp,"coral-fts");
 static LCK_SPIN_DECLARE(fts_lock,&fts_lck_grp);
 
@@ -91,9 +105,19 @@ static unsigned check_platform(void)
     r->slots=read32(ft.rsc,12);
     if (r->rsc!=0x10700 || r->slots!=0x800c8104) return 5;
     static const uint8_t pins[]={51,52,53,54,122,126,127,128};
+    uint64_t state=0;
     for (unsigned i=0;i<sizeof(pins);++i) {
         uint32_t cfg=read32(ft.gpio,pins[i]*4096);
+        if (r->mode==4) {
+            uint32_t io=read32(ft.gpio,pins[i]*4096+4);
+            state=(state<<8)|coral_pin_sample(cfg,io);
+        }
         if (cfg & 0x23c) r->pins|=1u<<i; // another mux function or output enabled
+    }
+    if (r->mode==4) {
+        uint32_t vote=read32(ft.gcc,CORAL_VOTE_REG)&(CORAL_WRAP0_VOTES|CORAL_SE4_VOTE);
+        __atomic_store_n(&inherited_pins,state,__ATOMIC_RELAXED);
+        __atomic_store_n(&inherited_vote,0x10000|vote,__ATOMIC_RELEASE);
     }
     if (r->pins) return 6;
     return 0;

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "../drivers/coral_contacts.h"
 #include "../drivers/coral_digitizer.h"
+#include "../drivers/coral_report.h"
 
 static struct coral_contacts contacts;
 
@@ -16,6 +17,15 @@ static struct coral_sample decode(unsigned kind, unsigned id, unsigned tool, uns
 
 int main(void)
 {
+    for (uint32_t cfg=0; cfg<1024; ++cfg) {
+        for (uint32_t io=0; io<4; ++io) {
+            uint32_t sample=coral_pin_sample(cfg,io);
+            assert((sample&15)==(cfg>>2&15));
+            assert(((sample>>4)&3)==io);
+            assert((sample>>6)==(cfg>>9));
+            assert(!!(sample&0x4f)==!!(cfg&0x23c));
+        }
+    }
     struct coral_digitizer_frame frame;
     _Static_assert(sizeof(struct coral_transducer)==104,"digitizer node");
     _Static_assert(sizeof(frame)==1172,"ten-finger frame");

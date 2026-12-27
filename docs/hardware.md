@@ -987,3 +987,29 @@ The first 184 seconds showed zero disk errors. At 194 seconds the panel showed t
 * ARM64 second stage SHA-256 `d2cf27588523fc82078a79dace948bfad537d92886a21b67aa8faf7ab318ce29`
 * XNU SHA-256 `996dcf55af915be6bb3a092a5508abb8418e26fb8fe6ab291709ebdcb6fea190`
 * USB md0 SHA-256 `5cd9b9ed6ba98b126f8b5fa1aab9a6065cf3348b20f86888126ddb466c9b76c4`
+
+## 2026-12-27 · Run 75 · Mi 9 service directories and library coverage
+
+[The Mi 9 comparison](relay.md#checking-the-mi-9-service-list) found 11 missing directories on the writable data volume. The new stage creates them in RAM for logd, the container managers and root's caches and logs. We verified the mode, owner and group in the compiled stage against all 15 supplemental entries. The four that already existed retained their restore metadata. This creates no accounts or setup preferences.
+
+The selected disk includes all 22 job definitions, 23 distinct executable paths, 164 directly linked libraries and the required library chains for backboardd, runningboardd and logd. It adds 212 settings pages from the Spotlight resource bundle, including the two failed reads seen on run 74. All 1,076,710 source pages matched in the host and kernel readers. Across the two builds of this 1,700,036,608-byte candidate, only the 4 MiB stage changed. All 84 host tests passed.
+
+The active kernel contains both logging probes. The console now records a [message ID mask](relay.md#logging-preferences-at-startup) and the [inherited pin state](touch.md#touch-pins-after-the-linux-relay). Early returns keep a completed diagnostic screen visible for 20 seconds. The independent 420-second deadline and the iOS watchdog remain active.
+
+The Cortex-A76 guest reached launchd on the rebuilt stage after reporting the template, fresh version files and 15 of 15 file checks. The Pixel check at 10:05:09.767 UTC covered all 278,102 observed backing pages. Android had reported 97% at 30.5 °C on slot A. The RAM boot request completed at 10:05:26.647 UTC. The USB receiver acknowledged the disk after 43.80 seconds.
+
+The receiver reported a 90-second loading checkpoint and then entered XNU. At six seconds the Pixel showed launchd and zero missing reads. The [pin survey](touch.md#touch-pins-after-the-linux-relay) read `11010111 10000000 C03C0` and `FT 2/6 H0`. All four SPI pads were in function 1 with their GPIO outputs off. The controls and clock vote matched the earlier direct test. Google [assigns these pads to QUP4](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-pinctrl.dtsi#897) and [keeps that state in suspend](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/google/sm8150-floral-qup.dtsi#22). The XNU probe correctly stopped at its pin guard.
+
+At 79 seconds the console showed early boot, SpringBoard PID 31, backboardd PID 65 and 79 processes. At 119 seconds the counts were unchanged. At 143 seconds it showed 99 processes, two watchdog beats and no failed reads. Both `LB` and `LS` read `138/138`. The first successful logging preference send and subsequent reply ID fell within the same second for each UI process. Logd also reported `LD 138/138`, with `LF` for all four message directions. The timing cannot measure time spent before a send succeeded, identify a particular client's reply at logd, or establish what was in the reply.
+
+At 165 seconds there were 115 processes, four watchdog check-ins and no failed reads. The panel showed one failed read at 193 seconds and four at the last sample at 203 seconds. The pages map to a shared-cache link-edit record, GRDBv7Internal code and two parts of transparencyd. None of those observations identifies the job that triggered the reset.
+
+The final screen showed `USERSPACE PANIC`, `TASK PID 1`, `LAUNCHD` and `SITE 3421426`. In the matching kernel the index resolves to the call to panic_with_options inside panic_kernel. It confirms a userspace request. The precise reason is unknown. One row of the exit summary overlapped the pin display and could not be read reliably. SpringBoard and backboardd retained their original PIDs. There were eight watchdog beats, zero presentations, `DM2 SU0 PB0` and all 12 temperature channels had returned data. The highest on-chip temperature was 53.1 °C. The 99th battery sample read 30.5 °C and 4,208 mV.
+
+Android returned automatically on slot A at 10:12:58.418 UTC, 451.77 seconds after the RAM boot request completed. It reported 97% at 30.6 °C.
+
+* Android container SHA-256 `d30145edecbf33cdeccf513d707bb066c9250955b138776c380575720c18e2cf`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `acdfb1f2b098828cbbdd9b6c275654c06a41ad2db3d365b25e8195809c1857ba`
+* XNU SHA-256 `5333a79e7ba36aaaaa75a6eadb682d065bcf8ce96c8014cc7c06fe7ba1a97f56`
+* USB md0 SHA-256 `e3aaa818158db5c352876a45b789204ebd91f06920b4d366571d93c108a98dac`

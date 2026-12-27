@@ -46,6 +46,7 @@ void coral_vote_unlock(void) { lck_mtx_unlock(&coral_geni_lock); }
 bool coral_digitizer_allowed(void);
 unsigned coral_touch_activity(void);
 unsigned coral_fts_progress(void);
+bool coral_fts_inherited(uint64_t *pins, uint32_t *vote);
 static unsigned coral_listening, coral_seen, coral_misses;
 static uint64_t coral_missing[CORAL_MISS_SLOTS];
 static uint64_t coral_view_start;
@@ -58,6 +59,7 @@ static unsigned coral_exits[CORAL_EXIT_SERVICES];
 static unsigned coral_setup_sample;
 static unsigned coral_service_reads[3];
 static unsigned coral_log_times[CORAL_LOG_ROLES];
+static unsigned coral_log_seen;
 static vm_offset_t coral_tm[2];
 static uint64_t coral_temperature;
 static struct coral_gauge_bus coral_gauge;
@@ -86,6 +88,10 @@ void coral_logging_time(bool reply, bool outgoing);
 void coral_logging_time(bool reply, bool outgoing)
 {
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_tm[0]) return;
+    // Record whether the IDs are observed at all, even if neither UI
+    // process has made its call. Do not retain the other callers' names.
+    unsigned bit=1u<<((reply ? 2 : 0)+(outgoing ? 0 : 1));
+    __atomic_fetch_or(&coral_log_seen,bit,__ATOMIC_RELAXED);
     proc_t proc=current_proc();
     if (!proc) return;
     uint64_t ns=0;
@@ -377,11 +383,29 @@ static void coral_log_label(char *line, size_t size, unsigned role)
 
 // The camera can see this before an early restart, even if the final
 // report has no spare slots. Never draw over an IOSurface.
+static void coral_pin_row(volatile uint32_t *fb)
+{
+    uint64_t pins;
+    uint32_t vote;
+    if (!coral_tm[0]) return;
+    char line[]="P 00000000 00000000 C0000 L0";
+    static const char digits[]="0123456789ABCDEF";
+    bool sampled=coral_fts_inherited(&pins,&vote);
+    if (sampled) {
+        for (unsigned i=0; i<16; ++i) line[2+i+(i>=8)]=digits[(pins>>(60-4*i))&15];
+        for (unsigned i=0; i<4; ++i) line[21+i]=digits[(vote>>(12-4*i))&15];
+    }
+    line[27]=digits[__atomic_load_n(&coral_log_seen,__ATOMIC_RELAXED)&15];
+    fill(fb,SIDE,300,WIDTH-2*SIDE,62,DARK);
+    label(fb,SIDE,300,7,WHITE,sampled ? line : line+26);
+}
+
 static void coral_live_services(volatile uint32_t *fb)
 {
     if (!coral_tm[0]) return;
     char line[32];
     fill(fb,SIDE,125,WIDTH-2*SIDE,170,DARK);
+    coral_pin_row(fb);
     for (unsigned i=0; i<CORAL_LOG_ROLES; i++) {
         coral_log_label(line,sizeof(line),i);
         label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);
@@ -405,6 +429,7 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     unsigned swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED);
     fill(fb,0,0,WIDTH,HEIGHT,DARK);
     if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
+    coral_pin_row(fb);
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
     uint64_t activity=coral_temp_activity();
     unsigned fts=coral_fts_progress();

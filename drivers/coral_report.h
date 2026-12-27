@@ -14,3 +14,10 @@ enum coral_stage {
     FTS_DISABLED, FTS_MAP, FTS_DATABASE, FTS_CLOCK, FTS_ENGINE, FTS_IDENTIFY,
     FTS_SENSE, FTS_ACTIVE,
 };
+
+// Match the direct loader's read-only pin survey. The low nibble is the
+// mux function, followed by input level, output latch and output enable.
+static inline uint32_t coral_pin_sample(uint32_t cfg, uint32_t io)
+{
+    return ((cfg>>2)&15) | ((io&3)<<4) | ((cfg>>3)&64);
+}

@@ -1,0 +1,12 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -617,5 +617,6 @@
+ 		uintptr_t begin = (uintptr_t)debug_buf_base, end = (uintptr_t)debug_buf_ptr;
+ 		size_t bytes = begin && end > begin && end - begin <= 256 * 1024 ? end - begin : 0;
+-		(void)coral_startup_end(false, debug_buf_base, bytes);
+-		delay_for_interval(8, NSEC_PER_SEC);
++		/* Keep an actual diagnostic visible for a photograph before reset. */
++		bool report = coral_startup_end(false, debug_buf_base, bytes);
++		delay_for_interval(report ? 20 : 8, NSEC_PER_SEC);
+ 		psci_system_reset();
