@@ -10,9 +10,11 @@ base=/lab/coral-relay
 src=$base/src
 dest="$lab/artifacts/relay"
 mode=${1:-check}
+profile=resident
+if [[ $mode == usb-startup ]]; then profile=startup; fi
 case $mode in
-    kernel|bundle|usb-image|usb-disk|check) ;;
-    *) echo "Usage: $0 kernel|bundle|usb-image|usb-disk|check" >&2; exit 2 ;;
+    kernel|bundle|usb-image|usb-disk|usb-startup|check) ;;
+    *) echo "Usage: $0 kernel|bundle|usb-image|usb-disk|usb-startup|check" >&2; exit 2 ;;
 esac
 mkdir -p "$dest" "$lab/logs"
 docker exec "$name" mkdir -p "$src"
@@ -29,13 +31,13 @@ work=$(mktemp -d "$dest/build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 log="$lab/logs/relay-vm.log"
 if [[ $mode != check ]]; then
-    if [[ $mode == usb-disk ]]; then
-        second="$lab/artifacts/resident/Image"
-        disk="$lab/artifacts/resident.img"
+    if [[ $mode == usb-disk || $mode == usb-startup ]]; then
+        second="$lab/artifacts/$profile/Image"
+        disk="$lab/artifacts/$profile.img"
         # The unchanged embedded Image is compared with the assembled
         # descriptor again when creating the archive.
         python3 -B tools/resident.py "$disk" "$work/descriptor"
-        cmp "$work/descriptor" "$lab/artifacts/resident/resident.bin"
+        cmp "$work/descriptor" "$lab/artifacts/$profile/resident.bin"
     else
         second="$lab/artifacts/system/Image.audited"
         python3 -B tools/bootimg.py --kind system --check
@@ -66,7 +68,7 @@ if (kernel[56:60] != b"ARM\x64" or offset != 0x80000 or flags != 10
 Path(sys.argv[2]).write_bytes(kernel.ljust(size, b"\0"))
 PY
     python3 tools/relay_root.py "$work/test-init" "$work/test.img" "$dest/test.cpio.gz"
-    if [[ $mode == usb-disk ]]; then
+    if [[ $mode == usb-disk || $mode == usb-startup ]]; then
         python3 -B tools/relay_root.py --disk "$disk" "$work/init-disk" "$second" "$dest/initrd.gz"
     elif [[ $mode == usb-image ]]; then
         python3 tools/relay_root.py --usb-image "$work/init-usb" "$second" "$dest/initrd.gz"
@@ -77,7 +79,7 @@ PY
 fi
 python3 -B tools/bootimg.py --kind relay --check
 cmp "$dest/Image" "$dest/Image.audited"
-if [[ $mode == usb-disk ]]; then
+if [[ $mode == usb-disk || $mode == usb-startup ]]; then
     # Reassemble the archived contents after the outer Android audit.
     python3 -B tools/relay_root.py --disk "$disk" "$work/init-disk" "$second" "$work/expected.gz"
     cmp "$work/expected.gz" "$dest/initrd.gz"

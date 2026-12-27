@@ -302,7 +302,7 @@ bool show_contact(const struct contact_test *t, unsigned seconds)
     return swap_display();
 }
 
-#ifdef CORAL_MOUNT_ONLY
+#if defined(CORAL_MOUNT_ONLY) || defined(CORAL_RAM_STARTUP)
 #include "volumes.h"
 
 int show_volumes(const struct volume_result *v)

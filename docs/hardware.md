@@ -421,3 +421,16 @@ Both [the phone and the Cortex-A76 simulation](gallery.md#ram-disk-above-the-boo
 * Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
 * ARM64 second stage SHA-256 `bada2108dd83ef83259962728794317ec724e5cb578a3da8bbc10f60c46bdafe`
 * USB md0 SHA-256 `baef460c2b60e56fd24211e47c6ef0925a990cc703571cb46f535568a8f8ed28`
+
+## 2026-12-27 · Run 49 · Timed startup
+
+The 64 MiB temporary relay started at 04:32:24.906 UTC. It verified the 1,674,756,096-byte RAM disk at 04:33:21.738 UTC after 43.04 seconds of transfer. The phone progressed from the relay to a scrolling text console. The camera could not resolve individual launchd messages and observation was interrupted before reset. No Apple logo or SpringBoard result is confirmed on the phone. Android completed boot on slot A at 04:38:07.099 UTC, 342.19 seconds after the boot request.
+
+The [startup profile](relay.md#timed-launchd-trial) moves the 180-second reset into XNU so PID 1 can run the original launchd. The disk contains 404,160 APFS blocks from the 24B156 System and Cryptex containers. An earlier VM trial missed block 2,824,991. The revised disk combined full startup and utility traces, a four-block margin and blocks 2,824,735 through 2,825,247. Missing reads remain errors.
+
+The serial Cortex-A76 fixture logged three read-only mounts, all 15 file matches, the Darwin Bootstrapper banner, cache delivery and completion of early boot. It reset at 180.63 seconds. The A76 fixture with the exact phone Image reset at 180.40 seconds. Its framebuffer changed and the surrounding guard pages stayed intact. These are separate observations from the phone.
+
+* Android container SHA-256 `51408b1c1a9e841e0d4801dc8a302ef96e11329a306d6b4328468cdae7c5b2b1`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `0240be8bf2023e980281d40f574bb67d9d173728c8c3baf967e17ce10e4aa102`
+* USB md0 SHA-256 `1734206d549e312487c7ef8c5c855215eb793d353d3245b71701ac30b9e9cc23`

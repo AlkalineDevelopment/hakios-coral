@@ -39,11 +39,11 @@ export CORAL_DRIVERS="../${stage##*/}"
 cp "$repo"/drivers/*.[ch] "$stage/"
 case ${1:-ram} in
     ram) cp "$repo/coral/ram.config" "$lab/ram.config"; variant=ram ;;
-    system)
+    system|startup)
         sed -e 's/^CONFIG_SPARSE_IMAGE=n$/CONFIG_SPARSE_IMAGE=y/' \
             "$repo/coral/ram.config" > "$lab/ram.config"
-        variant=system ;;
-    *) echo "Usage: $0 [ram|system]" >&2; exit 2 ;;
+        variant=$1 ;;
+    *) echo "Usage: $0 [ram|system|startup]" >&2; exit 2 ;;
 esac
 export KCONFIG_FRAGMENTS="$lab/ram.config" HAKIOS_DEVICES="$repo"
 export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}
@@ -63,7 +63,7 @@ done
 for key in QCOM_UFS ADRENO_A6XX VIRTIO_BLK IOKIT_MEDIA MODEM_SM7325; do
     grep -qx "#define CONFIG_$key 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
 done
-if [[ $variant == system ]]; then
+if [[ $variant == system || $variant == startup ]]; then
     cmp "$XNU_SRC/bsd/dev/board/sparse.c" drivers/board/sparse.c
     expected=1
 else

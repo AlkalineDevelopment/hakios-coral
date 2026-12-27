@@ -77,7 +77,22 @@ def block_at(source, block):
     return data
 
 
-def assemble(disk, traces, stage, output, *, extra=(), resident=False):
+def neighbors(blocks, total, radius):
+    """Cover both ends of each observed run without crossing disk boundaries."""
+    if not 0 <= radius <= 32:
+        raise ValueError("Expected a margin of zero to 32 blocks")
+    covered = set(blocks)
+    for block in blocks:
+        if not 0 <= block < total:
+            raise ValueError("Block outside system disk")
+        if block-1 not in blocks:
+            covered.update(range(max(0, block-radius), block))
+        if block+1 not in blocks:
+            covered.update(range(block+1, min(total, block+radius+1)))
+    return covered
+
+
+def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0):
     if output.resolve() in {f.resolve() for f in [disk, stage, *traces]}:
         raise ValueError("Output aliases an input")
     if stage.stat().st_size != STAGE:
@@ -87,10 +102,13 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False):
         raise ValueError("Invalid stage geometry")
     with disk.open("rb") as source:
         starts, total = containers(source)
-        blocks = set(extra)
+        blocks = set()
         for trace in traces:
             with trace.open("r", encoding="ascii") as events:
                 blocks.update(trace_blocks(events, starts, total))
+        if margin:
+            blocks = neighbors(blocks, total, margin)
+        blocks.update(extra)
         budget = 256 << 20
         if resident:
             from resident import MAXIMUM
@@ -133,6 +151,14 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("traces", type=Path, nargs="+")
     parser.add_argument("--include-block", action="append", type=int, default=[])
+    parser.add_argument("--margin", type=int, default=0, help="neighboring blocks per side of a trace run")
+    parser.add_argument("--include-range", nargs=2, type=int, action="append", default=[],
+                        metavar=("FIRST", "COUNT"), help="additional range of source blocks")
     parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
     args = parser.parse_args()
-    assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block, resident=args.resident)
+    for start, count in args.include_range:
+        if start < 0 or not 1 <= count <= 65536:
+            parser.error("invalid extra range")
+        args.include_block.extend(range(start, start+count))
+    assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
+             resident=args.resident, margin=args.margin)

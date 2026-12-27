@@ -80,7 +80,14 @@ static void end(struct writer *w)
 #error "The sparse system test requires the eight-core prime profile"
 #endif
 #include <system_profile.h>
+#ifdef CORAL_RAM_STARTUP
+#ifndef CORAL_RESIDENT
+#error "The timed iOS startup trial requires resident md0"
+#endif
+#define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=180"
+#else
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS
+#endif
 #else
 #ifdef CORAL_PRIME
 #define POLICY " coral_first=7"
@@ -149,6 +156,14 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     uint8_t nvram[NVRAM_BANK_SIZE];
     build_nvram_image(nvram);
     begin(w, "device-tree");
+#ifdef CORAL_RAM_STARTUP
+    // Only the OS target comes from the restore. Board, processor, interrupt
+    // topology and screen below remain the hardware verified by the shim.
+#include <target_profile.h>
+    prop(w,"target-type",os_target_type,sizeof(os_target_type));
+    prop(w,"model",os_model,sizeof(os_model));
+    prop(w,"compatible",os_compatible,sizeof(os_compatible));
+#endif
     string(w, "platform-name", "sm8150");
     u32(w, "#address-cells", 2);
     u32(w, "#size-cells", 2);
@@ -187,6 +202,10 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 #endif
     end(w);
     begin(w, "product");
+#ifdef CORAL_RAM_STARTUP
+    prop(w,"unique-model",os_unique_model,sizeof(os_unique_model));
+    prop(w,"sub-product-type",os_sub_product_type,sizeof(os_sub_product_type));
+#endif
     end(w);
     begin(w, "buttons");
     end(w);

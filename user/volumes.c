@@ -154,6 +154,10 @@ static void check_profile(void)
         !has_arg(args,"cpus=8") || !has_arg(args,"console_screen=1") ||
         !has_arg(args,"coral_first=7") || !has_arg(args,"apfs_sparse=4194304"))
         finish_volumes(3,4);
+#ifdef CORAL_RAM_STARTUP
+    if (!has_arg(args,"coral_reset_after=180") ||
+        !has_arg(args,"exec_deny=PerfPowerServices,driverkitd")) finish_volumes(3,6);
+#endif
 #else
     if (!same(board,"qemu-virt") || !same(soc,"qemu-virt") || active!=CORAL_GUEST_CPUS ||
         !has_arg(args,CORAL_GUEST_CPUS==8 ? "cpus=8" : "cpus=4") ||

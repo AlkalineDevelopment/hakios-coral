@@ -10,7 +10,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 | :---: | :---: |
 | <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
 
-**Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. In [run 48](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48), a temporary [Linux loader](docs/relay.md) received a **347 MiB RAM disk** over USB and handed it to XNU. All 16 file checks passed, `vm_stat` exited successfully and Android restarted automatically.
+**Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
 
 **In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo. Apple's `launchd` completed early boot and `backboardd` presented the first frame. We haven't verified that logo on the Pixel or an interactive SpringBoard on either platform.
 

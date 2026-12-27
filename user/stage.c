@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: MIT
 // First process of a temporary RAM root. The optional vmstat test runs one child.
-// Only the isolated, full-disk VM build can execute the original launchd.
+// The full-disk VM and the timed resident-disk trial can start Apple's launchd.
 #include <init.h>
 #include "volumes.h"
 
 #if defined(CORAL_MOUNT_ONLY) == defined(CORAL_FULL_DISK)
-#error "Pick exactly one of the read test or the full-disk VM"
+#error "Pick exactly one of the read test or launchd startup"
 #endif
 
-#if defined(CORAL_SPARSE) && !defined(CORAL_MOUNT_ONLY)
-#error "The RAM-only profile must retain its timed first process"
+#if defined(CORAL_RAM_STARTUP) != (defined(CORAL_SPARSE) && defined(CORAL_FULL_DISK))
+#error "Sparse launchd startup requires the explicit timed startup profile"
 #endif
 #ifdef CORAL_SPARSE
 #define SOURCE "/dev/rsp0"

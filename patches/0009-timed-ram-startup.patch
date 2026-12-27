@@ -1,0 +1,49 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+index 3e45a224..f4db0ff7 100644
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -589,2 +589,15 @@ loader_log_append_msgbuf(void)
+
++#if defined(GENERIC_PSCI_SMP)
++/* After a Coral RAM handoff Linux is gone. There is no loader to return to. */
++static bool coral_timed_boot;
++extern void psci_system_reset(void);
++
++static void
++coral_deadline(__unused thread_call_param_t p0, __unused thread_call_param_t p1)
++{
++	printf("CORAL STARTUP DEADLINE\n");
++	psci_system_reset();
++}
++#endif
++
+ void
+@@ -593,2 +606,10 @@ loader_return(void)
+ 	static bool quiescing;
++#if defined(GENERIC_PSCI_SMP)
++	if (coral_timed_boot) {
++		/* Leave the console visible briefly on a panic. */
++		delay_for_interval(8, NSEC_PER_SEC);
++		psci_system_reset();
++		return;
++	}
++#endif
+
+@@ -787,2 +808,17 @@ loader_return_timer_init(void)
+
++#if defined(GENERIC_PSCI_SMP)
++	if (PE_parse_boot_argn("coral_reset_after", &seconds, sizeof(seconds)) &&
++	    seconds >= 30 && seconds <= 240) {
++		thread_call_t reset = thread_call_allocate(coral_deadline, NULL);
++		if (!reset) {
++			psci_system_reset();
++			return;
++		}
++		coral_timed_boot = true;
++		clock_interval_to_deadline(seconds, NSEC_PER_SEC, &deadline);
++		thread_call_enter_delayed(reset, deadline);
++		printf("CORAL STARTUP RESET ARMED %u\n", seconds);
++		return;
++	}
++#endif
+ 	if (!PE_parse_boot_argn("loader_return_after", &seconds, sizeof(seconds)) || seconds == 0) {

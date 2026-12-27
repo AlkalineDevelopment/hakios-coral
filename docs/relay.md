@@ -9,6 +9,7 @@ A 64 MiB Android v2 container starts a small Linux kernel and initramfs. Linux r
 | `bundle` | The first image contains the compressed second stage. | [Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) |
 | `usb-image` | A temporary FunctionFS receiver accepts exactly one matching Image after Linux has started. | [Run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) |
 | `usb-disk` | Linux carries the XNU Image. A separately verified disk goes straight to the resident md0 location. | [Run 48](gallery.md#ram-disk-above-the-bootloader-limit--run-48) |
+| `usb-startup` | The same transfer supplies the timed launchd profile with its larger disk. | [Run 49](hardware.md#2026-12-27--run-49--timed-startup) |
 
 The Linux USB serial is `coralram`. The receiver implements a few fastboot queries and a single bounded download. There is no shell, flash command, file retrieval or partition access. A build-time manifest fixes the byte count and SHA-256. The host cannot select a load address. The hash checks transfer integrity against the local build. It does not provide a verified boot chain. These experiments require a previously unlocked development handset and supervision. Do not install the relay.
 
@@ -50,3 +51,28 @@ bash lab/phone-vm.sh resident --vmstat
 The example uses only the utility trace. Run 48 also supplied a prefix of the larger A76 startup trace as a second trace argument. Traces must come from the same three containers in the same order. Disk size depends on the blocks read. The host accepts at most 1,792 MiB in the resident profile. This is a build budget. Only the measured sizes in the hardware log are confirmed.
 
 The XNUP entry contains the expected address, length, SHA-256, first APFS block and sparse header. The Linux build checks that the descriptor matches the selected disk. Its USB receiver checks the length and digest again before kexec. The Coral shim rejects an overlap with the kernel, a missing APFS header or mismatched placement before writing the upper bank. The disk stays in place. A direct boot of the second stage alone has no disk to use.
+
+## Timed launchd trial
+
+The `startup` profile runs Apple's original `/sbin/launchd` after checking all three read-only mounts and the 15-file inventory. Use the prepared 24B156 lab, the [A76 full-disk guest](userspace.md#reproduce-on-the-mac) and the Linux kernel above. The steps below replace private test builds only.
+
+```sh
+dir="$CORAL_LAB/private/apple/24B156/test"
+bash lab/ios-vm.sh boot 24B156 8
+bash lab/ios-stage.sh startup 24B156 8
+python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/startup-stage.apfs" \
+    "$CORAL_LAB/artifacts/startup.img" "$dir/startup-8.trace" --resident --margin 4
+bash lab/ramkernel.sh startup
+bash lab/arm64.sh vstartup
+bash lab/startup-vm.sh serial
+bash lab/arm64.sh startup
+bash lab/verify.sh startup
+bash lab/relay.sh usb-startup
+bash lab/startup-vm.sh pixel
+```
+
+The first command records block reads from the complete disk. The `--margin` option also takes four adjacent blocks on each side of each run of reads. Startup order and file read-ahead vary across boots. A trace describes one execution and cannot guarantee coverage. Missing blocks remain I/O errors. Supply additional traces of the same source containers or `--include-range FIRST COUNT` when a new run needs more blocks. Regenerate both second stages and the relay after changing the disk.
+
+The loader reads five names from the local restore for Darwin's target and product queries. It keeps the Pixel's own memory, timing, CPU topology and display geometry. No unit serial numbers are imported. The stage creates its writable directories in RAM. With no Linux process left after kexec, XNU arms a 180-second PSCI reset before PID 1 starts. The panic return path also requests a reset. Neither protects against a completely stalled kernel. Keep this separate from the file-test profile, whose original PID 1 remains responsible for shutdown.
+
+The serial fixture requires the timer, boot profile, volume matches, launchd banner and timed return. The SMC fixture checks placement conflicts, the guard pages, a changing screen and reset time. A console changing on schedule cannot establish that the logo or a working home screen appeared. Verify the corresponding screen separately before reporting either milestone.

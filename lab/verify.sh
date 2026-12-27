@@ -18,7 +18,7 @@ python3 tests/test_map.py -v
 kind=${1:-xnu}
 case "$kind" in
     xnu) flags=(-DCORAL_XNU) ;;
-    system|resident)
+    system|resident|startup)
         work=$(mktemp -d "$lab/verify-system.XXXXXX")
         trap 'rm -rf "$work"' EXIT
         python3 -B tools/coral_profile.py "$common" native "$work/system_profile.h"
@@ -32,13 +32,18 @@ case "$kind" in
     input) flags=(-DCORAL_FTS=3) ;;
     *) exit 2 ;;
 esac
-if [[ $kind == resident ]]; then flags+=(-DCORAL_RESIDENT); fi
+if [[ $kind == resident || $kind == startup ]]; then flags+=(-DCORAL_RESIDENT); fi
+if [[ $kind == startup ]]; then
+    python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$work/target_profile.h"
+    cmp "$work/target_profile.h" "$lab/artifacts/startup/target_profile.h"
+    flags+=(-DCORAL_RAM_STARTUP)
+fi
 clang "${flags[@]}" -std=gnu11 -g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$common/arch/arm64/boot/src" tests/payload.c loader/payload.c loader/adt.c -o "$lab/artifacts/test-payload-$kind"
-if [[ $kind == resident ]]; then
-    python3 -B tools/resident.py "$lab/artifacts/resident.img" "$work/resident.bin"
-    cmp "$work/resident.bin" "$lab/artifacts/resident/resident.bin"
-    "$lab/artifacts/test-payload-$kind" "$lab/artifacts/resident/payload.bin" "$lab/artifacts/resident.img"
+if [[ $kind == resident || $kind == startup ]]; then
+    python3 -B tools/resident.py "$lab/artifacts/$kind.img" "$work/resident.bin"
+    cmp "$work/resident.bin" "$lab/artifacts/$kind/resident.bin"
+    "$lab/artifacts/test-payload-$kind" "$lab/artifacts/$kind/payload.bin" "$lab/artifacts/$kind.img"
     # This second stage cannot be booted alone. Its container is checked in lab/relay.sh.
     exit 0
 elif [[ $kind == system ]]; then

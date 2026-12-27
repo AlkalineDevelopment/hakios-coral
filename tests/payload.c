@@ -42,6 +42,9 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
     const char *name=NULL, *state=NULL;
     uint32_t id=UINT32_MAX, reg=UINT32_MAX, small=0, cluster=0;
     uint64_t timebase=0;
+#ifdef CORAL_RAM_STARTUP
+    unsigned properties=0;
+#endif
     for (unsigned i=0; i<props; i++) {
         assert(end-p>=36 && memchr(p,0,32));
         const char *key=(const char *)p;
@@ -60,9 +63,24 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
             if (!strcmp(key,"cluster-type")) { assert(n==4); cluster=word(p); }
             if (!strcmp(key,"timebase-frequency")) { assert(n==8); memcpy(&timebase,p,8); }
         }
+#ifdef CORAL_RAM_STARTUP
+        if (!depth) {
+            if (!strcmp(key,"target-type")) { assert(n==5 && !memcmp(p,"N104",5)); properties|=1; }
+            if (!strcmp(key,"model")) { assert(n==11 && !memcmp(p,"iPhone12,1",11)); properties|=2; }
+            if (!strcmp(key,"platform-name")) { assert(n==7 && !memcmp(p,"sm8150",7)); properties|=4; }
+            assert(strcmp(key,"serial-number") && strcmp(key,"mlb-serial-number"));
+        } else if (name && depth==1 && !strcmp(name,"product")) {
+            if (!strcmp(key,"unique-model")) { assert(n==7 && !memcmp(p,"N104AP",7)); properties|=1; }
+            if (!strcmp(key,"sub-product-type")) { assert(n==11 && !memcmp(p,"iPhone12,1",11)); properties|=2; }
+        }
+#endif
         p+=len;
     }
     assert(name);
+#ifdef CORAL_RAM_STARTUP
+    if (!depth) assert(properties==7);
+    if (depth==1 && !strcmp(name,"product")) assert(properties==3);
+#endif
     bool cpus=!strcmp(name,"cpus");
     if (cpus) {
         assert(depth==1 && children==CORAL_CORES);
@@ -226,9 +244,12 @@ int main(int argc, char **argv)
     assert(a->topOfKernelData == CORAL_XNU_BASE+p.top && a->video.v_baseAddr == CORAL_FB &&
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
 #if CORAL_CORES > 1
-    char command[128];
+    char command[256];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
-#ifdef CORAL_SYSTEM
+#ifdef CORAL_RAM_STARTUP
+             CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"
+             " exec_deny=PerfPowerServices,driverkitd coral_reset_after=180");
+#elif defined(CORAL_SYSTEM)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
 #elif defined(CORAL_PRIME)
              CORAL_CORES," coral_first=7");

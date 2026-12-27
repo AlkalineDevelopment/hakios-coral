@@ -27,19 +27,19 @@ qargs="-nic none"
 until='panic\(|CORAL STAGE ERROR|CORAL VOLUMES FAILED'
 extra=()
 log="$out/$mode-$cpus.log"
+printf 'virtio_blk_handle_read\nvirtio_blk_handle_write\n' > "$out/reads.events"
 if [[ $mode != boot ]]; then
     reads="$out/reads-$cpus.trace"
     if [[ $mode == vmstat ]]; then
         reads="$out/vmstat-$cpus.trace"
     fi
     seconds=120
-    printf 'virtio_blk_handle_read\nvirtio_blk_handle_write\n' > "$out/reads.events"
-    qargs+=" -trace events=$out/reads.events,file=$reads"
     until+='|CORAL VOLUMES PASS'
 else
     # Match the Coral fixture's 48-bit VA and lack of hardware PAC.
     # Allow extra time for XNU's software instruction emulation.
     seconds=2400
+    reads="$out/startup-$cpus.trace"
     # Wait for several actual frame swaps. The log checker independently
     # requires the original launchd, cache, early boot and backboardd events.
     until+='|MiniIOMobileFramebuffer: swap 8 layer 0: surface [1-9]'
@@ -47,6 +47,7 @@ else
     extra+=(--boot-args "exec_deny=PerfPowerServices,driverkitd")
     extra+=(--screen "$out/launchd-$cpus.png")
 fi
+qargs+=" -trace events=$out/reads.events,file=$reads"
 cd "$common"
 bash tools/qemu-kernel.sh --cpus "$cpus" --seconds "$seconds" --no-devices --qemu "$qargs" \
     --ramdisk "$out/$mode-stage.apfs" --defconfig "$out/guest_defconfig" --until "$until" --log "$log" \
