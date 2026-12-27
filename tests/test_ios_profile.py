@@ -22,11 +22,14 @@ class Profile(unittest.TestCase):
             "console_screen": "console_screen=1",
             "coral_first": "coral_first=7",
             "apfs_sparse": "apfs_sparse=4194304",
+            "launchd_unsecure_cache": "launchd_unsecure_cache=1",
         }
 
     def test_commands(self):
         clean = validate(self.board, self.soc, self.options)
-        self.assertEqual(render(clean, "guest"), "rd=md0\n")
+        self.assertEqual(
+            render(clean, "guest"), "rd=md0\nlaunchd_unsecure_cache=1\n"
+        )
         self.assertIn(
             "cpus=8 console_screen=1 rd=md0 coral_first=7 apfs_sparse=4194304",
             render(clean, "native"),
