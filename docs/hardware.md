@@ -388,3 +388,16 @@ This test removed the Linux firmware helper fallback. The initial device-driver 
 ## 2026-12-27 · Attempt 45 · Late driver initialization
 
 The [rotating trace](photos/relay-45.png) reached `PANEL_LATE`, entry 515, after `clear_boot_tracer`. The next callbacks in this build handle unused clocks, the Qualcomm bus and regulator cleanup. The SM8150 bus proxy holds bandwidth for both MDP display ports. This photo identifies the last visible callback, without establishing which subsequent code ran. Fastboot acknowledged the image at 04:04:24.080 UTC. Android completed startup on slot A at 04:07:14.028 UTC (169.95 seconds).
+
+## 2026-12-27 · Run 46 · Linux to XNU in RAM
+
+The bootloader accepted a 64 MiB temporary image. The Linux relay retained the SM8150 display bus proxy request during late initialization, checked the live Coral memory map and passed the original [run 35](#2026-12-27--run-35--updated-ram-boot-profile) ARM64 image and device tree through kexec. The [phone photograph](gallery.md#two-stage-ram-boot--run-46) confirms that XNU ran the file check. All 15 matches passed across three read-only mounts on iOS 27.2.1, build 24B156. Boot core 7 and CPU mask 255 were visible. Neither kernel used the phone's UFS device.
+
+The Cortex-A76 Linux VM independently checked FDT delivery through kexec using a small test program. The second stage's own checks used the same QEMU image as run 35. These are separate simulations. The Pixel ran the combined image. This run bundled the payload with Linux and did not test a second USB transfer.
+
+Fastboot acknowledged the boot at 04:07:35.584 UTC. ADB verified the same Pixel, Android TP1A.221005.002.B2 and slot A at 04:09:09.870 UTC, 94.29 seconds later.
+
+* Linux Image SHA-256 `2159449988597c1ea2d4d970c4db4de0e17e57f118cb80a092903a4c53058558`
+* Linux initramfs SHA-256 `894b6aa7ff16239a06eff8415dec783e479237d1cfb040518afecd214f6e0db8`
+* ARM64 second stage SHA-256 `5852c0e7700357520b0720654480a74c03c73cf2b8efcda05cbddd7c7846d7c9`
+* Android container SHA-256 `c0243e4149fd9f6200cc84d4e6526a918c09b6c9c949406f178f1bb283984267`

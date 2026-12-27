@@ -247,3 +247,11 @@ The Pixel accepted a 180 MiB download but [declined to boot it](hardware.md#2026
 | <img src="photos/relay-39.png" height="378" alt="Linux 4.14 panic before the first user process"> | <img src="photos/relay-40.png" height="378" alt="Linux stack shows devfreq_dev_release and list_del_entry_valid on the Pixel"> | <img src="photos/relay-45.png" height="378" alt="The Pixel reached late initialization, with PANEL_LATE at entry 515"> |
 
 The second photo located the failed cleanup in the device-frequency driver. After that fix, the third photo showed Linux reaching late initialization. The Cortex-A76 VM has no corresponding Qualcomm display bus. These are all camera images, rotated 180 degrees and cropped.
+
+## Two-stage RAM boot · run 46
+
+| Cortex-A76 QEMU · second stage | Pixel 4 XL · Linux to XNU |
+| :---: | :---: |
+| <img src="system-profile-qemu.png" height="450" alt="QEMU reference from run 35 for the exact second-stage image"> | <img src="photos/relay-46.png" height="450" alt="Pixel showing iOS 27.2.1, three read-only mounts, 15 matches, CPU mask 255 and zero errors after the handoff"> |
+
+[Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) is the first photographed handoff through Linux. Keeping the display's memory bandwidth available let the Pixel show XNU's result. The second stage is byte-for-byte identical to run 35, so its QEMU reference is repeated here. The phone photo is new. No Apple executable ran in this file check.
