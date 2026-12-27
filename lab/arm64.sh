@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|banks|panel|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -50,7 +50,7 @@ elif [[ $mode != probe ]]; then
     kernel="$lab/artifacts/xnu-ram"
     ramdisk="$lab/artifacts/coral-root.img"
     profile=${mode#v}
-    if [[ $mode == vtrace ]]; then profile=startup; fi
+    if [[ $mode == vtrace || $mode == qstartup ]]; then profile=startup; fi
     if [[ $profile == system || $profile == resident || $profile == startup ]]; then
         kernel="$lab/artifacts/xnu-system"
         ramdisk="$lab/artifacts/coral-system.img"
@@ -89,10 +89,11 @@ elif [[ $mode != probe ]]; then
     case $mode in
         virt) flags+=(-DCORAL_VIRT) ;;
         vprime|vsystem|vresident|vstartup|vtrace) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
-        prime|system|resident|startup) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
+        prime|system|resident|startup|qstartup) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
         virt[248]) flags+=(-DCORAL_VIRT "-DCORAL_CORES=${mode#virt}") ;;
         smp[248]) flags+=(-DCORAL_TIMED "-DCORAL_CORES=${mode#smp}") ;;
     esac
+    if [[ $mode == vstartup || $mode == qstartup ]]; then flags+=(-DCORAL_QEMU_WINDOW); fi
     if [[ $mode == buttons ]]; then flags+=(-DCORAL_BUTTONS); fi
     if [[ $mode == se4 ]]; then flags+=(-DCORAL_FTS=1); fi
     if [[ $mode == ftm5 ]]; then flags+=(-DCORAL_FTS=2); fi

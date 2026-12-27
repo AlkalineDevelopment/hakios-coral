@@ -166,7 +166,8 @@ static void check_profile(void)
     if (!has_arg(args,"coral_reset_after=5400") || !has_arg(args,"serial=3") ||
         !has_arg(args,"virtio_blk=1")) finish_volumes(3,6);
 #else
-    if (!has_arg(args,"coral_reset_after=420")) finish_volumes(3,6);
+    if (!has_arg(args,"coral_reset_after=420") && !has_arg(args,"coral_reset_after=0"))
+        finish_volumes(3,6);
 #endif
 #endif
 #else

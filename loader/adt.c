@@ -92,6 +92,9 @@ static void end(struct writer *w)
 #error "A read-through disk is supported only by the QEMU HVC fixture"
 #endif
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=5400 virtio_blk=1" CORAL_CA_ARGS
+#elif defined(CORAL_QEMU_WINDOW)
+// QEMU observation has no phone-style auto-reset. The host stops a hung guest.
+#define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=0" CORAL_CA_ARGS
 #else
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=420" CORAL_CA_ARGS
 #endif

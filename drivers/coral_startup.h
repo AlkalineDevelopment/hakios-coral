@@ -634,7 +634,7 @@ static void coral_startup_init(void)
     if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") ||
         strcmp(board->soc,"sm8150") ||
         !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
-        (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds<30 || (seconds>240 && seconds!=420)))) return;
+        (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds && (seconds<30 || (seconds>240 && seconds!=420))))) return;
     uint32_t tsens=0;
     if (!CONFIG_VIRTIO_BLK && seconds==420 &&
         PE_parse_boot_argn("coral_tsens",&tsens,sizeof(tsens)) && tsens==1) {
