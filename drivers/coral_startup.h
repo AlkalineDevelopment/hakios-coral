@@ -20,6 +20,7 @@
 #include "mmio.h"
 #undef HAKIOS_MMIO_SYNC
 #include "coral_gauge.h"
+#include "coral_hid_temp.h"
 
 #define WIDTH 1440u
 #define HEIGHT 3040u
@@ -33,6 +34,8 @@ extern vm_offset_t ml_io_map_with_prot(vm_offset_t, vm_size_t, vm_prot_t);
 unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
 bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent);
+void coral_temp_publish(unsigned channel, bool valid, int celsius100);
+unsigned coral_temp_activity(void);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -85,11 +88,13 @@ static void coral_sample_temperature(void)
 {
     if (!coral_tm[0] || !coral_tm[1]) return;
     int32_t hot=TH_NONE;
+    int32_t tm0[16];
     unsigned count=0;
     for (unsigned c=0; c<2; c++) {
         for (unsigned i=0; i<(c ? 12u : 16u); i++) {
             const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[c]+0xa0+4*i);
             int32_t t=th_tsens_tenths(*reg);
+            if (c==0) tm0[i]=t;
             if (t==TH_NONE) continue;
             count++;
             if (t>hot) hot=t;
@@ -100,6 +105,11 @@ static void coral_sample_temperature(void)
     if (hot>peak) peak=hot;
     uint64_t v=(uint64_t)count<<32 | (uint64_t)(uint16_t)peak<<16 | (uint16_t)hot;
     __atomic_store_n(&coral_temperature,v,__ATOMIC_RELEASE);
+    for (unsigned ch=0; ch<CORAL_CELL_TEMP; ++ch) {
+        int temp=0;
+        bool valid=coral_cluster_celsius100(tm0,ch,&temp);
+        coral_temp_publish(ch,valid,temp);
+    }
 }
 
 static void coral_temperature_row(volatile uint32_t *fb)
@@ -126,6 +136,7 @@ static void coral_sample_gauge(void)
     bool published=coral_gauge_publish(code==FG_OK,sample.centigrade100,
                                        sample.mv,sample.percent);
     if (!code && !published) code=FG_RESTORE+1;
+    coral_temp_publish(CORAL_CELL_TEMP,code==FG_OK,sample.centigrade100);
     if (code) coral_gauge_enabled=false;
     else ++samples;
     uint64_t record=(uint64_t)code<<56 | (uint64_t)samples<<40 |
@@ -195,7 +206,10 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
     bool expanded=__atomic_load_n(&coral_missing[CORAL_MISS_PREVIEW],__ATOMIC_ACQUIRE)!=0;
-    if (expanded || __atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) {
+    // Even if the compositor never drew, a panic or a board sensor
+    // trial needs the full exit fields. Preserve the timed VM test card.
+    if (!timer || coral_tm[0] || expanded ||
+        __atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) {
         coral_summary(fb,expanded);
         if (shutdown && strcmp(reason,shutdown)) {
             if (!expanded) fill(fb,0,390,WIDTH,90,DARK);
@@ -328,10 +342,18 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     fill(fb,0,0,WIDTH,HEIGHT,DARK);
     if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
+    unsigned activity=coral_temp_activity();
     for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
         unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
-        if (!word) continue;
         char line[32];
+        if (!word) {
+            if (activity) {
+                snprintf(line,sizeof(line),"H %u/%u/%u",activity&127,(activity>>8)&127,(activity>>16)&127);
+                label(fb,SIDE+640*(i%2),125+85*(i/2),7,MINT,line);
+                activity=0;
+            }
+            continue;
+        }
         // Six compact PID/signal/namespace fields above the title. The
         // missed-page grid starts at row 600 and must not erase these.
         snprintf(line,sizeof(line),"%s %u/%u/%u",coral_exit_tags[i],

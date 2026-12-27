@@ -187,3 +187,18 @@ On the console `BAT` is battery temperature in tenths of a degree Celsius, `MV` 
 The [Mi 9 comparison](comparison.md#data-migration-on-first-start) explains the version files on the fresh RAM volume. The serial checkpoint `CORAL STAGE fresh var version ready` precedes the volume tests and launchd. It confirms successful file creation. It cannot show whether an iOS client read the preferences.
 
 The final Pixel report shows three small fields next to the task PID. `DM` tracks com.apple.datamigrator, `SU` tracks Setup and `PB` tracks PreBoard. A 0 means absent in every completed sample, 1 means seen previously and 2 means present in the last sample. These are snapshots every two seconds. A process can start and exit between samples. A running process alone cannot establish progress through migration or Setup.
+
+### Polled temperature devices
+
+The [Google SM8150 thermal map](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#922) assigns a cooling CPU to each TSENS0 input. The [sampler](../drivers/coral_hid_temp.h) requires every input in a group before computing an average or maximum. The names in the second column are the lookup strings used by this restore. The grouping is specific to Coral.
+
+| Mask bits | Product | Real source |
+| --- | --- | --- |
+| 0, 1 | Average and maximum for pACC group 0 | CPU 4–6, inputs 7–9 and 11–13 |
+| 2, 3 | Average and maximum for pACC group 1 | CPU 7, inputs 10 and 14 |
+| 4, 5 | Average and maximum for eACC group 0 | CPU 0–3, inputs 1–4 |
+| 6 | TG0B | Live single-cell gauge temperature |
+
+The [IOKit service](../drivers/coral_temp_service.h) implements a polled subset of [IOHIDEventService](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/Info-IOHIDFamily-Embedded.plist#L53-L75). It uses the [service client entitlement](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/IOHIDEventServiceUserClient.cpp#L225-L244). No writable hardware link or event queue is exposed. An invalidated sample or a sample at least five seconds old is unavailable. A [temperature event](https://github.com/apple-oss-distributions/IOHIDFamily/blob/777ccd9698845aadf711e32d843c8c9b777431d9/IOHIDFamily/IOHIDEvent.cpp#L632-L649) carries a signed 16.16 value in degrees Celsius. A host test serialized 761 synthetic values between −40 and 150 °C. The Mac HID framework read and returned each event byte for byte. That test never sent an event to a device.
+
+The `H` line gives three decimal masks. From left to right they record registration, a completed open and a successful event copy. A bit remains set for the rest of that boot. A successful copy shows that an authorized client obtained a reading. It cannot identify which subsequent consumer used it. The iOS watchdog report is independent.

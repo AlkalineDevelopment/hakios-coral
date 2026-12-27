@@ -1,0 +1,7 @@
+diff --git a/drivers/iokit/GenericARMPE.cpp b/drivers/iokit/GenericARMPE.cpp
+--- a/drivers/iokit/GenericARMPE.cpp
++++ b/drivers/iokit/GenericARMPE.cpp
+@@ -28,2 +28,3 @@
+ #include "../../bsd/dev/board/coral_gauge_service.h"
++#include "../../bsd/dev/board/coral_temp_service.h"
+ #include "../../bsd/dev/board/coral_watchdog.h"

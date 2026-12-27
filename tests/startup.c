@@ -7,6 +7,38 @@
 #include <string.h>
 #include "../drivers/coral_boot_log.h"
 #include "../drivers/coral_heartbeat.h"
+#include "../drivers/coral_hid_temp.h"
+
+static void test_iohid_temperature(void)
+{
+    int32_t tm[16];
+    for (int i=0; i<16; ++i) tm[i]=100+i*10;
+    int value;
+    assert(coral_cluster_celsius100(tm,CORAL_PERF_AVG,&value) && value==2000);
+    assert(coral_cluster_celsius100(tm,CORAL_PERF_MAX,&value) && value==2300);
+    assert(coral_cluster_celsius100(tm,CORAL_PRIME_AVG,&value) && value==2200);
+    assert(coral_cluster_celsius100(tm,CORAL_PRIME_MAX,&value) && value==2400);
+    assert(coral_cluster_celsius100(tm,CORAL_EFF_AVG,&value) && value==1250);
+    assert(coral_cluster_celsius100(tm,CORAL_EFF_MAX,&value) && value==1400);
+    tm[10]=-2730;
+    assert(!coral_cluster_celsius100(tm,CORAL_PRIME_AVG,&value));
+    assert(!coral_cluster_celsius100(tm,CORAL_PRIME_MAX,&value));
+    assert(!coral_cluster_celsius100(tm,CORAL_CELL_TEMP,&value));
+    assert(coral_cluster_celsius100(tm,CORAL_PERF_MAX,&value) && value==2300);
+    struct coral_temp_event e;
+    memset(&e,0xff,sizeof(e));
+    assert(coral_temp_encode(&e,2325,11,100,104,5));
+    assert(sizeof(e)==48 && e.timestamp==100 && e.sender==11 && e.count==1);
+    assert(!e.options && !e.attributes && !e.event_options && !e.depth_and_reserved);
+    assert(e.type==15 && e.size==20 && e.level==0x174000);
+    assert(coral_temp_encode(&e,-125,11,100,100,5) && e.level==-81920);
+    assert(!coral_temp_encode(&e,0,11,100,105,5));
+    assert(!coral_temp_encode(&e,0,11,100,99,5));
+    assert(!coral_temp_encode(&e,0,11,0,0,5));
+    assert(!coral_temp_encode(&e,0,0,100,100,5));
+    assert(!coral_temp_encode(&e,-4001,11,100,100,5));
+    assert(!coral_temp_encode(&e,15001,11,100,100,5));
+}
 
 static void test_watchdog(void)
 {
@@ -111,6 +143,7 @@ static void test_exit_lines(void)
 
 int main(void)
 {
+    test_iohid_temperature();
     assert(coral_setup_task("com.apple.datamigrator")==1);
     assert(coral_setup_task("Setup")==2 && coral_setup_task("PreBoard")==4);
     assert(!coral_setup_task("SetupHelper") && !coral_setup_task("SpringBoard"));

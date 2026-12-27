@@ -865,3 +865,23 @@ The 153 failed reads included 19 distinct absent pages. All thresholds from 220 
 * ARM64 second stage SHA-256 `b445dcc3aa23da6904f9ac35fdfd4e075686559e0360e76a9cce2ac260ecd14d`
 * XNU SHA-256 `60218c9a4e70bfb313dc9d39a506c5cfebc8bd06df446aac46677050a695565d`
 * USB md0 SHA-256 `e61c79a9a0b1dbc927d352e4008d57e897e30dec5bb491f38fa57bee84146a47`
+
+## 2026-12-27 · Run 69 · Reading temperature through IOHID
+
+Run 68 published a battery temperature in the I/O Registry. The watchdog still named every monitored input on the iPhone profile. This run also offers seven polled temperature channels to an entitled IOHID client. The on-device report separates publication, opening a service and actually retrieving data.
+
+The disk added 2,071 pages. It includes all 19 omissions, fills the corresponding gaps in cache extents, and covers the mapped files in the APFS and HID plug-in directories. The independent reader verified all 1,006,970 pages against the original disk and rejected 2,769,030 absent offsets. The transfer was 1,694,564,352 bytes.
+
+The short A76 check of the ARM64 payload reached launchd and confirmed all 15 files and zero missing pages. The final VM coverage check passed at 08:50:25.261 UTC. The Pixel started on slot A at 98% and 33.1 °C. Fastboot completed the request at 08:50:40.317 UTC and the receiver acknowledged the transfer after 43.55 seconds.
+
+At 78 seconds SpringBoard PID 31 and backboardd PID 65 were running. At 122 seconds the Pixel had accepted a watchdog check-in and reported zero failed reads. By 136 seconds backboardd had a different PID. A later sample showed replacement processes for both UI services. At 158 seconds the phone reported `CRASH BACKBOARDD`. The watchdog expired after shutdown had already begun.
+
+The last sample at 198 seconds showed five check-ins and zero presentations. The original backboardd and SpringBoard both ended with signal 10 (SIGBUS). The report identified page 3,749,852 in the context of backboardd and 2,911,499 in SpringBoard. These belong to the shared cache link-edit data and subcache 28. The record ties missing reads to both processes. It does not give their faulting instructions. All seven failed reads were accounted for by five distinct page numbers. The other three belonged to subcache 30 and a SystemCustomization localization table.
+
+The report showed `H 127/0/0`. All seven services registered. No client completed an open or retrieved a temperature before shutdown. `DM1 SU0 PB0` records an earlier sighting of DataMigrator. The battery service had 99 samples and reported 32.7 °C at 4,253 mV. The TSENS peak was 54.3 °C. Android completed boot on slot A at 08:57:38.581 UTC, 418.26 seconds after the request.
+
+* Android container SHA-256 `de783ef927094fd31d95dbf12106b82e08bc1744d8be8f789ab5df0b1507feec`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `a6da3639ff8553cf817a8e15ba130a9c4e18920ec236a7a1d9e9b0a6f91e719f`
+* XNU SHA-256 `9a518d46ee9696473f16e0d85bb5b717c7652c6feffc13085c8c7fe91d3a761a`
+* USB md0 SHA-256 `b08cd01839401ad91bfac161149bf244219e74069fffccf4ecb91c093bfdb56c`
