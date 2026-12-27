@@ -237,3 +237,13 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 | <img src="vmstat-qemu.png" height="450" alt="XNU ran the arm64e vm_stat child and received a 16 KiB page report"> | <img src="photos/vmstat-36.png" height="450" alt="Pixel shows child PID 2, wait status 0, page size 16384 and three VM fields"> |
 
 For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.
+
+## Keeping the Pixel display alive during RAM boot · attempts 39–45
+
+The Pixel accepted a 180 MiB download but [declined to boot it](hardware.md#2026-12-27--attempt-37--external-ram-disk-rejected). To keep the first image small, we tested a temporary Linux loader for the iOS 27.2.1 RAM disk. These photos show the loader itself.
+
+| Pixel 4 XL · 39 | Pixel 4 XL · 40 | Pixel 4 XL · 45 |
+| :---: | :---: | :---: |
+| <img src="photos/relay-39.png" height="378" alt="Linux 4.14 panic before the first user process"> | <img src="photos/relay-40.png" height="378" alt="Linux stack shows devfreq_dev_release and list_del_entry_valid on the Pixel"> | <img src="photos/relay-45.png" height="378" alt="The Pixel reached late initialization, with PANEL_LATE at entry 515"> |
+
+The second photo located the failed cleanup in the device-frequency driver. After that fix, the third photo showed Linux reaching late initialization. The Cortex-A76 VM has no corresponding Qualcomm display bus. These are all camera images, rotated 180 degrees and cropped.

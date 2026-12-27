@@ -354,3 +354,37 @@ Fastboot accepted the temporary image at 03:31:57.003 UTC. The same Pixel return
 * Reconstructed md0 SHA-256 `441e4cfca84e8ef992cbc9f0403aaa32cbbcac4fb7ce7c541f3c7d986fbebea0`
 * ARM64 Image SHA-256 `b097ba702d6f650edab5dc00f301b16bc37af5f2c738e663dbc2f41520198f90`
 * Android container SHA-256 `3adaee9601f78272f23d5f0438b5a9688c2cd42f9ae66407f619cd89c5faeb6c`
+
+## 2026-12-27 · Attempt 37 · External RAM disk rejected
+
+The bootloader reported a maximum download of 0x10000000 bytes (256 MiB). QEMU delivered a synthetic 176 MiB initrd to a placement probe and verified 45,056 page markers. The Pixel accepted the 180 MiB download but rejected the temporary boot with `Error verifying the received boot.img: Buffer Too Small` at 03:40:51 UTC. No probe ran on the phone, so there is no matching camera frame. The host requested a normal reboot. ADB verified Android on slot A at 03:41:18.704 UTC. The transfer ceiling alone does not establish a usable boot image size.
+
+## 2026-12-27 · Attempt 38 · Bundled Linux handoff
+
+A temporary 64 MiB Android boot image carried a small Linux system with no UFS driver, built from Google's `android-msm-coral-4.14-android13` kernel revision `6ef255005cea`. Its only program was a RAM loader carrying run 35's ARM64 Image. The VM passed a test kernel the device tree through kexec and rejected a non-Coral tree in the production build. The phone restarted before the expected test frame was observed. Fastboot acknowledged boot at 03:46:57.279 UTC. ADB confirmed Android on slot A at 03:47:43.618 UTC. The 46.34-second interval does not establish XNU entry.
+
+## 2026-12-27 · Attempt 39 · Linux startup checkpoint
+
+The diagnostic in the temporary Linux kernel displayed [LINUX PANIC](photos/relay-39.png) before the PID 1 marker. The 64 MiB container SHA-256 was `ca2470cfe79433d026f558d88b637d1bfd97e93c6a60224a1f89df3c1fca481c`. Fastboot acknowledged the image at 03:49:39.337 UTC. Android completed its automatic restart at 03:50:24.687 UTC, 45.35 seconds later. This locates the failure in the transfer stage, before the XNU handoff.
+
+## 2026-12-27 · Attempt 40 · Linux device-frequency failure
+
+The [camera](photos/relay-40.png) showed the Linux init task exiting during `devfreq_dev_release`, with `__list_del_entry_valid` on the stack. In this kernel revision the failed governor path deletes the node before unregistering the device, whose release callback deletes the node again. The failure occurs before our userspace program starts. The boot request completed at 03:51:07.461 UTC. Android returned at 03:52:07.021 UTC (59.56 seconds) on the original slot.
+
+## 2026-12-27 · Attempts 41–43 · Preserving the firmware display
+
+With the device-frequency cleanup corrected, attempts 41 and 42 used the same 64 MiB temporary image (`30af056303335388d2008e8c901b93577a6d8433fd511065b48df3a41d2a22bb`). The camera saw Linux start, then the screen went dark on attempt 42. Attempt 43 retained the bootloader's regulator requests during Linux startup. The display stayed lit on the initial Linux frame. None of these observations established that PID 1 or XNU had started. Android returned on the original slot after each attempt.
+
+| Attempt | Fastboot acknowledgement, UTC | Verified Android, UTC | Elapsed |
+| --- | --- | --- | ---: |
+| 41 | 03:52:28.274 | 03:53:34.002 | 65.73 s |
+| 42 | 03:55:00.082 | 03:56:39.593 | 99.51 s |
+| 43 | 03:57:04.555 | 03:59:46.321 | 161.76 s |
+
+## 2026-12-27 · Attempt 44 · Linux driver checkpoint
+
+This test removed the Linux firmware helper fallback. The initial device-driver marker appeared, but the once-per-second clock did not become visible. Fastboot acknowledged the temporary boot at 04:01:12.904 UTC. Android returned at 04:04:03.070 UTC (170.17 seconds). The long delay persisted without a firmware helper.
+
+## 2026-12-27 · Attempt 45 · Late driver initialization
+
+The [rotating trace](photos/relay-45.png) reached `PANEL_LATE`, entry 515, after `clear_boot_tracer`. The next callbacks in this build handle unused clocks, the Qualcomm bus and regulator cleanup. The SM8150 bus proxy holds bandwidth for both MDP display ports. This photo identifies the last visible callback, without establishing which subsequent code ran. Fastboot acknowledged the image at 04:04:24.080 UTC. Android completed startup on slot A at 04:07:14.028 UTC (169.95 seconds).
