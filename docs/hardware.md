@@ -791,3 +791,31 @@ The phone returned to stock Android on slot A at 08:08:14.821 UTC, 481 seconds a
 * ARM64 second stage SHA-256 `bc60ad05e74834b7cffd4a22cd145fcb4c7b3b5be61a42b61606e122718c0b61`
 * XNU SHA-256 `1bb10d1e72b4fb97739658433479d5ab2cb7b83c7cfa193067676aae038c48b4`
 * USB md0 SHA-256 `94029bd601f4e81e0e1f874b6530979e6573ea27f02ef5192436f96c741b9704`
+
+## 2026-12-27 · Run 66 · Battery gauge on SE7
+
+Android exposed the Maxim gauge at address `0x36` on the controller at `0x89c000`. Before the trial the Android gauge reported 4,406,875 µV and 31.9 °C. These were reference observations. No Android readings are carried into XNU.
+
+The [read-only gauge test](relay.md#pixel-battery-gauge) checks the actual machine and device tree before requesting the SE7 clock. A failed sample stops the test and withdraws any battery service. The new thermal panic report preserves the full bitset of recognized sensor names as well as the five readable labels.
+
+The RAM disk retains all run 65 pages. The host recompressed the existing V4 groups and added 3,362 pages. They include all 70 omissions, application property lists and gaps in affected cache extents. The disk measured 1,680,474,112 bytes (1,602.625 MiB). An independent reader matched all 1,002,347 pages and rejected all 2,773,653 absent offsets.
+
+The A76 test of the ARM64 image paused at 32.21 seconds. It verified the 15 file checks, launchd, zero failed reads, intact guards and the 420-second timer. The final coverage check at 08:16:57.663 UTC included 27 traces, all 358 earlier phone page IDs and 79,938 reads from the current full-disk guest. Fastboot accepted the temporary image at 08:17:13.571 UTC.
+
+The receiver acknowledged the transfer at 08:18:11.102 UTC after 43.19 seconds. The screen showed `SHA256 OK`, `LOADING 30 S` and `ENTERING XNU` by 08:19:01 UTC.
+
+The Pixel reached XNU at 08:19:45 UTC. At eight seconds it showed 15 matches, launchd, 28 valid chip temperature readings and `BAT ERR 4 D 960 N 0`. The wrapper vote bits were all set and the engine vote test rejected the inherited state, before a write to the clock or any transaction on the bus. The 16-bit detail field dropped the high engine bit. The error branch and the four visible wrapper bits together identify the rejected condition. The driver published no battery reading.
+
+The Pixel completed early boot by 60 seconds. By the 72-second sample SpringBoard PID 31 and backboardd PID 65 were visible. At 137 seconds 102 processes were present, three watchdog check-ins had been accepted and no reads had failed. We saw the startup bar at 08:22:09 UTC.
+
+At 08:24:52 UTC the phone showed `PANIC WD THERMAL`. The last sample at 301 seconds showed the original SpringBoard and backboardd IDs, 173 presentations and 20 watchdog check-ins. The 28 TSENS readings had a current maximum of 53.9 °C and a sampled peak of 54.3 °C. The battery check had stopped before the first sample.
+
+The sensor mask `8003FFFFFFFFF7FF` represents 49 recognized names out of 50 in the N104AP table and no unrecognized tokens. The one absent name was Tarc, which the configuration exempts from the watchdog. This includes missing battery inputs, die temperature channels and peripheral sensors. One battery service cannot supply that entire set.
+
+The 290 failed reads included retries for 32 distinct absent pages. The grid produced the same list at thresholds 222 through 243. The list included shared cache pages, calendar and finance resources, and syncdefaultsd. The application Info.plist misses from run 65 did not recur. The startup bar remained the last iOS screen. Android returned on slot A at 08:25:23.984 UTC, 490.41 seconds after the boot request.
+
+* Android container SHA-256 `3ab0c287ca051dcb3e40c6c755237db98939a2f288042f13e5e16757995c42ec`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `b9d9036248345bb405e23a5be5697333883751c41413e69477931b2d6c3be118`
+* XNU SHA-256 `0b7a7528f04c5bab05cc3e40d0e80207e61852a911f1cd32988d9e69afd63b2c`
+* USB md0 SHA-256 `fe79ce0b69dc782b59c34b378698b17f84fe7f41ddae26cfabc608b5dfb5a1a9`

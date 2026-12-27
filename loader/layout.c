@@ -37,7 +37,7 @@ struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
     int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
     int panel, mode, mode90, splash, dump, primary, selected;
-    int gcc, locator, rsc, l14, l17, tsens0, tsens1;
+    int gcc, locator, rsc, l14, l17, tsens0, tsens1, se7;
 };
 
 static int child_of(const void *tree, int parent, const char *unit)
@@ -86,6 +86,7 @@ static bool locate(const void *fdt, struct nodes *n)
             FIND(ufs,"ufshc@1d84000")
             FIND(pinctrl,"pinctrl@03000000")
             FIND(spi,"spi@890000")
+            FIND(se7,"i2c@89c000")
             FIND(gcc,"qcom,gcc")
             FIND(locator,"qcom,cmd-db@c3f000c")
             FIND(rsc,"mailbox@18220000")
@@ -419,6 +420,48 @@ static bool touch_nodes(const void *fdt, const struct nodes *n)
            WORDS(st,"st,switch_gpio",ph,126,0) && WORDS(st,"st,reset-gpio",ph,127,0);
 }
 
+static bool gauge_pins(const void *fdt, int bus, int group, bool sleep)
+{
+    static const char pins[]="gpio98\0gpio99";
+    int state=child_of(fdt,group,sleep ? "qupv3_se7_i2c_sleep" : "qupv3_se7_i2c_active");
+    int mux=child_of(fdt,state,"mux"), cfg=child_of(fdt,state,"config");
+    if (mux<0 || cfg<0) return false;
+    uint32_t ph=fdt_get_phandle(fdt,state);
+    if (!ph || ph==UINT32_MAX || !WORDS(bus,sleep ? "pinctrl-1" : "pinctrl-0",ph) ||
+        !is(fdt,mux,"function",sleep ? "gpio" : "qup7") || !WORDS(cfg,"drive-strength",2) ||
+        !fdt_getprop(fdt,cfg,sleep ? "bias-pull-up" : "bias-disable",NULL)) return false;
+    for (int i=0; i<2; i++) {
+        int len;
+        const char *pair=fdt_getprop(fdt,i ? cfg : mux,"pins",&len);
+        if (!pair || len!=(int)sizeof(pins) || memcmp(pair,pins,sizeof(pins))) return false;
+    }
+    return true;
+}
+
+static bool gauge_nodes(const void *fdt, const struct nodes *n)
+{
+    int bus=n->se7, gauge=child_of(fdt,bus,"max1720x@36");
+    int group=child_of(fdt,n->pinctrl,"qupv3_se7_i2c_pins");
+    if (gauge<0 || group<0 || n->gcc<0) return false;
+    uint32_t clock=fdt_get_phandle(fdt,n->gcc);
+    static const char names[]="m5db\0nvram";
+    int len;
+    const char *regnames=fdt_getprop(fdt,gauge,"reg-names",&len);
+    return regnames && len==(int)sizeof(names) && !memcmp(regnames,names,sizeof(names)) &&
+           is(fdt,bus,"compatible","qcom,i2c-geni") && on(fdt,bus) &&
+           WORDS(bus,"reg",0x89c000,0x4000) && WORDS(bus,"qcom,clk-freq-out",400000) &&
+           WORDS(bus,"#address-cells",1) && WORDS(bus,"#size-cells",0) &&
+           is(fdt,gauge,"compatible","maxim,max1720x") && WORDS(gauge,"reg",0x36,0x0b) &&
+           (!fdt_getprop(fdt,gauge,"status",NULL) || on(fdt,gauge)) &&
+           fdt_getprop(fdt,gauge,"maxim,max1730x-compat",NULL) &&
+           is(fdt,n->pinctrl,"compatible","qcom,sm8150-pinctrl") &&
+           WORDS(n->pinctrl,"reg",0x03000000,0xdc2000,0x17c000f0,0x60) &&
+           gauge_pins(fdt,bus,group,false) && gauge_pins(fdt,bus,group,true) &&
+           clock && clock!=UINT32_MAX && WORDS(n->gcc,"reg",0x100000,0x1f0000) &&
+           !fdt_node_check_compatible(fdt,n->gcc,"qcom,gcc-sm8150-v2") &&
+           WORDS(bus,"clocks",clock,0x5f,clock,0x79,clock,0x7a);
+}
+
 static bool tsens_node(const void *fdt, int node, uint32_t srot, uint32_t tm)
 {
     static const char names[]="tsens_srot_physical\0tsens_tm_physical";
@@ -451,6 +494,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.timer = kernel_timer(fdt,n.timer);
     r.tsens = tsens_node(fdt,n.tsens0,0x0c222000,0x0c263000) &&
               tsens_node(fdt,n.tsens1,0x0c223000,0x0c265000);
+    r.gauge = gauge_nodes(fdt,&n);
     r.storage = storage_node(fdt,&n);
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);

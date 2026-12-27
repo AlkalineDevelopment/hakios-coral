@@ -16,6 +16,10 @@
 #include "coral_boot_log.h"
 #include "coral_heartbeat.h"
 #include "thermal_core.h"
+#define HAKIOS_MMIO_SYNC
+#include "mmio.h"
+#undef HAKIOS_MMIO_SYNC
+#include "coral_gauge.h"
 
 #define WIDTH 1440u
 #define HEIGHT 3040u
@@ -28,6 +32,7 @@ extern unsigned long debugger_panic_caller;
 extern vm_offset_t ml_io_map_with_prot(vm_offset_t, vm_size_t, vm_prot_t);
 unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
+bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -42,6 +47,9 @@ static unsigned coral_exits[CORAL_EXIT_SERVICES];
 static unsigned coral_service_reads[3];
 static vm_offset_t coral_tm[2];
 static uint64_t coral_temperature;
+static struct coral_gauge_bus coral_gauge;
+static bool coral_gauge_enabled;
+static uint64_t coral_battery;
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
@@ -106,6 +114,39 @@ static void coral_temperature_row(volatile uint32_t *fb)
     label(fb,SIDE,55,7,count ? WHITE : AMBER,line);
 }
 
+// The sampler is the sole owner of SE7. All motion on the bus ends
+// before publishing data to the I/O Registry. Stop on the first failure.
+static void coral_sample_gauge(void)
+{
+    static unsigned samples;
+    if (!coral_gauge_enabled) return;
+    struct coral_gauge_sample sample;
+    unsigned code=coral_gauge_poll(&coral_gauge,&sample);
+    bool published=coral_gauge_publish(code==FG_OK,sample.centigrade100,
+                                       sample.mv,sample.percent);
+    if (!code && !published) code=FG_RESTORE+1;
+    if (code) coral_gauge_enabled=false;
+    else ++samples;
+    uint64_t record=(uint64_t)code<<56 | (uint64_t)samples<<40 |
+        (uint64_t)(sample.detail&0xffffu)<<24 | (uint64_t)(sample.mv&0x1fffu)<<11 |
+        (uint64_t)((int16_t)(sample.centigrade100/10)&0x7ff);
+    __atomic_store_n(&coral_battery,record,__ATOMIC_RELEASE);
+}
+
+static void coral_gauge_row(volatile uint32_t *fb, unsigned y)
+{
+    uint64_t record=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE);
+    if (!record) return;
+    unsigned code=(unsigned)(record>>56), samples=(unsigned)(record>>40)&65535;
+    char line[40];
+    if (code) snprintf(line,sizeof(line),"BAT ERR %u D %u N %u",code,
+                       (unsigned)(record>>24)&65535,samples);
+    else snprintf(line,sizeof(line),"BAT %d MV %u N %u",(int)((record&2047)^1024)-1024,
+                  (unsigned)(record>>11)&8191,samples);
+    fill(fb,SIDE,y,WIDTH-2*SIDE,75,DARK);
+    label(fb,SIDE,y,8,code ? AMBER : MINT,line);
+}
+
 static bool coral_panel_ready(void)
 {
     return vinfo.v_baseaddr && vinfo.v_physaddr==0x9c400000 &&
@@ -164,8 +205,9 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     else coral_reason(fb,reason,timer ? MINT : AMBER);
     coral_temperature_row(fb);
     coral_miss_grid(fb,expanded);
+    uint64_t missing=coral_watchdog_sensors();
     char sensors[32];
-    coral_sensor_label(coral_watchdog_sensors(),sensors);
+    coral_sensor_label(missing,sensors);
     if (sensors[0]) label(fb,SIDE,2900,strlen(sensors)>25 ? 6 : 8,AMBER,sensors);
     if (!timer && length && coral_span_has(log,length,"panic(cpu ")) {
         char site[CORAL_SITE_LENGTH], pid[16], name[17];
@@ -178,6 +220,19 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
             label(fb,SIDE,2790,10,AMBER,name);
         }
     }
+    // A thermal report already identifies the panic site. Keep the
+    // task PID and use the two other lines for measurements and the
+    // full allowlisted bitset, including names past the fifth label.
+    if (!strcmp(reason,"PANIC WD THERMAL")) {
+        coral_gauge_row(fb,2570);
+        if (missing) {
+            char mask[20]="ID ";
+            for (unsigned i=0; i<16; i++)
+                mask[3+i]="0123456789ABCDEF"[(missing>>(60-4*i))&15];
+            fill(fb,SIDE,2790,WIDTH-2*SIDE,78,DARK);
+            label(fb,SIDE,2790,10,WHITE,mask);
+        }
+    } else if (!sensors[0]) coral_gauge_row(fb,2900);
     return true;
 }
 
@@ -306,6 +361,7 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
 static void coral_refresh(struct coral_tasks tasks)
 {
     coral_sample_temperature();
+    coral_sample_gauge();
     uint64_t ns;
     absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
@@ -352,6 +408,7 @@ static void coral_refresh(struct coral_tasks tasks)
             __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
         coral_temperature_row(fb);
+        coral_gauge_row(fb,2640);
         if (last_exit[0]) {
             fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);
             label(fb,SIDE,395,9,AMBER,last_exit);
@@ -405,6 +462,14 @@ static void coral_startup_init(void)
         PE_parse_boot_argn("coral_tsens",&tsens,sizeof(tsens)) && tsens==1) {
         coral_tm[0]=ml_io_map_with_prot(0x0c263000,0x100,VM_PROT_READ);
         coral_tm[1]=ml_io_map_with_prot(0x0c265000,0x100,VM_PROT_READ);
+        uint32_t gauge=0;
+        if (coral_tm[0] && coral_tm[1] &&
+            PE_parse_boot_argn("coral_gauge",&gauge,sizeof(gauge)) && gauge==1) {
+            coral_gauge.gcc=ml_io_map(0x100000,0x53000);
+            coral_gauge.south=ml_io_map(0x03d00000,0x64000);
+            coral_gauge.se7=ml_io_map(0x89c000,0x4000);
+            coral_gauge_enabled=true;
+        }
     }
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);

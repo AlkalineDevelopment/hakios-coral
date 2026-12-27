@@ -83,6 +83,32 @@ class MapTests(unittest.TestCase):
         ):
             self.assertEqual(self.profile(edit, mode="tsens"), (0, 0, 0, 0), edit)
 
+    def test_gauge_only_on_reviewed_bus(self):
+        bus = "/soc/i2c@89c000"
+        part = f"{bus}/max1720x@36"
+        pads = "/soc/pinctrl@03000000/qupv3_se7_i2c_pins/qupv3_se7_i2c"
+        self.assertEqual(self.profile(mode="gauge"), (1,))
+        for edit in (
+            f"-ts {bus} status disabled", f"-tx {bus} reg 89c000 2000",
+            f"-tx {bus} clocks 1b 59 1b 79 1b 7a", f"-tx {bus} qcom,clk-freq-out 186a0",
+            f"-ts {part} status disabled", f"-tx {part} reg b 36", f"-r {part}",
+            f"-ts {part} reg-names nvram m5db", f"-d {part} maxim,max1730x-compat",
+            f"-ts {pads}_active/mux function gpio", f"-d {pads}_sleep/config bias-pull-up",
+            f"-ts {pads}_active/config pins gpio99 gpio100", f"-tx {bus} pinctrl-0 25e",
+        ):
+            self.assertEqual(self.profile(edit, mode="gauge"), (0,), edit)
+
+    def test_gauge_bus(self):
+        base = Path(os.environ.get("HAKIOS", LAB / "hakios-dev"))
+        exe = Path(self.tmp.name) / "gauge"
+        subprocess.run([
+            "clang", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror",
+            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+            "-iquote", base / "drivers/board", "-iquote", base / "workbench",
+            ROOT / "tests/gauge.c", "-o", exe,
+        ], check=True)
+        subprocess.run([exe], check=True)
+
     def test_both_banks(self):
         expected = (0xBCC00000, 0xC0000000, 0x200000000, 228 << 20, 255, 1, 1, 1)
         self.assertEqual(self.profile(mode="banks"), expected)

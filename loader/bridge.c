@@ -64,6 +64,7 @@ void coral_main(const void *tree)
     bool valid=plan_payload(payload_start, end-payload, &p);
 #if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
     p.tsens=valid && coral_tsens_allowed(&r,READ(midr_el1));
+    p.gauge=p.tsens && r.gauge;
 #endif
     if (!valid || !materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) {
 #ifdef CORAL_RESIDENT

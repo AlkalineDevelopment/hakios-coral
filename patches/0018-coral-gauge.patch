@@ -1,0 +1,8 @@
+diff --git a/drivers/iokit/GenericARMPE.cpp b/drivers/iokit/GenericARMPE.cpp
+--- a/drivers/iokit/GenericARMPE.cpp
++++ b/drivers/iokit/GenericARMPE.cpp
+@@ -26,3 +26,4 @@
+ #include "MiniDrivers.h"
+ #include "build_date.h"
++#include "../../bsd/dev/board/coral_gauge_service.h"
+ #include "../../bsd/dev/board/coral_watchdog.h"
