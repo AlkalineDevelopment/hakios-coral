@@ -6,11 +6,10 @@ import argparse
 import os
 import struct
 import tempfile
-from array import array
 from pathlib import Path
 
 from ios_sparse import READ, SECTORS, containers
-from packed_blocks import BLOCK, HEADER, INDEX, MAGIC, check_records, write_records
+from packed_blocks import BLOCK, HEADER, MAGIC, PackedBase, check_records, write_records
 from resident import STAGE, describe
 
 
@@ -102,20 +101,7 @@ def read_set(lines, starts, total):
 def gaps(reference, total, seen):
     """Return actual requests that the independent phone image could not satisfy."""
     with reference.open("rb") as f:
-        f.seek(STAGE)
-        header = f.read(HEADER.size)
-        if len(header) != HEADER.size:
-            raise ValueError("Truncated reference disk")
-        magic, unit, count, used, index, records, size = HEADER.unpack(header)
-        if (magic, unit, count, index, records) != (MAGIC, BLOCK, total, BLOCK, BLOCK+INDEX.size*total):
-            raise ValueError("Reference must be a packed disk of the same geometry")
-        if reference.stat().st_size != (STAGE+records+size+16383) & ~16383:
-            raise ValueError("Reference size differs from the header")
-        f.seek(STAGE+index)
-        slots = array("I")
-        slots.fromfile(f, total)
-        if len(slots)-slots.count(0) != used or not used:
-            raise ValueError("Invalid reference page count")
+        slots = PackedBase(f, STAGE, total).slots
     if any(i < 0 or i >= total for i in seen):
         raise ValueError("Read outside reference disk")
     return {i for i in seen if not slots[i]}

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from ios_sparse import assemble
-from packed_blocks import BLOCK
+from packed_blocks import BLOCK, INDEX, LENGTH
 from resident import STAGE
 from trace_disk import check_backing, gaps, prepare, read_set
 
@@ -66,6 +66,53 @@ class ReadThrough(unittest.TestCase):
         self.image.write_bytes(b"serial=3 coral_reset_after=180")
         with self.assertRaises(ValueError):
             check_backing(*self.inputs)
+
+    def test_preserve_coverage_when_trace_loses_reads(self):
+        self.trace.write_text("".join(self.lines))
+        assemble(self.source, [self.trace], self.stage, self.disk, extra=[1],
+                 resident=True, high_compression=True)
+        original = self.disk.read_bytes()
+        self.trace.write_text("".join(self.lines[:-1]) + read(3))
+        # Use the new stage, even when retaining all the earlier data pages.
+        with self.stage.open("r+b") as f:
+            f.seek(BLOCK)
+            f.write(b"next")
+        got = assemble(self.source, [self.trace], self.stage, self.image,
+                       resident=True, high_compression=True, base=self.disk)
+        self.assertEqual(got, 6)
+        self.assertEqual(gaps(self.image, 6, range(6)), set())
+        self.assertEqual(self.disk.read_bytes(), original)
+        assemble(self.source, [self.trace], self.stage, self.serial, extra=[1, 5],
+                 resident=True, high_compression=True)
+        self.assertEqual(self.image.read_bytes(), self.serial.read_bytes())
+
+    def test_reject_bad_base_without_replacing_output(self):
+        self.trace.write_text("".join(self.lines))
+        assemble(self.source, [self.trace], self.stage, self.disk, resident=True, packed=True)
+        original = self.disk.read_bytes()
+        output = self.image.read_bytes()
+
+        def attempt(out, **kwargs):
+            with self.assertRaises(ValueError):
+                assemble(self.source, [self.trace], self.stage, out, resident=True,
+                         base=self.disk, **kwargs)
+            self.assertEqual(self.image.read_bytes(), output)
+
+        attempt(self.image)
+        attempt(self.disk, packed=True)
+        self.assertEqual(self.disk.read_bytes(), original)
+        for offset, data in ((STAGE, b"bad"), (STAGE + BLOCK, INDEX.pack(2)),
+                             (STAGE + BLOCK + 6 * INDEX.size, LENGTH.pack(BLOCK + 1))):
+            with self.subTest(offset=offset):
+                self.disk.write_bytes(original[:offset] + data + original[offset + len(data):])
+                attempt(self.image, packed=True)
+        self.disk.write_bytes(original)
+        # Same geometry, different source contents on a retained page absent from this trace.
+        self.trace.write_text("".join(self.lines[:-1]))
+        with self.source.open("r+b") as f:
+            f.seek(5 * BLOCK)
+            f.write(b"changed")
+        attempt(self.image, high_compression=True)
 
     def test_refuse_bad_reads(self):
         for event in (read(6), read(0).replace("read", "write"), read(0).replace("0x1", "0x2"),

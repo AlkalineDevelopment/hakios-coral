@@ -6,6 +6,7 @@ import os
 import re
 import struct
 import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 BLOCK = 4096
@@ -93,18 +94,20 @@ def neighbors(blocks, total, radius):
 
 
 def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0, packed=False,
-             high_compression=False):
+             high_compression=False, base=None):
     packed = packed or high_compression
     if packed and not resident:
         raise ValueError("Packed blocks require a resident disk")
-    if output.resolve() in {f.resolve() for f in [disk, stage, *traces]}:
+    if base is not None and not packed:
+        raise ValueError("A packed base requires a packed output")
+    if output.resolve() in {f.resolve() for f in [disk, stage, base, *traces] if f is not None}:
         raise ValueError("Output aliases an input")
     if stage.stat().st_size != STAGE:
         raise ValueError("Expected 4 MiB stage")
     first = stage.read_bytes()
     if struct.unpack_from("<4sIQ", first, 32) != (b"NXSB", BLOCK, STAGE // BLOCK):
         raise ValueError("Invalid stage geometry")
-    with disk.open("rb") as source:
+    with disk.open("rb") as source, ExitStack() as inputs:
         starts, total = containers(source)
         blocks = set()
         for trace in traces:
@@ -113,6 +116,11 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
         if margin:
             blocks = neighbors(blocks, total, margin)
         blocks.update(extra)
+        previous = None
+        if base is not None:
+            from packed_blocks import PackedBase
+            previous = PackedBase(inputs.enter_context(base.open("rb")), STAGE, total)
+            blocks.update(i for i, slot in enumerate(previous.slots) if slot)
         budget = 256 << 20
         if resident:
             from resident import MAXIMUM
@@ -128,7 +136,7 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0,
                 if packed:
                     from packed_blocks import check_records, write_records
                     table, size = write_records(image, source, total, ordered, budget,
-                                                high_compression=high_compression)
+                                                high_compression=high_compression, base=previous)
                 else:
                     table = layout(total, ordered)
                     image.write(table)
@@ -169,6 +177,7 @@ if __name__ == "__main__":
     parser.add_argument("--include-range", nargs=2, type=int, action="append", default=[],
                         metavar=("FIRST", "COUNT"), help="additional range of source blocks")
     parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
+    parser.add_argument("--base", type=Path, help="retain all records of a previous packed disk and verify them against the source")
     compression = parser.add_mutually_exclusive_group()
     compression.add_argument("--lz4", action="store_true", help="pack resident blocks independently for XNU")
     compression.add_argument("--lz4-hc", action="store_true",
@@ -179,4 +188,5 @@ if __name__ == "__main__":
             parser.error("invalid extra range")
         args.include_block.extend(range(start, start+count))
     assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
-             resident=args.resident, margin=args.margin, packed=args.lz4, high_compression=args.lz4_hc)
+             resident=args.resident, margin=args.margin, packed=args.lz4, high_compression=args.lz4_hc,
+             base=args.base)

@@ -531,3 +531,27 @@ The short A76 trial only exercised the beginning of launchd startup. The new `pi
 * ARM64 second stage SHA-256 `8b11818b8104d8316cd8460a66070d8064aee0135faa30a9eb2cd71f58ad17cd`
 * XNU SHA-256 `7f25cab8839b6fd81b862a087a3caef92df523f97dab9a1397d69711da7db3d8`
 * USB md0 SHA-256 `36ba05fcd755aa0a33e6b3487f9d9730aca71cae0b15f19ec421749b7df0d2cf`
+
+## 2026-12-27 · Run 55 · Measuring the startup disk
+
+The first 99,670 distinct backing pages from the [full-disk trace](trace.md), its resident seed, four earlier A76 traces and known phone and VM omissions yielded 359,170 distinct 4 KiB pages. The packed size was 849,526,784 bytes. That figure describes the observed reads only. Startup can request other pages.
+
+This test included the complete data streams behind 15 previous omissions, including shared cache files and compressed resource forks. It used no blanket margin. The result was 604,873 pages in 1,500,839,936 bytes, about 144 MiB smaller than run 54. A separate C reader matched all included pages to the original 24B156 disk and returned errors on the remaining 3,171,127 offsets.
+
+The short eight-core Cortex-A76 check used the phone Image and disk. At 32.15 seconds of host time, the guest had matched 15 files and logged the Darwin Bootstrapper banner. The 180-second timer was armed, the memory guards were intact and no reads had failed. This check ended before cache delivery.
+
+The temporary boot completed its fastboot handshake at 06:08:06.374 UTC. The relay acknowledged the disk at 06:09:02.387 UTC after 38.55 seconds. The phone displayed `SHA256 OK` and `ENTERING XNU`.
+
+Meanwhile an extended A76 run with the **run 54** disk recorded its first 1440 × 3040 BGRA swap after 2,238 seconds of host time. The sampled image showed a gray startup bar on black. The VM had missed block 2,559,175 in shared cache file `.11` before the swap. Run 55 already contains that block. These timings came from software emulation with a longer reset timer.
+
+On the Pixel, the startup console showed all 15 files and launchd at four seconds. At 54 seconds it showed cache delivery, early boot and zero missing reads. At 76 seconds it showed SpringBoard PID 107, backboardd PID 65 and nine missing reads. SpringBoard disappeared by 78 seconds. At 82 seconds launchd reported repeated SpringBoard crashes, both process rows were empty and the counter had reached 28. At 100 seconds it reported runningboardd crashes, two processes and 29 missing reads.
+
+All six visible block numbers were absent from run 55 and present in run 54. They belong to four other shared cache files. A disk covering the earlier guest traces and all previously identified files can still drop pages used by the phone. Neither the timing nor the file names prove which failure caused the shutdown. No iOS frame appeared.
+
+The Pixel displayed `TIMED RESET` at 06:12:44 UTC. The last sample showed 178 seconds and 29 missing reads. Android completed boot on the original slot A at 06:13:13.293 UTC, 306.92 seconds after the request.
+
+* Android container SHA-256 `dd262f28e99e288cdc91273b3ed7cb95163e341b89d651ecdde6d8734f1d59c1`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `c1e1cfcebd1a4bd1bc5d09ac6e8e89ebb1271a6d3b58fe3cea0b557b9249271c`
+* XNU SHA-256 `ce8731b79b90301958ecf2584a8aa81ea57f4a00dea7c10d6fcfc178efd916d3`
+* USB md0 SHA-256 `fd09406c7ee5ace965f3787b93d4cfe25990926bc232ec0f8c7c4f2daffbf5aa`

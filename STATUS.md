@@ -18,6 +18,8 @@ In [run 51](docs/hardware.md#2026-12-27--run-51--wider-apfs-coverage) Linux was 
 
 [Run 54](docs/hardware.md#2026-12-27--run-54--lz4-hc-and-panic-location) supplied every block missing from run 53. The phone showed zero missing reads at 134 seconds. The final sample at 138 seconds showed eight missing reads at new locations. XNU reported a panic with task PID 143. The link between the errors and the panic remains unresolved.
 
+[Run 55](docs/hardware.md#2026-12-27--run-55--measuring-the-startup-disk) replaced the margins around the VM traces with the files behind earlier misses. The Pixel reported a SpringBoard crash at 82 seconds. All six block numbers on screen had been covered by run 54. A longer A76 test with the run 54 disk presented a 1440 × 3040 startup bar. The Pixel has yet to display it.
+
 The [full-disk Coral VM](docs/trace.md) reads the three 24B156 containers from a read-only virtio drive. With a 19,316,736-byte resident disk it passed all 15 file checks and completed launchd early boot. At 373 seconds the guest showed SpringBoard PID 32 and backboardd PID 65. These process observations are separate from the earlier VM startup logo.
 
 Earlier [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six reference startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell.

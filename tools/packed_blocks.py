@@ -3,6 +3,8 @@
 import ctypes
 import ctypes.util
 import struct
+import sys
+from array import array
 
 BLOCK = 4096
 MAGIC = b"CORALSPARSE2".ljust(16, b"\0")
@@ -53,7 +55,49 @@ def source_page(source, number):
     return raw
 
 
-def write_records(image, source, total, ordered, budget, *, high_compression=False):
+class PackedBase:
+    """Read a previous disk in block order. The output still needs full source verification."""
+
+    def __init__(self, stream, start, total):
+        self.stream = stream
+        stream.seek(start)
+        header = stream.read(HEADER.size)
+        if len(header) != HEADER.size:
+            raise ValueError("Truncated reference disk")
+        magic, unit, count, used, index, records, size = HEADER.unpack(header)
+        if (magic, unit, count, index, records) != (MAGIC, BLOCK, total, BLOCK, BLOCK + INDEX.size * total):
+            raise ValueError("Reference must be a packed disk of the same geometry")
+        if not 0 < used <= total or not 3 * used <= size <= (BLOCK + LENGTH.size) * used:
+            raise ValueError("Invalid reference payload extent")
+        self.start = start + records
+        self.end = self.start + size
+        if stream.seek(0, 2) != (self.end + 16383) & ~16383:
+            raise ValueError("Reference size differs from the header")
+        stream.seek(start + index)
+        self.slots = array("I")
+        self.slots.frombytes(stream.read(total * INDEX.size))
+        if sys.byteorder == "big":
+            self.slots.byteswap()
+        if len(self.slots) != total or total - self.slots.count(0) != used:
+            raise ValueError("Invalid reference page count")
+
+    def read(self, number):
+        """Read the next retained record without following offsets into arbitrary data."""
+        if self.slots[number] != self.stream.tell() - self.start + 1:
+            raise ValueError("Non-contiguous reference record")
+        prefix = self.stream.read(LENGTH.size)
+        if len(prefix) != LENGTH.size:
+            raise ValueError("Short reference record")
+        n, = LENGTH.unpack(prefix)
+        if not 0 < n <= BLOCK or self.stream.tell() + n > self.end:
+            raise ValueError("Reference record out of bounds")
+        data = self.stream.read(n)
+        if len(data) != n:
+            raise ValueError("Short reference payload")
+        return data
+
+
+def write_records(image, source, total, ordered, budget, *, high_compression=False, base=None):
     """Use one-based byte offsets so offset zero always means a missing page."""
     codec = Codec(high_compression=high_compression)
     start = image.tell()
@@ -65,8 +109,10 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
         if not previous < number < total:
             raise ValueError("Invalid block order or index")
         previous = number
-        raw = source_page(source, number)
-        data = codec.encode(raw)
+        if base is not None and base.slots[number]:
+            data = base.read(number)
+        else:
+            data = codec.encode(source_page(source, number))
         length = LENGTH.size + len(data)
         if size + length > budget or size + length > 0xffffffff:
             raise ValueError("Packed image exceeds resident budget")
@@ -76,6 +122,8 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
         size += length
     if not size:
         raise ValueError("Empty image")
+    if base is not None and base.stream.tell() != base.end:
+        raise ValueError("Unconsumed reference records")
     HEADER.pack_into(table, 0, MAGIC, BLOCK, total, len(ordered), BLOCK, len(table), size)
     image.seek(start)
     image.write(table)

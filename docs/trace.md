@@ -16,9 +16,13 @@ The host walked the APFS directory, inode, external attribute and extent records
 | --- | --- | --- |
 | Pixel run 53 | `assistantd`, `locationd` | `.03`, `.48` |
 | Pixel run 54, six distinct numbers visible | `SystemConfiguration.framework/Localizable.loctable`, `wirelessinsightsd`, `langid.inv` | `.01`, `.07`, `.25.dylddata` |
+| Pixel run 55, six distinct numbers visible | | `.19`, `.46` (two), `.73`, `.77.dylddata` (two) |
 | Longer A76 test with the run 52 disk | | `.11`, `.59` |
+| Longer A76 test with the run 54 disk, through the first eight swaps | | `.11` |
 
 Cache suffixes refer to `dyld_shared_cache_arm64e`. Mapping a block to its file does not identify which process requested it. In particular, many processes share cache pages. These observations cannot establish what caused a kernel panic.
+
+In [run 55](hardware.md#2026-12-27--run-55--measuring-the-startup-disk) we replaced the margin around the VM traces with the complete file streams behind 15 earlier misses. The Pixel lost SpringBoard within 82 seconds. We checked its six displayed block numbers against both disk indexes. All six had been present in the run 54 disk. Preserve that coverage when adding new observations.
 
 ## Reproduce locally
 
@@ -46,6 +50,19 @@ python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/startup-stage.apfs" \
 ```
 
 For this restore page 1 is the resident seed. For a combined estimate, pass other traces from the same disk after `disk.trace` and include additional known phone reads with `--include-block` or `--include-range`. The printed size includes the stage, index, compressed records and alignment. This is a lower bound for a different run. Use the [hardware log](hardware.md) to compare it with actual transfers and keep room for variation.
+
+### Keep pages from an earlier phone disk
+
+Use `--base` with a packed disk from the same restore to retain all of its pages and add newly observed reads. For example, if the last tested disk is still in `artifacts/startup.img`, add the trace and the 16 KiB shared cache page starting at block 2,559,175 with this command.
+
+```sh
+python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/startup-stage.apfs" \
+    "$run/expanded.img" "$run/disk.trace" --resident --lz4-hc \
+    --base "$CORAL_LAB/artifacts/startup.img" --include-block 1 \
+    --include-range 2559175 4
+```
+
+The output gets the supplied stage and a fresh index. The packer copies existing compressed or raw records in block order and compresses only new pages. It decodes every output record and compares it with the source before replacing the destination. A mismatch, malformed record or size overrun leaves the previous output in place. Keep the input disk separate from the output.
 
 ## Isolation
 
