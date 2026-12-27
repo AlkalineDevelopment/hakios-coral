@@ -14,22 +14,25 @@ INDEX = struct.Struct("<I")
 class Codec:
     """The Linux and Homebrew liblz4 use the same raw block format as XNU."""
 
-    def __init__(self):
+    def __init__(self, *, high_compression=False):
         name = ctypes.util.find_library("lz4")
         if not name:
             raise ValueError("Install the lz4 library to pack a startup disk")
         lib = ctypes.CDLL(name)
-        self.compress = lib.LZ4_compress_default
+        self.compress = lib.LZ4_compress_HC if high_compression else lib.LZ4_compress_default
+        self.level = (7,) if high_compression else ()
         self.decode = lib.LZ4_decompress_safe
         for fn in (self.compress, self.decode):
             fn.restype = ctypes.c_int
             fn.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int)
+        if high_compression:
+            self.compress.argtypes += (ctypes.c_int,)
         self.scratch = ctypes.create_string_buffer(BLOCK)
 
     def encode(self, raw):
         if len(raw) != BLOCK:
             raise ValueError("Wrong source block length")
-        n = self.compress(raw, self.scratch, BLOCK, BLOCK - 1)
+        n = self.compress(raw, self.scratch, BLOCK, BLOCK - 1, *self.level)
         return self.scratch.raw[:n] if n else raw
 
     def read(self, payload):
@@ -50,9 +53,9 @@ def source_page(source, number):
     return raw
 
 
-def write_records(image, source, total, ordered, budget):
+def write_records(image, source, total, ordered, budget, *, high_compression=False):
     """Use one-based byte offsets so offset zero always means a missing page."""
-    codec = Codec()
+    codec = Codec(high_compression=high_compression)
     start = image.tell()
     table = bytearray(BLOCK + total * INDEX.size)
     image.seek(start + len(table))

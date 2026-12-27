@@ -31,7 +31,7 @@ def symbol(image, name):
 class Machine:
     def __init__(
         self, work, image, dtb, serial=None, pixel=False, ufs=False, xnu=False, cpus=1,
-        resident=None,
+        resident=None, *, pause_on_reset=False,
     ):
         require(cpus in (1, 2, 4, 8), 'unsupported CPU count')
         self.work = work
@@ -67,7 +67,7 @@ class Machine:
             "-nodefaults",
             "-nic",
             "none",
-            "-no-reboot",
+            *(["-action", "reboot=shutdown,shutdown=pause"] if pause_on_reset else ["-no-reboot"]),
             "-display",
             "none",
             "-monitor",

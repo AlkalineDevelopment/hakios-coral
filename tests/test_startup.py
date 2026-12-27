@@ -1,4 +1,5 @@
 """Check the target-name selection and minimum evidence for timed RAM startup."""
+import re
 import struct
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from startup_vm import FRAME, check_log, check_view
+from pixel_vm import MINT
 from target_profile import profile
 from ios_sparse import neighbors
 
@@ -28,6 +30,34 @@ class Startup(unittest.TestCase):
         for frame in (b"", bytes(FRAME), bytes([255]) * FRAME):
             with self.assertRaises(ValueError):
                 check_view(frame)
+
+    def test_reset_requires_visible_label_and_clean_disk(self):
+        # Use the loader font as the source, independently of the VM reader.
+        source = (Path(__file__).resolve().parents[1] / "loader/pixels.h").read_text()
+        glyphs = {ch: list(map(int, values.split(","))) for ch, values in
+                  re.findall(r"\['(.)'\]=\{([0-9,]+)\}", source)}
+        frame = bytearray(FRAME)
+
+        def put(x, y, word):
+            for pos, ch in enumerate(word):
+                if ch == " ":
+                    continue
+                for col, data in enumerate(glyphs[ch]):
+                    for row in range(7):
+                        pixel = (y + 5 + row * 10) * 1440 + x + 5 + pos * 60 + col * 10
+                        frame[4*pixel:4*pixel+4] = MINT if data & (1 << row) else bytes(4)
+
+        put(840, 680, "15/15")
+        put(840, 855, "SEEN")
+        put(840, 2020, "0")
+        check_view(frame)
+        with self.assertRaises(ValueError):
+            check_view(frame, timed_reset=True)
+        put(110, 1290, "TIMED RESET")
+        check_view(frame, timed_reset=True)
+        put(840, 2020, "4")
+        with self.assertRaises(ValueError):
+            check_view(frame, timed_reset=True)
 
     def test_screen_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

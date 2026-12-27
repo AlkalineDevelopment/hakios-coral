@@ -15,8 +15,10 @@ case ${1:-serial} in
         python3 -B tools/startup_vm.py "$art/vstartup/Image" "$tree" "$disk" \
             "$lab/logs/startup.log" "$art/vstartup/frame.bgra"
         ;;
-    pixel)
+    pixel|pixel-reset)
         out="$art/startup"
+        options=(--pixel)
+        if [[ $1 == pixel-reset ]]; then options+=(--inspect-reset); fi
         cmp "$out/Image" "$out/Image.audited"
         wd=$(docker exec "$name" mktemp -d /tmp/coral-boot.XXXXXX)
         [[ $wd == /tmp/coral-boot.?????? ]]
@@ -26,8 +28,8 @@ case ${1:-serial} in
             docker cp "$file" "$name:$wd/"
         done
         docker exec -w "$wd" "$name" python3 -B startup_vm.py Image.audited \
-            coral10-fixture.dtb startup.img unused.log frame.bgra --pixel | tee "$lab/logs/startup-phone.log"
+            coral10-fixture.dtb startup.img unused.log frame.bgra "${options[@]}" | tee "$lab/logs/startup-phone.log"
         docker cp "$name:$wd/frame.bgra" "$out/"
         ;;
-    *) echo "Usage: $0 serial|pixel" >&2; exit 2 ;;
+    *) echo "Usage: $0 serial|pixel|pixel-reset" >&2; exit 2 ;;
 esac

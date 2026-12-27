@@ -16,6 +16,8 @@ In [run 51](docs/hardware.md#2026-12-27--run-51--wider-apfs-coverage) Linux was 
 
 [Run 53](docs/hardware.md#2026-12-27--run-53--startup-diagnostics) kept both process IDs through the last sample at 136 seconds. The phone reported four missing blocks followed by an XNU panic. The restart happened before the timer expired. Android recovered automatically on slot A.
 
+[Run 54](docs/hardware.md#2026-12-27--run-54--lz4-hc-and-panic-location) supplied every block missing from run 53. The phone showed zero missing reads at 134 seconds. The final sample at 138 seconds showed eight missing reads at new locations. XNU reported a panic with task PID 143. The link between the errors and the panic remains unresolved.
+
 Earlier [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six reference startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell.
 
 ## 2026-12-26

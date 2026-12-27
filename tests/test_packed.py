@@ -64,6 +64,21 @@ class PackedDisk(unittest.TestCase):
         with self.assertRaises(ValueError):
             write_records(io.BytesIO(), self.source, 3, [2], BLOCK + 1)
 
+    def test_high_compression_uses_existing_decoder_and_bounds(self):
+        other = Codec(high_compression=True)
+        reader = Codec()
+        for page in (self.plain, self.noisy, self.noisy[:1024] * 4):
+            data = other.encode(page)
+            self.assertEqual(reader.read(data), page)
+        self.assertEqual(other.encode(self.noisy), self.noisy)
+        image = io.BytesIO()
+        table, size = write_records(image, self.source, 3, [0, 2], 2 * BLOCK, high_compression=True)
+        self.assertEqual(INDEX.unpack_from(table, BLOCK + INDEX.size), (0,))
+        image.seek(0)
+        check_records(image, self.source, table, [0, 2], size)
+        with self.assertRaises(ValueError):
+            write_records(io.BytesIO(), self.source, 3, [0, 2], size - 1, high_compression=True)
+
     def test_end_to_end_image(self):
         with tempfile.TemporaryDirectory() as work:
             d = Path(work)
@@ -91,6 +106,12 @@ class PackedDisk(unittest.TestCase):
                     describe(image)
             with self.assertRaises(ValueError):
                 assemble(source, [trace], stage, image, packed=True)
+            with self.assertRaises(ValueError):
+                assemble(source, [trace], stage, image, high_compression=True)
+            self.assertEqual(assemble(source, [trace], stage, image,
+                                      resident=True, high_compression=True), 3)
+            self.assertEqual(describe(image)[-64:-48], MAGIC)
+            self.assertEqual(INDEX.unpack_from(image.read_bytes(), STAGE + BLOCK + 4), (0,))
             self.assertEqual(assemble(source, [trace], stage, image, resident=True, margin=1), 6)
             self.assertTrue(describe(image)[-64:].startswith(b"HAKIOSSPARSE1"))
 

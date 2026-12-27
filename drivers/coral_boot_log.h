@@ -20,13 +20,78 @@ static inline const char *coral_shutdown_label(unsigned seen)
 
 // No raw log text, addresses or device identifiers go to the diagnostic.
 // The panic buffer is length-delimited and may include embedded zero bytes.
-static inline bool coral_span_has(const char *buf, size_t n, const char *word)
+static inline const char *coral_find_span(const char *buf, size_t n, const char *word)
 {
     size_t len=strlen(word);
-    if (!buf || !len || len>n) return false;
+    if (!buf || !len || len>n) return NULL;
     for (size_t i=0; i<=n-len; ++i)
-        if (buf[i]==word[0] && !memcmp(buf+i,word,len)) return true;
-    return false;
+        if (buf[i]==word[0] && !memcmp(buf+i,word,len)) return buf+i;
+    return NULL;
+}
+
+static inline bool coral_span_has(const char *buf, size_t n, const char *word)
+{
+    return coral_find_span(buf,n,word)!=NULL;
+}
+
+// Accept XNU's " @file.c:line" suffix and the "file.c:line Assertion"
+// prefix. Never copy a path, arbitrary panic text or a caller address.
+#define CORAL_SITE_LENGTH 32
+static inline bool coral_panic_site(const char *buf, size_t n, char out[CORAL_SITE_LENGTH])
+{
+    out[0]=0;
+    const char *panic=coral_find_span(buf,n,"panic(cpu ");
+    if (!panic) return false;
+    const char *end=buf+n, *limit=panic;
+    while (limit<end && limit-panic<2048 && *limit && *limit!='\n' && *limit!='\r') ++limit;
+    const char *body=coral_find_span(panic,(size_t)(limit-panic),"): ");
+    if (!body) return false;
+    body+=3;
+    const char *at=coral_find_span(body,(size_t)(limit-body)," @");
+    const char *name=at ? at+2 : body;
+    const char *p=name;
+    while (p<limit && ((*p>='a' && *p<='z') || (*p>='A' && *p<='Z') ||
+                       (*p>='0' && *p<='9') || *p=='_' || *p=='-')) ++p;
+    if (p==name) return false;
+    if (limit-p>=3 && p[0]=='.' && (p[1]=='c' || p[1]=='h' || p[1]=='s') && p[2]==':') p+=2;
+    else if (limit-p>=5 && !memcmp(p,".cpp:",5)) p+=4;
+    else return false;
+    const char *colon=p++;
+    const char *digits=p;
+    while (p<limit && *p>='0' && *p<='9') ++p;
+    if (p==digits || *digits=='0' || p-digits>6 || p-name>=CORAL_SITE_LENGTH ||
+        (p<limit && *p!=' ')) return false;
+    for (const char *s=name; s<p; ++s) {
+        char c=*s;
+        if (s==colon) c=' ';
+        if (c>='a' && c<='z') c=(char)(c-'a'+'A');
+        out[s-name]=c;
+    }
+    out[p-name]=0;
+    return true;
+}
+
+// The task is the one current at the panic, not necessarily its cause.
+static inline bool coral_panic_pid(const char *buf, size_t n, char out[16])
+{
+    out[0]=0;
+    const char *panic=coral_find_span(buf,n,"panic(cpu ");
+    if (!panic) return false;
+    const char *end=buf+n;
+    const char *task=coral_find_span(panic,(size_t)(end-panic),"Panicked task ");
+    if (!task) return false;
+    const char *limit=task;
+    while (limit<end && limit-task<160 && *limit && *limit!='\n' && *limit!='\r') ++limit;
+    const char *pid=coral_find_span(task,(size_t)(limit-task),"threads: pid ");
+    if (!pid) return false;
+    pid+=sizeof("threads: pid ")-1;
+    const char *p=pid;
+    while (p<limit && *p>='0' && *p<='9') ++p;
+    if (p==pid || p-pid>6 || p==limit || *p!=':') return false;
+    memcpy(out,"TASK PID ",9);
+    memcpy(out+9,pid,(size_t)(p-pid));
+    out[9+(p-pid)]=0;
+    return true;
 }
 
 static inline const char *coral_exit_label(bool timer, const char *buf, size_t n)

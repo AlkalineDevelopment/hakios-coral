@@ -24,6 +24,7 @@ static unsigned coral_listening, coral_seen, coral_misses;
 static uint64_t coral_missing[CORAL_MISS_SLOTS];
 static uint64_t coral_view_start;
 static bool coral_cleared;
+static unsigned coral_final_draw;
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
@@ -61,23 +62,42 @@ static void coral_reason(volatile uint32_t *fb, const char *reason, uint32_t ink
 
 // A panic can run with the other processors stopped. No locks, allocation
 // or console services here. Never touch a surface owned by the compositor.
-bool coral_startup_end(bool timer, const char *log, size_t length)
+static bool coral_draw_exit(bool timer, const char *log, size_t length)
 {
-    if (!__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) ||
-        !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) || !coral_panel_ready()) return false;
+    if (!__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) ||
+        !__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) || !coral_panel_ready()) return false;
     volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
     const char *reason=coral_exit_label(timer,log,length);
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
     coral_reason(fb,reason,timer ? MINT : AMBER);
+    if (!timer && length) {
+        char site[CORAL_SITE_LENGTH], pid[16];
+        if (coral_panic_site(log,length,site))
+            label(fb,SIDE,2620,strlen(site)>22 ? 7 : 9,AMBER,site);
+        if (coral_panic_pid(log,length,pid)) label(fb,SIDE,2760,10,AMBER,pid);
+    }
     return true;
+}
+
+bool coral_startup_end(bool timer, const char *log, size_t length)
+{
+    if (__atomic_exchange_n(&coral_final_draw,1,__ATOMIC_ACQ_REL)) return false;
+    bool drawn=coral_draw_exit(timer,log,length);
+    __atomic_store_n(&coral_final_draw,0,__ATOMIC_RELEASE);
+    return drawn;
 }
 
 // Wait out an in-progress refresh before the first IOSurface is drawn. No
 // subsequent refresh can touch the buffer once the compositor owns it.
 void coral_startup_close(void)
 {
-    if (!__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL)) return;
+    unsigned active=__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL);
+    // An exit can claim the screen just before the compositor. Only the
+    // compositor waits. The panic path must always be able to finish.
+    while (__atomic_load_n(&coral_final_draw,__ATOMIC_ACQUIRE))
+        delay_for_interval(100,NSEC_PER_USEC);
+    if (!active && !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE)) return;
     lck_mtx_lock(&coral_view_lock);
     lck_mtx_unlock(&coral_view_lock);
 }

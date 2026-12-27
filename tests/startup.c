@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../drivers/coral_boot_log.h"
 
@@ -62,5 +63,43 @@ int main(void)
         "<Critical>: rebooting due to critical process crashes: SpringBoard")),"CRASH SPRINGBOARD"));
     assert(!strcmp(coral_shutdown_label(coral_boot_event_for("com.apple.xpc.launchd|date "
         "<Critical>: rebooting due to critical process crashes: anotherd")),"CRITICAL JOB EXIT"));
+    const char report[]="debug\0panic(cpu 3 caller 0x1234): test @example_file.cpp:8765\n"
+        "Panicked task 0x5678: 512 pages, 14 threads: pid 65: backboardd\n";
+    char site[CORAL_SITE_LENGTH], task[16];
+    assert(coral_panic_site(report,sizeof(report),site));
+    assert(!strcmp(site,"EXAMPLE_FILE.CPP 8765"));
+    assert(coral_panic_pid(report,sizeof(report),task));
+    assert(!strcmp(task,"TASK PID 65"));
+    const char assertion[]="panic(cpu 3 caller 0x0): recount.c:585 Assertion failed";
+    assert(coral_panic_site(assertion,sizeof(assertion)-1,site));
+    assert(!strcmp(site,"RECOUNT.C 585"));
+    assert(!coral_panic_pid(assertion,sizeof(assertion),task));
+    assert(!coral_panic_site(NULL,0,site));
+    assert(!coral_panic_pid(NULL,0,task));
+    const char *invalid[]={
+        "example.c:11", "panic(cpu 0): @unrelated.h:3",
+        "panic(cpu 0): text @/private/path/name.c:88",
+        "panic(cpu 0): text @name.c:3x",
+        "panic(cpu 0): text @name.txt:1",
+        "panic(cpu 0): text @name.c:1234567",
+        "panic(cpu 0): text @name.c:0",
+        "panic(cpu 0): text @file_name_larger_than_the_screen.c:1",
+        "panic(cpu 0): text\nmisleading @foo.c:1",
+        "panic(cpu 0): text\nPanicked task 0: 4 threads: pid 1223344: name",
+        "panic(cpu 0): text\nPanicked task 0:\n1 threads: pid 1: name"
+    };
+    for (unsigned i=0; i<sizeof(invalid)/sizeof(*invalid); i++) {
+        assert(!coral_panic_site(invalid[i],strlen(invalid[i]),site) && !*site);
+        assert(!coral_panic_pid(invalid[i],strlen(invalid[i]),task) && !*task);
+    }
+    // Copy every possible truncated buffer so ASan sees its true extent.
+    for (size_t len=1; len<sizeof(report); ++len) {
+        char *partial=malloc(len);
+        assert(partial);
+        memcpy(partial,report,len);
+        (void)coral_panic_site(partial,len,site);
+        (void)coral_panic_pid(partial,len,task);
+        free(partial);
+    }
     return 0;
 }

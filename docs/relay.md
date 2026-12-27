@@ -62,6 +62,8 @@ The XNUP entry contains the expected address, length, SHA-256, first APFS block 
 
 The optional `--resident --lz4` format uses the host's liblz4 and XNU's raw LZ4 decoder. The four MiB stage stays intact. Each table entry identifies one of the original 4 KiB blocks across the three containers. A zero entry always means a missing block and the driver returns an I/O error. Each nonzero entry is a one-based byte offset into the packed data.
 
+For more room, use `--resident --lz4-hc` in place of `--resident --lz4`. The host spends more time finding matches within each page using LZ4 HC level 7. The disk format and the XNU decoder stay the same. Both encoders store a page verbatim when compression would save no space.
+
 The `CORALSPARSE2` header adds the packed data length after the original table and data offsets. Each record starts with a two-byte little-endian length. A length of 4,096 identifies a raw page. Smaller records must expand to exactly 4,096 bytes. The host reads every record back and compares it with the source before replacing the private disk. The driver decodes full pages directly into the read buffer. Short reads use a shared scratch page under a lock. No expanded copy of the entire disk is required.
 
 For a timed startup build, substitute this example for the disk assembly step below. Adjust the ranges to the known reads of your own trace. Additional traces must refer to the same source image. Both emulated profiles and the relay must be rebuilt when the disk changes.
@@ -99,6 +101,8 @@ The loader reads five names from the local restore for Darwin's target and produ
 
 The serial fixture requires the timer, boot profile, volume matches, launchd banner and timed return. The SMC fixture checks placement conflicts, memory guards and reset time. At 65 seconds both fixtures read the displayed glyphs for 15 file matches, the launchd banner and zero missing reads.
 
+For a diagnostic run, `bash lab/startup-vm.sh pixel-reset` pauses QEMU at the guest reset. It checks the guards again and reads the final framebuffer for the `TIMED RESET` label and zero missing reads. This test expects the startup console to remain on screen. Use `pixel` for runs where the compositor may already have presented an image.
+
 ### Reading the startup console
 
 Only a timed Coral boot with the sparse disk starts the [diagnostic display](../drivers/coral_startup.h). The first four rows report messages seen in the console log. A dash means that the observer has no evidence for that step yet. In particular, the test program announcing its intent to start launchd leaves the launchd row blank until the Darwin Bootstrapper banner arrives.
@@ -106,5 +110,7 @@ Only a timed Coral boot with the sparse disk starts the [diagnostic display](../
 The next rows show current process IDs for SpringBoard (`SB`) and backboardd (`BB`) and the number of processes sampled. Elapsed time starts at driver initialization. The APFS counter includes repeat requests. Below it the driver records up to six distinct missing block numbers in order, left to right. Older builds showed only the first number.
 
 The line under early boot can identify a launchd shutdown or a reported critical job crash. On kernel exit, `TIMED RESET` identifies the scheduled reset. `XNU PANIC` or a more specific panic label requires a panic marker in the bounded debug buffer. `XNU RETURN` means the kernel took the early return path without a recognized panic or launchd shutdown message. An abrupt reset may leave no indicator. The timer gives the final label two seconds on the diagnostic screen.
+
+On a panic, look below the missing blocks for a source filename and line number. For example, `RECOUNT.C 585` means that XNU named line 585 of `recount.c`. The optional `TASK PID` is the current task at the time of the panic. Its presence alone does not establish what caused the panic. These fields stay blank when the panic report lacks a recognized location or task. The panel omits paths, caller addresses, task names from the panic and free-form log text.
 
 When the first IOSurface reaches the display driver, the diagnostic stops writing to the panel. A process ID alone cannot establish that the Apple logo or a working home screen appeared. Verify the corresponding screen separately.

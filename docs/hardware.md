@@ -507,3 +507,27 @@ The panic marker establishes that XNU panicked before the scheduled reset. It do
 * ARM64 second stage SHA-256 `515277850c72f982540e7f9ef673003a3254abddd0989d211f02e87c8ccf8f73`
 * XNU SHA-256 `01d8921efadf3f3192d0a59d68f6ee16e9ae32cc7ef4410ec6ee2bb2245b0dec`
 * USB md0 SHA-256 `ed9762ce4b6caed7ae15c53ba26be1e2cf7272ae6d719c094d786b158c5327b9`
+
+## 2026-12-27 · Run 54 · LZ4 HC and panic location
+
+The packed disk kept all 656,921 blocks from run 53. A 44-block margin and a 6,145-block range centered on each of the four missing blocks brought coverage to 686,680 of 3,776,000 blocks. An independent C reader matched every included page against the combined 24B156 disk. All 3,089,320 absent offsets returned errors.
+
+The same pages took 1,722,286,080 bytes with the default encoder and 1,651,785,728 bytes with [LZ4 HC](relay.md#packed-resident-blocks). Both measurements include the stage, table and padding. The XNU disk reader stayed unchanged.
+
+The [startup console](relay.md#reading-the-startup-console) can now recover a source location and task ID from a bounded panic record. A host test read a previous Cortex-A76 panic and identified line 585 of `recount.c`. That record came from a separate guest.
+
+The serial Cortex-A76 guest saw the Darwin Bootstrapper banner and cache delivery, then reset after 182.79 seconds. The first check of the phone Image ended before the host could inspect the final screen. The same Image and disk ran again with QEMU set to pause at reset. At 182.39 seconds the host verified the `TIMED RESET` label, 15 file matches, the launchd banner indicator, cache delivery, zero missing reads and intact memory guards.
+
+The Pixel accepted the 64 MiB temporary boot at 05:35:33.171 UTC. The relay verified the disk in 42.49 seconds and acknowledged the transfer at 05:36:29.055 UTC. The camera showed `ENTERING XNU` at 05:36:39 UTC. The startup console showed 15 matches and the launchd banner at six seconds.
+
+At 78 seconds the Pixel displayed SpringBoard PID 32 and backboardd PID 65. At 134 seconds it still showed both IDs, 102 processes and no missing reads. Two seconds later the counter showed three missing reads. At 138 seconds it showed eight missing reads, six distinct block IDs and 104 processes. All four omissions from run 53 were present in the new disk. The six displayed IDs differed from those four.
+
+The screen reported `XNU PANIC` and `TASK PID 143` with no recognized source line. Both service IDs were present in the last sample. There was no visible iOS frame. Android completed its automatic restart at 05:40:10.151 UTC on the original build and slot A, 276.98 seconds after the request.
+
+The short A76 trial only exercised the beginning of launchd startup. The new `pixel-reset` check repeated the phone Image test and verified the final console and guards after 182.29 seconds. Neither guest result rules out later missing reads on the phone.
+
+* Android container SHA-256 `b314b162c8c75ad32aebb48a0ce57b847136c7a15feb26a25bd5dcdaebc97b22`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `8b11818b8104d8316cd8460a66070d8064aee0135faa30a9eb2cd71f58ad17cd`
+* XNU SHA-256 `7f25cab8839b6fd81b862a087a3caef92df523f97dab9a1397d69711da7db3d8`
+* USB md0 SHA-256 `36ba05fcd755aa0a33e6b3487f9d9730aca71cae0b15f19ec421749b7df0d2cf`
