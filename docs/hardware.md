@@ -294,3 +294,33 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 * APFS SHA-256 `794734c98e5d291faae2d50f5d3e29046e3be74b5185559cc8af3ce65a78d650`
 * Image SHA-256 `618cf2a18b298393a71e5cfaa1df4725ccaf3ee24845c1832dede2e09d086dd9`
 * Android v2 container SHA-256 `c9fc83545054d20171864e511e8ed23651009bb4acc30bf7a2d8b7a91386544d`
+
+## 2026-12-27 · Run 32 · Kernel profile check, 25-second display
+
+[Source 024b367](https://github.com/AlkalineDevelopment/hakios-coral/commit/024b367b271076bda1df2423393d13977db5081c), `system` profile. Temporary RAM boot with iOS 27.2.1 build 24B156. In both [simulations](userspace.md#checking-the-boot-profile) the kernel reported mask 63 and the file test matched 15 of 15. Fastboot completed at 01:37:07 UTC. ADB confirmed Android on the original build and slot A at 01:38:17. The host measured 70.34 seconds to recovery and estimated 55.55 seconds to Android kernel startup. The phone screen was unobserved.
+
+* XNU SHA-256 `e00002f1af4d89e0d6da932708428b06db5bf3e14ee38fd8b064e8708afc3373`
+* APFS SHA-256 `31780e80c073793e9e5a5ca6e8510f0268488997d8452648969e0dffddc1fd5d`
+* Image SHA-256 `456c08044a8ee845f0eb36d2a61c3e3dbcc946652bc2d3c6175e605c19feac76`
+* Android v2 container SHA-256 `53fd3622eaf6beb8f3c22b61164a365fb2042b2d389e38956678312efb8d23a9`
+
+## 2026-12-27 · Run 33 · Kernel profile check, 45-second display
+
+[Source 024b367](https://github.com/AlkalineDevelopment/hakios-coral/commit/024b367b271076bda1df2423393d13977db5081c), `system` profile. Temporary RAM boot with iOS 27.2.1 build 24B156. The kernel, source, release, board and file inventory were the same as run 32. Only the success delay was changed deliberately. The loader generates a new seed on each build. Both local simulations reported mask 63, matched 15 files and reset. Fastboot completed at 01:40:02 UTC. ADB confirmed Android on the same build and slot A at 01:41:33. Recovery took 90.80 seconds and the Android kernel start estimate was 75.46 seconds. There was no camera observation.
+
+* XNU SHA-256 `e00002f1af4d89e0d6da932708428b06db5bf3e14ee38fd8b064e8708afc3373`
+* APFS SHA-256 `bfa70c6471a0354fdf7ad76a4a72b0f8935c5242b57462177c19ea7ad94686a3`
+* Image SHA-256 `c41dee8602974d0a49d97d7b0fba15ab3230c4b4170cc1b76528c8b27584bf13`
+* Android v2 container SHA-256 `60d95640a4e72225e41d6480b6fec52b641ade04bb431793fcfd96278c3881c9`
+
+### USB timing evidence
+
+| Run | Success hold | Error hold | Fastboot to estimated Android kernel start | Fastboot to verified Android |
+| --- | ---: | ---: | ---: | ---: |
+| 32 | 25 s | 6 s | 55.55 s | 70.34 s |
+| 33 | 45 s | 6 s | 75.46 s | 90.80 s |
+| Change | 20 s | 0 s | 19.91 s | 20.46 s |
+
+After fastboot acknowledged the RAM boot, the Mac recorded its monotonic clock. On recovery it checked the same handset, Android build, slot A and completed startup. For each of five ADB reads it subtracted Android uptime from elapsed host time at the midpoint of the read. The table uses the median. Reading spread was at most 0.01 s within each run. That spread describes sampling consistency, not clock accuracy.
+
+The 19.91 s shift closely follows the switch in success delay. The missing-block test in QEMU took the six-second error path. Android reported `watchdog` after run 33, as it had after the photographed run 31. The reset reason alone cannot distinguish success from a fault. Both runs provide **indirect** evidence of the expected path. The host had no XNU serial log or photo from either physical run. Neither test started iOS services on the phone.

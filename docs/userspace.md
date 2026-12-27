@@ -25,6 +25,27 @@ The stock job list describes 732 launch daemons, including the MobileFileIntegri
 
 The Mac checks establish internal consistency of the selected inputs. They do not reproduce iOS platform trust. The port's boot log calls its kernel AMFI policy a stand-in. The last observed fatal event was a lookup failure, with no observed signature rejection. The presence of the executable `amfid` on disk alone does not establish a working kernel service. The startup list determines which jobs to run. It cannot supply missing kernel functionality. See Apple's [code signing overview](https://support.apple.com/guide/security/app-code-signing-process-sec7c917bf14/web).
 
+## Checking the boot profile
+
+The [Coral defconfig](../coral/system_defconfig) uses the upstream HakiOS format. The [profile resolver](../tools/coral_profile.py) checks the Pixel 4 XL SoC, CPU topology and SMC conduit with the upstream board reader. It rejects repeated, unknown or mismatched options.
+
+* On the Pixel and its serial fixture, [XNU reports](../drivers/coral_cpu.h) which settings it actually received. A mask of 63 means all six conditions below held. The open first process independently checks the board, active CPUs, visible boot arguments, mount flags and selected files.
+* The full-disk VM uses its own virtual board, interrupt controller and virtio disk. It gets the common RAM-root selection through HakiOS's defconfig reader. The VM launcher chooses four or eight CPUs. The host verifies the selected programs and lists, then the guest checks its own profile and 15 file transfers before requesting Apple's launchd.
+* The VM reached the same AMFI error with four and eight CPUs on both 24B119 and 24B156. The profile supplies hardware settings only.
+
+| Bit value | Condition checked by XNU |
+| ---: | --- |
+| 1 | Eight CPUs requested |
+| 2 | Physical CPU 7 selected for handoff |
+| 4 | Screen console requested |
+| 8 | RAM root selected |
+| 16 | Sparse table starts at 4 MiB |
+| 32 | Built without UFS, virtio block, IOKit media and the APFS checker |
+
+<img src="system-profile-qemu.png" height="440" alt="QEMU simulation showing kernel mask 63, three volumes and 15 matches">
+
+This is a QEMU framebuffer. The [hardware record](hardware.md) distinguishes the USB timing measurements from the earlier camera observations.
+
 ## Reproduce on the Mac
 
 Use the [direct boot dependencies](direct.md) and a local HakiOS checkout at the [pinned revision](../lab/sources.env). The preparation script requires macOS with `diskutil image` support for the given images. The host tested here runs macOS 27.2. Use Python 3.12. Store a matching, authorized iPhone12,1 restore outside this repository. Allow roughly 50 GiB of temporary free space per release in addition to the archive. Keep the resulting images, logs, compiled payloads and camera originals private.
@@ -38,13 +59,13 @@ build=24B119
 bash lab/common.sh fetch
 bash lab/common.sh kernel
 python3 tools/ios_inputs.py "$build"
-bash lab/ios-vm.sh trace "$build" 4
+bash lab/ios-vm.sh trace "$build" 8
 ```
 
 Preparation checks the pinned SHA-256, model and manifest. It uses read-only mounts under `private/apple/$build/mounted`, leaves them available for the checks, and saves its input receipt under that build. The trace command reads the selected files through XNU and builds the small private RAM image. Repeating with `build=24B156` uses separate inputs. The larger VM boot is an independent experiment.
 
 ```sh
-bash lab/ios-vm.sh boot "$build" 4
+bash lab/ios-vm.sh boot "$build" 8
 ```
 
 The wrapper checks the serial log rather than trusting the emulator's exit status. Exit 3 means the AMFI stop was reproduced. Other failures require inspecting the private log. This command has no access to USB and supplies no network adapter.
@@ -62,6 +83,9 @@ bash lab/arm64.sh system
 python3 tools/bootimg.py --kind system
 bash lab/verify.sh system
 bash lab/phone-vm.sh system
+python3 tests/volume_error_vm.py
 ```
+
+The default success display lasts 45 seconds. For the shorter measurement, run `export CORAL_HOLD=25` before the trace and keep it set through the phone simulation. The negative test omits the mapping for block zero in a temporary copy of the virtual RAM disk. It requires an I/O error, no success marker and a reset after six seconds.
 
 The serial fixture checks the guest report. The second emulator checks the actual ARM64 Image recovered from the Android container, exercises reservation conflicts, compares its full displayed frame and tests the reset. Each boot image includes a fresh random seed, so its digest changes on rebuild. The [hardware record](hardware.md) gives the exact inputs tested on the Pixel.
