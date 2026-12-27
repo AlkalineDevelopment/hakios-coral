@@ -220,7 +220,8 @@ int main(int argc, char **argv)
 #ifdef CORAL_SYSTEM
     assert(!memcmp(base+p.rd+0x400000, "HAKIOSSPARSE1\0\0", 16) ||
            !memcmp(base+p.rd+0x400000, "CORALSPARSE2\0\0\0", 16) ||
-           !memcmp(base+p.rd+0x400000, "CORALSPARSE3\0\0\0", 16));
+           !memcmp(base+p.rd+0x400000, "CORALSPARSE3\0\0\0", 16) ||
+           !memcmp(base+p.rd+0x400000, "CORALSPARSE4\0\0\0", 16));
     assert(!memcmp(base+p.rd+0x400010, "\0\x10\0\0", 4));
     file=fopen(argv[2],"rb");
     assert(file);
@@ -250,7 +251,7 @@ int main(int argc, char **argv)
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
 #ifdef CORAL_RAM_STARTUP
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"
-             " exec_deny=PerfPowerServices,driverkitd coral_reset_after=240");
+             " exec_deny=PerfPowerServices,driverkitd coral_reset_after=420");
 #elif defined(CORAL_SYSTEM)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
 #elif defined(CORAL_PRIME)

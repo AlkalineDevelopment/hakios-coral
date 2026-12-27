@@ -39,7 +39,7 @@ def check_log(text):
                     "[Event: shutdown] shutdown "):
         require(failure not in text, f"Startup error ({failure})")
     for event in (
-            "CORAL STARTUP RESET ARMED 240",
+            "CORAL STARTUP RESET ARMED 420",
             "CORAL STAGE PID 1",
             "CORAL KERNEL mask=63",
             "CORAL PROFILE PASS",
@@ -74,7 +74,7 @@ def test(image, tree, disk, log, frame, pixel, *, inspect_reset=False):
             m.cmd("cont")
             start = time.monotonic()
             prior = None
-            for at in (10, 65, 225):
+            for at in (10, 65, 405):
                 while m.p.poll() is None and time.monotonic() - start < at:
                     time.sleep(0.25)
                 require(m.p.poll() is None, "VM exited before scheduled reset")
@@ -93,11 +93,11 @@ def test(image, tree, disk, log, frame, pixel, *, inspect_reset=False):
                 while True:
                     status = m.cmd("query-status")
                     elapsed = time.monotonic() - start
-                    require(elapsed < 275, "Guest did not reset within the test window")
+                    require(elapsed < 455, "Guest did not reset within the test window")
                     if not status["running"]:
                         break
                     time.sleep(0.25)
-                require(status["status"] == "shutdown" and elapsed > 236,
+                require(status["status"] == "shutdown" and elapsed > 416,
                         f"Unexpected guest stop {status} at {elapsed:.2f}s")
                 check_guards(m)
                 raw = m.read(FB, FRAME)
@@ -107,7 +107,7 @@ def test(image, tree, disk, log, frame, pixel, *, inspect_reset=False):
             else:
                 code = m.p.wait(timeout=65)
                 elapsed = time.monotonic() - start
-                require(code == 0 and 236 < elapsed < 275, f"Unexpected exit {code} at {elapsed:.2f}s")
+                require(code == 0 and 416 < elapsed < 455, f"Unexpected exit {code} at {elapsed:.2f}s")
             if not pixel:
                 check_log(log.read_text(errors="replace"))
                 print("PASS: iOS 27.2.1, read-only volumes, Apple launchd and timed return")

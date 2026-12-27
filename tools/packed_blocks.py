@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
-"""Read-only APFS records. V3 can share an LZ4 record across 16 consecutive pages."""
+"""Read-only APFS records. V3 and V4 can share a record across 16 consecutive pages."""
 import ctypes
 import ctypes.util
 import struct
 import sys
+import zlib
 from array import array
 
 BLOCK = 4096
 MAGIC = b"CORALSPARSE2".ljust(16, b"\0")
 GROUP_MAGIC = b"CORALSPARSE3".ljust(16, b"\0")
+DEFLATE_MAGIC = b"CORALSPARSE4".ljust(16, b"\0")
 GROUP = 16
 SHARED = 1 << 31
 HEADER = struct.Struct("<16sIQQQQQ")
@@ -53,6 +55,18 @@ class Codec:
         return self.scratch.raw
 
 
+def inflate_group(data):
+    """Accept one complete zlib stream, matching the kernel's exact length checks."""
+    stream = zlib.decompressobj()
+    try:
+        raw = stream.decompress(data, BLOCK * GROUP + 1)
+    except zlib.error as error:
+        raise ValueError("Invalid compressed group") from error
+    if len(raw) != BLOCK * GROUP or not stream.eof or stream.unused_data or stream.unconsumed_tail:
+        raise ValueError("Invalid group extent")
+    return raw
+
+
 def source_page(source, number, pages=1):
     source.seek(number * BLOCK)
     raw = source.read(BLOCK * pages)
@@ -71,8 +85,9 @@ class PackedBase:
         if len(header) != HEADER.size:
             raise ValueError("Truncated reference disk")
         magic, unit, count, used, index, records, size = HEADER.unpack(header)
-        self.grouped = magic == GROUP_MAGIC
-        if (magic not in (MAGIC, GROUP_MAGIC) or
+        self.deflate = magic == DEFLATE_MAGIC
+        self.grouped = magic == GROUP_MAGIC or self.deflate
+        if (magic not in (MAGIC, GROUP_MAGIC, DEFLATE_MAGIC) or
                 (unit, count, index, records) != (BLOCK, total, BLOCK, BLOCK + INDEX.size * total)):
             raise ValueError("Reference must be a packed disk of the same geometry")
         if not 0 < used <= total or not 3 * used <= size <= (BLOCK + LENGTH.size) * used or size >= SHARED:
@@ -116,10 +131,12 @@ class PackedBase:
         return data
 
 
-def write_records(image, source, total, ordered, budget, *, high_compression=False, base=None, grouped=False):
+def write_records(image, source, total, ordered, budget, *, high_compression=False, base=None,
+                  grouped=False, deflate=False):
     """Use one-based byte offsets so offset zero always means a missing page."""
     codec = Codec(high_compression=high_compression)
-    grouped = grouped or (base is not None and base.grouped)
+    deflate = deflate or (base is not None and base.deflate)
+    grouped = grouped or deflate or (base is not None and base.grouped)
     wide = Codec(high_compression=high_compression, pages=GROUP) if grouped else None
     start = image.tell()
     table = bytearray(BLOCK + total * INDEX.size)
@@ -146,15 +163,20 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
                 and ordered[at + GROUP - 1] == number + GROUP - 1)
         pages = GROUP if full else 1
         at += pages
-        if full and base is not None and base.slots[number] & SHARED:
-            emit(number, GROUP, base.read(number, GROUP))
-            continue
+        was_shared = full and base is not None and base.slots[number] & SHARED
+        if was_shared:
+            previous = base.read(number, GROUP)
+            if base.deflate == deflate:
+                emit(number, GROUP, previous)
+                continue
         # Preserve holes. Even a single absent page precludes a shared record.
         if full:
             raw = source_page(source, number, GROUP)
-            data = wide.encode(raw)
+            if was_shared and wide.read(previous) != raw:
+                raise ValueError(f"Reference group {number} differs from input")
+            data = zlib.compress(raw, 5) if deflate else wide.encode(raw)
             if len(data) < GROUP * BLOCK:
-                if base is not None:
+                if base is not None and not was_shared:
                     for k in range(number, number + GROUP):
                         if base.slots[k]:
                             start_byte = (k - number) * BLOCK
@@ -163,13 +185,17 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
                 emit(number, GROUP, data)
                 continue
         for k in range(number, number + pages):
-            data = base.read(k) if base is not None and base.slots[k] else codec.encode(source_page(source, k))
+            if base is not None and not was_shared and base.slots[k]:
+                data = base.read(k)
+            else:
+                data = codec.encode(source_page(source, k))
             emit(k, 1, data)
     if not size:
         raise ValueError("Empty image")
     if base is not None and base.stream.tell() != base.end:
         raise ValueError("Unconsumed reference records")
-    HEADER.pack_into(table, 0, GROUP_MAGIC if grouped else MAGIC, BLOCK, total, len(ordered), BLOCK, len(table), size)
+    magic = DEFLATE_MAGIC if deflate else GROUP_MAGIC if grouped else MAGIC
+    HEADER.pack_into(table, 0, magic, BLOCK, total, len(ordered), BLOCK, len(table), size)
     image.seek(start)
     image.write(table)
     image.seek(size, 1)
@@ -179,7 +205,8 @@ def write_records(image, source, total, ordered, budget, *, high_compression=Fal
 def check_records(image, source, table, ordered, size):
     """Check the stored index, complete decoding and equality to the original disk."""
     codec = Codec()
-    grouped = table[:16] == GROUP_MAGIC
+    deflate = table[:16] == DEFLATE_MAGIC
+    grouped = table[:16] == GROUP_MAGIC or deflate
     wide = Codec(pages=GROUP) if grouped else None
     if image.read(len(table)) != table:
         raise ValueError("Incorrect packed index")
@@ -206,8 +233,8 @@ def check_records(image, source, table, ordered, size):
         if not 0 < n <= BLOCK * pages or image.tell() - base + n > size:
             raise ValueError("Block record out of bounds")
         payload = image.read(n)
-        reader = wide if pages == GROUP else codec
-        if len(payload) != n or reader.read(payload) != source_page(source, number, pages):
+        decode = (inflate_group if deflate else wide.read) if pages == GROUP else codec.read
+        if len(payload) != n or decode(payload) != source_page(source, number, pages):
             raise ValueError(f"Packed block {number} differs from input")
     if image.tell() != base + size:
         raise ValueError("Unexpected packed data size")

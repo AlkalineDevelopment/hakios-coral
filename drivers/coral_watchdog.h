@@ -23,6 +23,7 @@ static struct coral_heartbeat state;
 static IOLock *lock;
 static thread_call_t timer;
 static unsigned publishedBeats;
+static unsigned initial;
 static unsigned period;
 
 static bool authorized(task_t owner)
@@ -113,7 +114,7 @@ bool IOWatchdog::start(IOService *provider)
     }
     // Initial launch may take many minutes under software emulation. The
     // independent loader_return hard reset remains armed on both targets.
-    unsigned initial=CONFIG_VIRTIO_BLK ? 1800 : 240;
+    unsigned initial=CoralWatch::initial;
     CoralWatch::period=CONFIG_VIRTIO_BLK ? 300 : 45;
     clock_interval_to_deadline(initial,kSecondScale,&CoralWatch::state.deadline);
     thread_call_enter_delayed(CoralWatch::timer,CoralWatch::state.deadline);
@@ -212,7 +213,8 @@ static void coral_watchdog_start(void)
     const struct hakios_board *board=hakios_board();
     if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") || strcmp(board->soc,"sm8150") ||
         !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
-        (CONFIG_VIRTIO_BLK ? seconds!=5400u : (seconds!=180u && seconds!=240u))) return;
+        (CONFIG_VIRTIO_BLK ? seconds!=5400u : (seconds!=180u && seconds!=240u && seconds!=420u))) return;
+    CoralWatch::initial=CONFIG_VIRTIO_BLK ? 1800u : seconds;
     IOService *parent=IOService::getResourceService();
     if (!parent || !coral_publish_watch_service(OSTypeAlloc(CoralBootStage),parent) ||
         !coral_publish_watch_service(OSTypeAlloc(IOWatchdog),parent))

@@ -1,0 +1,10 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -818,5 +818,5 @@
+ #if defined(GENERIC_PSCI_SMP)
+ 	if (PE_parse_boot_argn("coral_reset_after", &seconds, sizeof(seconds)) &&
+-	    seconds >= 30 && seconds <= 240) {
++	    ((seconds >= 30 && seconds <= 240) || seconds == 420)) {
+ 		thread_call_t reset = thread_call_allocate(coral_deadline, NULL);
+ 		if (!reset) {

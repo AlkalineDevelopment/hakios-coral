@@ -17,7 +17,7 @@ The Linux USB serial is `coralram`. The receiver implements a few fastboot queri
 
 * `SHA256 OK` confirms that the complete USB payload matched the manifest.
 * `LOADING IMAGE` means Linux is preparing the kexec segments. This can take longer than the transfer. Since [run 51](hardware.md#2026-12-27--run-51--wider-apfs-coverage), disk builds start a separate Linux task that reports elapsed time every 30 seconds and requests a normal restart at four minutes. A kernel stall can prevent that task from running.
-* `ENTERING XNU` means the load syscall returned successfully. The relay stops and reaps the timer task before requesting the kexec reboot. Only XNU can arm the subsequent 240-second restart.
+* `ENTERING XNU` means the load syscall returned successfully. The relay stops and reaps the timer task before requesting the kexec reboot. Only XNU can arm the subsequent 420-second restart.
 
 ## Reproduce the local checks
 
@@ -68,6 +68,8 @@ The `CORALSPARSE2` header adds the packed data length after the original table a
 
 Add `--grouped` to either packed mode to use `CORALSPARSE3`. The stage and logical block numbers stay the same. An aligned group of 16 present pages can share one compressed record that expands to 64 KiB. The upper bit of each of its 16 entries marks the group. The low 31 bits store the one-based byte offset. A group with a hole or an incompressible payload falls back to independent page records. A previous grouped disk passed through `--base` keeps the format.
 
+Use `--deflate-groups` for `CORALSPARSE4`. A complete group uses one zlib stream. Single pages still use the LZ4 or raw V2 record format. The kernel uses the same libdeflate decoder as the APFS driver. It allocates the decoder once at disk registration, with access serialized under the cache lock. A short output, a failed checksum or trailing bytes fail the read. A V4 base keeps its format automatically. Converting a V3 base checks the original group against the source before replacing it.
+
 The [kernel reader](../drivers/coral_packed.h) checks every group member before decoding. It uses four fixed buffers under the packed-disk lock and can serve short reads from a validated group. A failed decode invalidates its cache slot. Both the loader and the relay need to recognize the new header. Rebuild the kernel, both second stages and the relay before testing the new format.
 
 For a timed startup build, substitute this example for the disk assembly step below. Adjust the ranges to the known reads of your own trace. Additional traces must refer to the same source image. Both emulated profiles and the relay must be rebuilt when the disk changes.
@@ -101,7 +103,7 @@ bash lab/startup-vm.sh pixel
 
 The first command records block reads from the complete disk. The `--margin` option also takes four adjacent blocks on each side of each run of reads. Startup order and file read-ahead vary across boots. A trace describes one execution and cannot guarantee coverage. Missing blocks remain I/O errors. Supply additional traces of the same source containers or `--include-range FIRST COUNT` when a new run needs more blocks. Regenerate both second stages and the relay after changing the disk.
 
-The loader reads five names from the local restore for Darwin's target and product queries. It keeps the Pixel's own memory, timing, CPU topology and display geometry. No unit serial numbers are imported. The stage creates its writable directories in RAM. With no Linux process left after kexec, XNU arms a 240-second PSCI reset before PID 1 starts. The panic return path also requests a reset. Neither protects against a completely stalled kernel. Keep this separate from the file-test profile, whose original PID 1 remains responsible for shutdown.
+The loader reads five names from the local restore for Darwin's target and product queries. It keeps the Pixel's own memory, timing, CPU topology and display geometry. No unit serial numbers are imported. The stage creates its writable directories in RAM. With no Linux process left after kexec, XNU arms a 420-second PSCI reset before PID 1 starts. The panic return path also requests a reset. Neither protects against a completely stalled kernel. Keep this separate from the file-test profile, whose original PID 1 remains responsible for shutdown.
 
 The serial fixture requires the timer, boot profile, volume matches, launchd banner and timed return. The SMC fixture checks placement conflicts, memory guards and reset time. At 65 seconds both fixtures read the displayed glyphs for 15 file matches, the launchd banner and zero missing reads.
 
@@ -141,10 +143,10 @@ The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 g
 
 | Profile | First check-in deadline | Interval after a heartbeat | Independent reset |
 | --- | ---: | ---: | ---: |
-| Pixel and its short A76 fixture | 240 s | 45 s | 240 s |
+| Pixel and its A76 fixture | 420 s | 45 s | 420 s |
 | Full read-through A76 guest | 1,800 s | 300 s | 5,400 s |
 
-In run 60 the slower A76 fixture had reached cache delivery at the original 180-second first check-in deadline. It panicked before the extended 240-second trial could reach its timer. The first deadline now matches the duration of the phone test. Once the independent reset starts, the software watchdog stops expecting check-ins during the six-second report. A report from the daemon about an expired service still triggers a panic.
+In run 60 the slower A76 fixture had reached cache delivery at the original 180-second first check-in deadline. It panicked before the extended 240-second trial could reach its timer. From run 61 onward the first deadline matches the duration of the phone test. Run 62 reached the four-minute reset with both service IDs. The current seven-minute trial keeps the 45-second interval after the first heartbeat. Once the independent reset starts, the software watchdog stops expecting check-ins during the six-second report. A report from the daemon about an expired service still triggers a panic.
 
 Only a valid daemon check-in renews the software watchdog. Disconnecting leaves it armed. On expiry, XNU takes its panic path. The separate startup timer remains fixed. Both timers depend on a functioning kernel scheduler. Neither uses the Qualcomm hardware watchdog.
 

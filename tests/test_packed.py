@@ -6,13 +6,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from ios_sparse import assemble
-from packed_blocks import (BLOCK, HEADER, INDEX, LENGTH, MAGIC, GROUP_MAGIC, SHARED,
-                           Codec, PackedBase, write_records, check_records)
+from packed_blocks import (BLOCK, HEADER, INDEX, LENGTH, MAGIC, GROUP_MAGIC, DEFLATE_MAGIC, SHARED,
+                           Codec, PackedBase, write_records, check_records, inflate_group)
 from resident import STAGE, describe
 
 
@@ -26,7 +27,7 @@ class PackedDisk(unittest.TestCase):
             exe = Path(work) / "check"
             subprocess.run(["clang", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
                             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                            *flags, ROOT / "tests/packed.c", "-llz4", "-o", exe], check=True)
+                            *flags, ROOT / "tests/packed.c", "-llz4", "-lz", "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
     def setUp(self):
@@ -91,6 +92,37 @@ class PackedDisk(unittest.TestCase):
             INDEX.pack_into(damaged, BLOCK + 4, invalid)
             with self.assertRaises(ValueError):
                 PackedBase(io.BytesIO(damaged), 0, 48)
+
+    def test_deflate_migration_and_fallback(self):
+        rng = random.Random(24)
+        raw = bytes(16 * BLOCK) + rng.randbytes(16 * BLOCK) + b"A" * (16 * BLOCK)
+        def build(numbers, base=None, **options):
+            image = io.BytesIO()
+            table, size = write_records(image, io.BytesIO(raw), 48, numbers, len(raw),
+                                        base=base, **options)
+            image.write(bytes(-image.tell() % 16384))
+            image.seek(0)
+            check_records(image, io.BytesIO(raw), table, numbers, size)
+            return PackedBase(image, 0, 48)
+        old = build(range(43), grouped=True)
+        self.assertTrue(old.slots[0] & SHARED)
+        disk = build(range(47), old, deflate=True)
+        self.assertEqual(disk.stream.getvalue()[:16], DEFLATE_MAGIC)
+        self.assertTrue(disk.slots[0] & SHARED)
+        self.assertTrue(all(0 < i < SHARED for i in disk.slots[16:47]))
+        self.assertFalse(disk.slots[47])
+        final = build(range(48), disk)
+        self.assertTrue(final.deflate and final.slots[47] & SHARED)
+        self.assertEqual(final.stream.getvalue(), build(range(48), deflate=True).stream.getvalue())
+
+    def test_one_exact_group_per_stream(self):
+        raw = b"A" * (16 * BLOCK)
+        stream = zlib.compress(raw)
+        self.assertEqual(inflate_group(stream), raw)
+        for invalid in (stream[:-1], stream + b"X", stream + stream,
+                        zlib.compress(raw[:-1]), zlib.compress(raw + b"X"), b"invalid"):
+            with self.assertRaises(ValueError):
+                inflate_group(invalid)
 
     def test_grouped_raw_fallback(self):
         raw = random.Random(46).randbytes(16 * BLOCK)

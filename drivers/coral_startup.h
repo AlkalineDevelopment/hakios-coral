@@ -319,7 +319,7 @@ static void coral_startup_init(void)
     if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") ||
         strcmp(board->soc,"sm8150") ||
         !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
-        seconds<30 || (seconds>240 && !(CONFIG_VIRTIO_BLK && seconds==5400))) return;
+        (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds<30 || (seconds>240 && seconds!=420)))) return;
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);
     thread_t thread;

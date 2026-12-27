@@ -1,0 +1,45 @@
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -37,4 +37,5 @@
+ #include <kern/locks.h>
+ extern size_t lz4raw_decode_buffer(uint8_t *, size_t, const uint8_t *, size_t, void *);
++#include <miscfs/apfs/libdeflate/libdeflate.h>
+ #include "coral_packed.h"
+
+@@ -316,5 +317,6 @@
+ 	}
+ 	hdr = (const struct sparse_header *)(base + off);
+-	packed_groups = memcmp(hdr->sh_magic, CORAL_GROUP_MAGIC, sizeof(hdr->sh_magic)) == 0;
++	bool deflated = memcmp(hdr->sh_magic, CORAL_DEFLATE_MAGIC, sizeof(hdr->sh_magic)) == 0;
++	packed_groups = deflated || memcmp(hdr->sh_magic, CORAL_GROUP_MAGIC, sizeof(hdr->sh_magic)) == 0;
+ 	if (packed_groups || memcmp(hdr->sh_magic, CORAL_PACKED_MAGIC, sizeof(hdr->sh_magic)) == 0) {
+ 		if (!sparse_inside(off, sizeof(*hdr), 1, sizeof(packed_bytes), size)) {
+@@ -326,11 +328,24 @@
+ 		    hdr->sh_data_off != CORAL_PAGE + hdr->sh_block_count * 4 ||
+ 		    !sparse_inside(off, hdr->sh_data_off, 1, packed_bytes, size)) {
+-			printf("coral: invalid LZ4 RAM disk extent\n");
++			printf("coral: invalid packed RAM disk extent\n");
+ 			return;
+ 		}
+-		if (packed_groups) {
++		if (deflated) {
++			/* The packed lock serializes all four cache slots. Never allocate in strategy. */
++			struct libdeflate_decompressor *d = libdeflate_alloc_decompressor();
++			if (!d) {
++				printf("coral: no zlib group decoder\n");
++				return;
++			}
++			for (unsigned i = 0; i < 4; ++i) {
++				packed_cache[i].zlib = d;
++			}
++			printf("coral: grouped zlib, %u pages per record\n", CORAL_GROUP);
++		} else if (packed_groups) {
+ 			printf("coral: grouped LZ4, %u pages per record\n", CORAL_GROUP);
+ 		}
+-		printf("coral: LZ4 RAM disk %llu bytes\n", (unsigned long long)packed_bytes);
++		if (!deflated) {
++			printf("coral: LZ4 RAM disk %llu bytes\n", (unsigned long long)packed_bytes);
++		}
+ 	} else if (memcmp(hdr->sh_magic, SPARSE_MAGIC, sizeof(hdr->sh_magic)) != 0) {
+ 		printf("sparse: no sparse image at offset %llu in md0\n",

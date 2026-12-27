@@ -90,7 +90,7 @@ static void end(struct writer *w)
 #endif
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=5400 virtio_blk=1"
 #else
-#define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=240"
+#define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS " exec_deny=PerfPowerServices,driverkitd coral_reset_after=420"
 #endif
 #else
 #define ARGS EARLY_ARGS CORAL_SYSTEM_ARGS

@@ -709,3 +709,29 @@ Android restarted automatically on slot A at 07:26:55.607 UTC, 375.99 seconds af
 * ARM64 second stage SHA-256 `d3a71cbb6260701f062e7e4537a108149090be5ff999b5a41f86efa6848fe516`
 * XNU SHA-256 `957d31038da961b4b210484d2215147b5b3799bbcde0d54c745e5b0789695171`
 * USB md0 SHA-256 `1d7850d28008416e7fcf81095238ee785dd4acaad3f4545f0a54ec252fae132c`
+
+## 2026-12-27 · Run 63 · Seven-minute startup window
+
+Run 62 reached the four-minute cutoff with both service IDs. This trial raises the independent XNU reset and the initial watchdog deadline to 420 seconds. After the first check-in the watchdog still expects another within 45 seconds. The Linux handoff and the separate read-through guest keep their original deadlines.
+
+Repacking the same 851,146 pages from run 62 with [zlib groups](relay.md#packed-resident-blocks) reduced the disk from 1,578.16 MiB to 1,368.03 MiB. A host build of the kernel's libdeflate decoder checked 49,021 records and compared every retained page to the original system disk. This made room for the 54 observed omissions, the affected system files and seven further complete shared cache files (`.05`, `.11`, `.13`, `.15`, `.21`, `.25.dylddata`, `.50`). The build also includes the remaining data streams for SpringBoard.app, the launch daemon property lists and power telemetry metadata.
+
+With these additions the disk held 980,383 original pages in 1,652,801,536 bytes (1,576.23 MiB). A separate C reader verified all pages and refused all 2,795,617 absent offsets. The exact phone Image passed the 32.10-second Cortex-A76 test with the new decoder, 15 matches, launchd, the 420-second timer, zero failed reads and intact guards. The 07:30:40.231 UTC preflight checked 25 traces, including 85,074 reads from the current guest, and all 191 observed phone omissions. The bootloader accepted the temporary image at 07:30:59.109 UTC.
+
+The receiver verified the transfer at 07:31:55.854 UTC after 42.43 seconds. The Pixel showed `ENTERING XNU` by 07:32:12. The eight-second XNU sample at 07:32:49 showed 15 matches, launchd and no failed reads.
+
+The phone completed launchd early boot by 68 seconds. SpringBoard PID 31 appeared by 70 seconds and backboardd PID 65 by 75 seconds. At 141 seconds the phone showed both IDs, 101 processes, three accepted check-ins and no failed reads. The startup bar appeared by 07:35:11 UTC.
+
+The bar remained visible past the old cutoff. The next screen, observed at 07:37:30, showed `USERSPACE PANIC` with launchd as the current task. Instruction index 3,390,922 resolves to `panic_kernel` in this build. The 285-second sample showed SpringBoard PID 31 and a new backboardd PID 184. The display driver recorded 103 presentations. We did not see a home screen.
+
+The exit fields separate two failures. The original backboardd PID 65 ended with signal 10 (SIGBUS), reason namespace 2 (signal). Thermalmonitord PID 61 received signal 9 with namespace 20 (watchdog). The kernel accepted 17 heartbeats. We cannot determine the reason for the bus error from the exit record alone.
+
+The counter showed 400 failed reads including retries. The grid filled at 60 distinct numbers. The same list passed every threshold from 221 to 243, and all 60 were absent from the disk. They include `iconservicesagent`, `SetupAssistant.framework/budd`, `CommCenterMobileHelper`, shared cache pages and geographic data. The list cannot rule out further missing pages.
+
+Android completed its automatic restart on slot A at 07:38:06.121 UTC, 427.01 seconds after the fastboot request. The separate A76 SMC fixture using the same Image and RAM disk reached its scheduled reset after 426.02 seconds of guest observation. It showed `TIMED RESET` and zero failed reads. That slower fixture was still on the startup console.
+
+* Android container SHA-256 `46ba7d9e063d54a38409aff63629f793505c79db0ce63bb46af0fb9bf39ae847`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `0a002506f768ec385f01b708c288ecf148cdec92abdb2e09bd32232aa5461a97`
+* XNU SHA-256 `05efecdd87b0c105941dc95a0ddd587918851e0032cd8bd8e2fb481e7edddd96`
+* USB md0 SHA-256 `55842c1d4aab8e993401ad8fb7325d3494c6b4db277d88ac54640378714fd494`

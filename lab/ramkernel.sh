@@ -16,6 +16,10 @@ fi
 # prefix when appending changes shared with the phone.
 patches=()
 for patch in "$repo"/patches/*.patch; do
+    # The read-through worktree already has its own fixed 5400 s timer.
+    if [[ ${1:-ram} == vtrace && ${patch##*/} == 0017-phone-startup-window.patch ]]; then
+        continue
+    fi
     patches+=("$patch")
     if [[ ${1:-ram} == vtrace && ${patch##*/} == 0012-startup-return.patch ]]; then
         patches+=("$repo"/patches/vtrace/*.patch)

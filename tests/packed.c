@@ -4,6 +4,21 @@
 #include <stdint.h>
 #include <string.h>
 #include <lz4.h>
+#include <zlib.h>
+
+// Exercise the same input and output accounting with host zlib.
+struct libdeflate_decompressor { unsigned calls; };
+#define LIBDEFLATE_SUCCESS Z_OK
+static int libdeflate_zlib_decompress_ex(struct libdeflate_decompressor *d, const uint8_t *src,
+        size_t len, uint8_t *out, size_t cap, size_t *used, size_t *written)
+{
+    unsigned long n=len, m=cap;
+    d->calls++;
+    int result=uncompress2(out,&m,src,&n);
+    *used=n;
+    *written=m;
+    return result;
+}
 
 // Exercise the onboard bounds checks with the host liblz4 raw decoder.
 static size_t lz4raw_decode_buffer(uint8_t *dst, size_t capacity,
@@ -52,6 +67,26 @@ static void test_group(void)
     data[0]=1;
     data[1]=0;
     assert(!coral_group_read(&cache,table,16,data,n+2,entry,0,0,out,1));
+    assert(cache.offset==0);
+    struct libdeflate_decompressor decoder={0};
+    cache.zlib=&decoder;
+    unsigned long len=65535;
+    assert(compress2(data+2,&len,original,sizeof(original),5)==Z_OK && len<65535);
+    data[0]=(uint8_t)len;
+    data[1]=(uint8_t)(len>>8);
+    for (unsigned i=0;i<CORAL_GROUP;i++) {
+        assert(coral_group_read(&cache,table,16,data,len+2,entry,i,9,out,3072));
+        assert(!memcmp(out,original+i*CORAL_PAGE+9,3072));
+    }
+    assert(decoder.calls==1);
+    cache.offset=0;
+    data[len+1]^=1;
+    assert(!coral_group_read(&cache,table,16,data,len+2,entry,0,0,out,1));
+    data[len+1]^=1;
+    data[0]=(uint8_t)(len+1);
+    data[1]=(uint8_t)((len+1)>>8);
+    data[len+2]=0;
+    assert(!coral_group_read(&cache,table,16,data,len+3,entry,0,0,out,1));
     assert(cache.offset==0);
 }
 
