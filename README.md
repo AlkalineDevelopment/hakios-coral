@@ -6,11 +6,11 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-[Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
-
-| QEMU · audited phone image | Pixel 4 XL · run 36 |
+| QEMU · Cortex-A76 | Pixel 4 XL · [run 50](docs/gallery.md#apple-launchd-completes-early-boot--run-50) |
 | :---: | :---: |
-| <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
+| <img src="docs/early-boot-qemu.png" height="430" alt="QEMU after early boot with backboardd running"> | <img src="docs/photos/early-boot-50.png" height="430" alt="Pixel after early boot with backboardd running"> |
+
+[Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 
 **Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
 

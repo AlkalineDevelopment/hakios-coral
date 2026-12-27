@@ -449,3 +449,18 @@ The eight-core Cortex-A76 fixture used the same ARM64 Image and disk as the phon
 * Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
 * ARM64 second stage SHA-256 `75d57d26cad994d238f0591332007f27c6a701ca3baa57e61bb4d81acdbf1b0c`
 * USB md0 SHA-256 `1734206d549e312487c7ef8c5c855215eb793d353d3245b71701ac30b9e9cc23`
+
+## 2026-12-27 · Run 51 · Wider APFS coverage
+
+The temporary relay boot request completed at 04:55:53.996 UTC. The Linux relay verified a 1,868,595,200-byte RAM disk at 04:56:56.357 UTC after a 47.94-second transfer. XNU and the open first process were unchanged from run 50.
+
+The disk retained all 404,160 previous source blocks and added 47,325. It used an eight-block margin around the same A76 traces, the original range around 2,824,991, a range of 8,193 blocks centered on 3,737,499, another 2,049 around 1,979,798 and the complete 16 MiB App Cryptex. A longer A76 trial had requested 1,979,798. All 451,485 included blocks matched the original containers.
+
+On the Pixel the relay still displayed `LOADING IMAGE` five minutes after USB verification. The camera never showed `ENTERING XNU`. The operator restarted the phone. ADB confirmed the original Android build and slot A at 05:03:00.045 UTC. The machine was last seen inside the Linux loading stage. The precise reason for the delay is unknown.
+
+A separate Cortex-A76 guest ran the same disk with a serial console and a 2,400-second observation window. Its [paired early boot frame](gallery.md#apple-launchd-completes-early-boot--run-50) shows backboardd at 369 seconds. The first missing read was block 3,612,923. That frame records a VM result only for this disk. The corresponding handset result came from run 50.
+
+* Android container SHA-256 `40641ee58e58a9379001c8c9d36c48663d30423c2cc34dcd735bc4fa9c95fbce`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `09ef1cdbad02f3d124fb65f14ba1042b8f20d26899ed11a8a903b13120a3d75a`
+* USB md0 SHA-256 `851867dd2a7e3d4ff53b9411cb715e5d13c8987c63298ed175f246ddbbd32eeb`

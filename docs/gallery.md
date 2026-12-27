@@ -245,3 +245,13 @@ For the first time in this series, the Pixel [ran an Apple program](hardware.md#
 | <img src="vmstat-qemu.png" height="450" alt="A76 simulation of the resident disk reporting 16 matches and vm_stat exit status 0"> | <img src="photos/resident-48.png" height="450" alt="Pixel showing the same 16 matches and vm_stat exit status 0 after receiving 347 MiB over USB"> |
 
 [Run 48](hardware.md#2026-12-27--run-48--347-mib-in-ram) transferred a 347 MiB iOS 27.2.1 disk after Linux started. That exceeds the 256 MiB maximum reported by the Pixel bootloader. Both tests ran Apple's `vm_stat` and saw 16 KiB pages. The QEMU capture for this disk matched the run 36 frame byte for byte. The Pixel photo is from run 48. The earlier [handoff](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) and [USB test](hardware.md#2026-12-27--run-47--second-stage-over-usb) are in the hardware log.
+
+## Apple launchd completes early boot · run 50
+
+| QEMU · eight Cortex-A76 CPUs | Pixel 4 XL · run 50 |
+| :---: | :---: |
+| <img src="early-boot-qemu.png" height="450" alt="A76 guest showing 15 of 15 files, launchd early boot complete, backboardd PID 65 and four missing reads"> | <img src="photos/early-boot-50.png" height="450" alt="Pixel showing 15 of 15 files, launchd early boot complete, backboardd PID 65 and nine missing reads"> |
+
+Both runs reached the end of early boot in iOS 27.2.1. Apple's launchd received its cache and backboardd was running as PID 65. The [XNU startup console](relay.md#reading-the-startup-console) reports those observations. SpringBoard appeared briefly on the [phone](hardware.md#2026-12-27--run-50--apple-launchd-on-the-pixel) before the photo. Its PID is absent in both frames. We did not see a home screen.
+
+The Pixel photo shows 82 seconds. The A76 guest used the wider [run 51 disk](hardware.md#2026-12-27--run-51--wider-apfs-coverage) and a longer VM timer. Its frame shows 369 seconds. The missing reads occurred at different blocks. The original phone image was rotated 180° and cropped, with no screen content changed.
