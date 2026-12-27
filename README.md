@@ -1,6 +1,6 @@
 # HakiOS for Google Pixel 4 XL
 
-An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
+An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
 **On the Pixel**, XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). The phone has displayed a native 1440 × 3040 IOSurface, tracked touch and mounted three read-only iOS volumes from RAM. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
@@ -10,7 +10,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on 
 | :---: | :---: |
 | <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
 
-**In the full-disk VM**, Apple's `launchd` completed early boot on Cortex-A76. A separate Cortex-A710 run reached the [Apple logo and progress bar](docs/gallery.md#full-disk-startup-screen--mac-vm-only) with `backboardd` presenting frames. We haven't verified that screen on the phone or an interactive SpringBoard on either platform.
+**In the Cortex-A76 VM**, Apple's `launchd` completed early boot on iOS 27.2.1. The serial log shows a SpringBoard process. We haven't verified a working home screen or lock screen.
 
 See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 

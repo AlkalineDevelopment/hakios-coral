@@ -1,6 +1,6 @@
 # Coral boot photographs
 
-The left column shows a QEMU framebuffer. The right column shows light from the Pixel 4 XL display. Click an image for the full resolution. The [hardware record](hardware.md) lists the software versions, checksums and outcomes.
+The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. New VM tests use Cortex-A76. Paired entries show QEMU on the left and the Pixel display on the right. Hardware-only diagnostics are labeled separately. Click an image for the full resolution. The [hardware record](hardware.md) lists the software versions, checksums and outcomes.
 
 ## 01 · Bootloader handoff
 
@@ -204,7 +204,7 @@ The [direct handoff](smp.md#performance-first-boot) left all eight CPUs availabl
 | :---: | :---: |
 | <img src="system-24B119-qemu.png" height="470" alt="QEMU checking three mounts and fifteen original iOS files"> | <img src="photos/system-30.png" height="470" alt="Pixel display showing APFS READ PASS for 24B119, 15 matches, core 7 and two zero PAC masks"> |
 
-The [open first process](../user/volumes.c) read the full contents of 15 files after changing the root mount. The camera photo shows the same results as the emulator, including both zero CPU feature masks. A faint horizontal reflection crosses the error line. The separate [launchd experiment](userspace.md) uses another VM with a different CPU model.
+The [open first process](../user/volumes.c) read the full contents of 15 files after changing the root mount. The camera photo shows the same results as the emulator, including both zero CPU feature masks. A faint horizontal reflection crosses the error line.
 
 ## iOS 27.2.1 volume reads · run 31
 
@@ -237,9 +237,3 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 | <img src="vmstat-qemu.png" height="450" alt="XNU ran the arm64e vm_stat child and received a 16 KiB page report"> | <img src="photos/vmstat-36.png" height="450" alt="Pixel shows child PID 2, wait status 0, page size 16384 and three VM fields"> |
 
 For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.
-
-## Full-disk startup screen · Mac VM only
-
-<img src="ios-startup-qemu.png" width="480" alt="A white Apple logo above a progress bar on the QEMU framebuffer">
-
-iOS 27.2.1, 24B156. The Cortex-A710 VM showed this frame at its 501-second timeout. The guest serial log recorded backboardd opening the framebuffer and swapping 828 × 1792 surfaces onto the 800 × 600 virtual display. The capture is shown at its original aspect ratio. The startup screen alone does not demonstrate a lock screen or input.

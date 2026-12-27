@@ -9,7 +9,7 @@ cd "$repo"
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 common=${HAKIOS:-"$lab/hakios-dev"}
 mode=${1:-trace}
-build=${2:-24B119}
+build=${2:-24B156}
 cpus=${3:-4}
 case "$build" in 24B119|24B156) ;; *) exit 2 ;; esac
 case "$cpus" in 4|8) ;; *) exit 2 ;; esac
@@ -19,7 +19,7 @@ out="$lab/private/apple/$build/test"
 [[ $(git -C "$common" rev-parse HEAD) == "$COMMON_SHA" ]]
 git -C "$common" diff --exit-code HEAD -- arch/arm64/boot tools/qemu-kernel.sh
 [[ -s $out/identity.bin && -s $out/system.apfs ]]
-export TMPDIR=/tmp QEMU_MEMORY=6G QEMU_ACCEL=tcg,tb-size=384
+export TMPDIR=/tmp QEMU_CPU=cortex-a76 QEMU_MEMORY=6G QEMU_ACCEL=tcg,tb-size=384
 PATH="$(brew --prefix llvm)/bin:$(brew --prefix python@3.12)/libexec/bin:$PATH"
 python3 -B tools/coral_profile.py "$common" guest "$out/guest_defconfig"
 bash lab/ios-stage.sh "$mode" "$build" "$cpus"
@@ -28,10 +28,8 @@ until='panic\(|CORAL STAGE ERROR|CORAL VOLUMES FAILED'
 extra=()
 log="$out/$mode-$cpus.log"
 if [[ $mode != boot ]]; then
-    export QEMU_CPU=max,pauth=on
     reads="$out/reads-$cpus.trace"
     if [[ $mode == vmstat ]]; then
-        export QEMU_CPU=cortex-a76
         reads="$out/vmstat-$cpus.trace"
     fi
     seconds=120
@@ -41,11 +39,7 @@ if [[ $mode != boot ]]; then
 else
     # Match the Coral fixture's 48-bit VA and lack of hardware PAC.
     # Allow extra time for XNU's software instruction emulation.
-    case ${CORAL_VM_CPU:-cortex-a76} in
-        cortex-a76) export QEMU_CPU=cortex-a76; seconds=2400 ;;
-        cortex-a710) export QEMU_CPU=cortex-a710; seconds=600 ;;
-        *) echo "Unknown CORAL_VM_CPU" >&2; exit 2 ;;
-    esac
+    seconds=2400
     # Wait for several actual frame swaps. The log checker independently
     # requires the original launchd, cache, early boot and backboardd events.
     until+='|MiniIOMobileFramebuffer: swap 8 layer 0: surface [1-9]'

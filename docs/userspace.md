@@ -2,7 +2,7 @@
 
 **Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. In [run 36](gallery.md#running-apples-vm_stat--run-36), the first process also ran Apple’s `vm_stat` as a child. The handset has yet to execute Apple's iOS launchd.
 
-**Full-disk VM.** On iOS 27.2.1, Apple's `/sbin/launchd` reported early boot complete on the Cortex-A76 VM. A separate Cortex-A710 VM showed the [Apple logo and progress bar](gallery.md#full-disk-startup-screen--mac-vm-only). Its serial log recorded `backboardd` and repeated BGRA framebuffer swaps. Neither a process name in a log nor a progress bar proves that SpringBoard can handle input.
+**Cortex-A76 VM.** Apple's `/sbin/launchd` reported early boot complete with the full iOS 27.2.1 (24B156) disk. The serial log recorded a SpringBoard process. We have yet to verify its UI or input.
 
 The full-disk stage mounts a writable RAM overlay on `/usr/lib` to expose the original libobjc and libffi trampoline libraries on the OS Cryptex. Services can traverse the mount directories. The RAM-backed `/var` starts with an empty persona dictionary. The stage leaves the original APFS containers read-only.
 
@@ -59,7 +59,7 @@ Use the [direct boot dependencies](direct.md) and a local HakiOS checkout at the
 ```sh
 export PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 export CORAL_LAB="$HOME/Developer/coral-lab"
-build=24B119
+build=24B156
 # $CORAL_LAB/private/apple/24B119/iPhone12,1_27.2_24B119_Restore.ipsw
 # $CORAL_LAB/private/apple/24B156/iPhone12,1_27.2.1_24B156_Restore.ipsw
 bash lab/common.sh fetch
@@ -68,13 +68,13 @@ python3 tools/ios_inputs.py "$build"
 bash lab/ios-vm.sh trace "$build" 8
 ```
 
-Preparation checks the pinned SHA-256, model and manifest. It uses read-only mounts under `private/apple/$build/mounted`, leaves them available for the checks, and saves its input receipt under that build. The trace command reads the selected files through XNU and builds the small private RAM image. Repeating with `build=24B156` uses separate inputs. The larger VM boot is an independent experiment.
+Preparation checks the pinned SHA-256, model and manifest. It uses read-only mounts under `private/apple/$build/mounted`, leaves them available for the checks, and saves its input receipt under that build. The trace command reads the selected files through XNU and builds the small private RAM image. The earlier 24B119 files stay in a separate directory. The larger VM boot is an independent experiment.
 
 ```sh
 bash lab/ios-vm.sh boot "$build" 8
 ```
 
-Boot mode defaults to Cortex-A76, with up to 2,400 seconds for software instruction emulation. To reproduce the faster comparison on a CPU with hardware pointer authentication, use `CORAL_VM_CPU=cortex-a710 bash lab/ios-vm.sh boot 24B156 8`. It allows up to 600 seconds. Both stop after eight swaps or an error. The wrapper checks the serial log for launchd, cache delivery, early boot completion, backboardd and an actual BGRA swap. Inspect `launchd-8.png` to identify what was drawn. Exit 3 reports the earlier AMFI stop. These VMs have no USB or network adapter.
+Boot mode uses Cortex-A76, with up to 2,400 seconds for software instruction emulation. It stops after eight swaps or an error. The wrapper checks the serial log for launchd, cache delivery, early boot completion, backboardd and an actual BGRA swap. Inspect `launchd-8.png` to identify what was drawn. Exit 3 reports the earlier AMFI stop. These VMs have no USB or network adapter.
 
 ### Run the phone profile in two emulators
 

@@ -10,7 +10,7 @@ common=${HAKIOS:-"$lab/hakios-dev"}
 [[ $(git -C "$common" rev-parse HEAD) == "$COMMON_SHA" ]]
 git -C "$common" diff --exit-code HEAD -- include/board/input.h tools/qemu-init tools/apfs kernel/host/llvm/place-kernel.py
 mode=${1:-trace}
-build=${2:-24B119}
+build=${2:-24B156}
 case "$build" in 24B119|24B156) ;; *) exit 2 ;; esac
 fw="$lab/private/apple/$build"
 out="$fw/test"
