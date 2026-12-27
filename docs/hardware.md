@@ -324,3 +324,11 @@ The camera showed PSCI 1.1 and 7 CORES OFF. The boot CPU alone was on. No pendin
 After fastboot acknowledged the RAM boot, the Mac recorded its monotonic clock. On recovery it checked the same handset, Android build, slot A and completed startup. For each of five ADB reads it subtracted Android uptime from elapsed host time at the midpoint of the read. The table uses the median. Reading spread was at most 0.01 s within each run. That spread describes sampling consistency, not clock accuracy.
 
 The 19.91 s shift closely follows the switch in success delay. The missing-block test in QEMU took the six-second error path. Android reported `watchdog` after run 33, as it had after the photographed run 31. The reset reason alone cannot distinguish success from a fault. Both runs provide **indirect** evidence of the expected path. The host had no XNU serial log or photo from either physical run. Neither test started iOS services on the phone.
+
+## 2026-12-27 · Run 34 · Visual check of the kernel profile
+
+Rebooted the **unchanged run 33 image** from RAM. The checksums for the kernel, APFS, Image, unpacked Image and Android container matched the archived files before boot. The Android container SHA-256 was `60d95640a4e72225e41d6480b6fec52b641ade04bb431793fcfd96278c3881c9`. The source and settings remain those of run 33. The stock recovery archive also matched its Google checksum.
+
+[The phone display](gallery.md#kernel-profile-on-hardware--run-34) reported 27.2.1 / 24B156, kernel mask 63, three read-only volumes, 15 matches out of 15, stage 7, error 0, boot core 7, CPU mask 255 and zero for both pointer authentication masks. This is direct visual evidence for this run. The first process performed file checks only.
+
+Fastboot acknowledged the temporary boot at 02:45:52.898 UTC. Android completed startup at 02:47:22.527 UTC, after 89.63 s. The estimated Android kernel start was 75.72 s after fastboot. ADB verified the same device, stock build and slot A.

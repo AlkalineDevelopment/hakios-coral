@@ -10,7 +10,7 @@ Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and 
 | :---: | :---: |
 | <img src="docs/system-24B156-qemu.png" height="430" alt="QEMU matching 15 iOS files from read-only mounts"> | <img src="docs/photos/system-31.png" height="430" alt="Pixel 4 XL showing APFS READ PASS, 15 files matched, and CPU feature masks"> |
 
-The [kernel profile](docs/userspace.md#checking-the-boot-profile) checks the active board and boot settings. [Runs 32 and 33](docs/hardware.md#usb-timing-evidence) provide USB timing evidence. Run 31 remains the latest photographed result.
+The [kernel profile](docs/userspace.md#checking-the-boot-profile) checks the active board and boot settings. [Runs 32 and 33](docs/hardware.md#usb-timing-evidence) provide USB timing evidence. [Run 34](docs/gallery.md#kernel-profile-on-hardware--run-34) shows all six checks passing on the phone using the same image as run 33.
 
 See the [camera gallery](docs/gallery.md) and [hardware results](docs/hardware.md) for the earlier [button](docs/buttons.md), display and input milestones.
 

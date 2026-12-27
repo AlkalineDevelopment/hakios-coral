@@ -213,3 +213,11 @@ The [open first process](../user/volumes.c) read the full contents of 15 files a
 | <img src="system-24B156-qemu.png" height="470" alt="QEMU showing APFS READ PASS for iOS 27.2.1 build 24B156"> | <img src="photos/system-31.png" height="470" alt="Pixel 4 XL showing three read-only mounts, 15 matches and zero errors on 24B156"> |
 
 The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 15 file sizes and CRC32 values matched the Mac copies. Stock Android returned automatically after 90 seconds.
+
+## Kernel profile on hardware · run 34
+
+| Local image check | Pixel 4 XL · Photo Booth |
+| :---: | :---: |
+| <img src="system-profile-qemu.png" height="450" alt="Emulated APFS and kernel profile checks"> | <img src="photos/profile-34.png" height="450" alt="The Pixel reports kernel mask 63, 15 matches, stage 7, error 0 and boot core 7"> |
+
+[Run 34](hardware.md#2026-12-27--run-34--visual-check-of-the-kernel-profile) reused the 45-second image from run 33. The camera original was rotated 180 degrees and cropped to the screen with macOS sips. The faint reversed lettering is a reflection of the Photo Booth preview. All 15 file checks passed. No Apple executable was started by this test.
