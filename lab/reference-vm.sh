@@ -73,7 +73,7 @@ trap 'rmdir "$sock" 2>/dev/null || true' EXIT
 # The child shell reads the paths from its inherited environment.
 # shellcheck disable=SC2016
 timeout 120 bash tools/qemu-kernel.sh --seconds 90 --cpus 4 --ramdisk "$ref/open.img" \
-    --boot-args rd=md0 --until 'a shell on the console' --type 'ps\ninput 4\ndraw\n' \
+    --boot-args "rd=md0 launchd_unsecure_cache=1" --until 'a shell on the console' --type 'ps\ninput 4\ndraw\n' \
     --qmp "$QEMU_QMP" --after 3 --screen "$r/screen.png" --log "$REF_SERIAL" \
     --then 'for i in {1..160}; do
         if grep -aq "input: waiting for 4" "$REF_SERIAL"; then

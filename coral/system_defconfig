@@ -5,3 +5,4 @@ console_screen=1
 rd=md0
 coral_first=7
 apfs_sparse=4194304
+launchd_unsecure_cache=1
