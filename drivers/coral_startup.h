@@ -27,13 +27,18 @@ static unsigned coral_listening, coral_seen, coral_misses;
 static uint64_t coral_missing[CORAL_MISS_SLOTS];
 static uint64_t coral_view_start;
 static bool coral_cleared;
-static unsigned coral_final_draw;
+static unsigned coral_panel_users, coral_swaps;
+static bool coral_graphics;
+static uint64_t coral_sample;
 static unsigned coral_exits[CORAL_EXIT_SERVICES];
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
 void coral_startup_close(void);
+bool coral_present_begin(void);
+void coral_present_done(void);
 bool coral_startup_end(bool timer, const char *log, size_t length);
+static void coral_summary(volatile uint32_t *fb);
 
 void coral_startup_line(const char *line)
 {
@@ -88,12 +93,14 @@ static bool coral_miss_grid(volatile uint32_t *fb)
 // or console services here. Never touch a surface owned by the compositor.
 static bool coral_draw_exit(bool timer, const char *log, size_t length)
 {
-    if (!__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) ||
-        !__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) || !coral_panel_ready()) return false;
+    if (!__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) ||
+        !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) ||
+        !coral_panel_ready() || !coral_panel_finish(&coral_panel_users)) return false;
     volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
     const char *reason=coral_exit_label(timer,log,length);
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
+    if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) coral_summary(fb);
     coral_reason(fb,reason,timer ? MINT : AMBER);
     coral_miss_grid(fb);
     if (!timer && length && coral_span_has(log,length,"panic(cpu ")) {
@@ -112,23 +119,28 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
 
 bool coral_startup_end(bool timer, const char *log, size_t length)
 {
-    if (__atomic_exchange_n(&coral_final_draw,1,__ATOMIC_ACQ_REL)) return false;
-    bool drawn=coral_draw_exit(timer,log,length);
-    __atomic_store_n(&coral_final_draw,0,__ATOMIC_RELEASE);
-    return drawn;
+    return coral_draw_exit(timer,log,length);
 }
 
-// Wait out an in-progress refresh before the first IOSurface is drawn. No
-// subsequent refresh can touch the buffer once the compositor owns it.
+bool coral_present_begin(void)
+{
+    return coral_panel_enter(&coral_panel_users);
+}
+
+void coral_present_done(void)
+{
+    if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE))
+        __atomic_fetch_add(&coral_swaps,1,__ATOMIC_RELAXED);
+    coral_panel_leave(&coral_panel_users);
+}
+
+// Retire the console on the first IOSurface. Continue collecting counters
+// in memory. Only a terminal reset can take back an idle panel.
 void coral_startup_close(void)
 {
-    unsigned active=__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL);
-    // An exit can claim the screen just before the compositor. Only the
-    // compositor waits. The panic path must always be able to finish.
-    while (__atomic_load_n(&coral_final_draw,__ATOMIC_ACQUIRE))
-        delay_for_interval(100,NSEC_PER_USEC);
-    if (!active && !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE)) return;
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
     lck_mtx_lock(&coral_view_lock);
+    __atomic_store_n(&coral_graphics,true,__ATOMIC_RELEASE);
     lck_mtx_unlock(&coral_view_lock);
 }
 
@@ -159,11 +171,55 @@ static void coral_number(volatile uint32_t *fb, unsigned y, const char *key,
     coral_row(fb,y,key,show ? num : "--",show ? colour : MUTED);
 }
 
+static void coral_miss_labels(volatile uint32_t *fb)
+{
+    for (unsigned i=0; i<CORAL_MISS_LABELS; ++i) {
+        uint64_t id=__atomic_load_n(&coral_missing[i],__ATOMIC_RELAXED);
+        if (!id) continue;
+        char number[16];
+        snprintf(number,sizeof(number),"%u",(unsigned)(id-1));
+        label(fb,SIDE+640*(i%2),2180+135*(i/2),11,AMBER,number);
+    }
+}
+
+// The final display is a separate report. It uses the last completed
+// two-second sample and never walks processes from a panic handler.
+static void coral_summary(volatile uint32_t *fb)
+{
+    uint64_t sample=__atomic_load_n(&coral_sample,__ATOMIC_ACQUIRE);
+    unsigned sb=(unsigned)(sample&0x1ffff), bb=(unsigned)((sample>>17)&0x1ffff);
+    unsigned sec=(unsigned)(sample>>34);
+    unsigned beats=coral_watchdog_beats();
+    unsigned misses=__atomic_load_n(&coral_misses,__ATOMIC_ACQUIRE);
+    unsigned swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED);
+    fill(fb,0,0,WIDTH,HEIGHT,DARK);
+    label(fb,SIDE,395,12,MINT,"XNU END REPORT");
+    fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
+    for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
+        unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
+        if (!word) continue;
+        char line[32];
+        snprintf(line,sizeof(line),"%s %u SIG %u NS %u",coral_exit_tags[i],
+                 word>>13,(word>>8)&31,word&255);
+        label(fb,SIDE,680+145*i,9,AMBER,line);
+    }
+    coral_number(fb,1380,"SB PID",sb,sb!=0,MINT);
+    coral_number(fb,1525,"BB PID",bb,bb!=0,MINT);
+    coral_number(fb,1670,"SWAPS",swaps,true,WHITE);
+    coral_number(fb,1815,"SAMPLE S",sec,true,WHITE);
+    coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
+    coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
+    coral_miss_labels(fb);
+}
+
 static void coral_refresh(struct coral_tasks tasks)
 {
     uint64_t ns;
     absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
+    __atomic_store_n(&coral_sample,((uint64_t)sec<<34) |
+                     ((uint64_t)(tasks.backboard&0x1ffff)<<17) |
+                     (tasks.springboard&0x1ffff),__ATOMIC_RELEASE);
     unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
     unsigned misses=__atomic_load_n(&coral_misses,__ATOMIC_ACQUIRE);
     uint64_t first=__atomic_load_n(&coral_missing[0],__ATOMIC_RELAXED);
@@ -191,7 +247,9 @@ static void coral_refresh(struct coral_tasks tasks)
     }
 
     lck_mtx_lock(&coral_view_lock);
-    if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) && coral_panel_ready()) {
+    if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE) &&
+        coral_panel_ready() && coral_panel_enter(&coral_panel_users)) {
         volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
         if (!__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE)) {
             PE_initialize_console(NULL,kPEGraphicsMode);
@@ -222,13 +280,8 @@ static void coral_refresh(struct coral_tasks tasks)
         unsigned beats=coral_watchdog_beats();
         coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
         coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
-        for (unsigned i=0; i<CORAL_MISS_LABELS; ++i) {
-            uint64_t id=__atomic_load_n(&coral_missing[i],__ATOMIC_RELAXED);
-            if (!id) continue;
-            char number[16];
-            snprintf(number,sizeof(number),"%u",(unsigned)(id-1));
-            label(fb,SIDE+640*(i%2),2180+135*(i/2),11,AMBER,number);
-        }
+        coral_miss_labels(fb);
+        coral_panel_leave(&coral_panel_users);
     }
     lck_mtx_unlock(&coral_view_lock);
 }
@@ -258,5 +311,5 @@ static void coral_startup_init(void)
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);
     thread_t thread;
     if (kernel_thread_start(coral_view,NULL,&thread)==KERN_SUCCESS) thread_deallocate(thread);
-    else coral_startup_close();
+    else __atomic_store_n(&coral_listening,0,__ATOMIC_RELEASE);
 }

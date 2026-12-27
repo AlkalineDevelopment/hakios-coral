@@ -93,7 +93,7 @@ class Startup(unittest.TestCase):
 
     def test_startup_log(self):
         markers = [
-            "CORAL STARTUP RESET ARMED 180", "CORAL STAGE PID 1", "CORAL KERNEL mask=63",
+            "CORAL STARTUP RESET ARMED 240", "CORAL STAGE PID 1", "CORAL KERNEL mask=63",
             "CORAL PROFILE PASS", "CORAL RELEASE 27.2.1 / 24B156",
             "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",
             "CORAL VOLUMES PASS", "CORAL STAGE exec /sbin/launchd",

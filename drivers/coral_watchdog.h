@@ -207,7 +207,7 @@ static void coral_watchdog_start(void)
     const struct hakios_board *board=hakios_board();
     if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") || strcmp(board->soc,"sm8150") ||
         !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
-        seconds!=(CONFIG_VIRTIO_BLK ? 5400u : 180u)) return;
+        (CONFIG_VIRTIO_BLK ? seconds!=5400u : (seconds!=180u && seconds!=240u))) return;
     IOService *parent=IOService::getResourceService();
     if (!parent || !coral_publish_watch_service(OSTypeAlloc(CoralBootStage),parent) ||
         !coral_publish_watch_service(OSTypeAlloc(IOWatchdog),parent))

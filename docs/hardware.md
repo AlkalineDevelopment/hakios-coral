@@ -633,3 +633,29 @@ By 06:52:28 UTC the bootloader had returned. The timing is consistent with the i
 * ARM64 second stage SHA-256 `67bbd9a0d848c153eedd3e9150fa29164763838dd93df1ed338a7c135f01fa14`
 * XNU SHA-256 `8c398f747f5a0c0d29e12cc9fdc5c80f39d8d507acdd62fb6f5b80b00e53a61c`
 * USB md0 SHA-256 `ce63c84458e327d49119c96bc9bdc42d292c2a0aae66a17d105cea6b1ce200d3`
+
+## 2026-12-27 · Run 60 · Following the first swap
+
+The Pixel's startup bar in run 59 appeared about 42 seconds before the test deadline. Run 60 extends the independent reset from 180 to 240 seconds. It keeps the software watchdog's initial 180-second lease and 45-second heartbeat deadline. All 695,703 original pages of the previous disk still matched their source. The only change inside the disk was to the 4 MiB launch stage, which checks the new time limit.
+
+The diagnostic thread now keeps sampling in memory after the first swap. At the deadline or on the panic path, the kernel can reclaim the panel only if no presentation or console refresh is active. It skips the report if a writer is still active. A successful timed report stays on screen for six seconds before reset.
+
+The 32.11-second Cortex-A76 check with the phone Image recorded the new timer, watchdog registration, launchd and zero failed reads. At 06:57:07.937 UTC the last preflight check covered all 24 traces and the recorded omissions from the VM and the Pixel. Fastboot accepted the temporary image at 06:57:23.238 UTC.
+
+The receiver acknowledged all 1,674,231,808 bytes at 06:58:20.653 UTC after 43.08 seconds. At 06:58:56 the phone showed `ENTERING XNU`. The display switched to XNU by 06:59:38. All 15 file checks passed at two seconds. The six-second sample showed launchd.
+
+The same disk in the longer A76 phone fixture showed a different timing issue. The 65-second check passed, but the last pre-reset sample showed two processes, no failed reads and no watchdog check-ins at 179 seconds. XNU reported `PANIC WD TIMEOUT` at the initial watchdog deadline. The harness noticed the earlier shutdown at its 225-second sample. This guest had not completed early boot. It uses the hardware timer limits, unlike the full read-through guest.
+
+The Pixel completed early boot by 68 seconds. The console showed SpringBoard PID 31 at 70 seconds and backboardd PID 65 at 74 seconds. At 132 seconds it recorded three watchdog check-ins and no failed reads. The counter was still clear at 136 seconds. At 138 seconds it showed one omission. At 142 seconds it showed four failed reads, four accepted check-ins, both process IDs and 107 processes.
+
+The startup bar reappeared on black by 07:02:03 UTC. This is the same visible milestone as run 59.
+
+The bar was still visible at 07:03:28. By 07:03:32 the end report showed `PANIC WD TIMEOUT` in `coral_watchdog.h` at line 45. XNU had accepted 11 check-ins and completed seven presenter calls. Neither SpringBoard nor backboardd appeared in the 233-second sample. The missing read count reached 161, including retries. These observations do not establish why the services disappeared.
+
+The phone's diagnostic grid held 60 distinct page numbers. The reader returned the same list at three brightness thresholds. All 60 were absent from this disk. They included shared cache pages, filesystem metadata and file streams for `deviceaccessd`, `audioaccessoryd`, `linkd` and `profiled`. There may have been further distinct requests after the grid filled. Android completed its automatic restart at 07:04:07.506 UTC, 404.27 seconds after the request, on the original slot A.
+
+* Android container SHA-256 `f69a012d0f2066178d508082a39845b5f1ba2635745d2060451dfa49ce801460`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `94281eaf8628c7a0b6f3b2b85772ca0e1d7a31c5373c65959aafa0112435c498`
+* XNU SHA-256 `db55fc50bf14cfd5f09989f668a9c2397458699600a584e2983759589a35debb`
+* USB md0 SHA-256 `c4e43e49b94d32aea9df844a2804d0c5bd173d8289ffcc461d93c326edd28ff2`

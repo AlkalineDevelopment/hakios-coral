@@ -17,7 +17,7 @@ The Linux USB serial is `coralram`. The receiver implements a few fastboot queri
 
 * `SHA256 OK` confirms that the complete USB payload matched the manifest.
 * `LOADING IMAGE` means Linux is preparing the kexec segments. This can take longer than the transfer. Since [run 51](hardware.md#2026-12-27--run-51--wider-apfs-coverage), disk builds start a separate Linux task that reports elapsed time every 30 seconds and requests a normal restart at four minutes. A kernel stall can prevent that task from running.
-* `ENTERING XNU` means the load syscall returned successfully. The relay stops and reaps the timer task before requesting the kexec reboot. Only XNU can arm the subsequent 180-second restart.
+* `ENTERING XNU` means the load syscall returned successfully. The relay stops and reaps the timer task before requesting the kexec reboot. Only XNU can arm the subsequent 240-second restart.
 
 ## Reproduce the local checks
 
@@ -97,7 +97,7 @@ bash lab/startup-vm.sh pixel
 
 The first command records block reads from the complete disk. The `--margin` option also takes four adjacent blocks on each side of each run of reads. Startup order and file read-ahead vary across boots. A trace describes one execution and cannot guarantee coverage. Missing blocks remain I/O errors. Supply additional traces of the same source containers or `--include-range FIRST COUNT` when a new run needs more blocks. Regenerate both second stages and the relay after changing the disk.
 
-The loader reads five names from the local restore for Darwin's target and product queries. It keeps the Pixel's own memory, timing, CPU topology and display geometry. No unit serial numbers are imported. The stage creates its writable directories in RAM. With no Linux process left after kexec, XNU arms a 180-second PSCI reset before PID 1 starts. The panic return path also requests a reset. Neither protects against a completely stalled kernel. Keep this separate from the file-test profile, whose original PID 1 remains responsible for shutdown.
+The loader reads five names from the local restore for Darwin's target and product queries. It keeps the Pixel's own memory, timing, CPU topology and display geometry. No unit serial numbers are imported. The stage creates its writable directories in RAM. With no Linux process left after kexec, XNU arms a 240-second PSCI reset before PID 1 starts. The panic return path also requests a reset. Neither protects against a completely stalled kernel. Keep this separate from the file-test profile, whose original PID 1 remains responsible for shutdown.
 
 The serial fixture requires the timer, boot profile, volume matches, launchd banner and timed return. The SMC fixture checks placement conflicts, memory guards and reset time. At 65 seconds both fixtures read the displayed glyphs for 15 file matches, the launchd banner and zero missing reads.
 
@@ -121,11 +121,13 @@ Check the detected IDs against the disk index before using them. The reader reje
 
 After [run 56](hardware.md#2026-12-27--run-56--watchdogd-exit), the startup screen also shows `WD BEATS`. Each increment is a heartbeat accepted from the watchdog client. Zero can mean the client has yet to open or has opened without checking in. A registration message alone cannot establish that the daemon is working.
 
-The line under early boot can identify a launchd shutdown or a reported critical job crash. On kernel exit, `TIMED RESET` identifies the scheduled reset. `XNU PANIC` or a more specific panic label requires a panic marker in the bounded debug buffer. `XNU RETURN` means the kernel took the early return path without a recognized panic or launchd shutdown message. An abrupt reset may leave no indicator. The timer gives the final label two seconds on the diagnostic screen.
+The line under early boot can identify a launchd shutdown or a reported critical job crash. On kernel exit, `TIMED RESET` identifies the scheduled reset. `XNU PANIC` or a more specific panic label requires a panic marker in the bounded debug buffer. `XNU RETURN` means the kernel took the early return path without a recognized panic or launchd shutdown message. An abrupt reset may leave no indicator. The startup timer now allows six seconds for the final report before the PSCI reset. A panic return allows eight seconds.
 
 On a panic, look below the missing blocks for a source filename and line number. For example, `RECOUNT.C 585` means that XNU named line 585 of `recount.c`. When the location is missing, `SITE` can give the ARM64 instruction index of the call from the start of the matching kernel text. Use the unstripped symbols from the same build. The optional `TASK PID` and short executable name identify the task current at the panic. Its presence alone does not establish what caused the panic. The panel omits paths, live addresses and free-form log text.
 
-When the first IOSurface reaches the display driver, the diagnostic stops writing to the panel. A process ID alone cannot establish that the Apple logo or a working home screen appeared. Verify the corresponding screen separately.
+When the first IOSurface reaches the display driver, the console stops drawing. The kernel continues to sample process IDs in memory every two seconds. At the end of the trial it closes the presenter to new frames. If a writer still owns the panel, XNU skips the report and proceeds with the reset.
+
+On an idle panel, `XNU END REPORT` shows the last sample time and PIDs, the number of completed presenter calls after handoff (`SWAPS`), accepted watchdog heartbeats and missing reads. A grid of missing pages takes priority over the exit records in the upper section. The report is a separate diagnostic screen. A swap count alone cannot establish that the contents changed or that the home screen works. Verify the corresponding screen separately.
 
 ### Watchdog service for timed boots
 
@@ -133,7 +135,7 @@ The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 g
 
 | Profile | First check-in deadline | Interval after a heartbeat | Independent reset |
 | --- | ---: | ---: | ---: |
-| Pixel and its short A76 fixture | 180 s | 45 s | 180 s |
+| Pixel and its short A76 fixture | 180 s | 45 s | 240 s |
 | Full read-through A76 guest | 1,800 s | 300 s | 5,400 s |
 
 Only a valid daemon check-in renews the software watchdog. Disconnecting leaves it armed. On expiry, XNU takes its panic path. The separate startup timer remains fixed. Both timers depend on a functioning kernel scheduler. Neither uses the Qualcomm hardware watchdog.

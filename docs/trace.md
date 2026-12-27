@@ -86,4 +86,4 @@ The serial path records up to 16 failed reads including repeats. The panel print
 
 The [VM patch](../patches/vtrace/0001-read-through.patch) applies in a separate HakiOS worktree. It adds a virtual disk to a temporary copy of the board description. Only `vtrace` uses this kernel, the HVC serial path, a 5,400-second reset and storage profile mask 95. QEMU opens a regular file read-only. The guest checks the read-only device feature, disk capacity and page bounds. It fetches only absent pages. Corrupt records and failed reads still return errors.
 
-The phone profile keeps UFS and virtio disabled, mask 63 and the 180-second reset. The Pixel has a mixed CPU cluster and the packed disk occupies more of its RAM. A virtual read trace can identify gaps and measure space. It cannot guarantee identical scheduling, storage requests or graphics on hardware.
+The phone profile keeps UFS and virtio disabled, mask 63 and the 240-second reset. The Pixel has a mixed CPU cluster and the packed disk occupies more of its RAM. A virtual read trace can identify gaps and measure space. It cannot guarantee identical scheduling, storage requests or graphics on hardware.

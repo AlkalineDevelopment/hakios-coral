@@ -76,6 +76,17 @@ static void test_exit_lines(void)
 
 int main(void)
 {
+    // A final report is permitted only when no writer owns the panel.
+    unsigned users=0, idle=0;
+    assert(coral_panel_enter(&users));
+    assert(coral_panel_enter(&users));
+    coral_panel_leave(&users);
+    assert(!coral_panel_finish(&users));
+    assert(!coral_panel_enter(&users));
+    coral_panel_leave(&users);
+    assert(users==CORAL_PANEL_CLOSED && !coral_panel_enter(&users));
+    assert(coral_panel_finish(&idle));
+    assert(!coral_panel_finish(&idle) && !coral_panel_enter(&idle));
     test_exit_lines();
     test_watchdog();
     static const char *lines[]={

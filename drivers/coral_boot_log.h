@@ -2,6 +2,29 @@
 // The loader already frames console messages. Only classify complete lines.
 // Runs under the existing log lock with interrupts masked.
 #pragma once
+// The presenter and the diagnostic refresh can both be active during
+// handoff. At shutdown, never wait on either from a stopped CPU.
+#define CORAL_PANEL_CLOSED (1u<<31)
+static inline bool coral_panel_enter(unsigned *users)
+{
+    unsigned state=__atomic_load_n(users,__ATOMIC_ACQUIRE);
+    do {
+        if (state&CORAL_PANEL_CLOSED) return false;
+    } while (!__atomic_compare_exchange_n(users,&state,state+1,false,
+                                           __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE));
+    return true;
+}
+
+static inline void coral_panel_leave(unsigned *users)
+{
+    __atomic_fetch_sub(users,1,__ATOMIC_RELEASE);
+}
+
+static inline bool coral_panel_finish(unsigned *users)
+{
+    return __atomic_fetch_or(users,CORAL_PANEL_CLOSED,__ATOMIC_ACQ_REL)==0;
+}
+
 enum coral_boot_event {
     CORAL_MOUNTS = 1u, CORAL_BANNER = 2u, CORAL_CACHE = 4u, CORAL_EARLY = 8u,
     CORAL_SHUTDOWN = 16u, CORAL_JOB_EXIT = 32u, CORAL_RUNNINGBOARD = 64u,

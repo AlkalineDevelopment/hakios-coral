@@ -1,0 +1,33 @@
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -37,4 +37,6 @@
+ extern struct vc_info vinfo;            /* the boot framebuffer, as the text console knows it */
+ void coral_startup_close(void);
++bool coral_present_begin(void);
++void coral_present_done(void);
+ }
+
+@@ -2353,5 +2355,11 @@
+ 			bindDrawer(0, "the presenter");
+ 		}
++		/* Only a terminating Coral trial closes the presenter. A swap
++		 * already in progress always takes priority over its report. */
++		while (!coral_present_begin()) {
++			IOSleep(100);
++		}
+ 		show(swap, surfaces);
++		coral_present_done();
+ 		for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
+ 			if (surfaces[layer] != NULL) {
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -601,5 +601,6 @@
+ 	printf("CORAL STARTUP DEADLINE\n");
+ 	if (coral_startup_end(true, NULL, 0)) {
+-		delay_for_interval(2, NSEC_PER_SEC);
++		/* Allow a final diagnostic photograph after the trial. */
++		delay_for_interval(6, NSEC_PER_SEC);
+ 	}
+ 	psci_system_reset();
