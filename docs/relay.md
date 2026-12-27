@@ -131,7 +131,9 @@ On a panic, look below the missing blocks for a source filename and line number.
 
 When the first IOSurface reaches the display driver, the console stops drawing. The kernel continues to sample process IDs in memory every two seconds. At the end of the trial it closes the presenter to new frames. If a writer still owns the panel, XNU skips the report and proceeds with the reset.
 
-On an idle panel, `XNU END REPORT` shows the last sample time and PIDs, the number of completed presenter calls after handoff (`SWAPS`), accepted watchdog heartbeats and missing reads. A grid of missing pages takes priority over the exit records in the upper section. The report is a separate diagnostic screen. A swap count alone cannot establish that the contents changed or that the home screen works. Verify the corresponding screen separately.
+On an idle panel, `XNU END REPORT` shows the last sample time and PIDs, the number of completed presenter calls after handoff (`SWAPS`), accepted watchdog heartbeats and missing reads. A swap count alone cannot establish that the contents changed or that the home screen works. Verify the corresponding screen separately.
+
+Through run 61 the grid could obscure the service exits. The new report puts them above the title. Each entry shows the first observed exit with a signal and a reason, formatted as `PID/signal/reason namespace`. For example, `BB 65/9/20` means backboardd PID 65 received SIGKILL with watchdog as the reason. The other tags are `SB` for SpringBoard, `RB` for runningboardd, `WD` for watchdogd, `LG` for logd and `TM` for thermalmonitord. A blank field means this diagnostic recorded no matching exit. The job named by launchd in a critical crash report can differ from the task that requested the panic.
 
 ### Watchdog service for timed boots
 

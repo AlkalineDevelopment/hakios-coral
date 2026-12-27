@@ -30,6 +30,8 @@ In [run 51](docs/hardware.md#2026-12-27--run-51--wider-apfs-coverage) Linux was 
 
 [Run 61](docs/hardware.md#2026-12-27--run-61--grouped-startup-disk) retained 83,554 additional pages while reducing the transfer by 102.61 MiB. It repeated the startup bar, completed 148 presentations and still showed both service IDs at 238 seconds. A userspace panic followed with launchd as the current task. The diagnostic grid identified 53 distinct missing pages. Android restarted automatically.
 
+[Run 62](docs/hardware.md#2026-12-27--run-62--keeping-the-service-exits-visible) reached the four-minute reset with both service IDs in the last sample. The display stayed on the startup bar. The watchdog killed thermalmonitord, and the diagnostic grid identified 54 new pages. Android restarted automatically on slot A.
+
 The [full-disk Coral VM](docs/trace.md) reads the three 24B156 containers from a read-only virtio drive. An earlier guest hit a CPU accounting assertion in `recount.c`. A later guest reached 20 watchdog check-ins and reported an expired backboardd service before the first swap. Run 61 covered all 269,720 distinct backing pages that guest requested. The phone and guest have different failure reports.
 
 Earlier [QEMU reference runs](docs/qemu-reference.md) used the upstream kernel and loader without the Coral board code. Three independent builds passed the open input and graphics tests. Both iPhone 11 restores passed all 15 file checks. In all six reference startup attempts the cache loader aborted with the same AMFI lookup error after 19 seconds. [Captures and measurements](docs/qemu-reference.md#what-the-experiments-established) distinguish that failure from the open shell.

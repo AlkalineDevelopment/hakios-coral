@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../drivers/coral_boot_log.h"
@@ -68,10 +69,14 @@ static void test_exit_lines(void)
     coral_note_exit(slots,"exec: SpringBoard[31] ends by signal 6, reason namespace 15 code 0");
     coral_note_exit(slots,"exec: runningboardd[29] ends by signal 9, reason namespace 1 code 0");
     coral_note_exit(slots,"exec: watchdogd[56] ends by signal 9, reason namespace 20 code 0");
+    coral_note_exit(slots,"exec: logd[4] ends by signal 6, reason namespace 15 code 2");
+    coral_note_exit(slots,"exec: thermalmonitord[61] ends by signal 9, reason namespace 20 code 1");
     assert(slots[0]==((65u<<13)|(9u<<8)|20u) && !strcmp(coral_exit_tags[0],"BB"));
     assert(slots[1]==((31u<<13)|(6u<<8)|15u) && !strcmp(coral_exit_tags[1],"SB"));
     assert(slots[2]==((29u<<13)|(9u<<8)|1u) && !strcmp(coral_exit_tags[2],"RB"));
     assert(slots[3]==((56u<<13)|(9u<<8)|20u) && !strcmp(coral_exit_tags[3],"WD"));
+    assert(slots[4]==((4u<<13)|(6u<<8)|15u) && !strcmp(coral_exit_tags[4],"LG"));
+    assert(slots[5]==((61u<<13)|(9u<<8)|20u) && !strcmp(coral_exit_tags[5],"TM"));
 }
 
 int main(void)
@@ -123,6 +128,19 @@ int main(void)
     const char expired[]="panic(cpu 1 caller example): userspace panic: watchdogd reported an expired service";
     assert(!strcmp(coral_exit_label(false,missed,sizeof(missed)),"PANIC WD TIMEOUT"));
     assert(!strcmp(coral_exit_label(false,expired,sizeof(expired)),"PANIC WD SERVICE"));
+    static const struct { const char *text, *result; } user_panics[]={
+        {"critical process crashes: watchdogd", "CRASH WATCHDOGD"},
+        {"critical process crashes: com.apple.logd[4]", "CRASH LOGD"},
+        {"critical process crashes: logdHelper", "CRITICAL JOB EXIT"},
+        {"critical process crashes: unknown, backboardd", "CRITICAL JOB EXIT"},
+        {"other\ncritical process crashes: SpringBoard", "USERSPACE PANIC"},
+    };
+    for (unsigned i=0; i<sizeof(user_panics)/sizeof(*user_panics); i++) {
+        char text[200];
+        int n=snprintf(text,sizeof(text),"panic(cpu 1): userspace panic: %s",user_panics[i].text);
+        assert(n>0 && (size_t)n<sizeof(text));
+        assert(!strcmp(coral_exit_label(false,text,(size_t)n),user_panics[i].result));
+    }
     const char panic[]="panic(cpu 1 caller example)\0recount.c:585 Assertion failed";
     assert(!strcmp(coral_exit_label(false,panic,sizeof(panic)),"PANIC RECOUNT"));
     assert(!strcmp(coral_exit_label(false,panic,10),"XNU PANIC"));

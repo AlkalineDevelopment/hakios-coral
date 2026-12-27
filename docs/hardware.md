@@ -683,3 +683,29 @@ Android completed its automatic restart on slot A at 07:16:26.107 UTC, 374.99 se
 * ARM64 second stage SHA-256 `be8c0b0e86387ed84d8f389ec575372082d1cbfaf69e8f06e8f19ef353e59fed`
 * XNU SHA-256 `75e7685bc636a0448234c7cadd05a6105c0dbf8815d92b7ac0c507cc89f2f000`
 * USB md0 SHA-256 `d6b5b43cc8e76462bdf80cb4571716cad6b1fa7af624e1c5527db74f6073aa17`
+
+## 2026-12-27 · Run 62 · Keeping the service exits visible
+
+Run 62 retains every page from run 61. It adds the 53 distinct numbers from that report, the complete system files that contained the misses, neighboring ranges and all remaining pages of five shared cache files (`.01`, `.03`, `.26.dyldreadonly`, `.54.dylddata` and `.77.dylddata`). A separate C reader compared all 851,146 pages against the original disk and verified that the 2,924,854 absent page numbers still failed. The disk took 1,654,816,768 bytes (1,578.16 MiB).
+
+The new [end report](relay.md#reading-the-startup-console) puts six service exit fields above the grid and can identify the first job in a launchd critical crash report. The kernel still has its independent 240-second reset.
+
+The exact phone Image passed the 32.14-second Cortex-A76 check with 15 matches, launchd, zero failed reads and intact guards. The 07:20:24.145 UTC preflight covered all 25 traces, including the latest guest's first 25,651 reads. Fastboot accepted the temporary image at 07:20:39.620 UTC.
+
+At 07:21:36.367 UTC the relay acknowledged the transfer after 42.50 seconds. The phone displayed `SHA256 OK` at 07:21:37 and `ENTERING XNU` by 07:21:51.
+
+By 07:22:23 UTC the Pixel was showing the XNU console. The six-second sample showed all 15 file matches and launchd. The console showed early boot complete at 68 seconds and both SpringBoard PID 31 and backboardd PID 65 at 70 seconds. Both IDs were still there at 113 seconds, with no missing reads.
+
+At 127 seconds the Pixel showed 101 processes, three watchdog check-ins and no failed reads. The 133-second sample showed the first missing page. The iOS startup bar appeared by 07:24:39 UTC and remained visible for over a minute.
+
+At 07:26:21 UTC the Pixel showed **TIMED RESET**. The 239-second sample still listed SpringBoard PID 31 and backboardd PID 65. The kernel recorded 128 completed presentations, 14 accepted watchdog heartbeats and 210 failed reads including retries. The only signalled exit in the six monitored services was `TM 61/9/20`. The watchdog killed thermalmonitord PID 61 with signal 9. The same service also had a watchdog exit in the full-disk A76 guest. This does not establish why the phone stayed on the bar. No home screen appeared.
+
+The grid contained 54 distinct pages. The same list passed checks at brightness thresholds 221 through 243. Each page was absent from the run 62 disk. The first maps to `passd`. The others include power telemetry metadata, parts of `mediaremoted` and `corespeechd`, and pages of the shared cache.
+
+Android restarted automatically on slot A at 07:26:55.607 UTC, 375.99 seconds after the boot request.
+
+* Android container SHA-256 `c5c13e8b8cbb64ad83ec31e1d491c8f8d43b082413053703a77df6956349de57`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `d3a71cbb6260701f062e7e4537a108149090be5ff999b5a41f86efa6848fe516`
+* XNU SHA-256 `957d31038da961b4b210484d2215147b5b3799bbcde0d54c745e5b0789695171`
+* USB md0 SHA-256 `1d7850d28008416e7fcf81095238ee785dd4acaad3f4545f0a54ec252fae132c`

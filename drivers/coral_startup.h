@@ -102,7 +102,10 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     const char *reason=coral_exit_label(timer,log,length);
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
-    if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) coral_summary(fb);
+    if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) {
+        coral_summary(fb);
+        if (shutdown && strcmp(reason,shutdown)) label(fb,SIDE,490,8,AMBER,shutdown);
+    }
     coral_reason(fb,reason,timer ? MINT : AMBER);
     coral_miss_grid(fb);
     if (!timer && length && coral_span_has(log,length,"panic(cpu ")) {
@@ -201,15 +204,17 @@ static void coral_summary(volatile uint32_t *fb)
     unsigned misses=__atomic_load_n(&coral_misses,__ATOMIC_ACQUIRE);
     unsigned swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED);
     fill(fb,0,0,WIDTH,HEIGHT,DARK);
-    label(fb,SIDE,395,12,MINT,"XNU END REPORT");
+    label(fb,SIDE,395,11,MINT,"XNU END REPORT");
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
     for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
         unsigned word=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
         if (!word) continue;
         char line[32];
-        snprintf(line,sizeof(line),"%s %u SIG %u NS %u",coral_exit_tags[i],
+        // Six compact PID/signal/namespace fields above the title. The
+        // missed-page grid starts at row 600 and must not erase these.
+        snprintf(line,sizeof(line),"%s %u/%u/%u",coral_exit_tags[i],
                  word>>13,(word>>8)&31,word&255);
-        label(fb,SIDE,680+145*i,9,AMBER,line);
+        label(fb,SIDE+640*(i%2),125+85*(i/2),7,AMBER,line);
     }
     coral_number(fb,1380,"SB PID",sb,sb!=0,MINT);
     coral_number(fb,1525,"BB PID",bb,bb!=0,MINT);

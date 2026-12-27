@@ -29,6 +29,7 @@ enum coral_boot_event {
     CORAL_MOUNTS = 1u, CORAL_BANNER = 2u, CORAL_CACHE = 4u, CORAL_EARLY = 8u,
     CORAL_SHUTDOWN = 16u, CORAL_JOB_EXIT = 32u, CORAL_RUNNINGBOARD = 64u,
     CORAL_BACKBOARD = 128u, CORAL_SPRINGBOARD = 256u,
+    CORAL_LOGD = 512u, CORAL_WATCHDOGD = 1024u,
 };
 
 static inline const char *coral_shutdown_label(unsigned seen)
@@ -36,6 +37,8 @@ static inline const char *coral_shutdown_label(unsigned seen)
     if (seen&CORAL_RUNNINGBOARD) return "CRASH RUNNINGBOARDD";
     if (seen&CORAL_BACKBOARD) return "CRASH BACKBOARDD";
     if (seen&CORAL_SPRINGBOARD) return "CRASH SPRINGBOARD";
+    if (seen&CORAL_LOGD) return "CRASH LOGD";
+    if (seen&CORAL_WATCHDOGD) return "CRASH WATCHDOGD";
     if (seen&CORAL_JOB_EXIT) return "CRITICAL JOB EXIT";
     if (seen&CORAL_SHUTDOWN) return "LAUNCHD SHUTDOWN";
     return NULL;
@@ -55,6 +58,34 @@ static inline const char *coral_find_span(const char *buf, size_t n, const char 
 static inline bool coral_span_has(const char *buf, size_t n, const char *word)
 {
     return coral_find_span(buf,n,word)!=NULL;
+}
+
+// Restrict the diagnosis to the first job in launchd's crash report.
+// A later line can mention an unrelated service. Keep no free-form text.
+static inline unsigned coral_crash_job(const char *buf, size_t n)
+{
+    static const char prefix[]="critical process crashes: ";
+    const char *job=coral_find_span(buf,n,prefix);
+    if (!job) return 0;
+    job+=sizeof(prefix)-1;
+    size_t left=(size_t)(buf+n-job);
+    if (left>=10 && !memcmp(job,"com.apple.",10)) {
+        job+=10;
+        left-=10;
+    }
+    static const struct { const char *name; unsigned bit; } jobs[]={
+        {"runningboardd",CORAL_RUNNINGBOARD}, {"backboardd",CORAL_BACKBOARD},
+        {"SpringBoard",CORAL_SPRINGBOARD}, {"logd",CORAL_LOGD},
+        {"watchdogd",CORAL_WATCHDOGD},
+    };
+    for (unsigned i=0; i<sizeof(jobs)/sizeof(jobs[0]); i++) {
+        size_t len=strlen(jobs[i].name);
+        if (left<len || memcmp(job,jobs[i].name,len)) continue;
+        char c=left==len ? 0 : job[len];
+        if (!c || c==' ' || c=='\r' || c=='\n' || c==',' || c=='[')
+            return CORAL_JOB_EXIT|jobs[i].bit;
+    }
+    return CORAL_JOB_EXIT;
 }
 
 // Accept XNU's " @file.c:line" suffix and the "file.c:line Assertion"
@@ -165,7 +196,14 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
     if (coral_span_has(buf,n,"watchdogd reported an expired service thermalmonitord")) return "PANIC WD THERMAL";
     if (coral_span_has(buf,n,"watchdogd reported an expired service")) return "PANIC WD SERVICE";
     if (coral_span_has(buf,n,"watchdog timeout")) return "PANIC WATCHDOG";
-    if (coral_span_has(buf,n,"userspace panic: ")) return "USERSPACE PANIC";
+    const char *user=coral_find_span(buf,n,"userspace panic: ");
+    if (user) {
+        size_t len=0;
+        while (user+len<buf+n && len<512 && user[len] && user[len]!='\n' && user[len]!='\r')
+            ++len;
+        const char *job=coral_shutdown_label(coral_crash_job(user,len));
+        return job ? job : "USERSPACE PANIC";
+    }
     if (coral_span_has(buf,n," -- exit reason namespace ")) return "PANIC PROCESS EXIT";
     if (coral_span_has(buf,n," -- no exit reason available --")) return "PANIC PROCESS EXIT";
     if (coral_span_has(buf,n,"unexpected SIGKILL")) return "PANIC SIGKILL";
@@ -200,8 +238,8 @@ static inline void coral_note_miss(uint64_t *slots, uint64_t block)
 // HakiOS exit_with_reason() already sends signalled exits with a reason to
 // loader_log_line(). This is a diagnostic hint, never a supervision input.
 // Retain just PID, signal and OS_REASON namespace, never code or caller PC.
-enum { CORAL_EXIT_SERVICES=4 };
-static const char *const coral_exit_tags[CORAL_EXIT_SERVICES]={"BB","SB","RB","WD"};
+enum { CORAL_EXIT_SERVICES=6 };
+static const char *const coral_exit_tags[CORAL_EXIT_SERVICES]={"BB","SB","RB","WD","LG","TM"};
 
 static inline bool coral_exit_number(const char **cursor, unsigned max, unsigned *value)
 {
@@ -221,7 +259,7 @@ static inline void coral_note_exit(unsigned slots[CORAL_EXIT_SERVICES], const ch
 {
     if (strncmp(line,"exec: ",6)) return;
     static const char *const names[CORAL_EXIT_SERVICES]={
-        "backboardd[","SpringBoard[","runningboardd[","watchdogd["
+        "backboardd[","SpringBoard[","runningboardd[","watchdogd[","logd[","thermalmonitord["
     };
     static const char signal_text[]="] ends by signal ";
     static const char reason_text[]=", reason namespace ";
@@ -266,11 +304,7 @@ static inline unsigned coral_boot_event_for(const char *line)
         if (coral_line_has(line,"(boot) <Notice>: Early boot complete. Continuing system boot."))
             return CORAL_EARLY;
         if (coral_line_has(line,"<Critical>: rebooting due to critical process crashes: ")) {
-            unsigned mask=CORAL_JOB_EXIT|CORAL_SHUTDOWN;
-            if (coral_line_has(line,"crashes: runningboardd")) return mask|CORAL_RUNNINGBOARD;
-            if (coral_line_has(line,"crashes: backboardd")) return mask|CORAL_BACKBOARD;
-            if (coral_line_has(line,"crashes: SpringBoard")) return mask|CORAL_SPRINGBOARD;
-            return mask;
+            return CORAL_SHUTDOWN|coral_crash_job(line,strlen(line));
         }
         if (coral_line_has(line,"(shutdown) <Notice>: shutdown ")) return CORAL_SHUTDOWN;
     }
