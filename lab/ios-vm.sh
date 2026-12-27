@@ -40,7 +40,7 @@ bash tools/qemu-kernel.sh --cpus "$cpus" --seconds 120 --no-devices --qemu "$qar
     --identity "$out/identity.bin" --disk "$out/system.apfs" ${extra[@]+"${extra[@]}"} \
     "$lab/artifacts/xnu-coral-mac"
 cd "$repo"
-python3 tools/ios_log.py "$log" "$mode"
+python3 tools/ios_log.py "$log" "$mode" "$build" "$cpus"
 if [[ $mode == trace ]]; then
     bash lab/ios-stage.sh mount "$build"
     python3 tools/ios_sparse.py "$out/system.apfs" "$out/mount-stage.apfs" \

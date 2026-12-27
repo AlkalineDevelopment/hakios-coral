@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check the RAM boot policy, release separation and result classification offline."""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from coral_profile import render, validate
+from ios_log import CHECKED, outcome
+
+
+class Profile(unittest.TestCase):
+    def setUp(self):
+        self.board = {"name": "coral", "soc": "sm8150"}
+        self.platform = {"cores": 8, "small_cores": 15, "core_shift": 8, "psci": "smc"}
+        self.soc = {"name": "sm8150", "platform": self.platform}
+        self.options = {
+            "rd": "rd=md0",
+            "cpus": "cpus=8",
+            "console_screen": "console_screen=1",
+            "coral_first": "coral_first=7",
+            "apfs_sparse": "apfs_sparse=4194304",
+        }
+
+    def test_commands(self):
+        clean = validate(self.board, self.soc, self.options)
+        self.assertEqual(render(clean, "guest"), "rd=md0\n")
+        self.assertIn(
+            "cpus=8 console_screen=1 rd=md0 coral_first=7 apfs_sparse=4194304",
+            render(clean, "native"),
+        )
+
+    def test_incompatible_target(self):
+        for name, wrong in (
+            ("cores", 4),
+            ("small_cores", 63),
+            ("core_shift", 0),
+            ("psci", "hvc"),
+        ):
+            soc = {**self.soc, "platform": {**self.platform, name: wrong}}
+            with self.subTest(field=name), self.assertRaises(ValueError):
+                validate(self.board, soc, self.options)
+        for board in (
+            {"name": "flame", "soc": "sm8150"},
+            {"name": "coral", "soc": "sm7150"},
+        ):
+            with self.subTest(board=board), self.assertRaises(ValueError):
+                validate(board, self.soc, self.options)
+
+    def test_no_free_form_arguments(self):
+        for field in [*self.options, "unknown"]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate(self.board, self.soc, {**self.options, field: field + "=0"})
+        with self.assertRaises(ValueError):
+            validate(self.board, self.soc, {})
+
+
+class Result(unittest.TestCase):
+    def setUp(self):
+        self.trace = "\r\n".join(
+            [
+                "CORAL STAGE PID 1",
+                "CORAL STAGE mounted /flash",
+                "CORAL STAGE mounted /private/preboot/Cryptexes/OS",
+                "CORAL STAGE mounted /private/preboot/Cryptexes/App",
+                "CORAL STAGE writable var in RAM",
+                "CORAL STAGE OS cache readable",
+                "CORAL PROFILE board=qemu-virt soc=qemu-virt active=8",
+                "CORAL PROFILE PASS",
+                "CORAL CHECK " + CHECKED[0],
+                "CORAL RELEASE 27.2.1 / 24B156",
+                *("CORAL CHECK " + name for name in CHECKED[1:]),
+                "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",
+                "CORAL VOLUMES PASS",
+                "",
+            ]
+        )
+        self.boot = self.trace + (
+            "CORAL STAGE exec /sbin/launchd\n"
+            "Darwin Bootstrapper Version 7\n"
+            "panic(cpu 1): launchd_cache_loader[24] exited -- description: Unable to find AMFI\n"
+        )
+
+    def test_distinguish_stop_from_success(self):
+        self.assertEqual(outcome(self.trace, "24B156", 8), "volumes")
+        self.assertEqual(outcome(self.boot, "24B156", 8), "amfi")
+        for build, cpus in (("24B119", 8), ("24B156", 4)):
+            with self.subTest(build=build, cpus=cpus), self.assertRaises(ValueError):
+                outcome(self.boot, build, cpus)
+
+    def test_incomplete_or_corrupt_evidence(self):
+        for marker in [
+            "CORAL PROFILE PASS",
+            "board=qemu-virt",
+            "CORAL VOLUMES PASS",
+            "CORAL STAGE PID 1",
+            "Darwin Bootstrapper Version",
+            "launchd_cache_loader",
+            "CORAL RELEASE",
+            "bytes=9160110",
+            "mounted /flash",
+            "readonly=3",
+            "matched=15",
+            "CORAL CHECK " + CHECKED[-1],
+        ]:
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                outcome(self.boot.replace(marker, "missing"), "24B156", 8)
+        for prefix in (
+            "CORAL STAGE ERROR",
+            "coral: missing APFS block 1",
+            "panic(cpu 2)",
+        ):
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                outcome(prefix + "\n" + self.boot, "24B156", 8)
+
+
+if __name__ == "__main__":
+    unittest.main()
