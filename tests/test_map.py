@@ -71,6 +71,18 @@ class MapTests(unittest.TestCase):
             map(int, subprocess.check_output([self.binary, path, mode]).split())
         )
 
+    def test_tsens_only_on_verified_phone(self):
+        self.assertEqual(self.profile(mode="tsens"), (1, 1, 0, 0))
+        for edit in (
+            "-tx /soc/tsens@c222000 reg c222000 4 c265000 1ff",
+            "-tx /soc/tsens@c223000 reg c223000 4 c265000 7f",
+            "-ts /soc/tsens@c223000 reg-names tsens_tm_physical tsens_srot_physical",
+            "-ts /soc/tsens@c222000 status disabled",
+            "-ts /soc/tsens@c223000 compatible qcom,tsens",
+            "-r /soc/tsens@c223000",
+        ):
+            self.assertEqual(self.profile(edit, mode="tsens"), (0, 0, 0, 0), edit)
+
     def test_both_banks(self):
         expected = (0xBCC00000, 0xC0000000, 0x200000000, 228 << 20, 255, 1, 1, 1)
         self.assertEqual(self.profile(mode="banks"), expected)

@@ -10,9 +10,12 @@
 #include <kern/locks.h>
 #include <kern/sched_prim.h>
 #include <mach/vm_param.h>
+#include <machine/machine_routines.h>
 #include <console/video_console.h>
 #include "kernel.h"
 #include "coral_boot_log.h"
+#include "coral_heartbeat.h"
+#include "thermal_core.h"
 
 #define WIDTH 1440u
 #define HEIGHT 3040u
@@ -20,7 +23,11 @@
 
 extern struct vc_info vinfo;
 extern unsigned long debugger_panic_caller;
+// The pinned XNU exposes this declaration to Mach and the platform expert
+// only. Use its read-only mapping variant from the built-in BSD board code.
+extern vm_offset_t ml_io_map_with_prot(vm_offset_t, vm_size_t, vm_prot_t);
 unsigned coral_watchdog_beats(void);
+uint64_t coral_watchdog_sensors(void);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -32,7 +39,9 @@ static bool coral_graphics;
 static bool coral_finished;
 static uint64_t coral_sample;
 static unsigned coral_exits[CORAL_EXIT_SERVICES];
-static unsigned coral_ui_reads[2];
+static unsigned coral_service_reads[3];
+static vm_offset_t coral_tm[2];
+static uint64_t coral_temperature;
 
 void coral_startup_line(const char *line);
 void coral_startup_miss(uint64_t block);
@@ -55,9 +64,46 @@ void coral_startup_miss(uint64_t block)
 {
     if (!__atomic_load_n(&coral_listening,__ATOMIC_RELAXED)) return;
     proc_t p=current_proc();
-    if (p) coral_note_ui_read(coral_ui_reads,proc_best_name(p),block);
+    if (p) coral_note_service_read(coral_service_reads,proc_best_name(p),block);
     coral_note_miss(coral_missing,block);
     __atomic_fetch_add(&coral_misses,1,__ATOMIC_RELEASE);
+}
+
+// Only mapped on verified Coral hardware. Read the TSENS 2.x measurement
+// windows, never SROT, trips, interrupt status or CPU frequency controls.
+// The Android thermal zones describe 16 inputs in TM0 and 12 in TM1.
+static void coral_sample_temperature(void)
+{
+    if (!coral_tm[0] || !coral_tm[1]) return;
+    int32_t hot=TH_NONE;
+    unsigned count=0;
+    for (unsigned c=0; c<2; c++) {
+        for (unsigned i=0; i<(c ? 12u : 16u); i++) {
+            const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[c]+0xa0+4*i);
+            int32_t t=th_tsens_tenths(*reg);
+            if (t==TH_NONE) continue;
+            count++;
+            if (t>hot) hot=t;
+        }
+    }
+    // One writer. The panic path only loads the last completed sample.
+    static int32_t peak=TH_NONE;
+    if (hot>peak) peak=hot;
+    uint64_t v=(uint64_t)count<<32 | (uint64_t)(uint16_t)peak<<16 | (uint16_t)hot;
+    __atomic_store_n(&coral_temperature,v,__ATOMIC_RELEASE);
+}
+
+static void coral_temperature_row(volatile uint32_t *fb)
+{
+    if (!coral_tm[0] || !coral_tm[1]) return;
+    uint64_t v=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE);
+    unsigned count=(unsigned)(v>>32);
+    char line[40];
+    if (count) snprintf(line,sizeof(line),"TSENS %u NOW %d MAX %d",
+                        count,(int)(int16_t)v,(int)(int16_t)(v>>16));
+    else snprintf(line,sizeof(line),"TSENS NO SAMPLE");
+    fill(fb,SIDE,52,WIDTH-2*SIDE,60,DARK);
+    label(fb,SIDE,55,7,count ? WHITE : AMBER,line);
 }
 
 static bool coral_panel_ready(void)
@@ -116,7 +162,11 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     }
     if (expanded) label(fb,SIDE,395,9,timer ? MINT : AMBER,reason);
     else coral_reason(fb,reason,timer ? MINT : AMBER);
+    coral_temperature_row(fb);
     coral_miss_grid(fb,expanded);
+    char sensors[32];
+    coral_sensor_label(coral_watchdog_sensors(),sensors);
+    if (sensors[0]) label(fb,SIDE,2900,strlen(sensors)>25 ? 6 : 8,AMBER,sensors);
     if (!timer && length && coral_span_has(log,length,"panic(cpu ")) {
         char site[CORAL_SITE_LENGTH], pid[16], name[17];
         if (coral_panic_site(log,length,site))
@@ -228,12 +278,13 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     // Preserve the six human-readable numbers at the same positions so
     // the reader can validate either grid against the original sample.
     coral_miss_labels(fb);
-    for (unsigned i=0; i<2; ++i) {
-        unsigned page=__atomic_load_n(&coral_ui_reads[i],__ATOMIC_RELAXED);
+    for (unsigned i=0; i<3; ++i) {
+        unsigned page=__atomic_load_n(&coral_service_reads[i],__ATOMIC_RELAXED);
         if (page) {
             char row[20];
-            snprintf(row,sizeof(row),"%s %u",i ? "SB" : "BB",page-1);
-            label(fb,SIDE+640*i,490,9,AMBER,row);
+            static const char *const names[]={"BB","SB","TM"};
+            snprintf(row,sizeof(row),"%s %u",names[i],page-1);
+            label(fb,SIDE+418*i,490,6,AMBER,row);
         }
     }
     if (expanded) {
@@ -254,6 +305,7 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
 
 static void coral_refresh(struct coral_tasks tasks)
 {
+    coral_sample_temperature();
     uint64_t ns;
     absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
@@ -299,6 +351,7 @@ static void coral_refresh(struct coral_tasks tasks)
             fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
             __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
+        coral_temperature_row(fb);
         if (last_exit[0]) {
             fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);
             label(fb,SIDE,395,9,AMBER,last_exit);
@@ -347,6 +400,12 @@ static void coral_startup_init(void)
         strcmp(board->soc,"sm8150") ||
         !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
         (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds<30 || (seconds>240 && seconds!=420)))) return;
+    uint32_t tsens=0;
+    if (!CONFIG_VIRTIO_BLK && seconds==420 &&
+        PE_parse_boot_argn("coral_tsens",&tsens,sizeof(tsens)) && tsens==1) {
+        coral_tm[0]=ml_io_map_with_prot(0x0c263000,0x100,VM_PROT_READ);
+        coral_tm[1]=ml_io_map_with_prot(0x0c265000,0x100,VM_PROT_READ);
+    }
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);
     thread_t thread;

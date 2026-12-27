@@ -302,5 +302,10 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     ba->deviceTreeLength = tree(base+p->tree, p, clock, mpidr);
     _Static_assert(sizeof(ARGS) <= BOOT_LINE_LENGTH, "command line too long");
     memcpy(ba->commandLine, ARGS, sizeof(ARGS));
+#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+    static const char tsens[]=" coral_tsens=1";
+    _Static_assert(sizeof(ARGS)-1+sizeof(tsens)<=BOOT_LINE_LENGTH,"command line too long");
+    if (p->tsens) memcpy(ba->commandLine+sizeof(ARGS)-1,tsens,sizeof(tsens));
+#endif
     return ba->deviceTreeLength != 0;
 }

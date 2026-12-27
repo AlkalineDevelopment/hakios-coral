@@ -61,8 +61,11 @@ void coral_main(const void *tree)
     }
 #endif
     struct plan p;
-    if (!plan_payload(payload_start, end-payload, &p) ||
-        !materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) {
+    bool valid=plan_payload(payload_start, end-payload, &p);
+#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+    p.tsens=valid && coral_tsens_allowed(&r,READ(midr_el1));
+#endif
+    if (!valid || !materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) {
 #ifdef CORAL_RESIDENT
         extern _Noreturn void probe_reset(void);
         probe_reset();

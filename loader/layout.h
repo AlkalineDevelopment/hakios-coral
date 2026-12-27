@@ -40,8 +40,14 @@ struct report {
     // Contiguous unreserved prefix starting exactly at ARENA, in bytes.
     uint64_t available;
     struct bank_plan ram;
-    bool arena_free, timer, storage, cpus, buttons, touch, panel;
+    bool arena_free, timer, storage, cpus, buttons, touch, panel, tsens;
 };
+// The SMC fixture has a copy of Google's FDT. Require a physical Coral
+// boot CPU as well before enabling any sensor register reads.
+static inline bool coral_tsens_allowed(const struct report *r, uint64_t midr)
+{
+    return r->tsens && (midr&0xff00fff0u)==0x51008050u;
+}
 bool inspect(const void *tree, size_t available, struct report *result);
 void marker(volatile uint32_t *pixels, const struct report *r, unsigned stage,
             unsigned el, unsigned granule, unsigned mhz10);

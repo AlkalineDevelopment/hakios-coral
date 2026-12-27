@@ -37,7 +37,7 @@ struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
     int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
     int panel, mode, mode90, splash, dump, primary, selected;
-    int gcc, locator, rsc, l14, l17;
+    int gcc, locator, rsc, l14, l17, tsens0, tsens1;
 };
 
 static int child_of(const void *tree, int parent, const char *unit)
@@ -80,6 +80,8 @@ static bool locate(const void *fdt, struct nodes *n)
         } else {
             FIND(route,"qcom,msm-pcm-routing")
             FIND(timer,"timer")
+            FIND(tsens0,"tsens@c222000")
+            FIND(tsens1,"tsens@c223000")
             FIND(intc,"interrupt-controller@17a00000")
             FIND(ufs,"ufshc@1d84000")
             FIND(pinctrl,"pinctrl@03000000")
@@ -417,6 +419,17 @@ static bool touch_nodes(const void *fdt, const struct nodes *n)
            WORDS(st,"st,switch_gpio",ph,126,0) && WORDS(st,"st,reset-gpio",ph,127,0);
 }
 
+static bool tsens_node(const void *fdt, int node, uint32_t srot, uint32_t tm)
+{
+    static const char names[]="tsens_srot_physical\0tsens_tm_physical";
+    if (!is(fdt,node,"compatible","qcom,tsens24xx") ||
+        !WORDS(node,"reg",srot,4,tm,0x1ff)) return false;
+    int length;
+    const char *value=fdt_getprop(fdt,node,"reg-names",&length);
+    if (!value || length!=(int)sizeof(names) || memcmp(value,names,sizeof(names))) return false;
+    return !fdt_getprop(fdt,node,"status",NULL) || on(fdt,node);
+}
+
 bool inspect(const void *fdt, size_t available, struct report *result)
 {
     *result = (struct report){0};
@@ -436,6 +449,8 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.capacity = CORAL_FB_BYTES;
     r.arena_free = r.available >= ARENA_BYTES;
     r.timer = kernel_timer(fdt,n.timer);
+    r.tsens = tsens_node(fdt,n.tsens0,0x0c222000,0x0c263000) &&
+              tsens_node(fdt,n.tsens1,0x0c223000,0x0c265000);
     r.storage = storage_node(fdt,&n);
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);

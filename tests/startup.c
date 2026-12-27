@@ -10,6 +10,36 @@
 
 static void test_watchdog(void)
 {
+    _Static_assert(CORAL_SENSOR_COUNT<=62,"two flags must fit");
+    const char report[]="no successful checkins from thermalmonitord (2 induced crashes)\n"
+        "context: Missing sensor(s): mic2, TG0B Prs0 TG0B\r\nservice: TG0V";
+    char label[32];
+    uint64_t sensors=coral_watch_sensors(report,sizeof(report));
+    assert(sensors==(CORAL_SENSOR_FIELD|13));
+    coral_sensor_label(sensors,label);
+    assert(!strcmp(label,"MISS TG0B MIC2 PRS0"));
+    assert(!strcmp(coral_watch_target(report,sizeof(report)),"thermalmonitord"));
+    assert(!coral_watch_sensors(NULL,1) && !coral_watch_sensors(report,2049));
+    const char after[]="other\0Missing sensor(s): TG0B";
+    assert(!coral_watch_sensors(after,sizeof(after)));
+    const char other[]="Missing sensor(s): TG0BX TG0V private";
+    coral_sensor_label(coral_watch_sensors(other,sizeof(other)),label);
+    assert(!strcmp(label,"MISS TG0V+"));
+    const char many[]="Missing sensor(s): TG0B TG0V mic2 Prs0 TP1A TP2C TP3R TP4H";
+    coral_sensor_label(coral_watch_sensors(many,sizeof(many)),label);
+    assert(!strcmp(label,"MISS TG0B TG0V MIC2 PRS0 TP1A+"));
+    for (unsigned i=0; i<sizeof(many); i++) {
+        char *small=malloc(i ? i : 1);
+        memcpy(small,many,i);
+        coral_sensor_label(coral_watch_sensors(small,i),label);
+        assert(strlen(label)<=30);
+        free(small);
+    }
+    coral_sensor_label(0,label);
+    assert(!label[0]);
+    const char none[]="Missing sensor(s): \n";
+    coral_sensor_label(coral_watch_sensors(none,sizeof(none)),label);
+    assert(!strcmp(label,"MISS-"));
     const char primary[]="userspace watchdog timeout: no successful checkins from backboardd (1 induced crash)\n"
                          "status: no successful checkins from SpringBoard ";
     const char secondary[]="no successful checkins from powerdHelper \nno successful checkins from powerd ";
@@ -125,16 +155,19 @@ int main(void)
     assert(!coral_miss_word(1,CORAL_MISS_SLOTS));
     assert(coral_miss_word(3776000,59)>>8==3776000);
     assert(coral_miss_word(3776000,119)>>8==3776000);
-    unsigned first[2]={0};
-    coral_note_ui_read(first,NULL,101);
-    coral_note_ui_read(first,"kernel_task",12);
-    coral_note_ui_read(first,"SpringBoardHelper",13);
-    coral_note_ui_read(first,"backboardd",3776000);
-    assert(!first[0] && !first[1]);
-    coral_note_ui_read(first,"backboardd",0);
-    coral_note_ui_read(first,"backboardd",9);
-    coral_note_ui_read(first,"SpringBoard",3775999);
-    assert(first[0]==1 && first[1]==3776000);
+    unsigned first[3]={0};
+    coral_note_service_read(first,NULL,101);
+    coral_note_service_read(first,"kernel_task",12);
+    coral_note_service_read(first,"SpringBoardHelper",13);
+    coral_note_service_read(first,"backboardd",3776000);
+    coral_note_service_read(first,"thermalmonitordHelper",9);
+    assert(!first[0] && !first[1] && !first[2]);
+    coral_note_service_read(first,"backboardd",0);
+    coral_note_service_read(first,"backboardd",9);
+    coral_note_service_read(first,"SpringBoard",3775999);
+    coral_note_service_read(first,"thermalmonitord",44);
+    coral_note_service_read(first,"thermalmonitord",88);
+    assert(first[0]==1 && first[1]==3776000 && first[2]==45);
     const char missed[]="panic(cpu 1 caller example): watchdog timeout: Coral missed a watchdogd heartbeat";
     const char expired[]="panic(cpu 1 caller example): userspace panic: watchdogd reported an expired service";
     assert(!strcmp(coral_exit_label(false,missed,sizeof(missed)),"PANIC WD TIMEOUT"));

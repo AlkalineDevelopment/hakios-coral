@@ -15,6 +15,7 @@
 extern "C" {
 #include "board.h"
 unsigned coral_watchdog_beats(void);
+uint64_t coral_watchdog_sensors(void);
 bool coral_trial_finished(void);
 }
 
@@ -23,6 +24,7 @@ static struct coral_heartbeat state;
 static IOLock *lock;
 static thread_call_t timer;
 static unsigned publishedBeats;
+static uint64_t missingSensors;
 static unsigned initial;
 static unsigned period;
 
@@ -71,6 +73,11 @@ static IOReturn receive()
 extern "C" unsigned coral_watchdog_beats(void)
 {
     return __atomic_load_n(&CoralWatch::publishedBeats,__ATOMIC_ACQUIRE);
+}
+
+extern "C" uint64_t coral_watchdog_sensors(void)
+{
+    return __atomic_load_n(&CoralWatch::missingSensors,__ATOMIC_ACQUIRE);
 }
 
 // IOResources owns these services for the duration of the temporary boot.
@@ -160,6 +167,9 @@ IOReturn IOWatchdogUserClient::externalMethod(uint32_t selector,IOExternalMethod
     case CORAL_WD_BEAT:
         return CoralWatch::receive();
     case CORAL_WD_REPORT:
+        __atomic_store_n(&CoralWatch::missingSensors,
+            coral_watch_sensors((const char *)args->structureInput,args->structureInputSize),
+            __ATOMIC_RELEASE);
         panic("userspace panic: watchdogd reported an expired service %s",
               coral_watch_target((const char *)args->structureInput, args->structureInputSize));
     case CORAL_WD_IOKIT:

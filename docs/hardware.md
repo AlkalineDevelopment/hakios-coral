@@ -763,3 +763,31 @@ Android completed its automatic restart on slot A at 07:52:52.833 UTC, 489.13 se
 * ARM64 second stage SHA-256 `0a0d904cab4be19a7e63a23fe639f38f510c662c54b6139934a6c454709d45be`
 * XNU SHA-256 `2160df515efe1ec0c430ff816ad72a00e85ffbcd60d1105413c9b5db764e5cd0`
 * USB md0 SHA-256 `1b946757d38830184577cd91f0649ef3aa6bc17e6e86edece8fc61dc898124ee`
+
+## 2026-12-27 · Run 65 · Reading the thermal report
+
+Run 65 kept the run 64 disk and the same rendering setting. Another 508 pages covered all 37 reported omissions, the affected regular files, adjacent cache pages and four thermal notification resources. The resulting disk held 998,985 pages in 1,676,328,960 bytes. An independent reader matched every included page and rejected all 2,777,015 absent offsets. The 32.2-second Cortex-A76 test reached launchd, matched all 15 file checks and had no failed reads.
+
+The [thermal report](relay.md#reading-the-thermal-report) separates the SoC temperature from the iOS service timeout. The watchdog and the independent seven-minute restart stayed active. At 07:59:55.488 UTC the final preflight covered 26 traces including 221,054 reads from the active guest, plus all 288 distinct pages identified in earlier phone reports. Fastboot accepted the temporary boot image at 08:00:13.814 UTC.
+
+The receiver acknowledged the disk at 08:01:10.195 UTC after 43.05 seconds of USB transfer. We observed `SHA256 OK`, `LOADING 30 S` and then `ENTERING XNU` by 08:02:01.
+
+The second stage reached XNU at 08:02:33. A private diagnostic photo of the six-second sample showed 28 valid TSENS inputs, a hottest reading of 43.4 °C and a sampled peak of 43.8 °C. The phone had passed the 15 checks and started launchd. Early boot completed by 58 seconds. At 68 seconds the console showed SpringBoard PID 32 and backboardd PID 65, with zero failed reads.
+
+At 140 seconds the phone reported 104 processes, three watchdog check-ins and no failed reads. The startup bar appeared by 08:05:01 UTC.
+
+The separate full-disk Cortex-A76 guest with service tracing used the preceding graphics configuration. All 277,745 backing reads, covering 272,038 distinct pages, were present in run 65. Thermalmonitord reached the I/O Registry and [queried six absent providers](comparison.md#service-supervision). The guest watchdog killed the initial backboardd and thermalmonitord processes and later named backboardd as the expired service.
+
+On the Pixel the bar was still visible at 08:07:32 UTC. The final report appeared by 08:07:39. The last sample at 302 seconds showed SpringBoard PID 32, backboardd PID 65, 197 presentations and 20 watchdog check-ins. The watchdog killed thermalmonitord PID 61 and named that service in the panic.
+
+The report showed **`MISS TG0B TG0V MIC2 PRS0 TP1A+`**. The console displays the first five matches in its own table order. The plus sign means the list was longer or contained an unknown token. All 28 chip sensors still returned valid data. The hottest was 54.3 °C and the sampled peak was 54.6 °C. Reading the chip sensors alone does not supply the iPhone-specific inputs requested by the daemon.
+
+The expanded grid identified 70 distinct absent pages among 518 failed reads including retries. All 15 thresholds from 226 through 240 gave the same list. Of these, 37 were application Info.plist files and 21 were shared cache pages. The remaining twelve include eight other file extents and four pages outside the file extent map. No failure was recorded directly in the context of the three monitored readers. Asynchronous reads can run in other contexts.
+
+The phone returned to stock Android on slot A at 08:08:14.821 UTC, 481 seconds after fastboot accepted the image. The screen did not advance to Setup or an interactive home screen.
+
+* Android container SHA-256 `7f975a9e820f43ef0d3d263dc901c6c9b6076bce8e6d235b63ce9858aef68ca6`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `bc60ad05e74834b7cffd4a22cd145fcb4c7b3b5be61a42b61606e122718c0b61`
+* XNU SHA-256 `1bb10d1e72b4fb97739658433479d5ab2cb7b83c7cfa193067676aae038c48b4`
+* USB md0 SHA-256 `94029bd601f4e81e0e1f874b6530979e6573ea27f02ef5192436f96c741b9704`

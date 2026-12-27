@@ -238,12 +238,13 @@ static inline void coral_note_miss(uint64_t *slots, uint64_t block)
 
 // A direct read can run in the caller's context. Asynchronous faults can
 // instead arrive on a kernel thread. Leave those unattributed.
-static inline void coral_note_ui_read(unsigned first[2], const char *task, uint64_t block)
+static inline void coral_note_service_read(unsigned first[3], const char *task, uint64_t block)
 {
     if (!task || block>=3776000u) return;
     unsigned index;
     if (!strcmp(task,"backboardd")) index=0;
     else if (!strcmp(task,"SpringBoard")) index=1;
+    else if (!strcmp(task,"thermalmonitord")) index=2;
     else return;
     unsigned none=0;
     __atomic_compare_exchange_n(&first[index],&none,(unsigned)block+1,false,

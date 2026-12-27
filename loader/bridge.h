@@ -36,6 +36,7 @@ struct plan {
     struct segment seg[MAX_SEGMENTS];
     unsigned count;
     uint64_t entry, rd, rd_span, tree, args, top;
+    bool tsens;
 };
 
 bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out);

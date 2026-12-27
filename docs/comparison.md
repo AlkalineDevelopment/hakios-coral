@@ -17,6 +17,12 @@ The Mi 9 script checks for SpringBoard, Setup, PreBoard, fsck and both names in 
 
 The Mi 9 [graphics setting](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L153-L157) addresses an asynchronous QuartzCore failure after Setup opens. The Coral trial requests synchronous composition for backboardd alone. Run 63 did not establish that its bus error had the same cause. The Mi 9 [root preparation](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L129-L140) also checks for SpringBoard and backlight libraries. Its [userspace notes](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/userland/root26-darwin.sh#L303-L307) describe a display notification server and a timeout when it is absent. Coral has yet to establish whether the same wait occurs here.
 
+### Service supervision
+
+The Mi 9 [RAM script defaults to interactive mode](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L9-L12). Its [optional UI demo](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L103-L124) preconfigures Setup, schedules a gesture and disables watchdogd. The [boot arguments](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L153-L158) make the same distinction. A visible screen in that demo cannot establish successful thermal check-ins.
+
+The [Coral watchdog](relay.md#reading-the-thermal-report) remains active. In a full-disk Cortex-A76 guest, thermalmonitord queried six providers that were absent from the I/O Registry. They were `AppleCLPC`, `ApplePMGR`, `AppleSMC`, `ApplePPM`, `AppleARMBacklight` and `IOPMPowerSource`. Some queries may have fallback paths. A failed lookup alone cannot identify the cause of a service timeout.
+
 ## Starting on a performance CPU
 
 The [Mi 9 port](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/tree/3a3c33d22a643915d79405bdcf04f4825266c57d) targets the same Snapdragon 855. The following observations come from source inspection.

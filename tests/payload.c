@@ -261,6 +261,14 @@ int main(int argc, char **argv)
              CORAL_CORES,CORAL_CORES==8 ? " coral_spill=1" : "");
 #endif
     assert(!strcmp(a->commandLine,command));
+#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+    assert(!p.tsens);
+    p.tsens=true;
+    assert(materialize(base,&p,19200000,0));
+    assert(strlen(command)+sizeof(" coral_tsens=1")<=sizeof(command));
+    strcat(command," coral_tsens=1");
+    assert(!strcmp(a->commandLine,command));
+#endif
 #elif CORAL_FTS == 3
     assert(!strcmp(a->commandLine, "-v debug=0x8 cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"));
 #elif CORAL_FTS == 2

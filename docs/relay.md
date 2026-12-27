@@ -159,3 +159,13 @@ An independent full-disk Cortex-A76 guest opened the watchdog client and logged 
 The driver distinguishes missed heartbeats (`PANIC WD TIMEOUT`) from a service failure reported by the daemon (`PANIC WD SERVICE`). A known name in the first failure clause can narrow that second label. An unknown name stays private. The daemon's deadline and response are unchanged.
 
 Before the first swap, a title like `BB 65 SIG 9 NS 20` reports a signalled exit from the loader log. The fields are the service, PID, signal and XNU reason namespace. The observer keeps the first report for each of backboardd, SpringBoard, runningboardd and watchdogd, in that display priority order. Exits without a signal and reason may have no record.
+
+### Reading the thermal report
+
+The [loader](../loader/layout.c) verifies both TSENS nodes against Google's [SM8150 device tree](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150.dtsi#3515). A physical boot CPU with the Qualcomm part number observed on Coral is also required. The QEMU fixture copies the phone's device tree, so the tree by itself cannot distinguish the two. The loader adds `coral_tsens=1` only when those checks pass in the native startup profile.
+
+The [startup console](../drivers/coral_startup.h) maps the measurement windows read-only. It samples 16 inputs on the first controller and 12 on the second. The [status register](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#299) contains a validity bit and a signed reading in tenths of a degree Celsius. The upstream decoder rejects invalid and implausible readings. `TSENS` gives the number of valid inputs. `NOW` and `MAX` give the hottest reading in the last sample and the highest reading observed so far. The panic handler uses a stored sample. It never touches the hardware.
+
+These readings describe the SoC. Battery temperature comes from a separate gauge. This diagnostic does not set clock rates, modify trip points or publish substitute readings to thermalmonitord.
+
+If watchdogd supplies a missing-sensor list, the bottom row shows up to five recognized names in capitals. A plus sign means more names or an unrecognized token. `MISS-` means the field was empty. A blank row means no field was captured. The parser keeps a bitset and discards the message. The name of the expired service still comes from the first failure. A separate `TM` page number above the grid records the first missing read in thermalmonitord's direct context.
