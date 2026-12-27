@@ -10,9 +10,9 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 | :---: | :---: |
 | <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
 
-**Two-stage RAM boot** works on the Pixel. A temporary [Linux loader](docs/relay.md) handed the display and device tree to XNU in [run 46](docs/gallery.md#two-stage-ram-boot--run-46). In [run 47](docs/gallery.md#second-stage-over-usb--run-47) the phone received XNU over USB after Linux started. All 15 iOS file checks passed, then the phone restarted Android automatically.
+**Two-stage RAM boot** works on the Pixel. A temporary [Linux loader](docs/relay.md) handed the display and device tree to XNU in [run 46](docs/hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram). In [run 47](docs/gallery.md#two-stage-ram-boot--run-47) the phone received XNU over USB after Linux started. All 15 iOS file checks passed, then the phone restarted Android automatically.
 
-**In the Cortex-A76 VM**, iOS 27.2.1 reached the [Apple startup logo](docs/gallery.md#apple-startup-logo--cortex-a76--ios-2721). Apple's `launchd` completed early boot and `backboardd` presented the first frame. We haven't verified that logo on the Pixel or an interactive SpringBoard on either platform.
+**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo. Apple's `launchd` completed early boot and `backboardd` presented the first frame. We haven't verified that logo on the Pixel or an interactive SpringBoard on either platform.
 
 See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 

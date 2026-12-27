@@ -6,8 +6,8 @@ A 64 MiB Android v2 container starts a small Linux kernel and initramfs. Linux r
 
 | Mode | How XNU reaches RAM | Hardware evidence |
 | --- | --- | --- |
-| `bundle` | The first image contains the compressed second stage. | [Run 46](gallery.md#two-stage-ram-boot--run-46) |
-| `usb-image` | A temporary FunctionFS receiver accepts exactly one matching Image after Linux has started. | [Run 47](gallery.md#second-stage-over-usb--run-47) |
+| `bundle` | The first image contains the compressed second stage. | [Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) |
+| `usb-image` | A temporary FunctionFS receiver accepts exactly one matching Image after Linux has started. | [Run 47](gallery.md#two-stage-ram-boot--run-47) |
 
 The Linux USB serial is `coralram`. The receiver implements a few fastboot queries and a single bounded download. There is no shell, flash command, file retrieval or partition access. A build-time manifest fixes the byte count and SHA-256. The host cannot select a load address. The hash checks transfer integrity against the local build. It does not provide a verified boot chain. These experiments require a previously unlocked development handset and supervision. Do not install the relay.
 

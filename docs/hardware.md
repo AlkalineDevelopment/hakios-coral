@@ -391,7 +391,7 @@ The [rotating trace](photos/relay-45.png) reached `PANEL_LATE`, entry 515, after
 
 ## 2026-12-27 · Run 46 · Linux to XNU in RAM
 
-The bootloader accepted a 64 MiB temporary image. The Linux relay retained the SM8150 display bus proxy request during late initialization, checked the live Coral memory map and passed the original [run 35](#2026-12-27--run-35--updated-ram-boot-profile) ARM64 image and device tree through kexec. The [phone photograph](gallery.md#two-stage-ram-boot--run-46) confirms that XNU ran the file check. All 15 matches passed across three read-only mounts on iOS 27.2.1, build 24B156. Boot core 7 and CPU mask 255 were visible. Neither kernel used the phone's UFS device.
+The bootloader accepted a 64 MiB temporary image. The Linux relay retained the SM8150 display bus proxy request during late initialization, checked the live Coral memory map and passed the original [run 35](#2026-12-27--run-35--updated-ram-boot-profile) ARM64 image and device tree through kexec. The [phone photograph](photos/relay-46.png) confirms that XNU ran the file check. All 15 matches passed across three read-only mounts on iOS 27.2.1, build 24B156. Boot core 7 and CPU mask 255 were visible. Neither kernel used the phone's UFS device.
 
 The Cortex-A76 Linux VM independently checked FDT delivery through kexec using a small test program. The second stage's own checks used the same QEMU image as run 35. These are separate simulations. The Pixel ran the combined image. This run bundled the payload with Linux and did not test a second USB transfer.
 
@@ -404,7 +404,7 @@ Fastboot acknowledged the boot at 04:07:35.584 UTC. ADB verified the same Pixel,
 
 ## 2026-12-27 · Run 47 · Second stage over USB
 
-Fastboot acknowledged the 64 MiB relay at 04:10:32.144 UTC. The USB receiver appeared at 04:10:52.965 UTC. The host checked its protocol identifier and exact requested length. It sent 46,955,144 bytes and received confirmation at 04:10:54.296 UTC (1.24 seconds of transfer). The [first photo](gallery.md#second-stage-over-usb--run-47) shows the digest match and handoff. The second shows all 15 matches, three read-only mounts, CPU mask 255, boot core 7 and no error under XNU. The original second stage ran its file test only. ADB verified stock Android on slot A at 04:12:18.656 UTC (106.51 seconds).
+Fastboot acknowledged the 64 MiB relay at 04:10:32.144 UTC. The USB receiver appeared at 04:10:52.965 UTC. The host checked its protocol identifier and exact requested length. It sent 46,955,144 bytes and received confirmation at 04:10:54.296 UTC (1.24 seconds of transfer). The [first photo](photos/relay-usb-47.png) shows the digest match and handoff. The [second photo](photos/system-usb-47.png) shows all 15 matches, three read-only mounts, CPU mask 255, boot core 7 and no error under XNU. The original second stage ran its file test only. ADB verified stock Android on slot A at 04:12:18.656 UTC (106.51 seconds).
 
 * Linux Image SHA-256 `2159449988597c1ea2d4d970c4db4de0e17e57f118cb80a092903a4c53058558`
 * Linux initramfs SHA-256 `ec8588c0b17f314db3dfdb5ecece5db1ff55316125d25540630e9036f37df35f`

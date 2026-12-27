@@ -1,6 +1,6 @@
 # Coral boot photographs
 
-The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. New VM tests use Cortex-A76. Paired entries show QEMU on the left and the Pixel display on the right. Hardware-only diagnostics are labeled separately. Click an image for the full resolution. The [hardware record](hardware.md) lists the software versions, checksums and outcomes.
+The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. New VM tests use Cortex-A76. Paired entries show QEMU on the left and the Pixel display on the right. New entries pair a significant result on both platforms. The [hardware log](hardware.md) records diagnostics and intermediate attempts. Click an image for the full resolution. The [hardware record](hardware.md) lists the software versions, checksums and outcomes.
 
 ## 01 · Bootloader handoff
 
@@ -238,34 +238,10 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 
 For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.
 
-## Keeping the Pixel display alive during RAM boot · attempts 39–45
+## Two-stage RAM boot · run 47
 
-The Pixel accepted a 180 MiB download but [declined to boot it](hardware.md#2026-12-27--attempt-37--external-ram-disk-rejected). To keep the first image small, we tested a temporary Linux loader for the iOS 27.2.1 RAM disk. These photos show the loader itself.
-
-| Pixel 4 XL · 39 | Pixel 4 XL · 40 | Pixel 4 XL · 45 |
-| :---: | :---: | :---: |
-| <img src="photos/relay-39.png" height="378" alt="Linux 4.14 panic before the first user process"> | <img src="photos/relay-40.png" height="378" alt="Linux stack shows devfreq_dev_release and list_del_entry_valid on the Pixel"> | <img src="photos/relay-45.png" height="378" alt="The Pixel reached late initialization, with PANEL_LATE at entry 515"> |
-
-The second photo located the failed cleanup in the device-frequency driver. After that fix, the third photo showed Linux reaching late initialization. The Cortex-A76 VM has no corresponding Qualcomm display bus. These are all camera images, rotated 180 degrees and cropped.
-
-## Two-stage RAM boot · run 46
-
-| Cortex-A76 QEMU · second stage | Pixel 4 XL · Linux to XNU |
+| Cortex-A76 QEMU · same XNU image | Pixel 4 XL · run 47 |
 | :---: | :---: |
-| <img src="system-profile-qemu.png" height="450" alt="QEMU reference from run 35 for the exact second-stage image"> | <img src="photos/relay-46.png" height="450" alt="Pixel showing iOS 27.2.1, three read-only mounts, 15 matches, CPU mask 255 and zero errors after the handoff"> |
+| <img src="system-profile-qemu.png" height="450" alt="Cortex-A76 reference showing all 15 iOS file checks passed"> | <img src="photos/system-usb-47.png" height="450" alt="The Pixel displays all 15 matches and no errors after receiving XNU over USB"> |
 
-[Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) is the first photographed handoff through Linux. Keeping the display's memory bandwidth available let the Pixel show XNU's result. The second stage is byte-for-byte identical to run 35, so its QEMU reference is repeated here. The phone photo is new. No Apple executable ran in this file check.
-
-## Second stage over USB · run 47
-
-| Cortex-A76 QEMU · second stage | Pixel 4 XL · USB receipt | Pixel 4 XL · XNU result |
-| :---: | :---: | :---: |
-| <img src="system-profile-qemu.png" height="405" alt="Cortex-A76 reference for run 35's second stage"> | <img src="photos/relay-usb-47.png" height="405" alt="The Pixel reports USB ready, SHA256 OK and entering XNU"> | <img src="photos/system-usb-47.png" height="405" alt="XNU displays 15 matched iOS 27.2.1 files and no errors after the USB transfer"> |
-
-In [run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) the Pixel received the second stage over USB after Linux had started. The [relay](relay.md) verified the file, then handed control to the same XNU image used in runs 35 and 46. The center and right photos are two moments from this boot. The QEMU frame is the reference for that unchanged image.
-
-## Apple startup logo · Cortex-A76 · iOS 27.2.1
-
-<img src="startup-a76-24B156.png" width="480" alt="The first backboardd frame on eight emulated Cortex-A76 CPUs shows the white Apple logo on black">
-
-The first framebuffer swap on build 24B156 replaced the console with the Apple logo. The full-disk guest ran with `-cpu cortex-a76 -smp 8`. QEMU captured this 800 × 600 screen directly. The guest scaled an 828 × 1792 surface to that display, which explains the wide logo. This is a VM milestone. A visible SpringBoard and touch response still need separate verification.
+The Pixel now runs the same iOS 27.2.1 file test through a [temporary Linux loader](relay.md). [Run 46](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) carried XNU inside the boot image. [Run 47](hardware.md#2026-12-27--run-47--second-stage-over-usb) received it separately over USB. The left image is the reference for the unchanged second stage first tested in run 35. Both displays show three read-only mounts, 15 matches and CPU mask 255.
