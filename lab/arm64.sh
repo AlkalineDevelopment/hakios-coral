@@ -66,7 +66,7 @@ elif [[ $mode != probe ]]; then
     fi
     if [[ $profile == resident || $profile == startup ]]; then
         flags+=(-DCORAL_RESIDENT)
-        python3 -B tools/resident.py "$lab/artifacts/$profile.img" "$out/resident.bin"
+        python3 -B tools/resident.py "$lab/artifacts/$profile.img" "$out/resident.bin" --kernel "$kernel"
         rd_entry="rdresident=$out/resident.bin"
     elif [[ ($mode == system || $mode == vsystem) && $(wc -c < "$ramdisk") -gt 41943040 ]]; then
         python3 tools/pack_ramdisk.py "$ramdisk" "$out/rdpages.bin"

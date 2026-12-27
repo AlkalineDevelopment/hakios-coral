@@ -6,6 +6,7 @@
 #include <libfdt.h>
 #include <linux/kexec.h>
 #include <linux/reboot.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "layout.h"
 #include "usb.h"
@@ -135,6 +137,38 @@ static const uint8_t *payload(size_t *length)
 #endif
 }
 
+#if defined(CORAL_DISK) || defined(RELAY_QEMU)
+// The USB alarm is over and the XNU timer is not armed yet. Keep the
+// timeout in a separate task while PID 1 is in the kexec_load syscall.
+static pid_t watch_load(void)
+{
+    pid_t pid=fork();
+    if (pid<0) fail("load timer");
+    if (pid) return pid;
+    for (unsigned t=30; t<=240; t+=30) {
+        unsigned left=30;
+        while (left) left=sleep(left);
+        char text[23];
+        snprintf(text,sizeof(text),"LOADING %u S",t);
+        step(text);
+    }
+    step("LOAD TIMEOUT RESET");
+    reboot(RB_AUTOBOOT);
+    _exit(1);
+}
+
+static void stop_watch(pid_t pid)
+{
+    int status;
+    if (kill(pid,SIGKILL)) fail("stop timer");
+    pid_t child;
+    do child=waitpid(pid,&status,0); while (child<0 && errno==EINTR);
+    if (child!=pid || !WIFSIGNALED(status) || WTERMSIG(status)!=SIGKILL)
+        fail("load timer");
+    dprintf(2,"CORAL LOAD TIMER STOPPED\n");
+}
+#endif
+
 int main(void)
 {
     if (getpid()!=1) return 2;
@@ -154,7 +188,9 @@ int main(void)
 #ifdef CORAL_DISK
     size_t bytes=0;
     const uint8_t *disk=receive(&bytes);
-    if (memcmp(disk+32,"NXSB",4) || memcmp(disk+0x400000,"HAKIOSSPARSE1\0\0",16))
+    if (bytes<0x400040 || memcmp(disk+32,"NXSB",4) ||
+        (memcmp(disk+0x400000,"HAKIOSSPARSE1\0\0",16) &&
+         memcmp(disk+0x400000,"CORALSPARSE2\0\0\0",16)))
         fail("disk header");
 #elif defined(RELAY_QEMU)
     static const uint8_t disk[16384]={[0]=0xb7,[16383]=0x47};
@@ -169,7 +205,16 @@ int main(void)
     };
     step("LOADING IMAGE");
     const size_t count=sizeof(parts)/sizeof(parts[0]);
-    if (syscall(SYS_kexec_load,STUB,count,parts,KEXEC_ARCH_AARCH64)) fail("kexec_load");
+#if defined(CORAL_DISK) || defined(RELAY_QEMU)
+    pid_t timer=watch_load();
+#endif
+    long result=syscall(SYS_kexec_load,STUB,count,parts,KEXEC_ARCH_AARCH64);
+#if defined(CORAL_DISK) || defined(RELAY_QEMU)
+    int saved=errno;
+    stop_watch(timer);
+    errno=saved;
+#endif
+    if (result) fail("kexec_load");
     dprintf(2,"CORAL RELAY loaded %zu bytes and %zu FDT bytes\n",length,dt_size);
     step("ENTERING XNU");
     sleep(4);

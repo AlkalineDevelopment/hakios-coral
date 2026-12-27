@@ -24,10 +24,18 @@ def describe(disk):
         stream.seek(STAGE)
         sparse = stream.read(64)
         magic, unit, blocks, used, index, data = struct.unpack_from("<16sIQQQQ", sparse)
-        if (magic != b"HAKIOSSPARSE1".ljust(16, b"\0") or unit != 4096
+        if magic == b"CORALSPARSE2".ljust(16, b"\0"):
+            payload, = struct.unpack_from("<Q", sparse, 52)
+            if not 3 * used <= payload <= (4096 + 2) * used:
+                raise ValueError("Invalid packed payload size")
+        elif magic == b"HAKIOSSPARSE1".ljust(16, b"\0"):
+            payload = used * unit
+        else:
+            raise ValueError("Unknown sparse format")
+        if (unit != 4096
                 or not 0 < used <= blocks <= (32 << 30) // 4096 or index != 4096
                 or data != index + blocks * 4
-                or size != (STAGE + data + used * unit + 16383) & ~16383):
+                or size != (STAGE + data + payload + 16383) & ~16383):
             raise ValueError("Invalid sparse table or extent")
         stream.seek(0)
         digest = hashlib.file_digest(stream, "sha256").digest()
@@ -38,8 +46,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("disk", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--kernel", type=Path)
     args = parser.parse_args()
     if args.disk.resolve() == args.output.resolve():
         parser.error("output aliases disk")
-    args.output.write_bytes(describe(args.disk))
+    descriptor = describe(args.disk)
+    if (descriptor[-64:].startswith(b"CORALSPARSE2") and args.kernel is not None
+            and b"coral: LZ4 RAM disk" not in args.kernel.read_bytes()):
+        parser.error("Missing XNU packed disk reader")
+    args.output.write_bytes(descriptor)
     print(f"Resident disk at {ADDRESS:#x}, {args.disk.stat().st_size} bytes")

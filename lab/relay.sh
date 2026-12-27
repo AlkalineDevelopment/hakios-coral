@@ -95,6 +95,7 @@ emulate() {
 }
 emulate "$dest/test.cpio.gz" > "$log" 2>&1
 grep -a 'CORAL USB FRAMING AND SHA256 PASS' "$log"
+grep -a 'CORAL LOAD TIMER STOPPED' "$log"
 grep -a 'CORAL KEXEC FDT PASS' "$log"
 # The production receiver must reject virt before touching USB or loading an image.
 negative="$lab/logs/relay-wrong-board.log"

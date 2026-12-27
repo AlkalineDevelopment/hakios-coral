@@ -1,0 +1,82 @@
+diff --git a/drivers/board/sparse.c b/drivers/board/sparse.c
+index 918d3ebf..cd10081a 100644
+--- a/drivers/board/sparse.c
++++ b/drivers/board/sparse.c
+@@ -36,2 +36,5 @@
+ #include "kernel.h"
++#include <kern/locks.h>
++extern size_t lz4raw_decode_buffer(uint8_t *, size_t, const uint8_t *, size_t, void *);
++#include "coral_packed.h"
+
+@@ -57,2 +60,33 @@ static int sparse_bmajor = -1, sparse_cmajor = -1;
+ static uint64_t sparse_hits, sparse_misses, sparse_bad;
++static uint64_t packed_bytes;
++static LCK_GRP_DECLARE(packed_lck_grp, "coral-packed");
++static LCK_SPIN_DECLARE(packed_lock, &packed_lck_grp);
++static uint8_t packed_partial[CORAL_PAGE];
++
++/* Ordinary page reads decode to the destination. Only a short or unaligned
++ * read needs the shared page. No allocation or disk waits on this path. */
++static bool
++packed_read(uint64_t block, uint32_t skew, uint8_t *out, size_t n)
++{
++	uint32_t entry;
++	bool ok;
++
++	if (block >= sparse_block_count || skew >= CORAL_PAGE || n > CORAL_PAGE - skew) {
++		return false;
++	}
++	memcpy(&entry, sparse_table + block * 4, sizeof(entry));
++	if (!entry) {
++		return false;
++	}
++	if (n == CORAL_PAGE) {
++		return coral_unpack(sparse_data, packed_bytes, entry, out);
++	}
++	lck_spin_lock(&packed_lock);
++	ok = coral_unpack(sparse_data, packed_bytes, entry, packed_partial);
++	if (ok) {
++		memcpy(out, packed_partial + skew, n);
++	}
++	lck_spin_unlock(&packed_lock);
++	return ok;
++}
+
+@@ -80,3 +114,3 @@ sparse_block(uint64_t blk)
+
+-	if (blk >= sparse_block_count) {
++	if (packed_bytes || blk >= sparse_block_count) {
+ 		return NULL;
+@@ -136,2 +170,9 @@ sparse_strategy(buf_t bp)
+ 		}
++		if (packed_bytes && packed_read(blk, skew, dst, n)) {
++			sparse_hits++;
++			dst += n;
++			off += n;
++			left -= n;
++			continue;
++		}
+ 		src = sparse_block(blk);
+@@ -264,3 +305,16 @@ hakios_sparse_init(void)
+ 	hdr = (const struct sparse_header *)(base + off);
+-	if (memcmp(hdr->sh_magic, SPARSE_MAGIC, sizeof(hdr->sh_magic)) != 0) {
++	if (memcmp(hdr->sh_magic, CORAL_PACKED_MAGIC, sizeof(hdr->sh_magic)) == 0) {
++		if (!sparse_inside(off, sizeof(*hdr), 1, sizeof(packed_bytes), size)) {
++			return;
++		}
++		memcpy(&packed_bytes, (const uint8_t *)hdr + sizeof(*hdr), sizeof(packed_bytes));
++		if (!packed_bytes || packed_bytes > UINT32_MAX || hdr->sh_block_size != CORAL_PAGE ||
++		    hdr->sh_block_count > (UINT32_MAX - CORAL_PAGE) / 4 || hdr->sh_table_off != CORAL_PAGE ||
++		    hdr->sh_data_off != CORAL_PAGE + hdr->sh_block_count * 4 ||
++		    !sparse_inside(off, hdr->sh_data_off, 1, packed_bytes, size)) {
++			printf("coral: invalid LZ4 RAM disk extent\n");
++			return;
++		}
++		printf("coral: LZ4 RAM disk %llu bytes\n", (unsigned long long)packed_bytes);
++	} else if (memcmp(hdr->sh_magic, SPARSE_MAGIC, sizeof(hdr->sh_magic)) != 0) {
+ 		printf("sparse: no sparse image at offset %llu in md0\n",
+@@ -278,3 +332,3 @@ hakios_sparse_init(void)
+ 	}
+-	if (!sparse_inside(off, hdr->sh_data_off, sparse_present, sparse_block_size, size) ||
++	if ((!packed_bytes && !sparse_inside(off, hdr->sh_data_off, sparse_present, sparse_block_size, size)) ||
+ 	    !sparse_inside(off, hdr->sh_table_off, sparse_block_count, 4, size) ||

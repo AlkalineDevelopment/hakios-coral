@@ -42,7 +42,7 @@ class Startup(unittest.TestCase):
         self.assertEqual(neighbors(blocks, 12, 1), {0, 1, 4, 5, 6, 7, 10, 11})
         self.assertEqual(neighbors(blocks, 12, 3), set(range(12)))
         self.assertEqual(blocks, {0, 5, 6, 11})
-        for bad in (-1, 33):
+        for bad in (-1, 65):
             with self.assertRaises(ValueError):
                 neighbors(blocks, 12, bad)
 

@@ -218,7 +218,8 @@ int main(int argc, char **argv)
         for (size_t n=s->filesz; n<s->memsz; n++) assert(!base[s->offset+n]);
     }
 #ifdef CORAL_SYSTEM
-    assert(!memcmp(base+p.rd+0x400000, "HAKIOSSPARSE1\0\0", 16));
+    assert(!memcmp(base+p.rd+0x400000, "HAKIOSSPARSE1\0\0", 16) ||
+           !memcmp(base+p.rd+0x400000, "CORALSPARSE2\0\0\0", 16));
     assert(!memcmp(base+p.rd+0x400010, "\0\x10\0\0", 4));
     file=fopen(argv[2],"rb");
     assert(file);

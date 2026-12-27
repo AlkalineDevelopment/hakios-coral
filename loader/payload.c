@@ -122,7 +122,8 @@ static bool ramdisk(struct cursor *c, struct plan *p)
     memcpy(&bytes,meta+8,8);
     memcpy(&address,meta+16,8);
     if (address!=CORAL_MD0 || bytes<=0x401000 || bytes>CORAL_MD0_MAX ||
-        bytes%PAGE_SIZE_MAX || memcmp(meta+64+4096,"HAKIOSSPARSE1\0\0",16) ||
+        bytes%PAGE_SIZE_MAX || (memcmp(meta+64+4096,"HAKIOSSPARSE1\0\0",16) &&
+        memcmp(meta+64+4096,"CORALSPARSE2\0\0\0",16)) ||
         memcmp(meta+64+4096+16,"\0\x10\0\0",4)) return false;
     p->ramdisk=meta+64;
     p->ramdisk_size=bytes;

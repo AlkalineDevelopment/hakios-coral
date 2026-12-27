@@ -79,8 +79,8 @@ def block_at(source, block):
 
 def neighbors(blocks, total, radius):
     """Cover both ends of each observed run without crossing disk boundaries."""
-    if not 0 <= radius <= 32:
-        raise ValueError("Expected a margin of zero to 32 blocks")
+    if not 0 <= radius <= 64:
+        raise ValueError("Expected a margin of zero to 64 blocks")
     covered = set(blocks)
     for block in blocks:
         if not 0 <= block < total:
@@ -92,7 +92,9 @@ def neighbors(blocks, total, radius):
     return covered
 
 
-def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0):
+def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0, packed=False):
+    if packed and not resident:
+        raise ValueError("Packed blocks require a resident disk")
     if output.resolve() in {f.resolve() for f in [disk, stage, *traces]}:
         raise ValueError("Output aliases an input")
     if stage.stat().st_size != STAGE:
@@ -113,26 +115,35 @@ def assemble(disk, traces, stage, output, *, extra=(), resident=False, margin=0)
         if resident:
             from resident import MAXIMUM
             budget = MAXIMUM - STAGE - BLOCK - 4 * total
-        if not traces or len(blocks) > budget // BLOCK:
+        if not traces or (not packed and len(blocks) > budget // BLOCK):
             raise ValueError("Missing trace or RAM budget exceeded")
         ordered = sorted(blocks)
-        table = layout(total, ordered)
-        padding = bytes((-(STAGE + len(table) + BLOCK * len(ordered))) % 16384)
         with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
             path = Path(tmp.name)
         try:
             with path.open("wb") as image:
                 image.write(first)
-                image.write(table)
-                for block in ordered:
-                    image.write(block_at(source, block))
+                if packed:
+                    from packed_blocks import check_records, write_records
+                    table, size = write_records(image, source, total, ordered, budget)
+                else:
+                    table = layout(total, ordered)
+                    image.write(table)
+                    for block in ordered:
+                        image.write(block_at(source, block))
+                padding = bytes(-image.tell() % 16384)
                 image.write(padding)
             with path.open("rb") as image:
-                if image.read(STAGE) != first or image.read(len(table)) != table:
-                    raise ValueError("RAM disk metadata mismatch")
-                for block in ordered:
-                    if image.read(BLOCK) != block_at(source, block):
-                        raise ValueError(f"Block {block} differs from input")
+                if image.read(STAGE) != first:
+                    raise ValueError("RAM disk stage mismatch")
+                if packed:
+                    check_records(image, source, table, ordered, size)
+                else:
+                    if image.read(len(table)) != table:
+                        raise ValueError("RAM disk metadata mismatch")
+                    for block in ordered:
+                        if image.read(BLOCK) != block_at(source, block):
+                            raise ValueError(f"Block {block} differs from input")
                 if image.read() != padding:
                     raise ValueError("Incorrect end of RAM disk")
             path.replace(output)
@@ -155,10 +166,11 @@ if __name__ == "__main__":
     parser.add_argument("--include-range", nargs=2, type=int, action="append", default=[],
                         metavar=("FIRST", "COUNT"), help="additional range of source blocks")
     parser.add_argument("--resident", action="store_true", help="use the larger RAM relay budget")
+    parser.add_argument("--lz4", action="store_true", help="pack resident blocks independently for XNU")
     args = parser.parse_args()
     for start, count in args.include_range:
         if start < 0 or not 1 <= count <= 65536:
             parser.error("invalid extra range")
         args.include_block.extend(range(start, start+count))
     assemble(args.disk, args.traces, args.stage, args.output, extra=args.include_block,
-             resident=args.resident, margin=args.margin)
+             resident=args.resident, margin=args.margin, packed=args.lz4)

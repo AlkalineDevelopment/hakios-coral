@@ -464,3 +464,21 @@ A separate Cortex-A76 guest ran the same disk with a serial console and a 2,400-
 * Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
 * ARM64 second stage SHA-256 `09ef1cdbad02f3d124fb65f14ba1042b8f20d26899ed11a8a903b13120a3d75a`
 * USB md0 SHA-256 `851867dd2a7e3d4ff53b9411cb715e5d13c8987c63298ed175f246ddbbd32eeb`
+
+## 2026-12-27 · Run 52 · Packed RAM disk
+
+The host checked 607,452 original 4 KiB APFS blocks (2,488,123,392 bytes) against the three 24B156 source containers. The [packed disk](relay.md#packed-resident-blocks) took 1,506,426,880 bytes including the stage, index and padding. It retained every run 51 block, increased the trace margin to 32 and covered additional missing reads from longer A76 trials, including 3,612,923 and 3,704,423. The open stage and the 180-second XNU timer were unchanged.
+
+The serial A76 guest mounted the disk, passed the 15-file inventory and reached the launchd banner. The A76 phone fixture ran the exact second stage and recorded cache delivery, zero missing reads and a reset at 180.71 seconds. In a separate Linux VM, a deliberate stall with a shortened three-second timer triggered a reboot. The on-device loader timeout is four minutes.
+
+The Pixel acknowledged the 64 MiB temporary boot at 05:05:12.254 UTC. The USB transfer took 38.66 seconds. Verification completed at 05:06:06.085 UTC. By 05:06:37 UTC the display had advanced past the run 51 stop to `ENTERING XNU`.
+
+The handset displayed 15 matches, launchd and successful cache delivery, followed by early boot completion. SpringBoard PID 31 and backboardd PID 65 were both present at 72 seconds. Both remained present at 112 seconds with zero missing blocks. The first missing read had appeared by 124 seconds at OS Cryptex block 3,157,391. The host confirmed a zero entry for it in the table. At 132 seconds the phone showed 106 processes, six missing reads, SpringBoard PID 31 and a different backboardd PID, 144.
+
+The bootloader warning was visible by 05:09:20 UTC, earlier than the 180-second XNU deadline. The camera did not show an Apple logo or home screen. Android returned to the original build and slot A at 05:09:38.123 UTC, 265.87 seconds after the fastboot request. Both Android boot reason properties reported `watchdog`, which was also the case for earlier timed resets. The reason for the early restart is unresolved.
+
+* Android container SHA-256 `caf9b0d9b272bae9219f1021052c6ed7c7f492b2d766a391736b39d743ae2cab`
+* Linux Image SHA-256 `8f7d8ea655a3bca732ffdc29af9642336a2f806d2d4c223b58783bee1a06a2a4`
+* ARM64 second stage SHA-256 `219dcb07bee4257555349f512bf8ae2c8041308143182044f3f4d13843539c90`
+* XNU SHA-256 `4b0bb09ec84a8d578cef91be7260f3d9238b66c3840ce3b6be9a38f084bbcada`
+* USB md0 SHA-256 `9697c63a93633519798da837b6d7b96a95b0a56c587ef37106cd9323df21d765`

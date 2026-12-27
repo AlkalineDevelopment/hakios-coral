@@ -13,6 +13,12 @@ A 64 MiB Android v2 container starts a small Linux kernel and initramfs. Linux r
 
 The Linux USB serial is `coralram`. The receiver implements a few fastboot queries and a single bounded download. There is no shell, flash command, file retrieval or partition access. A build-time manifest fixes the byte count and SHA-256. The host cannot select a load address. The hash checks transfer integrity against the local build. It does not provide a verified boot chain. These experiments require a previously unlocked development handset and supervision. Do not install the relay.
 
+### How to tell what is loading
+
+* `SHA256 OK` confirms that the complete USB payload matched the manifest.
+* `LOADING IMAGE` means Linux is preparing the kexec segments. This can take longer than the transfer. Since [run 51](hardware.md#2026-12-27--run-51--wider-apfs-coverage), disk builds start a separate Linux task that reports elapsed time every 30 seconds and requests a normal restart at four minutes. A kernel stall can prevent that task from running.
+* `ENTERING XNU` means the load syscall returned successfully. The relay stops and reaps the timer task before requesting the kexec reboot. Only XNU can arm the subsequent 180-second restart.
+
 ## Reproduce the local checks
 
 Use the [macOS lab setup](direct.md) with the arm64 Docker container running and QEMU, coreutils, lz4, libfdt and Python 3.12 available. First build and verify a [system image](userspace.md#run-the-phone-profile-in-two-emulators) for iOS 27.2.1. The commands below use the checked ARM64 Image from that build. They do not contact a phone.
@@ -51,6 +57,22 @@ bash lab/phone-vm.sh resident --vmstat
 The example uses only the utility trace. Run 48 also supplied a prefix of the larger A76 startup trace as a second trace argument. Traces must come from the same three containers in the same order. Disk size depends on the blocks read. The host accepts at most 1,792 MiB in the resident profile. This is a build budget. Only the measured sizes in the hardware log are confirmed.
 
 The XNUP entry contains the expected address, length, SHA-256, first APFS block and sparse header. The Linux build checks that the descriptor matches the selected disk. Its USB receiver checks the length and digest again before kexec. The Coral shim rejects an overlap with the kernel, a missing APFS header or mismatched placement before writing the upper bank. The disk stays in place. A direct boot of the second stage alone has no disk to use.
+
+### Packed resident blocks
+
+The optional `--resident --lz4` format uses the host's liblz4 and XNU's raw LZ4 decoder. The four MiB stage stays intact. Each table entry identifies one of the original 4 KiB blocks across the three containers. A zero entry always means a missing block and the driver returns an I/O error. Each nonzero entry is a one-based byte offset into the packed data.
+
+The `CORALSPARSE2` header adds the packed data length after the original table and data offsets. Each record starts with a two-byte little-endian length. A length of 4,096 identifies a raw page. Smaller records must expand to exactly 4,096 bytes. The host reads every record back and compares it with the source before replacing the private disk. The driver decodes full pages directly into the read buffer. Short reads use a shared scratch page under a lock. No expanded copy of the entire disk is required.
+
+For a timed startup build, substitute this example for the disk assembly step below. Adjust the ranges to the known reads of your own trace. Additional traces must refer to the same source image. Both emulated profiles and the relay must be rebuilt when the disk changes.
+
+```sh
+python3 -B tools/ios_sparse.py "$dir/system.apfs" "$dir/startup-stage.apfs" \
+    "$CORAL_LAB/artifacts/startup.img" "$dir/startup-8.trace" \
+    --resident --lz4 --margin 32 \
+    --include-range 2822943 4097 --include-range 3733403 8193 \
+    --include-range 3771904 4096 --include-range 1977750 4097
+```
 
 ## Timed launchd trial
 
