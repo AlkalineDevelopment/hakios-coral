@@ -2,7 +2,11 @@
 
 **Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. In [run 36](gallery.md#running-apples-vm_stat--run-36), the first process also ran Apple’s `vm_stat` as a child. The handset has yet to execute Apple's iOS launchd.
 
-**Earlier Apple startup experiment.** The initial Mac QEMU runs used an emulated CPU with pointer authentication. The first process mounts the complete set of three containers and replaces itself with Apple's unmodified `/sbin/launchd`. Both iOS 27.2 and 27.2.1 reached the Darwin Bootstrapper banner, attempted early boot tasks and stopped when `launchd_cache_loader` exited with `Unable to find AMFI`. There is no demonstrated lock screen, SpringBoard, Settings session or persistent iOS install.
+**Full-disk VM.** On iOS 27.2.1, Apple's `/sbin/launchd` reported early boot complete on the Cortex-A76 VM. A separate Cortex-A710 VM showed the [Apple logo and progress bar](gallery.md#full-disk-startup-screen--mac-vm-only). Its serial log recorded `backboardd` and repeated BGRA framebuffer swaps. Neither a process name in a log nor a progress bar proves that SpringBoard can handle input.
+
+The full-disk stage mounts a writable RAM overlay on `/usr/lib` to expose the original libobjc and libffi trampoline libraries on the OS Cryptex. Services can traverse the mount directories. The RAM-backed `/var` starts with an empty persona dictionary. The stage leaves the original APFS containers read-only.
+
+**Earlier startup experiment.** The initial Mac QEMU runs used an emulated CPU with pointer authentication. Both iOS 27.2 and 27.2.1 reached the Darwin Bootstrapper banner and stopped when `launchd_cache_loader` exited with `Unable to find AMFI`.
 
 ![QEMU displaying Apple launchd boot tasks and an AMFI lookup error](launchd-24B119-qemu.png)
 
@@ -70,7 +74,7 @@ Preparation checks the pinned SHA-256, model and manifest. It uses read-only mou
 bash lab/ios-vm.sh boot "$build" 8
 ```
 
-The wrapper checks the serial log rather than trusting the emulator's exit status. Exit 3 means the AMFI stop was reproduced. Other failures require inspecting the private log. This command has no access to USB and supplies no network adapter.
+Boot mode defaults to Cortex-A76, with up to 2,400 seconds for software instruction emulation. To reproduce the faster comparison on a CPU with hardware pointer authentication, use `CORAL_VM_CPU=cortex-a710 bash lab/ios-vm.sh boot 24B156 8`. It allows up to 600 seconds. Both stop after eight swaps or an error. The wrapper checks the serial log for launchd, cache delivery, early boot completion, backboardd and an actual BGRA swap. Inspect `launchd-8.png` to identify what was drawn. Exit 3 reports the earlier AMFI stop. These VMs have no USB or network adapter.
 
 ### Run the phone profile in two emulators
 

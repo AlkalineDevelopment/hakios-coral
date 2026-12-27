@@ -1,16 +1,18 @@
 # HakiOS for Google Pixel 4 XL
 
-An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. [On a real handset](docs/hardware.md), XNU 12377.121.6 mounted an APFS RAM disk, started our test program as PID 1 and ran a child that exited successfully.
+An experimental native XNU port for **Pixel 4 XL (coral)**, targeting iOS 27 on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
 
-Three consecutive boots displayed the test program's 1440 × 3040 IOSurface and returned to stock Android without intervention. The [latest memory test](docs/memory.md) ran XNU with **5,119 MiB and all eight CPUs**. [Reproduce the kernel and graphics tests locally](docs/direct.md).
+**On the Pixel**, XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). The phone has displayed a native 1440 × 3040 IOSurface, tracked touch and mounted three read-only iOS volumes from RAM. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-**Development only.** [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's `/usr/bin/vm_stat` from the iOS 27.2.1 System volume on the Pixel. The original arm64e program reported 16 KiB pages and exited with status 0. The phone automatically returned to Android on slot A. The open first process drew the result and handled the reset. XNU had no access to the phone's internal storage. Do not flash the timed image.
+[Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 
 | QEMU · audited phone image | Pixel 4 XL · run 36 |
 | :---: | :---: |
 | <img src="docs/vmstat-qemu.png" height="430" alt="QEMU showing a successful arm64e child process"> | <img src="docs/photos/vmstat-36.png" height="430" alt="Pixel displaying PID 2, wait status 0 and the page size from vm_stat"> |
 
-The [hardware record](docs/hardware.md) and [gallery](docs/gallery.md) distinguish reads of system files from execution. See [user space](docs/userspace.md) for the RAM disk and separate full-disk VM tests. A working SpringBoard and lock screen have yet to be demonstrated.
+**In the full-disk VM**, Apple's `launchd` completed early boot on Cortex-A76. A separate Cortex-A710 run reached the [Apple logo and progress bar](docs/gallery.md#full-disk-startup-screen--mac-vm-only) with `backboardd` presenting frames. We haven't verified that screen on the phone or an interactive SpringBoard on either platform.
+
+See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 
 ## All eight CPUs
 

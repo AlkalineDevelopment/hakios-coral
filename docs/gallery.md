@@ -237,3 +237,9 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 | <img src="vmstat-qemu.png" height="450" alt="XNU ran the arm64e vm_stat child and received a 16 KiB page report"> | <img src="photos/vmstat-36.png" height="450" alt="Pixel shows child PID 2, wait status 0, page size 16384 and three VM fields"> |
 
 For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.
+
+## Full-disk startup screen · Mac VM only
+
+<img src="ios-startup-qemu.png" width="480" alt="A white Apple logo above a progress bar on the QEMU framebuffer">
+
+iOS 27.2.1, 24B156. The Cortex-A710 VM showed this frame at its 501-second timeout. The guest serial log recorded backboardd opening the framebuffer and swapping 828 × 1792 surfaces onto the 800 × 600 virtual display. The capture is shown at its original aspect ratio. The startup screen alone does not demonstrate a lock screen or input.

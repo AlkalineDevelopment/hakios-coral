@@ -41,8 +41,14 @@ if [[ $mode != boot ]]; then
 else
     # Match the Coral fixture's 48-bit VA and lack of hardware PAC.
     # Allow extra time for XNU's software instruction emulation.
-    export QEMU_CPU=cortex-a76
-    seconds=300
+    case ${CORAL_VM_CPU:-cortex-a76} in
+        cortex-a76) export QEMU_CPU=cortex-a76; seconds=2400 ;;
+        cortex-a710) export QEMU_CPU=cortex-a710; seconds=600 ;;
+        *) echo "Unknown CORAL_VM_CPU" >&2; exit 2 ;;
+    esac
+    # Wait for several actual frame swaps. The log checker independently
+    # requires the original launchd, cache, early boot and backboardd events.
+    until+='|MiniIOMobileFramebuffer: swap 8 layer 0: surface [1-9]'
     # This kernel has no DriverKit daemon support. Keep its default exclusion too.
     extra+=(--boot-args "exec_deny=PerfPowerServices,driverkitd")
     extra+=(--screen "$out/launchd-$cpus.png")

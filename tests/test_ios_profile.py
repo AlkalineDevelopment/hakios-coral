@@ -113,6 +113,19 @@ class Result(unittest.TestCase):
         with self.assertRaises(ValueError):
             outcome(utility + "panic(cpu 0): fault", "24B156", 8, True)
 
+    def test_boot_checkpoints(self):
+        start = self.boot.partition("panic(")[0]
+        cache = "Cache sent to launchd successfully\n"
+        early = "Early boot complete. Continuing system boot.\n"
+        display = "MiniIOMobileFramebuffer: backboardd[65] selector 88 (scalars 1 in)\n"
+        swap = "MiniIOMobileFramebuffer: swap 2 layer 0: surface 3 (828x1792 'BGRA')\n"
+        for tail in (cache, early, early + cache, cache + early + display + swap + "panic(cpu 0)"):
+            with self.assertRaises(ValueError):
+                outcome(start + tail, "24B156", 8)
+        for tail in ("", display, swap, swap + display, display + swap.replace("surface 3", "surface 0")):
+            self.assertEqual(outcome(start + cache + early + tail, "24B156", 8), "early")
+        self.assertEqual(outcome(start + cache + early + display + swap, "24B156", 8), "framebuffer")
+
     def test_incomplete_or_corrupt_evidence(self):
         for marker in [
             "CORAL PROFILE PASS",

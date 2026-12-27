@@ -65,6 +65,28 @@ static void writable_var(void)
     say("CORAL STAGE writable var in RAM\n");
 }
 
+#ifdef CORAL_FULL_DISK
+// System and SystemOS are mounted separately. Supply the two trampoline
+// libraries in the path used by libobjc and libffi, without editing either.
+static void cryptex_links(void)
+{
+    long err=syscall6(167,(long)"ramfs",(long)"/usr/lib",0x20 /* MNT_UNION */,0,0,0);
+    if (err) stop("mount library overlay",err);
+    const char *targets[]={
+        "/System/Cryptexes/OS/usr/lib/libobjc-trampolines.dylib",
+        "/System/Cryptexes/OS/usr/lib/libffi-trampolines.dylib",
+    };
+    for (unsigned i=0;i<2;i++) {
+        const char *dst=targets[i]+length("/System/Cryptexes/OS");
+        if ((err=syscall6(57,(long)targets[i],(long)dst,0,0,0,0))) stop(dst,err);
+        long fd=syscall6(SYS_open,(long)dst,0,0,0,0,0);
+        if (fd<0) stop(dst,fd);
+        syscall6(SYS_close,fd,0,0,0,0,0);
+    }
+    say("CORAL STAGE Cryptex libraries visible\n");
+}
+#endif
+
 void start(void)
 {
     long fd=syscall6(SYS_open,(long)"/dev/console",0x20002,0,0,0,0);
@@ -80,6 +102,21 @@ void start(void)
     readonly_volume("/private/preboot/Cryptexes/OS",SOURCE ",c=1");
     readonly_volume("/private/preboot/Cryptexes/App",SOURCE ",c=2");
     writable_var();
+#ifdef CORAL_FULL_DISK
+    cryptex_links();
+    // A fresh RAM-backed /var has no restore-created user manifest.
+    // Leave the dictionary empty so usermanagerd can create its own personas.
+    directory("/private/var/keybags",0700,0,0);
+    static const unsigned char manifest[]={
+#include "persona.inc"
+    };
+    long person=syscall6(SYS_open,(long)"/private/var/keybags/persona.kb",
+                         0xa01 /* O_CREAT | O_EXCL | O_WRONLY */,0600,0,0,0);
+    if (person<0) stop("create persona manifest",person);
+    long written=syscall6(SYS_write,person,(long)manifest,sizeof(manifest),0,0,0);
+    if (written!=sizeof(manifest)) stop("write persona manifest",written);
+    if ((err=syscall6(SYS_close,person,0,0,0,0,0))) stop("close persona manifest",err);
+#endif
     const char *cache="/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e";
     long shared=syscall6(SYS_open,(long)cache,0,0,0,0,0);
     if (shared<0) stop("open cache",shared);

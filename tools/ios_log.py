@@ -77,6 +77,20 @@ def outcome(log, build, cpus, vmstat=False):
         r"launchd_cache_loader\[\d+\] exited .*Unable to find AMFI", first
     ):
         return "amfi"
+    if not panic:
+        # Limit the claim to events present in the original serial stream.
+        # A process name alone doesn't establish that the UI is interactive.
+        startup = startup.partition("Darwin Bootstrapper Version")[2]
+        cache = startup.partition("Cache sent to launchd successfully")[2]
+        after = cache.partition("Early boot complete. Continuing system boot.")[2]
+        if after:
+            display = re.search(r"MiniIOMobileFramebuffer: backboardd\[\d+\] selector ", after)
+            if display and re.search(
+                r"MiniIOMobileFramebuffer: swap \d+ layer 0: surface [1-9]\d* \(\d+x\d+ 'BGRA'\)",
+                after[display.end():],
+            ):
+                return "framebuffer"
+            return "early"
     raise ValueError("Unclassified launchd outcome. Review the private log.")
 
 
@@ -96,6 +110,12 @@ if __name__ == "__main__":
     if result == "vmstat":
         print("PASS: 16 transfers and arm64e vm_stat output, child exited 0")
         raise SystemExit(0)
+    if args.expected == "boot" and result in ("early", "framebuffer"):
+        print("Observed launchd early boot completion")
+        if result == "framebuffer":
+            print("Observed backboardd and a framebuffer swap. Inspect the screen capture.")
+            raise SystemExit(0)
+        raise SystemExit("No confirmed backboardd framebuffer swap")
     if args.expected != "trace":
         raise SystemExit("Unexpected mount-only result")
     print(

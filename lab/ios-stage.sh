@@ -51,7 +51,17 @@ case "$mode" in
             flags+=(-DCORAL_SPARSE "-DCORAL_HOLD=$hold")
             sources+=(user/surface.c)
         fi ;;
-    boot) flags+=(-DCORAL_FULL_DISK) ;;
+    boot)
+        flags+=(-DCORAL_FULL_DISK)
+        # The stage becomes /private/preboot. Mobile services must be able
+        # to traverse it to reach the libraries on the two read-only mounts.
+        chmod 755 "$work/root" "$work/root/Cryptexes" "$work/root/Cryptexes/"{OS,App}
+        python3 - > "$work/persona.inc" <<'PYTHON'
+import plistlib
+manifest = {"UsePersonaManifestVersion": 1, "UsePersonaGenerationID": 1, "UserPersonaDictionary": {}}
+print(",".join(map(str, plistlib.dumps(manifest, fmt=plistlib.FMT_BINARY))))
+PYTHON
+        ;;
     *) echo "Usage: $0 [trace|mount|monitor|vmstat|vmstat-ram|boot] [24B119|24B156] [4|8]" >&2; exit 2 ;;
 esac
 objects=()
