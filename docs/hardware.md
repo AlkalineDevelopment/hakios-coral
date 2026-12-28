@@ -1252,6 +1252,16 @@ The per-group values divide the displayed cumulative times by the fill count. Th
 
 At 160 seconds the console showed 106 processes, three watchdog beats and DataMigrator PID 134. The maximum live batch reached 14. The driver had verified 29,849 groups without a UFS error. The disk lock time was 20.2 s with 22% in verification. The battery read 33.8 °C and all three requests remained at the inherited rates.
 
+| Pixel 4 XL · 160 seconds | Same boot · 308 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-dm-90.png" width="260" alt="Data Migrator PID 134, no exits, SpringBoard 31 and backboardd 65"> | <img src="photos/ufs-five-90.png" width="260" alt="Data Migrator PID 492 after three exits, last signal 9. All 26 temperature products were recently read."> |
+
+At 308 seconds, `DM 492 X3 S9` identified three exits of [com.apple.datamigrator](../drivers/coral_boot_log.h) with SIGKILL as the most recent status. The [exit observer](../drivers/coral_startup.h) reports only the last status. It cannot identify the sender or say how the first two processes exited. The presence of an active process alone concealed the turnover.
+
+The console still showed SpringBoard 31, backboardd 65 and thermalmonitord 61 with no recorded thermal service exit. All 26 temperature products had recent reads. There were 184 processes, 18 watchdog beats, 46,744 verified groups and no UFS error. Neither the startup bar nor an interactive frame had appeared at that point.
+
+By 336 seconds the same row read `DM -- X7 S9`. No Data Migrator process was present at that instant. The count had increased by four in 28 console seconds and the most recent termination again reported signal 9. The watchdog counter had reached 21. This is why the change from ACTIVE to SEEN cannot be treated as successful migration.
+
 * Android container SHA-256 `2cb9b455631431311d24acd92a7fc988f1e3445d43a37b33d8fe0da18f3012bc`
 * ARM64 Image SHA-256 `57110fc4da61e2f5d67aef1481d9116d3dd13e888a67994a3b1e8c4ced80dd29`
 * XNU SHA-256 `4142ba017a281ab1f0cecfbe9680b2c3726072ecc0402531abfb511f849e4c43`
