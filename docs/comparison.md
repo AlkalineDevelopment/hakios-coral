@@ -9,9 +9,10 @@ The [Mi 9 README](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a
 | [Mi 9 UFS boot](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/boot-ufs.py#L120-L132) | Loader, kernel and 4 MiB bootstrap | A system volume on a device-specific `darwin` partition |
 | [Mi 9 RAM build](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/devices/cepheus/build-ram.sh#L26-L40) | A prepared root and a system image of at most 3,392 MiB | Files in that prepared image |
 | [Coral read-through QEMU](trace.md) | Small stage, index and one source page | All three containers on a read-only 15,466,496,000-byte host file |
-| [Coral phone](relay.md) | The stage, index and selected compressed pages | Resident pages only. An absent page returns an I/O error |
+| [Coral phone · current](dsu.md) | Kernel, verification index, 4 MiB stage and writable data | All three containers in the Android-managed 14.4 GiB UFS allocation |
+| [Coral phone · historical](relay.md) | The stage, index and selected compressed pages | Resident pages only. An absent page returns an I/O error |
 
-Our [resident disk slot](../loader/layout.h) allows 1,792 MiB. This limit is separate from the firmware download limit and from the phone's storage capacity. Doubling run 64's 1,596.86 MiB disk would also exceed the [Linux relay's limit of half the available RAM for kexec segments](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/kernel/kexec_core.c#214). The [read-only Pixel UFS probe](storage.md) has not established an XNU system volume on the phone. The Mi 9 partition layout and its storage write profile do not apply here.
+The [resident disk slot](../loader/layout.h) limits the old relay to 1,792 MiB. That limit is distinct from the fastboot download limit and the capacity of internal storage. [Run 79](gallery.md#ios-volumes-on-ufs--run-79) mounted all three volumes directly. The Pixel keeps its original partition map and verifies each 64 KiB group before use. The Mi 9 uses a different layout and an optional mechanism for saving data.
 
 The Mi 9 script checks for SpringBoard, Setup, PreBoard, fsck and both names in its launchd arrangement. Coral's [first process](../user/stage.c) switches roots and executes the system's original `/sbin/launchd` directly. The first run 64 candidate had all mapped blocks of the Setup executable but lacked the 14 blocks of PreBoard's executable. We added those and six other PreBoard blocks before any transfer to the phone.
 
@@ -21,11 +22,25 @@ The Mi 9 [graphics setting](https://github.com/not-exyy/hackios-xnu-kernel-cephe
 
 The [Mi 9 root builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/userland/root26-darwin.sh#L319-L335) describes a progress bar while iOS migrates an older data volume. Its [preference locations](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/userland/userland/build.sh#L574-L593) include the root and mobile accounts, a second preference domain and two forms of the current-host path. The Coral A76 guest that displayed the startup bar logged a running `com.apple.datamigrator` before its first presentation. That timing alone does not establish what was holding the display.
 
-Coral mounts a new RAM file system at `/private/var` for every trial. The [startup stage](../user/stage.c) initializes `LastSystemVersion` from the [verified build](../lab/ios-stage.sh) at those locations. It uses exclusive file creation and leaves migration results, Setup and accounts to iOS. This applies only to fresh RAM volumes in the startup and read-through tests. It would be inappropriate for an existing data volume.
+Coral mounts a new RAM file system at `/private/var` for each trial. The older relay and read-through profiles seeded `LastSystemVersion` for a blank volume. The UFS path in runs 80–83 started without a prior version. [Run 82](hardware.md#2026-12-28--run-82--pixel-thermal-inputs-and-setup-preferences) added an optional mobile Setup preference. A successful write and readback do not establish that Setup finished or that migration is complete.
 
 The [Mi 9 template builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/tools/mkvarskel.py) also restores directory ownership and permissions. Run 68 supplied the version on a minimal directory tree. The [new Coral template](relay.md#fresh-data-volume-template) reads the metadata of 117 directories and ten regular files from the Pixel lab's copy of the iOS restore. In particular, both `buddy` and `datamigrator` belong to UID and GID 501.
 
 A second pass through the [Mi 9 data-volume code](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/tools/mkvarskel.py#L23-L39) found an extra step after loading the restore metadata. It adds empty directories for services that need them on first boot. The Coral restore lacked 11 of those directories. [Run 75 prepares them in RAM](relay.md#fresh-data-volume-template) and covers the [Mi 9 startup jobs](relay.md#checking-the-mi-9-service-list) in the read-only disk. Neither check establishes that the services finished starting.
+
+### Changes relevant to the Pixel
+
+We compared all 1,699 tracked files in [Cepheus 3a3c33d](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/README.md) with the run 81 kernel tree prepared from [HakiOS af2c289](https://github.com/oosexgang/hakios-xnu-kernel/tree/af2c28996adea7dabcc63fe323a8170e1e8b9dd3). At matching paths 846 blobs agreed with our prepared tree and 513 more agreed with the older common base. Of the 340 remaining files, 188 were under `devices/cepheus`. These are file comparisons. The scan cannot establish what was in a private prepared root.
+
+| Area | Pixel decision |
+| --- | --- |
+| Early boot | Keep performance core 7, timer interrupt 19, CPU enumeration, synchronous backboardd composition and the [verified job list](dsu.md#job-list-verification). |
+| Temporary file system | Adapt the [ramfs attribute reader](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/fs/ramfs/ramfs.c#L2611-L2696) to allocate outside the lock and recheck length. Both reads and lists have [bounded retries](../patches/0027-ramfs-xattrs.patch). |
+| DriverKit | [Return a disabled error](../patches/0028-no-driverkit-endpoint.patch) for the missing user driver endpoint. This does not supply a working DriverKit server. |
+| System apps | [Preserve access](../user/pixel_startup.h) to 50 staged bundles when the new data volume covers their original paths. Check each manifest after switching root. |
+| Thermal management | The [Mi 9 board sampler](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/drivers/board/thermal.c) reads SoC temperatures. We found no substitute readings for absent iPhone sensors in the published demo. Coral uses its own live measurements and [supervised board profile](dsu.md#pixel-temperature-inputs). |
+| User interaction | The opt-in Setup preference is independent of input. Use the Pixel's digitizer. No boot-time gesture is scheduled. |
+| Device-specific code | The Mi 9 panel, touch wiring, GPU power sequencing, firmware, backlight, audio, modem and storage write paths require separate board evidence. They are excluded from this UFS startup trial. |
 
 ### Service supervision
 

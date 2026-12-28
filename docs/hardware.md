@@ -1096,6 +1096,23 @@ The final display showed PANIC PROCESS EXIT, task PID 24, 2,622 verified groups,
 * XNU SHA-256 `2a81297d04c58cee28724299af2fd4ca5e081d69d60ae699f97fb51aa3619007`
 * Startup stage SHA-256 `53e95fb915186371c9cacb6f7ca838ebfeef68d46096d892833a67b526d1ef70`
 
+## 2026-12-28 · Run 82 · Pixel thermal inputs and Setup preferences
+
+[The combined build](https://github.com/AlkalineDevelopment/hakios-coral/commit/d8437d7) added a [Pixel temperature profile and independent guard](dsu.md#pixel-temperature-inputs), a normal non-cacheable UFS DMA window, read-only access to the staged applications, two [compatibility changes](comparison.md#changes-relevant-to-the-pixel) and the opt-in Setup preferences. Fastboot accepted it at 01:52:09.371 UTC.
+
+At 133 seconds the phone showed `JOBS CHECK PASS`, `APPS 50 PREFS SET`, early boot complete, SpringBoard PID 31, backboardd PID 65, 79 processes, 16,940 verified reads and UFS code 0. The first stage read back all preferences. No gesture was sent. At 193 seconds the console showed a thermal service exit. The compositor took over seconds later. A bright segment grew from zero to five camera columns above 240 grayscale between two views 88 seconds apart.
+
+The exit report showed **PANIC WD THERMAL**, `TM 61/6/2`, 20 watchdog beats, 228 swaps and the same two UI process IDs at 339 seconds. Both masks were full, `HX FFFF/FFFF/FFFF` and `HY 03FF/03FF/03FF`. All 26 temperature products had been opened and read. The peak die reading was 50.8 °C. Battery sample 170 was 29.1 °C at 4,365 mV. UFS code 0 accompanied 46,073 verified fills. DataMigrator was in the last sample, with no observed Setup or PreBoard process.
+
+The first recorded thermalmonitord exit was SIGABRT in the signal namespace. This differs from the earlier watchdog kill. There was no missing-sensor list in the final report. Its absence cannot establish successful service check-ins. The profile had removed 11 sensor entries, changing the indices of other rows. The next trial retained all indices.
+
+Android returned on slot A at 01:58:57.885 UTC after 408.51 seconds with unchanged mappings and DSU disabled.
+
+* Android container SHA-256 `f86293eb9a6cd265bb86df200a2c022326d4a5f6f909295f889236da9913600e`
+* ARM64 Image SHA-256 `96d5a8369c29154978736fd1bfbc4e223af91e0ec42a52f393deba149302a9c4`
+* XNU SHA-256 `04134661f05d7c5d851398d1bb25a2872182979e6a3e30abba89286d525c2a6b`
+* Startup stage SHA-256 `a6d678f4d09f4495bc0bf72067bf94015b22d8ae2a73da206506b6cb7674013f`
+
 ## 2026-12-28 · Run 81 · Verified job list and UI processes
 
 [This kernel](https://github.com/AlkalineDevelopment/hakios-coral/commit/e10a42c) added the [single-entry job list verifier](dsu.md#job-list-verification) and preserved the bootloader's pull-up setting on the [battery bus](relay.md#pixel-battery-gauge). The first stage and Android-managed image were unchanged from run 80. The bootloader accepted the temporary image at 01:31:18.697 UTC.
