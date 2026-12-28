@@ -8,6 +8,7 @@
 #include "../drivers/coral_boot_log.h"
 #include "../drivers/coral_heartbeat.h"
 #include "../drivers/coral_hid_temp.h"
+#include "../drivers/coral_service_health.h"
 #include "../drivers/coral_tsens.h"
 #include "../drivers/coral_thermal_guard.h"
 #include "../drivers/coral_osm.h"
@@ -157,6 +158,48 @@ static void test_iohid_temperature(void)
     assert(!coral_temp_encode(&e,0,0,100,100,5));
     assert(!coral_temp_encode(&e,-4001,11,100,100,5));
     assert(!coral_temp_encode(&e,15001,11,100,100,5));
+}
+
+static void test_service_health(void)
+{
+    struct coral_temp_transfers stats={0};
+    struct coral_service_health h={.thermal=61};
+    coral_read_transfers(&h,&stats,0);
+    assert(!h.recent && !h.direct && h.age==UINT32_MAX && !h.errors);
+    for (unsigned ch=0;ch<CORAL_TEMP_COUNT;ch++)
+        coral_track_transfer(&stats,ch,ch ? 61 : 24,100,true);
+    // Neither a failure nor a late completion replaces a newer sample.
+    coral_track_transfer(&stats,2,81,99,true);
+    coral_track_transfer(&stats,3,61,126,false);
+    coral_track_transfer(&stats,CORAL_TEMP_COUNT,61,126,false);
+    coral_read_transfers(&h,&stats,129);
+    assert(h.recent==26 && h.direct==25 && h.age==29 && h.errors==1);
+    h.thermal=211;
+    coral_read_transfers(&h,&stats,129);
+    assert(h.recent==26 && !h.direct);
+    coral_track_transfer(&stats,6,211,131,true);
+    coral_read_transfers(&h,&stats,130);
+    assert(!h.recent && !h.direct && h.age==30);
+    coral_read_transfers(&h,&stats,131);
+    assert(h.recent==1 && h.direct==1 && !h.age);
+    uint64_t missing=~0ULL;
+    const char why[]="no successful checkins in 92 seconds. Missing sensor(s): TG0B Tp4x";
+    assert(coral_watch_context(NULL,0,&missing)==CORAL_WHY_NONE && !missing);
+    assert(coral_watch_context(why,1025,&missing)==CORAL_WHY_NONE);
+    assert(coral_watch_context(why,10,&missing)==CORAL_WHY_OTHER && !missing);
+    assert(coral_watch_context(why,36,&missing)==CORAL_WHY_CHECKIN && !missing);
+    assert(coral_watch_context(why,sizeof(why),&missing)==CORAL_WHY_MISSING);
+    assert(missing==(CORAL_SENSOR_FIELD|1ULL|(1ULL<<44)));
+    const char blank[]="Missing sensor(s): ";
+    assert(coral_watch_context(blank,sizeof(blank),&missing)==CORAL_WHY_OTHER);
+    assert(missing==CORAL_SENSOR_FIELD);
+    for (size_t i=1;i<sizeof(why);i++) {
+        char *shorter=malloc(i);
+        assert(shorter);
+        memcpy(shorter,why,i);
+        (void)coral_watch_context(shorter,(unsigned)i,&missing);
+        free(shorter);
+    }
 }
 
 static void test_watchdog(void)
@@ -311,6 +354,7 @@ int main(void)
     assert(coral_panel_finish(&idle));
     assert(!coral_panel_finish(&idle) && !coral_panel_enter(&idle));
     test_exit_lines();
+    test_service_health();
     test_watchdog();
     static const char *lines[]={
         "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",

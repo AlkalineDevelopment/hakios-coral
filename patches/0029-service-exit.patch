@@ -1,0 +1,14 @@
+diff --git a/kernel/patches/0006-bsd-process.patch b/kernel/patches/0006-bsd-process.patch
+--- a/kernel/patches/0006-bsd-process.patch
++++ b/kernel/patches/0006-bsd-process.patch
+@@ -1369,3 +1369,10 @@
++@@ -2040,3 +2066,6 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+++	/* Observe committed service exits, including ordinary returns. */
+++	extern void coral_process_exit(proc_t, int);
+++	coral_process_exit(p, rv);
++ 	if (p->p_crash_behavior != 0 || p == initproc) {
++ 		proc_handle_critical_exit(p, rv);
++ 	}
+ diff --git a/bsd/kern/kern_memorystatus.c b/bsd/kern/kern_memorystatus.c
+ --- a/bsd/kern/kern_memorystatus.c
+ +++ b/bsd/kern/kern_memorystatus.c

@@ -12,10 +12,11 @@ case "${1:-read}" in
     setup-done) kind=dsu-startup; CORAL_SETUP_DONE=1 ;;
     setup-current) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1 ;;
     queue-test) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1; CORAL_QUEUE_TEST=1 ;;
-    performance|clocks)
-        kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1; CORAL_ACTIVE_CLOCKS=1
-        if [[ $1 == performance ]]; then CORAL_QUEUE_TEST=1; fi ;;
-    *) echo "Usage: $0 [read|startup|setup-done|setup-current|queue-test|clocks|performance]" >&2; exit 2 ;;
+    performance-fresh|performance|clocks)
+        kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1
+        if [[ $1 != performance-fresh ]]; then CORAL_CURRENT_VAR=1; fi
+        if [[ $1 != clocks ]]; then CORAL_QUEUE_TEST=1; fi ;;
+    *) echo "Usage: $0 [read|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then

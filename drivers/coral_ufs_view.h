@@ -2,12 +2,14 @@
 // Physical DSU startup only. No bus access, locks or allocation while
 // drawing. The panic summary and the compositor own separate displays.
 #pragma once
+#include "coral_service_health.h"
 
 struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
     unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
     const char *exit_text;
+    struct coral_service_health health;
 };
 
 #define CORAL_TEXT_WIDTH (WIDTH-2*SIDE)
@@ -46,12 +48,41 @@ static void coral_column(volatile uint32_t *fb,unsigned col,unsigned y,unsigned 
     coral_cell(fb,SIDE+380+280*col,y,280,size,true,ink,text);
 }
 
+static void coral_service_rows(volatile uint32_t *fb,const struct coral_ufs_view *s)
+{
+    const struct coral_service_health *h=&s->health;
+    char a[40],b[40],pid[12];
+    fill(fb,SIDE,52,CORAL_TEXT_WIDTH,49,DARK);
+    if (h->thermal || h->tm_exits) {
+        snprintf(a,sizeof(a),"HID %u/26 T%u",h->recent,h->direct);
+        if (h->age==UINT32_MAX) snprintf(b,sizeof(b),"AGE -- E%u",h->errors);
+        else snprintf(b,sizeof(b),"AGE %uS E%u",h->age,h->errors);
+        coral_pair(fb,52,650,7,a,b,h->errors ? AMBER : CORAL_SUBTLE);
+    } else {
+        coral_temp_label(a,s->products);
+        a[1]='Y';
+        coral_pair(fb,52,735,6,a,(s->seen&CORAL_CURRENT_DATA) ? "VAR 24B156" : "",CORAL_SUBTLE);
+    }
+    snprintf(pid,sizeof(pid),"%u",h->thermal);
+    snprintf(a,sizeof(a),"TM %s X%u",h->thermal ? pid : "--",h->tm_exits);
+    snprintf(pid,sizeof(pid),"%u",h->migrator);
+    if (h->dm_exits)
+        snprintf(b,sizeof(b),"DM %s X%u %c%u",h->migrator ? pid : "--",h->dm_exits,
+                 h->dm_status&256 ? 'S' : 'R',h->dm_status&255);
+    else snprintf(b,sizeof(b),"DM %s X0",h->migrator ? pid : "--");
+    coral_pair(fb,125,550,7,a,b,h->dm_status ? AMBER : CORAL_SUBTLE);
+    if (h->tm_exits) {
+        if (h->reason==CORAL_WHY_MISSING) coral_sensor_label(h->missing,a);
+        else snprintf(a,sizeof(a),"TM %s",h->reason==CORAL_WHY_CHECKIN ? "MISSED CHECKIN" :
+                      h->reason==CORAL_WHY_OTHER ? "OTHER CONTEXT" : "NO DETAIL");
+        coral_cell(fb,SIDE,300,CORAL_TEXT_WIDTH,7,false,AMBER,a);
+    }
+}
+
 static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view *s)
 {
     char a[32],b[32];
-    coral_temp_label(a,s->products);
-    a[1]='Y';
-    coral_pair(fb,52,735,6,a,(s->seen&CORAL_CURRENT_DATA) ? "VAR 24B156" : "",CORAL_SUBTLE);
+    coral_service_rows(fb,s);
     const char *shutdown=coral_shutdown_label(s->seen);
     const char *warning=shutdown ? shutdown : s->exit_text;
     snprintf(b,sizeof(b),"%u S",s->seconds);

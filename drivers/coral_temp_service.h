@@ -14,6 +14,10 @@
 #include <libkern/c++/OSNumber.h>
 #include <libkern/c++/OSString.h>
 #include "coral_hid_temp.h"
+#include "coral_ufs_profile.h"
+#if CORAL_DSU
+extern "C" void coral_temp_delivery(unsigned channel,bool success);
+#endif
 
 extern "C" void coral_temp_publish(unsigned channel, bool valid, int celsius100);
 extern "C" uint64_t coral_temp_activity(unsigned bank);
@@ -63,6 +67,7 @@ public:
 class IOHIDEventServiceUserClient : public IOUserClient {
     OSDeclareDefaultStructors(IOHIDEventServiceUserClient);
     bool opened;
+    IOReturn handleRequest(IOHIDEventService *source,uint32_t selector,IOExternalMethodArguments *args);
 public:
     bool initWithTask(task_t owner,void *security,UInt32 type) APPLE_KEXT_OVERRIDE;
     IOReturn clientClose() APPLE_KEXT_OVERRIDE;
@@ -150,6 +155,16 @@ IOReturn IOHIDEventServiceUserClient::externalMethod(uint32_t selector,
 {
     auto *source=OSDynamicCast(IOHIDEventService,getProvider());
     if (!source || isInactive() || source->isInactive()) return kIOReturnOffline;
+    IOReturn result=handleRequest(source,selector,args);
+#if CORAL_DSU
+    if (selector==2 || selector==4) coral_temp_delivery(source->index(),result==kIOReturnSuccess);
+#endif
+    return result;
+}
+
+IOReturn IOHIDEventServiceUserClient::handleRequest(IOHIDEventService *source,
+    uint32_t selector,IOExternalMethodArguments *args)
+{
     if (!args || args->scalarOutputCount || args->structureInputDescriptor ||
         args->structureInputSize || args->asyncReferenceCount) return kIOReturnBadArgument;
     if (selector<=1) {

@@ -6,6 +6,8 @@
 #include <sys/sysctl.h>
 #include <sys/systm.h>
 #include <sys/proc_internal.h>
+#include <sys/reason.h>
+#include <sys/wait.h>
 #include <kern/thread.h>
 #include <kern/thread_call.h>
 #include <kern/clock.h>
@@ -76,6 +78,62 @@ static uint64_t coral_battery;
 static bool coral_guarded;
 static uint64_t coral_healthy_at,coral_sensor_limit;
 extern void psci_system_reset(void);
+
+#if CORAL_DSU
+#include "coral_service_health.h"
+static struct coral_temp_transfers coral_transfers;
+static unsigned coral_tm_exits,coral_dm_exits,coral_dm_status,coral_tm_reason;
+static uint64_t coral_tm_missing;
+
+void coral_temp_delivery(unsigned channel,bool success);
+void coral_temp_delivery(unsigned channel,bool success)
+{
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
+    uint64_t ns=0;
+    absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
+    coral_track_transfer(&coral_transfers,channel,(unsigned)proc_selfpid(),
+                         (unsigned)(ns/NSEC_PER_SEC),success);
+}
+
+// The watchdog may attach more context to the initial SIGKILL than
+// appears in the loader log. Examine only its bounded description.
+static void coral_tm_exit(os_reason_t r)
+{
+    unsigned reason=CORAL_WHY_NONE;
+    uint64_t missing=0;
+    if (r && r->osr_namespace==OS_REASON_WATCHDOG && r->osr_kcd_buf &&
+        r->osr_bufsize && r->osr_bufsize<=OS_REASON_BUFFER_MAX_SIZE) {
+        kcdata_iter_t it=kcdata_iter(r->osr_kcd_buf,r->osr_bufsize);
+        if (kcdata_iter_valid(it) && kcdata_iter_type(it)==KCDATA_BUFFER_BEGIN_OS_REASON) {
+            it=kcdata_iter_find_type(it,EXIT_REASON_USER_DESC);
+            if (kcdata_iter_valid(it)) {
+                const char *s=kcdata_iter_string(it,0);
+                if (s) reason=coral_watch_context(s,(unsigned)strlen(s)+1,&missing);
+            }
+        }
+    }
+    __atomic_store_n(&coral_tm_missing,missing,__ATOMIC_RELAXED);
+    __atomic_store_n(&coral_tm_reason,reason,__ATOMIC_RELAXED);
+    __atomic_fetch_add(&coral_tm_exits,1,__ATOMIC_RELEASE);
+}
+#endif
+
+void coral_process_exit(proc_t proc,int rv);
+void coral_process_exit(proc_t proc,int rv)
+{
+#if CORAL_DSU
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
+    const char *name=proc_best_name(proc);
+    if (!strcmp(name,"thermalmonitord")) coral_tm_exit(proc->p_exit_reason);
+    else if (coral_setup_task(name)==1) {
+        unsigned status=WIFSIGNALED(rv) ? 256u|(unsigned)WTERMSIG(rv) : (unsigned)WEXITSTATUS(rv);
+        __atomic_store_n(&coral_dm_status,status,__ATOMIC_RELAXED);
+        __atomic_fetch_add(&coral_dm_exits,1,__ATOMIC_RELEASE);
+    }
+#else
+    (void)proc; (void)rv;
+#endif
+}
 
 #if CORAL_DSU
 #include "coral_clock_control.h"
@@ -491,14 +549,17 @@ void coral_startup_close(void)
     lck_mtx_unlock(&coral_view_lock);
 }
 
-struct coral_tasks { unsigned springboard, backboard, total, setup, services; };
+struct coral_tasks { unsigned springboard, backboard, total, setup, services, thermal, migrator; };
 static int coral_task(proc_t proc, void *arg)
 {
     struct coral_tasks *tasks=arg;
     const char *name=proc_best_name(proc);
     tasks->total++;
-    tasks->setup|=coral_setup_task(name);
-    tasks->services|=coral_service_mask(name);
+    unsigned setup=coral_setup_task(name),services=coral_service_mask(name);
+    tasks->setup|=setup;
+    tasks->services|=services;
+    if (setup==1) tasks->migrator=(unsigned)proc_pid(proc);
+    if (services==(1u<<5)) tasks->thermal=(unsigned)proc_pid(proc);
     if (!strcmp(name,"SpringBoard")) tasks->springboard=(unsigned)proc_pid(proc);
     if (!strcmp(name,"backboardd")) tasks->backboard=(unsigned)proc_pid(proc);
     return PROC_RETURNED;
@@ -542,8 +603,15 @@ static void coral_live_ufs(volatile uint32_t *fb,const struct coral_tasks *tasks
         .invalid=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED),
         .products=coral_temp_activity(1),.clock_mode=coral_clock_mode,
         .storage=coral_dsu_progress(),.io=coral_dsu_timing(),.sweep=coral_dsu_sweep(),
-        .batches=coral_dsu_batches(),.exit_text=last_exit
+        .batches=coral_dsu_batches(),.exit_text=last_exit,
+        .health={.thermal=tasks->thermal,.migrator=tasks->migrator}
     };
+    s.health.tm_exits=__atomic_load_n(&coral_tm_exits,__ATOMIC_ACQUIRE);
+    s.health.reason=__atomic_load_n(&coral_tm_reason,__ATOMIC_RELAXED);
+    s.health.missing=__atomic_load_n(&coral_tm_missing,__ATOMIC_RELAXED);
+    s.health.dm_exits=__atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE);
+    s.health.dm_status=__atomic_load_n(&coral_dm_status,__ATOMIC_RELAXED);
+    coral_read_transfers(&s.health,&coral_transfers,sec);
     coral_clock_snapshot(s.mhz);
     coral_draw_ufs_view(fb,&s);
 }
@@ -626,8 +694,18 @@ static void coral_live_services(volatile uint32_t *fb)
     if (!coral_tm[0]) return;
     char line[32];
     fill(fb,SIDE,125,WIDTH-2*SIDE,170,DARK);
-    coral_pin_row(fb,false);
+    // On UFS the first two service cells show the live thermal and
+    // migration PIDs. A thermal exit replaces the pin survey with context.
+#if CORAL_DSU
+    if (__atomic_load_n(&coral_tm_exits,__ATOMIC_ACQUIRE))
+        fill(fb,SIDE,300,WIDTH-2*SIDE,62,DARK);
+    else
+#endif
+        coral_pin_row(fb,false);
     for (unsigned i=0; i<CORAL_LOG_ROLES; i++) {
+#if CORAL_DSU
+        if (i!=CORAL_LOG_DAEMON) continue;
+#endif
         coral_log_label(line,sizeof(line),i);
         label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);
     }

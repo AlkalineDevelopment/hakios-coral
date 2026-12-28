@@ -43,12 +43,12 @@ static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned s
 static void render(uint32_t *out,const struct coral_ufs_view *view)
 {
     nboxes=0;
-    // Three existing service and pin rows above the live UFS view.
-    checked_label(out,SIDE,125,7,WHITE,"LB 60/60/60");
-    checked_label(out,SIDE+640,125,7,WHITE,"LS 60/60/60");
+    fill(out,SIDE,125,WIDTH-2*SIDE,170,DARK);
+    fill(out,SIDE,300,WIDTH-2*SIDE,62,DARK);
     checked_label(out,SIDE,210,7,WHITE,"LD 60/60");
     checked_label(out,SIDE+640,210,7,MINT,"FT 7/0 H15");
-    checked_label(out,SIDE,300,7,WHITE,"P 00000010 10000000 C03C0 LF");
+    if (!view->health.tm_exits)
+        checked_label(out,SIDE,300,7,WHITE,"P 00000010 10000000 C03C0 LF");
     coral_draw_ufs_view(out,view);
 }
 
@@ -75,6 +75,9 @@ int main(int argc,char **argv)
     error.springboard=error.seconds=error.processes=error.beats=UINT32_MAX;
     error.temperature=coral_tsens_sample(2,26,777,-35);
     error.jobs=3;
+    error.health=(struct coral_service_health){.thermal=65432,.migrator=65431,
+        .tm_exits=1,.dm_exits=55,.dm_status=256|9,.age=UINT32_MAX,.errors=10,
+        .reason=CORAL_WHY_MISSING,.missing=CORAL_SENSOR_FIELD|63};
     struct coral_ufs_view empty={0};
     fill(panel,0,0,WIDTH,HEIGHT,DARK);
     render(panel,&sample);
