@@ -361,3 +361,11 @@ Both boots used the same 24B156 system and migration preferences. At 21 watchdog
 | <img src="photos/ufs-plateau-93.png" width="310" alt="Presentation 3,678, heartbeat 444 and one clean wrapper exit."> | <img src="photos/ufs-migration-93.png" width="310" alt="Presentation 3,679, heartbeat 501 and two clean wrapper exits."> |
 
 The Pixel presented one more frame in 9 minutes 34 seconds. The counters show another 57 watchdog beats, one more clean migration wrapper exit and 722 more verified UFS groups. Both photos still show SpringBoard PID 31. The [return report](photos/ufs-return-93.png) showed PID 2875 before Android came back. The [hardware record](hardware.md#the-last-two-bar-samples-and-return-to-android) explains what the camera caught. No lock or home screen was observed.
+
+## SpringBoard loads the display component · run 94
+
+| Pixel 4 XL · 230 seconds | Same phone · 1,815 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-display-94.png" width="310" alt="Early progress bar with SpringBoard PID 31 and one display registration."> | <img src="photos/ufs-thirty-94.png" width="310" alt="The bar is about two-thirds full. SpringBoard PID 31 remains present at frame 1,058."> |
+
+In [run 94](hardware.md#2026-12-28--run-94--springboard-display-component) SpringBoard registered the [display component](dsu.md#display-completion-on-the-pixel) once. The last line on each photo shows zero rejected interfaces, zero requests and zero completions. The bar advanced before a display-mode change was requested.

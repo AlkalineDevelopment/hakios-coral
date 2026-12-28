@@ -1360,3 +1360,20 @@ The bar was still visible at 14:13:06 UTC. The panel was dark by 14:16:16. The c
 * ARM64 Image SHA-256 `e658802d946b651eafcb82c7c0d72f86ade20e9780b17b7c91244048c0583f47`
 * XNU SHA-256 `6ded096be84da8166083dca240c998521368e82e68d9d81a193ad816a60bca31`
 * Startup stage SHA-256 `28450006a85b830b57ca8c8388f81638499524ef0aec2e225876867cb5c89df5`
+
+## 2026-12-28 · Run 94 · SpringBoard display component
+
+Fastboot accepted one temporary [display-trace](dsu.md#display-completion-on-the-pixel) image from commit `ee8f44b` at 15:37:19.752 UTC. Before the test, Android reported slot A, 68 numbered partition links, DSU installed and disabled, 100% charge and 24.5 °C. The verified image retained run 93's fresh 24B156 data settings, Setup preferences, eight cores, active cooling policy, queue test, 32,768 vnode target and no elapsed-time reset. It added the return diagnostics from `91823c4` and a SpringBoard display component.
+
+The host checked all 236,000 UFS groups and the local signature of the component extracted from the preboot volume. The 24B156 display interface matched the host test's 64-bit methods. The on-device results below distinguish successful registration from a completed transition.
+
+At 26 console seconds the Pixel showed `A50 PREFS UUID OK`, all 15 file checks, a passed job check, 28 of 28 sensors and UFS code zero. The queue test measured 293, 189 and 145 µs per 64 KiB group at depths 1, 4 and 31. The startup bar was visible by 88 seconds.
+
+The [230-second sample](photos/ufs-display-94.png) showed SpringBoard PID 31, backboardd PID 65 and Data Migrator PID 123. The display row `BL I1 X0 R0 D0` recorded one installation, no rejection and no display-mode request or completion yet. The phone reported 121 presentations, 19 watchdog beats, 51,387 verified groups and UFS code zero.
+
+At [1,815 seconds](photos/ufs-thirty-94.png) those three PIDs and all four display counters were unchanged. The thermal service had changed from PID 61 to 580 and then 844. One migration wrapper was present with zero recorded exits. The watchdog had reached 177 beats and the compositor had presented 1,058 frames. The UFS counter reached 55,908 groups with code zero. Both photos are rotated crops of the physical panel that exclude the reflection below the progress bar.
+
+* Android container SHA-256 `ce2b5948c691930a2c9dc4109df738679e6284cacabe662b867e8e983d61626c`
+* ARM64 Image SHA-256 `33fb31e1086a3584be6b956f5b27c45123ac4d72181d13538724c06b0b333c44`
+* XNU SHA-256 `2ffdda1f1b9f4aae9e32b0edb055251872aff8d1ecaf57f2c27846fac0409f7b`
+* Startup stage SHA-256 `252dd1bd93ddeb6b47a5f2f53ff7f1fcf939018e03b8ac4ddfd14a6e9eb73082`
