@@ -5,6 +5,7 @@
 // Five columns per glyph, top row in the least significant bit.
 // The diagnostic runs without firmware drawing services or heap allocation.
 static const uint8_t font[][5] = {
+    ['%']={35,19,8,100,98},
     ['A']={126,9,9,9,126}, ['B']={127,73,73,73,54}, ['C']={62,65,65,65,34},
     ['D']={127,65,65,34,28}, ['E']={127,73,73,73,65}, ['F']={127,9,9,9,1},
     ['G']={62,65,73,73,122}, ['H']={127,8,8,8,127}, ['I']={65,65,127,65,65},

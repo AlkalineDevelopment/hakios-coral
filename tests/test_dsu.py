@@ -79,6 +79,14 @@ def fixture(case):
 
 
 class DsuTest(unittest.TestCase):
+    def test_ufs_view(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "view"
+            subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-std=c11",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            "tests/ufs_view.c", "-o", exe], cwd=ROOT, check=True)
+            subprocess.run([exe], check=True)
+
     def test_parallel_read_model(self):
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "queue"

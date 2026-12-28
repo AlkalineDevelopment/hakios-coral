@@ -527,30 +527,25 @@ uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_batches(void);
 unsigned coral_job_state(void);
 
-static void coral_performance_rows(volatile uint32_t *fb)
+#include "coral_ufs_view.h"
+
+static void coral_live_ufs(volatile uint32_t *fb,const struct coral_tasks *tasks,unsigned sec,
+                           unsigned seen,unsigned setup,const char *last_exit)
 {
-    char text[36];
-    uint64_t io=coral_dsu_timing(), q=coral_dsu_sweep(), b=coral_dsu_batches();
-    if (coral_osm_base) {
-        unsigned mhz[3];
-        for (unsigned i=0;i<3;++i)
-            mhz[i]=__atomic_load_n(&coral_osm_mhz[i],__ATOMIC_ACQUIRE);
-        snprintf(text,sizeof(text),"REQ %u %u %u C%u",mhz[0]&65535,mhz[1]&65535,mhz[2]&65535,(unsigned)(io>>44));
-        fill(fb,SIDE,2570,WIDTH-2*SIDE,66,DARK);
-        label(fb,SIDE,2570,8,MINT,text);
-        snprintf(text,sizeof(text),"PEAK %u %u %u O%u",mhz[0]>>16,mhz[1]>>16,mhz[2]>>16,(unsigned)(io>>36)&255);
-        fill(fb,SIDE,2820,WIDTH-2*SIDE,66,DARK);
-        label(fb,SIDE,2820,8,MINT,text);
-    }
-    unsigned t=(unsigned)io&0xfffff;
-    snprintf(text,sizeof(text),"IO %u.%u W%u V%u N%u",t/10,t%10,(unsigned)(io>>20)&255,(unsigned)(io>>28)&255,
-             (unsigned)b>999999 ? 999999 : (unsigned)b);
-    fill(fb,SIDE,2890,WIDTH-2*SIDE,66,DARK);
-    label(fb,SIDE,2890,8,WHITE,text);
-    snprintf(text,sizeof(text),"Q %u/%u/%u D%u M%u",(unsigned)q&65535,(unsigned)(q>>16)&65535,
-             (unsigned)(q>>32)&65535,(unsigned)(q>>48),(unsigned)(b>>32));
-    fill(fb,SIDE,2960,WIDTH-2*SIDE,65,DARK);
-    label(fb,SIDE,2960,7,WHITE,text);
+    struct coral_ufs_view s={
+        .seen=seen,.setup=setup,.jobs=coral_job_state(),.seconds=sec,.beats=coral_watchdog_beats(),
+        .springboard=tasks->springboard,.backboard=tasks->backboard,.processes=tasks->total,
+        .temperature=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE),
+        .battery=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE),
+        .peak_channel=__atomic_load_n(&coral_peak_channel,__ATOMIC_ACQUIRE),
+        .heat=__atomic_load_n(&coral_reductions,__ATOMIC_RELAXED),
+        .invalid=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED),
+        .products=coral_temp_activity(1),.clock_mode=coral_clock_mode,
+        .storage=coral_dsu_progress(),.io=coral_dsu_timing(),.sweep=coral_dsu_sweep(),
+        .batches=coral_dsu_batches(),.exit_text=last_exit
+    };
+    coral_clock_snapshot(s.mhz);
+    coral_draw_ufs_view(fb,&s);
 }
 #endif
 
@@ -778,21 +773,18 @@ static void coral_refresh(struct coral_tasks tasks)
             PE_initialize_console(NULL,kPEGraphicsMode);
             PE_initialize_console(NULL,kPEReleaseScreen);
             fill(fb,0,0,WIDTH,HEIGHT,DARK);
-            label(fb,SIDE,395,12,MINT,CORAL_DSU ? "XNU UFS LOG" : "XNU STARTUP LOG");
+#if !CORAL_DSU
+            label(fb,SIDE,395,12,MINT,"XNU STARTUP LOG");
             fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
+#endif
             __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
-        coral_temperature_row(fb);
         coral_live_services(fb);
-        coral_gauge_row(fb,2640);
 #if CORAL_DSU
-        char states[12];
-        coral_setup_label(setup,states);
-        fill(fb,SIDE,2740,WIDTH-2*SIDE,80,DARK);
-        label(fb,SIDE,2740,9,WHITE,states);
-        if (seen&CORAL_CURRENT_DATA) label(fb,SIDE+680,2740,9,MINT,"VAR 24B156");
-        coral_performance_rows(fb);
-#endif
+        coral_live_ufs(fb,&tasks,sec,seen,setup,last_exit);
+#else
+        coral_temperature_row(fb);
+        coral_gauge_row(fb,2640);
         if (last_exit[0]) {
             fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);
             label(fb,SIDE,395,9,AMBER,last_exit);
@@ -815,6 +807,7 @@ static void coral_refresh(struct coral_tasks tasks)
         coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
         coral_storage_row(fb,misses);
         coral_miss_labels(fb);
+#endif
         coral_panel_leave(&coral_panel_users);
     }
     lck_mtx_unlock(&coral_view_lock);

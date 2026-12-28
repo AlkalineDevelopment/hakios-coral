@@ -108,3 +108,13 @@ Each second the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-
 The half-speed caps are 844.8, 1,171.2 and 1,401.6 MHz. Each is the highest permitted row at or below half that group’s rated maximum. A hot domain already below the cap stays below it. Battery and missing-input limits still take priority.
 
 `MAX` identifies the hottest reading since boot across 28 internal sensors. `A` and `B` identify TSENS0 and TSENS1, followed by the channel number in the [SM8150 thermal map](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#101). `BAT` comes from the separate fuel gauge. Neither measures the skin. Following [Google’s three-read sequence](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#299), the sampler gives a missing channel two further chances before declaring the sample incomplete. Coral requires a valid status bit on every accepted reading.
+
+### Reading the live log
+
+The [physical startup view](../drivers/coral_ufs_view.h) keeps the low-level input and service diagnostics above the title. The clock at the right of the title measures seconds since XNU started the console. The five compact rows cover file checks, launchd, cache delivery, early boot and job verification. A service PID means the process was present during that sample. Data Migrator can move between `ACTIVE` and `SEEN` more than once. Neither status certifies the outcome of migration.
+
+* **CPU MHz** lists requested and measured peak rates together for the small, big and prime CPU groups.
+* **Chip now**, **max** and **battery** show degrees Celsius. The maximum includes a channel identifier. Heat cuts count reductions requested for temperature. Input cuts count reductions after incomplete or stale samples.
+* **UFS reads** reports the read status, total verified 64 KiB groups, additional groups served in batches, selected depth and maximum observed batch. The test table compares microseconds per group. The bottom rows show time holding the disk lock, peak caller count, hardware wait and hash percentages, and the proportion of requests that overlapped.
+
+The [host layout test](../tests/ufs_view.c) draws the 159-second observation from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data and refreshes after errors. A render is a preview. Gallery images come from hardware.
