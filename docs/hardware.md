@@ -1377,3 +1377,21 @@ At [1,815 seconds](photos/ufs-thirty-94.png) those three PIDs and all four displ
 * ARM64 Image SHA-256 `33fb31e1086a3584be6b956f5b27c45123ac4d72181d13538724c06b0b333c44`
 * XNU SHA-256 `2ffdda1f1b9f4aae9e32b0edb055251872aff8d1ecaf57f2c27846fac0409f7b`
 * Startup stage SHA-256 `252dd1bd93ddeb6b47a5f2f53ff7f1fcf939018e03b8ac4ddfd14a6e9eb73082`
+
+### SpringBoard watchdog panic on the Pixel
+
+The [last bar photo and panic report](gallery.md#springboard-watchdog-panic--run-94) came from the same temporary boot. The bar appeared full at 4,479 seconds. By 5,076 seconds the Pixel had shown just one more frame, but the watchdog had counted 59 more beats and XNU had verified 858 more UFS groups.
+
+| Sample (s) | Presentations | Watchdog beats | Verified 64 KiB groups | Wrapper exits | Failed exits | SpringBoard PID |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4,479 | 3,821 | 444 | 76,571 | 1 | 0 | 31 |
+| 5,076 | 3,822 | 503 | 77,429 | 2 | 0 | 31 |
+| 5,454 | 3,832 | 542 | 88,412 | 5 | 1 | 2,887 |
+
+The bar was still visible at 17:05:09 UTC. The panel was dark by 17:05:39. At 17:08:48 the [photo](photos/ufs-return-94.png) captured `PANIC WD SPRINGBOARD` and `WATCHDOGD` PID 56. The [watchdog report handler](../drivers/coral_watchdog.h#L181-L190) raised the panic at line 189 after watchdogd reported SpringBoard overdue. In the matching XNU binary above, `RET 2742025 P 5K/289K` maps to the call to `loader_return` in `_kdp_machine_reboot_type` with an active panic.
+
+The first and latest recorded SpringBoard exits were `SB31 S9 N20` and `SB2837 S9 N20`. Both received SIGKILL in the watchdog namespace. The final sample showed a third SpringBoard PID and backboardd still at PID 65. The [display component](dsu.md#display-completion-on-the-pixel) recorded three installations, zero rejections, zero requests and zero completions (`BL I3 X0 R0 D0`). Neither exit identified a BacklightServices display-mode timeout.
+
+Data Migrator had zero recorded exits. One of the five migration wrapper exits was marked failed. The trace does not identify the plug-in or establish why SpringBoard missed its check-in. UFS reported code zero. No lock or home screen was observed.
+
+The phone restarted on its own. At 17:09:40 UTC Android reported boot complete on slot A with both boot reasons set to `watchdog`. The stock build, 68 numbered partition links and installed but disabled DSU were verified. No further image was booted.

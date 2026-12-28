@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Run 94](docs/gallery.md#springboard-watchdog-panic--run-94) identified **SpringBoard** as the overdue service. The Pixel reached the bar by 88 seconds and showed a [watchdog panic](docs/hardware.md#springboard-watchdog-panic-on-the-pixel) at a sample time of 5,454 seconds. Two SpringBoard processes received SIGKILL in the watchdog namespace. The Mi 9 display component registered three times and recorded no mode requests. One migration wrapper failed. Its relationship to the missed check-in remains unknown. Android returned automatically. No iOS lock or home screen was observed.
+
 In [run 93](docs/gallery.md#live-migration-counters--run-93) the Pixel showed the iOS startup bar by 89 seconds. The same XNU binary as run 92 ran with Setup Complete and no saved data version or previous migration result. [The last two bar samples](docs/gallery.md#after-the-bar-stopped-moving--run-93) show migration activity behind a stationary bar. SpringBoard changed PIDs before [XNU returned](docs/hardware.md#the-last-two-bar-samples-and-return-to-android) at about 91 minutes. Android reported `watchdog`. No lock or home screen was observed. The cause of the return is unresolved.
 
 [Run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) confirmed the new vnode target on the physical Pixel. At 21 watchdog beats the phone had allocated 10,968 vnodes. The original Data Migrator process was still active with zero exits, compared with five exits in run 91. Android reported a watchdog reset after about 56 minutes. No startup bar was observed.

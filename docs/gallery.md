@@ -368,4 +368,12 @@ The Pixel presented one more frame in 9 minutes 34 seconds. The counters show an
 | :---: | :---: |
 | <img src="photos/ufs-display-94.png" width="310" alt="Early progress bar with SpringBoard PID 31 and one display registration."> | <img src="photos/ufs-thirty-94.png" width="310" alt="The bar is about two-thirds full. SpringBoard PID 31 remains present at frame 1,058."> |
 
-In [run 94](hardware.md#2026-12-28--run-94--springboard-display-component) SpringBoard registered the [display component](dsu.md#display-completion-on-the-pixel) once. The last line on each photo shows zero rejected interfaces, zero requests and zero completions. The bar advanced before a display-mode change was requested.
+In the first half hour of [run 94](hardware.md#2026-12-28--run-94--springboard-display-component) SpringBoard registered the [display component](dsu.md#display-completion-on-the-pixel) once. The bar advanced while the last line of both photos showed zero rejected interfaces, zero requests and zero completions.
+
+## SpringBoard watchdog panic · run 94
+
+| Pixel 4 XL · 5,076 seconds | Same phone · 5,454 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-migration-94.png" width="310" alt="Full startup bar with SpringBoard PID 31, two clean wrapper exits and 503 watchdog beats."> | <img src="photos/ufs-return-94.png" width="310" alt="SpringBoard watchdog panic with two recorded watchdog kills and a third SpringBoard PID of 2887."> |
+
+The bar disappeared and the panel went dark. The [panic report](hardware.md#springboard-watchdog-panic-on-the-pixel) named SpringBoard. The display component registered three times and recorded no mode requests. The phone restarted into Android without an observed iOS lock or home screen.

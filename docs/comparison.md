@@ -26,7 +26,7 @@ The [Mi 9 implementation](https://github.com/not-exyy/hackios-xnu-kernel-cepheus
 
 Coral's [board](../coral/board.dts) describes a software backlight. The [build configuration](../coral/ram.config) disables that backend. The only reference to `AppleARMBacklight` in the assembled kernel sources was a type check in IOPMrootDomain. No provider or equivalent completion bridge was found in the tested startup path. The 24B156 BacklightServicesHost framework contains the matching display request, completion and `CB_DM` watchdog messages. A missed completion is a plausible explanation for a SpringBoard exit. Run 93 did not record a readable exit reason for that process or establish why XNU returned.
 
-The [return trace](dsu.md#reading-a-return-after-the-bar) now distinguishes the first SpringBoard exit from the final kernel event. A display-mode watchdog attribution would support implementing that completion path. A memory-pressure exit, another watchdog or a normal process return calls for a different investigation.
+In [run 94](hardware.md#springboard-watchdog-panic-on-the-pixel) the Pixel loaded the [Mi 9 completion path](dsu.md#display-completion-on-the-pixel) in SpringBoard. The [return trace](dsu.md#reading-a-return-after-the-bar) showed three installations and zero recorded requests or callbacks. Both recorded SpringBoard exits carried watchdog namespace 20. Neither carried BacklightServices namespace 32. The final panic named SpringBoard as the overdue service. This run leaves the cause of the missed check-in open and provides no evidence of a pending display-mode callback.
 
 ### Data migration on first start
 
