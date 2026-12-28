@@ -117,7 +117,7 @@ def generate(root, header, setup_done):
     print(f"Pixel thermal profile, 26 measured products, {len(apps)} app aliases, setup_done={setup_done}")
 
 
-def audit(root, stage, kernel, image, setup_done):
+def audit(root, stage, kernel, image, setup_done, epoch):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
@@ -141,8 +141,11 @@ def audit(root, stage, kernel, image, setup_done):
         prefs = plistlib.loads(stage[pos:pos+len(expected)])
         reference = plistlib.loads(expected)
         reference.pop("SetupLastExit")
-        if not isinstance(prefs.pop("SetupLastExit", None), datetime.datetime) or prefs != reference:
+        last = prefs.pop("SetupLastExit", None)
+        if not isinstance(last, datetime.datetime) or prefs != reference:
             raise ValueError("Unexpected Setup preferences")
+        if last.replace(tzinfo=datetime.timezone.utc).timestamp() > epoch:
+            raise ValueError("Setup date exceeds boot calendar")
     print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}")
 
 
@@ -155,6 +158,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.audit:
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
-              args.audit[1].read_bytes(), args.setup_done)
+              args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime))
     else:
         generate(args.root, args.output_or_stage, args.setup_done)

@@ -1,4 +1,5 @@
 """Check the target-name selection and minimum evidence for timed RAM startup."""
+import os
 import re
 import struct
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from startup_vm import FRAME, check_log, check_view
 from pixel_vm import MINT
-from target_profile import profile
+from target_profile import profile, stage_epoch
 from ios_sparse import neighbors
 
 
@@ -83,6 +84,25 @@ class Startup(unittest.TestCase):
             self.assertIn(f"os_{name}[]", header)
         self.assertNotIn("serial", header)
         self.assertNotIn(",".join(map(str, b"test-only")), header)
+
+    def test_direct_stage_calendar(self):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "stage"
+            src.touch()
+            with self.assertRaises(ValueError):
+                stage_epoch(src)
+            with src.open("wb") as f:
+                f.truncate(4 << 20)
+            os.utime(src, (1700000000, 1700000000))
+            self.assertEqual(stage_epoch(src), "#define CORAL_STAGE_EPOCH 1700000000ULL\n")
+            link = src.with_name("link")
+            link.symlink_to(src)
+            with self.assertRaises(ValueError):
+                stage_epoch(link)
+            for invalid in (0, 4000000000):
+                os.utime(src, (invalid, invalid))
+                with self.assertRaises(ValueError):
+                    stage_epoch(src)
 
     def test_reject_wrong_restore_or_truncated_fields(self):
         raw = target_blob()

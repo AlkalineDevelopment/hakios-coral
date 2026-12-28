@@ -7,6 +7,7 @@ from pathlib import Path
 import plistlib
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -99,17 +100,20 @@ class PixelStartup(unittest.TestCase):
                         stage += b"CORAL SETUP PREFERENCES PASS\0com.apple.purplebuddy.plist\0"
                         stage += startup.setup_preferences()
                     image = kernel + stage
-                    startup.audit(root, stage, kernel, image, enabled)
+                    epoch = int(time.time())
+                    startup.audit(root, stage, kernel, image, enabled, epoch)
                     with self.assertRaisesRegex(ValueError, "Setup option"):
-                        startup.audit(root, stage, kernel, image, not enabled)
+                        startup.audit(root, stage, kernel, image, not enabled, epoch)
                     with self.assertRaisesRegex(ValueError, "stage and kernel"):
-                        startup.audit(root, stage, kernel, image[:-1], enabled)
+                        startup.audit(root, stage, kernel, image[:-1], enabled, epoch)
                     with self.assertRaisesRegex(ValueError, "product missing"):
-                        startup.audit(root, stage, kernel[1:], image, enabled)
+                        startup.audit(root, stage, kernel[1:], image, enabled, epoch)
                     if enabled:
+                        with self.assertRaisesRegex(ValueError, "boot calendar"):
+                            startup.audit(root, stage, kernel, image, enabled, 1)
                         altered = stage.replace(b"ForceNoBuddy", b"OtherSetting")
                         with self.assertRaisesRegex(ValueError, "Unexpected Setup"):
-                            startup.audit(root, altered, kernel, kernel + altered, enabled)
+                            startup.audit(root, altered, kernel, kernel + altered, enabled, epoch)
             (dest / "app0.app").mkdir()
             with self.assertRaisesRegex(ValueError, "conflicting"):
                 startup.aliases(root)

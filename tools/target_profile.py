@@ -3,6 +3,7 @@
 """Select the restore's userspace target names without importing its hardware tree."""
 import argparse
 import struct
+import time
 from pathlib import Path
 
 
@@ -47,11 +48,25 @@ def profile(blob):
     return "\n".join(lines) + "\n"
 
 
+def stage_epoch(stage):
+    # No RTC on this path. The first stage is built after the preferences
+    # it contains. Use its time as a lower bound for the boot calendar.
+    if stage.is_symlink() or not stage.is_file() or stage.stat().st_size != 4 << 20:
+        raise ValueError("Expected the 4 MiB Pixel startup stage")
+    when = int(stage.stat().st_mtime)
+    if not 0 < when <= int(time.time()):
+        raise ValueError("Invalid stage time")
+    return f"#define CORAL_STAGE_EPOCH {when}ULL\n"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("identity", type=Path)
     parser.add_argument("header", type=Path)
+    parser.add_argument("--stage", type=Path)
     args = parser.parse_args()
-    if args.identity.resolve() == args.header.resolve():
-        parser.error("output aliases identity")
-    args.header.write_text(profile(args.identity.read_bytes()))
+    for src in (args.identity, args.stage):
+        if src and (src.resolve() == args.header.resolve() or
+                    (args.header.exists() and src.samefile(args.header))):
+            parser.error("output aliases input")
+    args.header.write_text(profile(args.identity.read_bytes()) + (stage_epoch(args.stage) if args.stage else ""))

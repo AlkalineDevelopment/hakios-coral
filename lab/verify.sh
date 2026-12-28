@@ -29,7 +29,8 @@ case "$kind" in
         work=$(mktemp -d "$lab/verify-dsu.XXXXXX")
         trap 'rm -rf "$work"' EXIT
         fw="$lab/private/apple/24B156"
-        python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h"
+        python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h" \
+            --stage "$fw/test/$kind-stage.apfs"
         cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
         options=()
         case ${CORAL_SETUP_DONE:-0} in

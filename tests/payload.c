@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+#include <target_profile.h>
+#endif
 
 static void reject(const uint8_t *blob, size_t len)
 {
@@ -33,8 +36,10 @@ static uint32_t word(const uint8_t *p)
     return n;
 }
 
+struct tree_counts { unsigned groups, gestures, epochs; };
+
 static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
-                                   int cpu, unsigned depth, unsigned *groups, unsigned *gestures)
+                                   int cpu, unsigned depth, struct tree_counts *seen)
 {
     assert(depth<=6 && end-p>=8);
     uint32_t props=word(p), children=word(p+4);
@@ -54,7 +59,16 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
         assert(len<=(size_t)(end-p));
         if (!strcmp(key,"home-button-type")) {
             assert(name && depth==1 && !strcmp(name,"buttons") && n==4 && word(p)==2);
-            ++*gestures;
+            seen->gestures++;
+        }
+        if (!strcmp(key,"boot-epoch")) {
+            assert(name && depth==1 && !strcmp(name,"chosen") && n==8);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+            uint64_t when;
+            memcpy(&when,p,sizeof(when));
+            assert(when && when==CORAL_STAGE_EPOCH);
+#endif
+            seen->epochs++;
         }
         assert(strcmp(key,"opposed-power-vol-buttons"));
         if (!strcmp(key,"name") || (cpu>=0 && !strcmp(key,"state"))) {
@@ -89,7 +103,7 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
     bool cpus=!strcmp(name,"cpus");
     if (cpus) {
         assert(depth==1 && children==CORAL_CORES);
-        ++*groups;
+        seen->groups++;
     }
     if (cpu>=0) {
         char unit[16];
@@ -106,7 +120,7 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
         assert(small==little && cluster==(little?'E':'P'));
     }
     for (unsigned i=0; i<children; i++)
-        p=inspect_node(p,end,cpus?(int)i:-1,depth+1,groups,gestures);
+        p=inspect_node(p,end,cpus?(int)i:-1,depth+1,seen);
     return p;
 }
 
@@ -245,14 +259,13 @@ int main(int argc, char **argv)
     const struct boot_args *a = (const void *)(base+p.args);
     assert(a->revision == 2 && a->version == 2 && a->bootFlags == 0 && a->memSize == RAM_SIZE);
     assert(a->deviceTreeLength < TREE_ROOM && a->deviceTreeLength > NVRAM_BANK_SIZE);
-    unsigned groups=0;
     const uint8_t *end=base+p.tree+a->deviceTreeLength;
-    unsigned gestures=0;
-    assert(inspect_node(base+p.tree,end,-1,0,&groups,&gestures)==end && groups==1);
+    struct tree_counts seen={0};
+    assert(inspect_node(base+p.tree,end,-1,0,&seen)==end && seen.groups==1);
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
-    assert(gestures==1);
+    assert(seen.gestures==1 && seen.epochs==1);
 #else
-    assert(!gestures);
+    assert(!seen.gestures && !seen.epochs);
 #endif
     puts("PASS bounded ADT walk, Aff1 CPU addresses, states, clusters and timebase");
     assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == CORAL_XNU_BASE && a->memSizeActual == RAM_SIZE);

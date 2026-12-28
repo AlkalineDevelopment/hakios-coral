@@ -194,6 +194,9 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 
     begin(w, "chosen");
     prop(w, "random-seed", p->seed, SEED_SIZE);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+    u64(w, "boot-epoch", CORAL_STAGE_EPOCH);
+#endif
     u64(w, "dram-base", CORAL_XNU_BASE);
     u64(w, "dram-size", CORAL_XNU_BYTES);
     u32(w, "debug-enabled", 1);
