@@ -13,10 +13,15 @@ static uint32_t panel[WIDTH*HEIGHT], clean[WIDTH*HEIGHT];
 struct box { unsigned x,y,end,bottom; };
 static struct box boxes[96];
 static unsigned nboxes;
+static unsigned warnings;
 static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned size,
                           uint32_t ink,const char *text)
 {
     assert(*text && size && nboxes<sizeof(boxes)/sizeof(*boxes));
+    if (y==949 && ink==AMBER) {
+        assert(x==SIDE && size>=8);
+        warnings++;
+    }
     for (const char *p=text;*p;++p) {
         unsigned ch=(unsigned char)*p;
         assert(ch<sizeof(font)/sizeof(*font) && (ch==' ' || memcmp(font[ch],(char[5]){0},5)));
@@ -87,7 +92,32 @@ int main(int argc,char **argv)
     fill(clean,0,0,WIDTH,HEIGHT,DARK);
     render(clean,&sample);
     assert(!memcmp(panel,clean,sizeof(panel)));
-    if (argc==2) {
+    // The actual thermalmonitord exit observed at 754 s. Only the
+    // app/preferences line may change when the message is added.
+    struct coral_ufs_view alert=sample;
+    alert.seconds=754;
+    alert.beats=71;
+    alert.processes=165;
+    alert.storage=89143;
+    alert.temperature=coral_tsens_sample(754,28,705,628);
+    alert.battery=(377ULL<<40)|(4367ULL<<11)|339;
+    alert.heat=13;
+    alert.mhz[0]=1786u<<16|1037u;
+    alert.mhz[1]=2419u<<16|1498u;
+    alert.mhz[2]=2842u<<16|1920u;
+    alert.batches=(11ULL<<32)|34885;
+    alert.io=(40ULL<<44)|(54ULL<<36)|(47ULL<<28)|(15ULL<<20)|2455;
+    render(clean,&alert);
+    alert.exit_text="TM 61 SIG 9 NS 20";
+    warnings=0;
+    render(panel,&alert);
+    assert(warnings==1);
+    assert(!memcmp(panel,clean,949*PITCH));
+    assert(memcmp(panel+949*WIDTH,clean+949*WIDTH,56*PITCH));
+    assert(!memcmp(panel+1005*WIDTH,clean+1005*WIDTH,(HEIGHT-1005)*PITCH));
+    if (argc>=2) {
+        if (argc==2) render(panel,&sample);
+        else assert(argc==3 && !strcmp(argv[2],"warning"));
         FILE *out=fopen(argv[1],"wb");
         assert(out && fwrite(panel,1,sizeof(panel),out)==sizeof(panel) && !fclose(out));
     }

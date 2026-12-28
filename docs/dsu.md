@@ -117,4 +117,6 @@ The [physical startup view](../drivers/coral_ufs_view.h) keeps the low-level inp
 * **Chip now**, **max** and **battery** show degrees Celsius. The maximum includes a channel identifier. Heat cuts count reductions requested for temperature. Input cuts count reductions after incomplete or stale samples.
 * **UFS reads** reports the read status, total verified 64 KiB groups, additional groups served in batches, selected depth and maximum observed batch. The test table compares microseconds per group. The bottom rows show time holding the disk lock, peak caller count, hardware wait and hash percentages, and the proportion of requests that overlapped.
 
-The [host layout test](../tests/ufs_view.c) draws the 159-second observation from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data and refreshes after errors. A render is a preview. Gallery images come from hardware.
+On a service exit, a full-width amber message takes the place of the app and Setup row directly below `JOBS CHECK`. The message can persist after a service restarts. It identifies the process, signal and XNU exit namespace. A kernel panic draws a separate report.
+
+The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.
