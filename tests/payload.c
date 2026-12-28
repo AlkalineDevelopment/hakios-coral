@@ -261,6 +261,8 @@ int main(int argc, char **argv)
              " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_SYSTEM)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
+#elif defined(CORAL_DSU)
+             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=180");
 #elif defined(CORAL_UFS)
              CORAL_CORES," coral_first=7 coral_reset_after=90");
 #elif defined(CORAL_PRIME)

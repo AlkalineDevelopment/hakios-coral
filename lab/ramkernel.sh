@@ -65,11 +65,17 @@ cp "$repo"/drivers/*.[ch] "$stage/"
 # Keep the standalone parser and command validator identical in the
 # diagnostic kernel. All other profiles build an inert entry point.
 echo '#define CORAL_UFS_DRIVER 0' > "$stage/coral_ufs_profile.h"
-if [[ ${1:-ram} == ufs ]]; then
+if [[ ${1:-ram} == ufs || ${1:-ram} == dsu ]]; then
     echo '#define CORAL_UFS_DRIVER 1' > "$stage/coral_ufs_profile.h"
     cp "$repo"/loader/{request.h,gpt.h,ufs_regs.h} "$stage/"
     cp "$repo/loader/request.c" "$stage/coral_request_impl.h"
     cp "$repo/loader/gpt.c" "$stage/coral_gpt_impl.h"
+fi
+if [[ ${1:-ram} == dsu ]]; then
+    echo '#define CORAL_DSU 1' >> "$stage/coral_ufs_profile.h"
+    python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
+else
+    echo '#define CORAL_DSU 0' >> "$stage/coral_ufs_profile.h"
 fi
 if [[ ${1:-ram} == startup ]]; then
     bash "$repo/lab/zstd-reader.sh" "$stage"
@@ -78,7 +84,7 @@ sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
 export HAKIOS_DEVICES="$repo"
 virtio=0
 case ${1:-ram} in
-    ram|ufs) cp "$repo/coral/ram.config" "$lab/ram.config"; variant=${1:-ram} ;;
+    ram|ufs|dsu) cp "$repo/coral/ram.config" "$lab/ram.config"; variant=${1:-ram} ;;
     system|startup)
         sed -e 's/^CONFIG_SPARSE_IMAGE=n$/CONFIG_SPARSE_IMAGE=y/' \
             "$repo/coral/ram.config" > "$lab/ram.config"
@@ -98,7 +104,7 @@ case ${1:-ram} in
             "$repo/coral/ram.config" > "$lab/ram.config"
         variant=$1
         virtio=1 ;;
-    *) echo "Usage: $0 [ram|ufs|system|startup|vtrace]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [ram|ufs|dsu|system|startup|vtrace]" >&2; exit 2 ;;
 esac
 export KCONFIG_FRAGMENTS="$lab/ram.config"
 export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}

@@ -109,7 +109,9 @@ static void end(struct writer *w)
 #else
 #define POLICY ""
 #endif
-#if defined(CORAL_UFS)
+#if defined(CORAL_DSU)
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180"
+#elif defined(CORAL_UFS)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_reset_after=90"
 #elif CORAL_FTS == 3
 #define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"
@@ -324,7 +326,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     _Static_assert(sizeof(ARGS)+sizeof(dma)+sizeof(temp)-2<=BOOT_LINE_LENGTH,"command line");
     char *next=ba->commandLine+sizeof(ARGS)-1;
     if (p->ufs_dma) {
-        if ((p->ufs_dma&16383) || p->ufs_dma<0x80000000u || p->ufs_dma>0x844fc000u) return false;
+        if ((p->ufs_dma&16383) || p->ufs_dma<0x80000000u || p->ufs_dma>0x844ec000u) return false;
         memcpy(next,dma,sizeof(dma));
         next+=sizeof(dma)-1;
         for (unsigned i=0;i<8;++i)

@@ -8,7 +8,12 @@
 #endif
 // Leave an entire aligned 16 KiB page in the original Image below XNU
 // RAM. Rounding also works if the firmware loads at only 4 KiB alignment.
-static uint8_t ufs_page[32768] __attribute__((aligned(4096)));
+#ifdef CORAL_DSU
+#define CORAL_DMA_POOL 81920u
+#else
+#define CORAL_DMA_POOL 16384u
+#endif
+static uint8_t ufs_page[CORAL_DMA_POOL+16384] __attribute__((aligned(4096)));
 #endif
 #if CORAL_CORES > 1
 #include "affinity.h"
@@ -86,7 +91,7 @@ void coral_main(const void *tree)
         uint64_t start=ticks();
         while (ticks()-start<freq/100) __asm__ volatile("yield");
         snapshot(&second);
-        if (dma>=image && dma+16384<=payload && !memcmp(&first,&second,sizeof(first)) &&
+        if (dma>=image && dma+CORAL_DMA_POOL<=payload && !memcmp(&first,&second,sizeof(first)) &&
             idle(&first) && first.cap==0x1587031f && first.ver==0x300 &&
             first.run==1 && !first.task_run && !first.high &&
             ((uint64_t)first.base+1024<=image || first.base>=end))

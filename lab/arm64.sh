@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|banks|panel|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|banks|panel|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -55,6 +55,13 @@ elif [[ $mode != probe ]]; then
         grep -aFq 'coral_ufs_dma' "$kernel"
         grep -aFq '/dev/rcoral-gpt' "$ramdisk"
     fi
+    if [[ $mode == dsu ]]; then
+        kernel="$lab/artifacts/xnu-dsu"
+        ramdisk="$lab/private/apple/24B156/test/dsu-stage.apfs"
+        grep -aFq 'rcoralsys' "$kernel"
+        grep -aFq '/dev/rcoralsys' "$ramdisk"
+        flags+=(-DCORAL_DSU)
+    fi
     profile=${mode#v}
     if [[ $mode == vtrace || $mode == qstartup ]]; then profile=startup; fi
     if [[ $profile == system || $profile == resident || $profile == startup ]]; then
@@ -93,7 +100,7 @@ elif [[ $mode != probe ]]; then
     entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
     flags+=(-I"$boot/src" -I"$out")
     case $mode in
-        ufs)
+        ufs|dsu)
             flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8 -DCORAL_UFS)
             entry+=(loader/ufshc.c) ;;
         virt) flags+=(-DCORAL_VIRT) ;;

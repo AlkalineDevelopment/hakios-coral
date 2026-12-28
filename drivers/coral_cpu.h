@@ -2,11 +2,12 @@
 // HakiOS overlay, 2026-12-27. Only included by bsd/dev/board/input.c.
 // The CPU join hook runs with interrupts masked. No allocations or prints.
 #pragma once
+#include "coral_ufs_profile.h"
 
 #include "kconfig.h"
 
 static uint32_t coral_cpu_bits;
-#if CONFIG_SPARSE_IMAGE
+#if CONFIG_SPARSE_IMAGE || CORAL_DSU
 // Read feature ID fields (Arm DDI 0487) on each logical CPU. No keys or
 // state changes. Report the ISAR1 fields only, not support for an entire ABI.
 static uint32_t coral_isa_bits;
@@ -26,7 +27,7 @@ void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr)
         flags=1u<<31;
     } else {
         flags=1u<<cpu;
-#if CONFIG_SPARSE_IMAGE
+#if CONFIG_SPARSE_IMAGE || CORAL_DSU
         uint64_t isa=__builtin_arm_rsr64("ID_AA64ISAR1_EL1");
         uint32_t reported=flags;
         if ((isa>>4)&0xff) reported|=flags<<8;    // APA or API
@@ -58,7 +59,7 @@ SYSCTL_DECL(_kern_hakios);
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_cpu, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
             NULL,0,sysctl_coral_cpu,"I","Coral CPU join and affinity masks");
 
-#if CONFIG_SPARSE_IMAGE
+#if CONFIG_SPARSE_IMAGE || CORAL_DSU
 static int sysctl_coral_isa SYSCTL_HANDLER_ARGS
 {
 #pragma unused(oidp,arg1,arg2)
@@ -83,7 +84,11 @@ static int sysctl_coral_profile SYSCTL_HANDLER_ARGS
     if (PE_parse_boot_argn("rd",root,sizeof(root)) && !memcmp(root,"md0",4)) mask|=8u;
     if (PE_parse_boot_argn("apfs_sparse",&offset,sizeof(offset)) && offset==(4ULL<<20)) mask|=16u;
 #if !CONFIG_QCOM_UFS && !CONFIG_VIRTIO_BLK && !CONFIG_IOKIT_MEDIA && !CONFIG_APFS_CHECK
+#if CORAL_DSU
+    mask|=128u;
+#else
     mask|=32u;
+#endif
 #elif !CONFIG_QCOM_UFS && CONFIG_VIRTIO_BLK && !CONFIG_IOKIT_MEDIA && !CONFIG_APFS_CHECK
     mask|=64u;
 #endif

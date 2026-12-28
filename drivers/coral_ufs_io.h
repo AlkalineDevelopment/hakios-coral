@@ -5,6 +5,12 @@
 #include "coral_ufs_report.h"
 #include "ufs_regs.h"
 #include "request.h"
+#if CORAL_DSU
+#include "coral_dsu_request.h"
+#define CORAL_POOL 81920u
+#else
+#define CORAL_POOL 16384u
+#endif
 
 struct coral_port {
     volatile uint32_t *regs;
@@ -12,6 +18,10 @@ struct coral_port {
     uint32_t physical;
     struct coral_ufs_report report;
     uint8_t pair[CORAL_UFS_PAIR], backup[GPT_BLOCK];
+#if CORAL_DSU
+    uint32_t metadata;
+    struct coral_map map;
+#endif
 };
 
 // Accessors are supplied by the XNU driver or the host register model.
@@ -54,7 +64,7 @@ static bool coral_queue_change(struct coral_port *p,uint32_t addr)
 // aligned volatile words cross this boundary. No vector copies to MMIO.
 static void coral_dma_clear(struct coral_port *p)
 {
-    for (unsigned i=0;i<16384/4;i++) p->dma[i]=0;
+    for (unsigned i=0;i<CORAL_POOL/4;i++) p->dma[i]=0;
     coral_fence();
 }
 
@@ -75,24 +85,50 @@ static void coral_dma_in(void *to,const volatile uint32_t *from,unsigned bytes)
     }
 }
 
-static uint32_t coral_xfer(struct coral_port *p,unsigned step,uint8_t *output)
+static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *output
+#if CORAL_DSU
+                               ,const struct dsu_location *range
+#endif
+                               )
 {
     const uint32_t cmd=p->physical+1024, data=p->physical+4096, guard=0x30baf14a;
     struct trd tr;
     struct ucd uc;
+    unsigned bytes=step==0 ? 0 : step==1 ? 8 : GPT_BLOCK;
+    unsigned sentinel=2048;
+#if CORAL_DSU
+    if (range) {
+        if (step!=2 || !output || !dsu_valid(*range)) return 25;
+        bytes=range->count*GPT_BLOCK;
+        sentinel=1024+bytes/4;
+    } else
+#endif
     p->report.step=step;
     if (step>8 || (step>=4 && (p->report.last!=CORAL_UFS_LAST ||
         p->report.size!=GPT_BLOCK || p->report.matched!=15)) || !coral_queue_is(p,p->physical) || !coral_ready(p)) return 10;
-    if (!prepare_request(&tr,&uc,step,cmd,data)) return 11;
-    coral_dma_clear(p);
+#if CORAL_DSU
+    if (range) {
+        if (!dsu_prepare(&tr,&uc,*range,cmd,data)) return 11;
+    } else
+#endif
+    {
+        if (!prepare_request(&tr,&uc,step,cmd,data)) return 11;
+        coral_dma_clear(p);
+    }
     coral_dma_out(p->dma,&tr,sizeof(tr));
     coral_dma_out(p->dma+256,&uc,sizeof(uc));
     p->dma[256+sizeof(uc)/4]=guard;
-    p->dma[2048]=guard;
+    p->dma[sentinel]=guard;
     coral_fence();
     coral_dma_in(&tr,p->dma,sizeof(tr));
     coral_dma_in(&uc,p->dma+256,sizeof(uc));
-    if (!permitted(&tr,&uc,step,cmd,data) || !coral_ready(p) ||
+    bool valid;
+#if CORAL_DSU
+    if (range) valid=dsu_permitted(&tr,&uc,*range,cmd,data);
+    else
+#endif
+    valid=permitted(&tr,&uc,step,cmd,data);
+    if (!valid || !coral_ready(p) ||
         !coral_queue_is(p,p->physical)) return 12;
 
     uint64_t start=coral_ticks();
@@ -102,12 +138,21 @@ static uint32_t coral_xfer(struct coral_port *p,unsigned step,uint8_t *output)
         if (coral_ticks()-start>=19200000u) return 13;
     coral_fence();
     if (!coral_queue_is(p,p->physical) || p->dma[256+sizeof(uc)/4]!=guard ||
-        p->dma[2048]!=guard) return 14;
+        p->dma[sentinel]!=guard) return 14;
     coral_dma_in(&tr,p->dma,sizeof(tr));
     coral_dma_in(&uc,p->dma+256,sizeof(uc));
     uint32_t rc=completion(&tr,&uc,step);
-    if (!rc && step) coral_dma_in(output,p->dma+1024,step==1 ? 8 : GPT_BLOCK);
+    if (!rc && step) coral_dma_in(output,p->dma+1024,bytes);
     return rc;
+}
+
+static uint32_t coral_xfer(struct coral_port *p,unsigned step,uint8_t *output)
+{
+#if CORAL_DSU
+    return coral_transfer(p,step,output,NULL);
+#else
+    return coral_transfer(p,step,output);
+#endif
 }
 
 static uint32_t coral_capacity_word(const uint8_t *b)
@@ -148,33 +193,54 @@ static uint32_t coral_read_pair(struct coral_port *p)
     static const uint8_t zero[GPT_ENTRY];
     p->report.blank16=!memcmp(data+GPT_ENTRY,zero,GPT_ENTRY) &&
         !memcmp(p->backup+15*GPT_ENTRY,zero,GPT_ENTRY);
+#if CORAL_DSU
+    p->metadata=dsu_u32(p->pair+GPT_BLOCK+10*GPT_ENTRY+32);
+#endif
     p->report.mirrors++;
     return 0;
 }
 
 // A failure poisons all further requests until reset. Do not touch DMA
 // space or change the list on timeout, a busy doorbell or lost ownership.
-static bool coral_ufs_read(struct coral_port *p)
+static bool coral_acquire(struct coral_port *p,uint32_t *saved)
 {
     struct coral_ufs_report *r=&p->report;
     if (r->result || r->rounds>=CORAL_UFS_ROUNDS) return false;
     r->result=1;
-    r->matched=0;
-    if (!p->regs || !p->dma || p->physical<0x80000000u || p->physical>0x844fc000u ||
+
+    if (!p->regs || !p->dma || p->physical<0x80000000u || p->physical>0x84500000u-CORAL_POOL ||
         (p->physical&16383) || coral_reg(p,HC_CAP)!=0x1587031f ||
         coral_reg(p,HC_VER)!=0x300 || !coral_ready(p)) return false;
     uint32_t original=coral_reg(p,HC_LIST);
-    if (!original || (original&1023) || (original>=p->physical && original-p->physical<16384) ||
+    if (!original || (original&1023) || (original>=p->physical && original-p->physical<CORAL_POOL) ||
         !coral_queue_is(p,original) || !coral_ready(p)) return false;
     coral_dma_clear(p);
     r->result=2;
-    if (coral_queue_change(p,p->physical)) r->result=coral_read_pair(p);
+    if (!coral_queue_change(p,p->physical)) return false;
+    *saved=original;
+    r->result=0;
+    return true;
+}
+
+static bool coral_release(struct coral_port *p,uint32_t original)
+{
+    struct coral_ufs_report *r=&p->report;
     if (r->result!=13 && coral_queue_is(p,p->physical) && coral_ready(p) &&
         coral_queue_change(p,original)) {
         ++r->restored;
         coral_dma_clear(p);
     } else if (!r->result) r->result=22;
     if (r->result) return false;
-    ++r->rounds;
+    return true;
+}
+
+static bool coral_ufs_read(struct coral_port *p)
+{
+    uint32_t original;
+    if (!coral_acquire(p,&original)) return false;
+    p->report.matched=0;
+    p->report.result=coral_read_pair(p);
+    if (!coral_release(p,original)) return false;
+    ++p->report.rounds;
     return true;
 }

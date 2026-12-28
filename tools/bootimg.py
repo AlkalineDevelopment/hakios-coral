@@ -225,6 +225,7 @@ if __name__ == "__main__":
             "registers",
             "gpt",
             "ufs",
+            "dsu",
             "platform",
             "banks",
             "panel",

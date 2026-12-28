@@ -37,6 +37,10 @@ if [[ $mode == trace || $mode == boot || $mode == vmstat ]]; then
     flags+=("-DCORAL_GUEST_CPUS=$cpus")
 fi
 case "$mode" in
+    dsu)
+        [[ $build == 24B156 && $cpus == 8 ]]
+        flags+=(-DCORAL_DSU -DCORAL_MOUNT_ONLY -DCORAL_HOLD=25)
+        sources+=(user/surface.c) ;;
     trace|mount|monitor|vmstat|vmstat-ram)
         flags+=(-DCORAL_MOUNT_ONLY)
         if [[ $mode == mount || $mode == monitor || $mode == vmstat-ram ]]; then
@@ -86,7 +90,7 @@ manifest = {"UsePersonaManifestVersion": 1, "UsePersonaGenerationID": 1, "UserPe
 print(",".join(map(str, plistlib.dumps(manifest, fmt=plistlib.FMT_BINARY))))
 PYTHON
         ;;
-    *) echo "Usage: $0 [trace|mount|monitor|vmstat|vmstat-ram|boot|startup|vtrace] [24B119|24B156] [4|8]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [trace|mount|monitor|vmstat|vmstat-ram|boot|startup|vtrace|dsu] [24B119|24B156] [4|8]" >&2; exit 2 ;;
 esac
 objects=()
 for src in "${sources[@]}"; do

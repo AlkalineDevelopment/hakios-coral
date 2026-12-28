@@ -19,6 +19,6 @@ void check_volumes(void);
 void check_volumes(void) __attribute__((noreturn));
 #endif
 
-#ifdef CORAL_SPARSE
+#if defined(CORAL_SPARSE) || defined(CORAL_DSU)
 int show_volumes(const struct volume_result *v);
 #endif

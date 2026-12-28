@@ -40,9 +40,13 @@ static void finish_volumes(unsigned step, unsigned error)
     result.error=error;
     result.stage=step;
     report_volumes(step,error);
-#ifdef CORAL_SPARSE
+#if defined(CORAL_SPARSE) || defined(CORAL_DSU)
     sleep_us(1500000);
+#ifdef CORAL_DSU
+    result.hold=CORAL_HOLD;
+#else
     result.hold=error ? 6 : CORAL_HOLD;
+#endif
     if (show_volumes(&result)) say("CORAL IOSURFACE SWAP PASS\n");
     else {
         say("CORAL IOSURFACE FAILED\n");
@@ -58,7 +62,7 @@ static void finish_volumes(unsigned step, unsigned error)
     say(timing);
 #endif
     say(error ? "CORAL VOLUMES FAILED\n" : "CORAL VOLUMES PASS\n");
-#ifdef CORAL_SPARSE
+#if defined(CORAL_SPARSE) || defined(CORAL_DSU)
 #ifdef CORAL_MONITOR
     if (!error) {
         int success=run_monitor(&result);
@@ -147,17 +151,25 @@ static void check_profile(void)
     unsigned active=feature("hw.activecpu");
     say("CORAL PROFILE board="); say(board); say(" soc="); say(soc);
     say(" active="); say_number(active); say("\n");
-#ifdef CORAL_SPARSE
+#if defined(CORAL_SPARSE) || defined(CORAL_DSU)
     result.profile=feature("kern.hakios.coral_profile");
     say("CORAL KERNEL mask="); say_number(result.profile); say("\n");
-#ifdef CORAL_VM_TRACE
+#ifdef CORAL_DSU
+    const unsigned expected=143; // 1+2+4+8 and the dedicated read-only DSU driver
+#elif defined(CORAL_VM_TRACE)
     const unsigned expected=95;  // read-only virtual storage, no phone storage
 #else
     const unsigned expected=63;
 #endif
     if (result.profile!=expected || !same(board,"coral") || !same(soc,"sm8150") || active!=8 ||
         !has_arg(args,"cpus=8") || !has_arg(args,"console_screen=1") ||
-        !has_arg(args,"coral_first=7") || !has_arg(args,"apfs_sparse=4194304"))
+        !has_arg(args,"coral_first=7")
+#ifdef CORAL_DSU
+        || !has_arg(args,"coral_dsu=1")
+#else
+        || !has_arg(args,"apfs_sparse=4194304")
+#endif
+        )
         finish_volumes(3,4);
 #ifdef CORAL_RAM_STARTUP
     if (!has_arg(args,"exec_deny=PerfPowerServices,driverkitd") ||
@@ -178,7 +190,7 @@ static void check_profile(void)
     result.active=active;
 }
 
-#ifdef CORAL_SPARSE
+#if defined(CORAL_SPARSE) || defined(CORAL_DSU)
 static void check_cpu(void)
 {
     uint32_t id=feature("kern.hakios.coral_isa");
@@ -225,7 +237,7 @@ void check_volumes(void)
     result.checked=sizeof(files)/sizeof(files[0]);
     check_mounts();
     check_profile();
-#ifdef CORAL_SPARSE
+#if defined(CORAL_SPARSE) || defined(CORAL_DSU)
     check_cpu();
 #endif
     say("CORAL PROFILE PASS\n");

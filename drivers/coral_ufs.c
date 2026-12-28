@@ -93,6 +93,14 @@ SYSCTL_DECL(_kern_hakios);
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_ufs, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
     NULL,0,coral_ufs_status,"S,coral_ufs_report","Coral read-only UFS result");
 
+static int coral_close(__unused dev_t dev,__unused int flags,__unused int type,__unused struct proc *proc)
+{
+    return 0;
+}
+
+#if CORAL_DSU
+#include "coral_dsu_disk.h"
+#else
 static bool coral_reader(dev_t dev)
 {
     return minor(dev)==0 && proc_selfpid()==1 && suser(kauth_cred_get(),NULL)==0;
@@ -100,10 +108,6 @@ static bool coral_reader(dev_t dev)
 static int coral_open(dev_t dev,int flags,__unused int type,__unused struct proc *proc)
 {
     return !(flags&FWRITE) && (flags&FREAD) && coral_reader(dev) ? 0 : EPERM;
-}
-static int coral_close(__unused dev_t dev,__unused int flags,__unused int type,__unused struct proc *proc)
-{
-    return 0;
 }
 static int coral_write(__unused dev_t dev,__unused struct uio *uio,__unused int flags)
 {
@@ -129,6 +133,8 @@ static const struct cdevsw coral_storage_switch={
     .d_mmap=eno_mmap,.d_strategy=eno_strat,.d_type=0
 };
 
+#endif
+
 void coral_ufs_init(void)
 {
     const struct hakios_board *b=hakios_board();
@@ -137,17 +143,21 @@ void coral_ufs_init(void)
     __asm__ volatile("mrs %0,cntfrq_el0" : "=r"(frequency));
     if (!b || strcmp(b->name,"coral") || strcmp(b->soc,"sm8150") || frequency!=19200000 ||
         !PE_parse_boot_argn("coral_ufs_dma",&address,sizeof(address)) ||
-        address<0x80000000u || address>0x844fc000u || (address&16383)) return;
+        address<0x80000000u || address>0x84500000u-CORAL_POOL || (address&16383)) return;
 
     // A page inside the loader's BSS below the XNU aperture, never a
     // physical address supplied by userspace or a firmware queue page.
     port.physical=address;
-    port.dma=(volatile uint32_t *)ml_io_map(address,16384);
+    port.dma=(volatile uint32_t *)ml_io_map(address,CORAL_POOL);
     port.regs=(volatile uint32_t *)ml_io_map(0x01d84000,0x2500);
     if (!port.dma || !port.regs) return;
+#if CORAL_DSU
+    dsu_register();
+#else
     int major=cdevsw_add(-1,&coral_storage_switch);
     if (major>=0)
         (void)devfs_make_node(makedev(major,0),DEVFS_CHAR,UID_ROOT,GID_WHEEL,0400,"rcoral-gpt");
+#endif
 }
 #else
 void coral_ufs_init(void) {}

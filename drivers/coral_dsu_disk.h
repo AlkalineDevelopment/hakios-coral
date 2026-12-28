@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: APSL-2.0
+// Direct HakiOS block-device adapter. Called only in a Coral DSU build.
+#pragma once
+#include <libkern/crypto/sha2.h>
+#include <sys/buf.h>
+#include <sys/disk.h>
+#include "coral_index.h"
+
+#define DSU_BYTES ((uint64_t)DSU_PAGES*DSU_PAGE)
+#define DSU_CHUNK (DSU_GROUP*DSU_PAGE)
+_Static_assert(sizeof(coral_hashes)==(DSU_PAGES/DSU_GROUP)*32u,"24B156 digest count");
+_Static_assert(CORAL_POOL>=4096+DSU_CHUNK+4,"DMA data and guard");
+
+static void dsu_hash(const uint8_t *data,size_t bytes,uint8_t out[32])
+{
+    SHA256_CTX ctx;
+    SHA256_Init(&ctx);
+    SHA256_Update(&ctx,data,bytes);
+    SHA256_Final(out,&ctx);
+}
+
+static bool dsu_available;
+static uint8_t dsu_window[DSU_TABLE_ROOM],dsu_sector[DSU_CHUNK];
+static struct coral_map dsu_candidate;
+
+static unsigned dsu_metadata(unsigned page,unsigned pages,uint8_t *out)
+{
+    if (!port.metadata || port.metadata+4096>port.report.data_first ||
+        page>=4096 || !pages || pages>4096-page || pages>DSU_GROUP) return 26;
+    struct dsu_location r={port.metadata+page,pages};
+    return coral_transfer(&port,2,out,&r);
+}
+
+// Android liblp image files start with one geometry block. As in HakiOS
+// dsu_place.c, ignore other allocations and reject conflicting valid maps.
+// Work only inside the validated 16 MiB metadata partition. Never export it.
+static unsigned dsu_find(void)
+{
+    struct coral_ufs_report *s=&port.report;
+    unsigned rc;
+    if (s->matched!=15 || s->mirrors!=1 || s->slots!=15 || s->data_first!=2482176 ||
+        s->data_last!=31209466 || s->usable_last!=s->data_last || s->backup_gap!=4) return 27;
+    for (unsigned base=0;base<4096;base+=DSU_GROUP) {
+        if ((rc=dsu_metadata(base,DSU_GROUP,dsu_sector))) return rc;
+        for (unsigned i=0;i<DSU_GROUP;++i) {
+            uint8_t *g=dsu_sector+i*DSU_PAGE;
+            if (dsu_u32(g)!=DSU_MAGIC) continue;
+            ++s->geometry;
+            if (!dsu_geometry(g)) { s->detail=20; continue; }
+            unsigned page=base+i+1;
+            if (page>=4096) continue;
+            if ((rc=dsu_metadata(page,1,dsu_window))) return rc;
+            if (dsu_u32(dsu_window)!=0x414c5030u) { s->detail=21; continue; }
+            uint32_t hs=dsu_u32(dsu_window+8), bytes=dsu_u32(dsu_window+44);
+            if (hs>256 || bytes>DSU_TABLE_ROOM-hs) { s->detail=22; continue; }
+            unsigned pages=(hs+bytes+DSU_PAGE-1)/DSU_PAGE;
+            if (pages>4096-page) continue;
+            for (unsigned j=1;j<pages;j+=DSU_GROUP) {
+                unsigned n=pages-j>DSU_GROUP ? DSU_GROUP : pages-j;
+                if ((rc=dsu_metadata(page+j,n,dsu_window+j*DSU_PAGE))) return rc;
+            }
+            s->detail=dsu_parse_table(dsu_window,pages*DSU_PAGE,&dsu_candidate);
+            if (s->detail) continue;
+            if (port.map.n && (port.map.n!=dsu_candidate.n ||
+                memcmp(port.map.runs,dsu_candidate.runs,port.map.n*sizeof(struct coral_extent)))) return 28;
+            port.map=dsu_candidate;
+            s->extents=port.map.n;
+        }
+    }
+    if (!port.map.n) return 29;
+    s->detail=0;
+    return 0;
+}
+
+// A small direct-mapped cache keeps nearby APFS reads together. Never
+// publish a byte to a caller until the entire group matches the Mac.
+#define DSU_LINES 64u
+static struct dsu_line { unsigned tag; uint8_t bytes[DSU_CHUNK]; } dsu_cache[DSU_LINES];
+
+static unsigned dsu_fill(unsigned group,struct dsu_line *line)
+{
+    if (group>=DSU_PAGES/DSU_GROUP) return 30;
+    line->tag=0;
+    for (unsigned i=0;i<DSU_GROUP;) {
+        uint32_t page=0;
+        unsigned n=dsu_run(&port.map,group*DSU_GROUP+i,DSU_GROUP-i,&page);
+        if (!n || page>=DSU_DATA_PAGES || n>DSU_DATA_PAGES-page) return 31;
+        struct dsu_location r={port.report.data_first+page,n};
+        if (r.lba<port.report.data_first || r.lba+n-1>port.report.data_last) return 32;
+        unsigned rc=coral_transfer(&port,2,line->bytes+i*DSU_PAGE,&r);
+        if (rc) return rc;
+        i+=n;
+    }
+    uint8_t hash[32];
+    dsu_hash(line->bytes,DSU_CHUNK,hash);
+    if (memcmp(hash,coral_hashes[group],32)) {
+        memset(line->bytes,0,DSU_CHUNK);
+        return 33;
+    }
+    ++port.report.verified;
+    line->tag=group+1;
+    return 0;
+}
+
+static bool dsu_prepare_disk(void)
+{
+    if (!coral_ufs_read(&port)) return false;
+    uint32_t saved;
+    if (!coral_acquire(&port,&saved)) return false;
+    unsigned rc=dsu_find();
+    memset(dsu_window,0,sizeof(dsu_window));
+    memset(dsu_sector,0,sizeof(dsu_sector));
+    memset(&dsu_candidate,0,sizeof(dsu_candidate));
+    const unsigned pages[]={0,2263552,3771904,DSU_PAGES-DSU_GROUP};
+    for (unsigned i=0;!rc && i<4;i++) {
+        unsigned g=pages[i]/DSU_GROUP;
+        struct dsu_line *line=&dsu_cache[g%DSU_LINES];
+        rc=dsu_fill(g,line);
+        if (!rc && i<3 && memcmp(line->bytes+32,"NXSB",4)) rc=34;
+    }
+    port.report.result=rc;
+    return coral_release(&port,saved);
+}
+
+static int dsu_open(dev_t dev,int flags,__unused int type,__unused proc_t p)
+{
+    if (!dsu_available || minor(dev)) return ENXIO;
+    return flags&FWRITE ? EROFS : 0;
+}
+
+static int dsu_ioctl(__unused dev_t dev,u_long cmd,caddr_t data,
+                     __unused int flags,__unused proc_t p)
+{
+    switch (cmd) {
+    case DKIOCGETBLOCKSIZE: *(uint32_t *)data=512; return 0;
+    case DKIOCSETBLOCKSIZE: return *(uint32_t *)data==512 ? 0 : EINVAL;
+    case DKIOCGETBLOCKCOUNT: *(uint64_t *)data=DSU_BYTES/512; return 0;
+    case DKIOCISWRITABLE: *(uint32_t *)data=0; return 0;
+    default: return ENOTTY;
+    }
+}
+
+static int dsu_size(__unused dev_t dev) { return 512; }
+
+static void dsu_strategy(buf_t bp)
+{
+    int err=0;
+    size_t len=buf_count(bp);
+    uint8_t *dst=(uint8_t *)buf_dataptr(bp);
+    uint64_t sector=(uint64_t)buf_blkno(bp);
+    size_t left=len;
+    if (!(buf_flags(bp)&B_READ)) err=EROFS;
+    else if (!dsu_available || !dst || sector>DSU_BYTES/512 ||
+             len>DSU_BYTES-sector*512) err=EINVAL;
+    else {
+        uint64_t off=sector*512;
+        lck_mtx_lock(&coral_storage_lock);
+        uint32_t saved=0;
+        if (port.report.result) err=EIO;
+        while (left && !err) {
+            unsigned g=(unsigned)(off/DSU_CHUNK), at=(unsigned)(off%DSU_CHUNK);
+            struct dsu_line *line=&dsu_cache[g%DSU_LINES];
+            if (line->tag!=g+1) {
+                if (!saved && !coral_acquire(&port,&saved)) { err=EIO; break; }
+                port.report.result=dsu_fill(g,line);
+                if (port.report.result) { err=EIO; break; }
+            }
+            size_t n=DSU_CHUNK-at;
+            if (n>left) n=left;
+            memcpy(dst+len-left,line->bytes+at,n);
+            left-=n;
+            off+=n;
+        }
+        if (saved && !coral_release(&port,saved)) err=EIO;
+        lck_mtx_unlock(&coral_storage_lock);
+        if (err) { memset(dst,0,len); left=len; }
+    }
+    buf_setresid(bp,(int)left);
+    buf_seterror(bp,err);
+    buf_biodone(bp);
+}
+
+static const struct bdevsw dsu_blocks={
+    .d_open=dsu_open,.d_close=coral_close,.d_strategy=dsu_strategy,
+    .d_ioctl=dsu_ioctl,.d_dump=eno_dump,.d_psize=dsu_size,.d_type=D_DISK
+};
+static const struct cdevsw dsu_chars={
+    .d_open=dsu_open,.d_close=coral_close,.d_read=eno_rdwrt,.d_write=eno_rdwrt,
+    .d_ioctl=dsu_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,.d_select=eno_select,
+    .d_mmap=eno_mmap,.d_strategy=eno_strat,.d_reserved_1=eno_getc,.d_reserved_2=eno_putc,.d_type=D_DISK
+};
+
+static void dsu_register(void)
+{
+    bool ok=dsu_prepare_disk();
+    memset(port.pair,0,sizeof(port.pair));
+    memset(port.backup,0,sizeof(port.backup));
+    if (!ok) return;
+    port.report.result=35;
+    int b=bdevsw_add(-1,&dsu_blocks);
+    if (b<0) return;
+    int c=cdevsw_add_with_bdev(-1,&dsu_chars,b);
+    if (c<0 || !devfs_make_node(makedev(b,0),DEVFS_BLOCK,UID_ROOT,GID_WHEEL,0400,"rcoralsys")) {
+        if (c>=0) (void)cdevsw_remove(c,&dsu_chars);
+        (void)bdevsw_remove(b,&dsu_blocks);
+        return;
+    }
+    port.report.result=0;
+    dsu_available=true;
+}

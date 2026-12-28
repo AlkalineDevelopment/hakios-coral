@@ -11,7 +11,9 @@
 #if defined(CORAL_RAM_STARTUP) != (defined(CORAL_SPARSE) && defined(CORAL_FULL_DISK))
 #error "Sparse launchd startup requires the explicit timed startup profile"
 #endif
-#ifdef CORAL_SPARSE
+#ifdef CORAL_DSU
+#define SOURCE "/dev/rcoralsys"
+#elif defined(CORAL_SPARSE)
 #define SOURCE "/dev/rsp0"
 #else
 #define SOURCE "/dev/rvblk0"

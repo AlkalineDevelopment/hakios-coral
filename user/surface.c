@@ -304,6 +304,9 @@ bool show_contact(const struct contact_test *t, unsigned seconds)
 
 #if defined(CORAL_MOUNT_ONLY) || defined(CORAL_RAM_STARTUP)
 #include "volumes.h"
+#ifdef CORAL_DSU
+#include "../drivers/coral_ufs_report.h"
+#endif
 
 int show_volumes(const struct volume_result *v)
 {
@@ -312,14 +315,27 @@ int show_volumes(const struct volume_result *v)
     fill(surface,0,0,WIDTH,HEIGHT,DARK);
     fill(surface,0,0,WIDTH,26,accent);
     fill(surface,0,HEIGHT-26,WIDTH,26,accent);
+#ifdef CORAL_DSU
+    label(surface,SIDE,160,11,MINT,"CORAL / UFS / DSU");
+#else
     label(surface,SIDE,160,12,MINT,"HAKIOS / CORAL");
+#endif
 #ifdef CORAL_VMSTAT
     label(surface,SIDE,360,22,WHITE,"VM STAT");
 #else
     label(surface,SIDE,360,22,WHITE,"IOS FILES");
 #endif
     if (v->release) label(surface,SIDE,665,14,MUTED,v->release);
+#ifdef CORAL_DSU
+    struct coral_ufs_report d={0};
+    const char *name="kern.hakios.coral_ufs";
+    size_t size=sizeof(d);
+    if (syscall6(SYS_sysctlbyname,(long)name,(long)length(name),(long)&d,(long)&size,0,0) ||
+        size!=sizeof(d)) d.result=99;
+    metric(surface,815,"UFS CODE",d.result);
+#else
     metric(surface,815,"KERNEL MASK",v->profile);
+#endif
     fill(surface,SIDE,950,WIDTH-2*SIDE,156,accent);
 #ifdef CORAL_VMSTAT
     label(surface,SIDE+44,985,12,DARK,v->error ? "INCOMPLETE" : "ARM64E PASS");
@@ -332,7 +348,13 @@ int show_volumes(const struct volume_result *v)
     metric(surface,1650,"STAGE",v->stage);
     metric(surface,1800,"ERROR",v->error);
     fill(surface,SIDE,1950,WIDTH-2*SIDE,4,MUTED);
-#ifdef CORAL_VMSTAT
+#ifdef CORAL_DSU
+    metric(surface,2040,"GEOMETRY",d.geometry);
+    metric(surface,2190,"LP CHECK",d.detail);
+    metric(surface,2340,"EXTENTS",d.extents);
+    metric(surface,2490,"VERIFIED",d.verified);
+    metric(surface,2640,"COMMANDS",d.commands);
+#elif defined(CORAL_VMSTAT)
     metric(surface,2040,"CHILD PID",v->pid);
     metric(surface,2190,"WAIT STATUS",v->child_status);
     metric(surface,2340,"PAGE BYTES",v->page_bytes);
