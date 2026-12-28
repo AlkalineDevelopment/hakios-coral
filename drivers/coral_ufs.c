@@ -57,7 +57,9 @@ static void coral_fence(void) { __asm__ volatile("dsb sy" ::: "memory"); }
 static uint64_t coral_ticks(void)
 {
     uint64_t t;
-    __asm__ volatile("isb; mrs %0,cntvct_el0" : "=r"(t) :: "memory");
+    // Darwin arm64 treats a semicolon as a line comment. Keep the
+    // counter read on its own line, including in the linked kernel.
+    __asm__ volatile("isb\n\tmrs %0,cntvct_el0" : "=r"(t) :: "memory");
     return t;
 }
 static uint32_t coral_reg(struct coral_port *p,unsigned off)

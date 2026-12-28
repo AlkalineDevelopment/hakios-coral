@@ -16,6 +16,9 @@ clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-re
 "$lab/artifacts/test-strokes"
 python3 tests/test_map.py -v
 kind=${1:-xnu}
+if [[ $kind == dsu || $kind == dsu-startup ]]; then
+    python3 -B tools/ufs_timer.py "$lab/artifacts/xnu-dsu"
+fi
 case "$kind" in
     xnu) flags=(-DCORAL_XNU) ;;
     system|resident|startup)
