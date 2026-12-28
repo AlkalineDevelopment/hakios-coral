@@ -341,7 +341,12 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     static const char tsens[]=" coral_tsens=1";
     static const char gauge[]=" coral_gauge=1";
     static const char digitizer[]=" coral_fts=4";
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(" coral_osm=1")-5<=BOOT_LINE_LENGTH,
+#ifdef CORAL_ACTIVE_CLOCKS
+    static const char osm[]=" coral_osm=2";
+#else
+    static const char osm[]=" coral_osm=1";
+#endif
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)-5<=BOOT_LINE_LENGTH,
                    "command line too long");
 #ifdef CORAL_UFS
     if (p->ufs_dma) {
@@ -370,7 +375,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
                 next+=sizeof(digitizer)-1;
             }
 #ifdef CORAL_DSU
-            if (p->osm && p->ufs_dma) memcpy(next," coral_osm=1",sizeof(" coral_osm=1"));
+            if (p->osm && p->ufs_dma) memcpy(next,osm,sizeof(osm));
 #endif
         }
 #endif

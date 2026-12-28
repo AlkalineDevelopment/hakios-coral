@@ -27,16 +27,21 @@ static inline bool coral_osm_enabled(const volatile uint32_t *base)
     return value!=0xffffffffu && (value&1);
 }
 
+static inline unsigned coral_osm_khz(uint32_t row)
+{
+    if (row==UINT32_MAX) return 0;
+    // Alternate source at 300 MHz, or a multiple of the 19.2 MHz XO.
+    unsigned khz=row>>30 ? (row&255u)*19200u : 300000u;
+    return khz<=3000000 ? khz : 0;
+}
+
 static inline unsigned coral_osm_requested(const volatile uint32_t *base)
 {
     if (!coral_osm_enabled(base)) return 0;
     unsigned index=base[CORAL_OSM_REQUEST/4];
     if (index>=CORAL_OSM_ROWS) return 0;
     uint32_t row=base[(CORAL_OSM_LUT+index*CORAL_OSM_STRIDE)/4];
-    if (row==0xffffffffu) return 0;
-    // Alternate source at 300 MHz, or a multiple of the 19.2 MHz XO.
-    unsigned khz=row>>30 ? (row&255u)*19200u : 300000u;
-    return khz && khz<=3000000 ? (khz+500)/1000 : 0;
+    return (coral_osm_khz(row)+500)/1000;
 }
 
 // Entry zero is the shared counter or the first CPU when a group can

@@ -340,7 +340,11 @@ int main(int argc, char **argv)
 #ifdef CORAL_DSU
     p.osm=true;
     assert(materialize(base,&p,19200000,0));
+#ifdef CORAL_ACTIVE_CLOCKS
+    strcat(command," coral_osm=2");
+#else
     strcat(command," coral_osm=1");
+#endif
     assert(!strcmp(a->commandLine,command));
     p.ufs_dma=0;
     assert(materialize(base,&p,19200000,0));

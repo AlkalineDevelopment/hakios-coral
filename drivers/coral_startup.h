@@ -78,8 +78,11 @@ static uint64_t coral_healthy_at,coral_sensor_limit;
 extern void psci_system_reset(void);
 
 #if CORAL_DSU
-#include "coral_osm.h"
+#include "coral_clock_control.h"
 static const volatile uint32_t *coral_osm_base;
+static volatile uint32_t *coral_clock_domains[CORAL_OSM_GROUPS];
+static struct coral_steps coral_clock_steps[CORAL_OSM_GROUPS];
+static unsigned coral_clock_mode,coral_reductions;
 static struct coral_osm_sample coral_osm_samples[CORAL_OSM_GROUPS];
 static uint32_t coral_osm_mhz[CORAL_OSM_GROUPS];
 void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS]);
@@ -91,7 +94,32 @@ void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS])
 static uint64_t coral_sensor_start;
 static thread_call_t coral_monitor;
 
-// Read one counter per CPU group. No changes to OSM or the CPU clocks.
+// There is one writer, the independent sensor thread. Until the loader,
+// all three OSM tables and a full thermal sample agree, leave clocks alone.
+static void coral_regulate(void)
+{
+    if (coral_clock_mode!=2) return;
+    uint64_t v=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE);
+    uint64_t b=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE);
+    uint64_t last=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
+    if (!last) return;
+    bool fresh=coral_gauge_enabled && !(b>>56) && coral_tsens_count(v)==28 &&
+        coral_sample_current(last,mach_absolute_time(),coral_sensor_limit/2);
+    int cell=(int)(b&0x7ff);
+    bool reduced=false;
+    for (unsigned i=0;i<CORAL_OSM_GROUPS;++i) {
+        struct coral_steps *s=&coral_clock_steps[i];
+        unsigned next=coral_clock_level(s,coral_tsens_now(v),cell,fresh);
+        if (next<s->level) reduced=true;
+        if (!coral_clock_vote(s,coral_clock_domains[i],i,next)) {
+            psci_system_reset();
+            return;
+        }
+    }
+    if (reduced) __atomic_add_fetch(&coral_reductions,1,__ATOMIC_RELAXED);
+}
+
+// Read one counter per CPU group, separately from any request changes.
 // A request is a table selection, not evidence of the achieved rate.
 static void coral_sample_clocks(void)
 {
@@ -249,6 +277,14 @@ static void coral_temperature_row(volatile uint32_t *fb)
     if (count) snprintf(line,sizeof(line),"TSENS %u NOW %d MAX %d",
                         count,coral_tsens_now(v),coral_tsens_peak(v));
     else snprintf(line,sizeof(line),"TSENS NO SAMPLE");
+#if CORAL_DSU
+    if (count && coral_clock_mode>=2) {
+        unsigned drops=__atomic_load_n(&coral_reductions,__ATOMIC_RELAXED);
+        snprintf(line,sizeof(line),"TS%u NOW %d MAX %d %c%u",count,
+            coral_tsens_now(v),coral_tsens_peak(v),coral_clock_mode==2?'T':'E',
+            coral_clock_mode==2 ? drops : coral_clock_mode-10);
+    }
+#endif
     fill(fb,SIDE,52,WIDTH-2*SIDE,60,DARK);
     label(fb,SIDE,55,7,count ? WHITE : AMBER,line);
 }
@@ -798,15 +834,16 @@ static void coral_sensors(void *arg, wait_result_t result)
     bool battery=false;
     while (!coral_trial_finished()) {
         coral_sample_temperature();
-#if CORAL_DSU
-        coral_sample_clocks();
-#endif
         if (battery) {
             coral_sample_gauge();
             if (coral_guarded && coral_gauge_enabled &&
                 coral_tsens_count(__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE))==28)
                 __atomic_store_n(&coral_healthy_at,mach_absolute_time(),__ATOMIC_RELEASE);
         }
+#if CORAL_DSU
+        coral_sample_clocks();
+        coral_regulate();
+#endif
         battery=!battery;
         delay_for_interval(1,NSEC_PER_SEC);
     }
@@ -840,9 +877,23 @@ static void coral_sensors_init(void)
         coral_guarded=true;
         coral_sensor_check(NULL,NULL);
         uint32_t survey=0;
-        if (PE_parse_boot_argn("coral_osm",&survey,sizeof(survey)) && survey==1)
-            coral_osm_base=(const volatile uint32_t *)ml_io_map_with_prot(
-                CORAL_OSM_FIRST,CORAL_OSM_SPAN,VM_PROT_READ);
+        if (PE_parse_boot_argn("coral_osm",&survey,sizeof(survey)) && (survey==1 || survey==2)) {
+            uint32_t direct=0,seconds=1;
+            if (survey==2 && (!PE_parse_boot_argn("coral_dsu",&direct,sizeof(direct)) || direct!=1 ||
+                !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) || seconds)) return;
+            volatile uint32_t *base=(volatile uint32_t *)ml_io_map_with_prot(
+                CORAL_OSM_FIRST,CORAL_OSM_SPAN,VM_PROT_READ|(survey==2 ? VM_PROT_WRITE : 0));
+            coral_osm_base=base;
+            coral_clock_mode=survey;
+            if (survey==2) for (unsigned i=0;i<CORAL_OSM_GROUPS;++i) {
+                const volatile uint32_t *domain=coral_osm_group(base,i);
+                if (!coral_steps_init(&coral_clock_steps[i],domain,i)) {
+                    coral_clock_mode=10+i;
+                    break;
+                }
+                coral_clock_domains[i]=base+(domain-base);
+            }
+        }
     }
 #endif
     thread_t thread;

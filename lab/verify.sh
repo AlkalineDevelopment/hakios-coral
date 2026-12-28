@@ -31,6 +31,9 @@ case "$kind" in
     dsu-startup)
         work=$(mktemp -d "$lab/verify-dsu.XXXXXX")
         trap 'rm -rf "$work"' EXIT
+        clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -I"$common/drivers/board" tests/osm.c -o "$work/osm"
+        "$work/osm"
         fw="$lab/private/apple/24B156"
         python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h" \
             --stage "$fw/test/$kind-stage.apfs"
@@ -54,6 +57,11 @@ case "$kind" in
             -fno-sanitize-recover=all -I"$work" tests/job_cache.cpp -o "$work/job-cache"
         "$work/job-cache" "$fw/mounted/root/System/Library/xpc/launchd.plist"{,.sig}
         flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work")
+        case ${CORAL_ACTIVE_CLOCKS:-0} in
+            0) ;;
+            1) flags+=(-DCORAL_ACTIVE_CLOCKS) ;;
+            *) echo "CORAL_ACTIVE_CLOCKS must be 0 or 1" >&2; exit 2 ;;
+        esac
         case ${CORAL_QUEUE_TEST:-0} in
             0) ;;
             1) flags+=(-DCORAL_QUEUE_TEST) ;;
