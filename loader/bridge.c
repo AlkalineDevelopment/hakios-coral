@@ -79,12 +79,16 @@ void coral_main(const void *tree)
 #endif
     struct plan p;
     bool valid=plan_payload(payload_start, end-payload, &p);
-#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+#if (defined(CORAL_RAM_STARTUP) || defined(CORAL_BENCH)) && !defined(CORAL_VIRT)
     p.tsens=valid && coral_tsens_allowed(&r,READ(midr_el1));
     p.gauge=p.tsens && r.gauge;
     p.digitizer=p.gauge && r.touch && r.buttons;
 #if defined(CORAL_DSU)
     p.osm=p.gauge && r.osm && r.timer && r.cpus;
+#ifdef CORAL_BENCH
+    p.skin=p.osm && r.skin;
+    p.digitizer=false;
+#endif
 #endif
 #endif
 #ifdef CORAL_UFS

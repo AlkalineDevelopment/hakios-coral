@@ -319,6 +319,8 @@ int main(int argc, char **argv)
              " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_SYSTEM)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
+#elif defined(CORAL_BENCH)
+             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=180 coral_guard=1 coral_qtest=1 coral_bench=1");
 #elif defined(CORAL_DSU)
              CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=180");
 #elif defined(CORAL_UFS)
@@ -329,7 +331,7 @@ int main(int argc, char **argv)
              CORAL_CORES,CORAL_CORES==8 ? " coral_spill=1" : "");
 #endif
     assert(!strcmp(a->commandLine,command));
-#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+#if (defined(CORAL_RAM_STARTUP) || defined(CORAL_BENCH)) && !defined(CORAL_VIRT)
     assert(!p.tsens && !p.gauge && !p.digitizer && !p.osm);
     p.digitizer=true;
     assert(materialize(base,&p,19200000,0));
@@ -372,6 +374,12 @@ int main(int argc, char **argv)
     strcat(command," coral_osm=1");
 #endif
     assert(!strcmp(a->commandLine,command));
+#ifdef CORAL_BENCH
+    p.skin=true;
+    assert(materialize(base,&p,19200000,0));
+    strcat(command," coral_skin=1");
+    assert(!strcmp(a->commandLine,command));
+#endif
     p.ufs_dma=0;
     assert(materialize(base,&p,19200000,0));
     assert(!strstr(a->commandLine,"coral_osm="));

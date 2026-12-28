@@ -17,7 +17,12 @@ clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-re
 python3 tests/test_map.py -v
 kind=${1:-xnu}
 if [[ $kind == dsu || $kind == dsu-startup ]]; then
-    python3 -B tools/ufs_timer.py "$lab/artifacts/xnu-dsu"
+    kernel="$lab/artifacts/xnu-dsu"
+    if [[ ${CORAL_BENCH:-0} == 1 ]]; then
+        [[ $kind == dsu ]]
+        kernel="$lab/artifacts/xnu-bench"
+    fi
+    python3 -B tools/ufs_timer.py "$kernel"
 fi
 case "$kind" in
     xnu) flags=(-DCORAL_XNU) ;;
@@ -27,7 +32,15 @@ case "$kind" in
         python3 -B tools/coral_profile.py "$common" native "$work/system_profile.h"
         cmp "$work/system_profile.h" "$lab/artifacts/$kind/system_profile.h"
         flags=(-DCORAL_PRIME -DCORAL_SYSTEM -DCORAL_CORES=8 -I"$work") ;;
-    dsu) flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
+    dsu) flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS)
+         if [[ ${CORAL_BENCH:-0} == 1 ]]; then
+             flags+=(-DCORAL_BENCH -DCORAL_ACTIVE_CLOCKS)
+             stage="$lab/private/apple/24B156/test/dsu-stage.apfs"
+             grep -aFq 'kern.hakios.coral_bench' "$stage"
+             grep -aFq 'kern.hakios.restart_phone' "$stage"
+             if grep -aFq 'CORAL STAGE exec /sbin/launchd' "$stage"; then exit 1; fi
+             grep -aFq 'CORAL STARTUP RESET ARMED' "$kernel"
+         fi ;;
     dsu-startup)
         work=$(mktemp -d "$lab/verify-dsu.XXXXXX")
         trap 'rm -rf "$work"' EXIT

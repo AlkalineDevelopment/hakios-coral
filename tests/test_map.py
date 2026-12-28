@@ -110,6 +110,18 @@ class MapTests(unittest.TestCase):
         ):
             self.assertEqual(self.profile(edit, mode="gauge"), (0,), edit)
 
+    def test_skin_adc(self):
+        adc = "/soc/qcom,spmi@c440000/qcom,pm8150l@4/vadc@3100"
+        channel = f"{adc}/sdm_therm"
+        self.assertEqual(self.profile(mode="skin"), (1,))
+        for edit in (
+            f"-tx {adc} reg 3500 100", f"-tx {adc} qcom,adc-vdd-reference 700",
+            f"-tx {channel} reg 4d", f"-tx {channel} qcom,pre-scaling 1 3",
+            f"-tx {channel} qcom,hw-settle-time 12c", f"-d {channel} qcom,ratiometric",
+            "-tx /soc/qcom,spmi@c440000 qcom,ee 1",
+        ):
+            self.assertEqual(self.profile(edit, mode="skin"), (0,), edit)
+
     def test_gauge_bus(self):
         base = Path(os.environ.get("HAKIOS", LAB / "hakios-dev"))
         exe = Path(self.tmp.name) / "gauge"

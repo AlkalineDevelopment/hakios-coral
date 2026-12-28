@@ -1,0 +1,79 @@
+--- a/fs/ramfs/ramfs.c
++++ b/fs/ramfs/ramfs.c
+@@ -53,6 +53,28 @@
+ #include <miscfs/fifofs/fifo.h>          /* (after sys/vnode_internal.h: it needs vfs_context_t) */
+ #include <vm/vm_kern.h>
+ #include <vm/vm_kern_xnu.h>
++#include <dev/board/coral_ufs_profile.h>
++#ifdef CORAL_BENCH
++#include <kern/clock.h>
++uint64_t coral_mount_ticks, coral_writer_ticks;
++static inline void
++coral_mount_enter(lck_mtx_t *lock)
++{
++	uint64_t start = mach_absolute_time();
++	lck_mtx_lock(lock);
++	__atomic_fetch_add(&coral_mount_ticks, mach_absolute_time() - start, __ATOMIC_RELAXED);
++}
++static inline void
++coral_writer_enter(lck_rw_t *lock)
++{
++	uint64_t start = mach_absolute_time();
++	lck_rw_lock_exclusive(lock);
++	__atomic_fetch_add(&coral_writer_ticks, mach_absolute_time() - start, __ATOMIC_RELAXED);
++}
++#else
++#define coral_mount_enter lck_mtx_lock
++#define coral_writer_enter lck_rw_lock_exclusive
++#endif
+
+ #define RAMFS_MAX_NAME          255
+ #define RAMFS_MAX_XATTR         (16u * 1024 * 1024)  /* of a node's extended attributes together, names and values */
+@@ -2105,7 +2127,7 @@
+ 		uint64_t off = (uint64_t)uio_offset(uio);
+ 		size_t len;
+
+-		lck_mtx_lock(&rm->rm_lock);
++		coral_mount_enter(&rm->rm_lock);
+ 		if (off >= node->rn_size) {
+ 			lck_mtx_unlock(&rm->rm_lock);
+ 			break;
+@@ -2142,10 +2164,10 @@
+ 		return 0;
+ 	}
+ 	/* (to the end: where an append starts, the pages it fills and the size it leaves are one writer's) */
+-	lck_rw_lock_exclusive(&node->rn_io_lock);
++	coral_writer_enter(&node->rn_io_lock);
+ 	ramfs_sync_mapping(vp, node);
+
+-	lck_mtx_lock(&rm->rm_lock);
++	coral_mount_enter(&rm->rm_lock);
+ 	old_size = node->rn_size;
+ 	if (ap->a_ioflag & IO_APPEND) {
+ 		uio_setoffset(uio, (off_t)old_size);
+@@ -2168,14 +2190,14 @@
+ 			break;
+ 		}
+ 		uint64_t index = off / PAGE_SIZE;
+-		lck_mtx_lock(&rm->rm_lock);
++		coral_mount_enter(&rm->rm_lock);
+ 		if (index >= node->rn_nslots || node->rn_pages[index] == NULL) {
+ 			lck_mtx_unlock(&rm->rm_lock);
+ 			ramfs_reserve_slots(rm, node, index);
+ 			if (spare == NULL) {
+ 				spare = ramfs_page_alloc(true);
+ 			}
+-			lck_mtx_lock(&rm->rm_lock);
++			coral_mount_enter(&rm->rm_lock);
+ 		}
+ 		error = ramfs_store(node, off, bounce, len, &spare, true);
+ 		lck_mtx_unlock(&rm->rm_lock);
+@@ -2194,7 +2216,7 @@
+ 	if ((uint64_t)uio_offset(uio) > start) {
+ 		uint64_t new_size;
+
+-		lck_mtx_lock(&rm->rm_lock);
++		coral_mount_enter(&rm->rm_lock);
+ 		ramfs_touch(node, true);
+ 		/*
+ 		 * Written by anybody but root: no longer run as its owner or its group. What was changed may not be what

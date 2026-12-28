@@ -26,14 +26,14 @@ class TimerTest(unittest.TestCase):
         join = body("_coral_cpu_join", ["mrs x12, ID_AA64ISAR0_EL1"])
         calls = ["_coral_sha2_mask", "_SHA256_Final", "_memcmp", "_ccdigest_update", "_memcmp"]
         matcher = body("_dsu_matches", [f"bl 0x100 <{name}>" for name in calls])
-        readers = "".join(body(r, ["bl 0x100 <_dsu_matches>"]) for r in ("_dsu_fill", "_dsu_strategy"))
+        readers = "".join(body(r, ["bl 0x100 <_dsu_matches>"]) for r in ("_dsu_fill", "_dsu_demand"))
         vectors = ["v0, v1, v2, v3", "v4, v5, v6, v7", "v16, v17, v18, v19", "v20, v21, v22, v23", "v24"]
         ops = [f"st1.4s {{ {g} }}, [x4], #64" for g in vectors]
         ops.extend(["sha256h.4s", "sha256su0.4s", "sha256h2.4s", "sha256su1.4s"])
         ops.extend(f"ld1.4s {{ {g} }}, [sp], #64" for g in vectors)
         output = join + matcher + readers + body(ARM, ops)
         check_provider(output)
-        for missing in ["ID_AA64ISAR0_EL1", "_dsu_fill", "_dsu_strategy", "bl 0x100 <_dsu_matches>",
+        for missing in ["ID_AA64ISAR0_EL1", "_dsu_fill", "_dsu_demand", "bl 0x100 <_dsu_matches>",
                         *calls, "sha256h.", "sha256h2.", "sha256su0", "sha256su1", "v24", "ld1.4s", ARM]:
             with self.subTest(missing=missing), self.assertRaises(ValueError):
                 check_provider(output.replace(missing, "_other", 1))

@@ -130,6 +130,11 @@ static void end(struct writer *w)
 #endif
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS CORAL_BAR_ARGS \
     " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
+#elif defined(CORAL_BENCH)
+#if !defined(CORAL_DSU) || !defined(CORAL_ACTIVE_CLOCKS) || defined(CORAL_RAM_STARTUP) || defined(CORAL_VIRT)
+#error "The cache benchmark requires the mount-only physical DSU image"
+#endif
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180 coral_guard=1 coral_qtest=1 coral_bench=1"
 #elif defined(CORAL_DSU)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180"
 #elif defined(CORAL_UFS)
@@ -364,7 +369,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #else
     static const char osm[]=" coral_osm=1";
 #endif
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)-5<=BOOT_LINE_LENGTH,
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)+sizeof(" coral_skin=1")-6<=BOOT_LINE_LENGTH,
                    "command line too long");
 #ifdef CORAL_UFS
     if (p->ufs_dma) {
@@ -383,7 +388,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #endif
     if (p->tsens) {
         memcpy(next,tsens,sizeof(tsens));
-#ifdef CORAL_RAM_STARTUP
+#if defined(CORAL_RAM_STARTUP) || defined(CORAL_BENCH)
         if (p->gauge) {
             next+=sizeof(tsens)-1;
             memcpy(next,gauge,sizeof(gauge));
@@ -393,7 +398,12 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
                 next+=sizeof(digitizer)-1;
             }
 #ifdef CORAL_DSU
-            if (p->osm && p->ufs_dma) memcpy(next,osm,sizeof(osm));
+            if (p->osm && p->ufs_dma) {
+                memcpy(next,osm,sizeof(osm));
+#ifdef CORAL_BENCH
+                if (p->skin) memcpy(next+sizeof(osm)-1," coral_skin=1",sizeof(" coral_skin=1"));
+#endif
+            }
 #endif
         }
 #endif

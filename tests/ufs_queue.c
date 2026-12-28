@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "../drivers/coral_dsu_queue.h"
 #include "../drivers/coral_io_stats.h"
 #ifdef __APPLE__
@@ -191,7 +192,7 @@ static void reset(void)
     memset(regs,0,sizeof(regs));
     memset(&port,0,sizeof(port));
     memset(dma,0x43,sizeof(dma));
-    memset(dsu_cache,0,sizeof(dsu_cache));
+    dsu_select_cache(NULL);
     memset(dsu_pending,0,sizeof(dsu_pending));
     memset(&dsu_probe,0,sizeof(dsu_probe));
     ticks=0;
@@ -396,12 +397,48 @@ static void test_cache_stats(void)
     assert(s.fills[0]==10 && s.fills[1]==9 && s.direct==10);
 }
 
+static void test_wide(void)
+{
+    reset();
+    dsu_depth=31;
+    uint8_t *slabs[DSU_SLABS];
+    uint8_t *pool=malloc((size_t)DSU_SLABS*DSU_SLAB_BYTES);
+    assert(pool);
+    for (unsigned i=0;i<DSU_SLABS;i++) slabs[i]=pool+(size_t)i*DSU_SLAB_BYTES;
+    dsu_select_cache(slabs);
+    for (unsigned i=0;i<8;i++) {
+        unsigned g=i*DSU_SETS;
+        assert(!dsu_wide_hit(g,true));
+        assert(!dsu_demand(g,4096));
+        assert(!dsu_wide_hit(g,false));
+        uint8_t *b=dsu_promote(g,4096);
+        model_data(dsu_sector,g);
+        assert(b && b==dsu_wide_hit(g,false) && !memcmp(b,dsu_sector,DSU_CHUNK));
+    }
+    assert(dsu_wide_hit(0,true));
+    for (unsigned i=0;i<8;i++) assert(dsu_join((uint64_t)i*DSU_SETS*DSU_CHUNK,4096)==i);
+    unsigned ninth=DSU_SETS*8;
+    assert(!dsu_demand(ninth,4096) && dsu_promote(ninth,4096));
+    assert(!dsu_wide_hit(ninth,false) && dsu_cache[0].tag==ninth+1);
+    for (unsigned i=0;i<8;i++) dsu_leave(i);
+    assert(dsu_promote(ninth,4096)==dsu_ways[0][0].bytes);
+    assert(dsu_wide_hit(0,false) && !dsu_wide_hit(DSU_SETS,false));
+    fault=DATA_ERROR;
+    assert(dsu_demand(56,3*DSU_CHUNK));
+    for (unsigned i=56;i<59;i++) assert(!dsu_wide_hit(i,false) && !dsu_promote(i,DSU_CHUNK));
+    dsu_select_cache(NULL);
+    free(pool);
+    for (unsigned i=0;i<64;i++)
+        assert(!dsu_cache[i].tag && dsu_cache[i].bytes==dsu_small[i]);
+}
+
 int main(void)
 {
     (void)dsu_geometry;
     (void)dsu_parse_table;
     (void)coral_ufs_read;
     test_digest_choice();
+    test_wide();
     unsigned g[CORAL_QMAX];
     for (unsigned i=0;i<CORAL_QMAX;++i) g[i]=80+i*7;
     reset();

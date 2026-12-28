@@ -3,6 +3,7 @@
 // drawing. The panic summary and the compositor own separate displays.
 #pragma once
 #include "coral_service_health.h"
+#include "coral_thermal_guard.h"
 
 struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
@@ -180,7 +181,7 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
     const int values[]={now,peak,cell};
     for (unsigned i=0;i<3;++i) {
         bool valid=i==2 ? samples && !code : count!=0;
-        bool warm=i==2 ? cell>=350 : values[i]>=650;
+        bool warm=i==2 ? cell>=CORAL_CELL_STEP : values[i]>=650;
         coral_cell(fb,x[i],1749,380,7,false,CORAL_SUBTLE,keys[i]);
         coral_celsius(t,valid,values[i]);
         coral_cell(fb,x[i],1819,380,10,false,!valid ? MUTED : warm ? AMBER : WHITE,t);

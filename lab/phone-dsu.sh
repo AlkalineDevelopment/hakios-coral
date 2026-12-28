@@ -7,8 +7,10 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
 export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
+export CORAL_BENCH=0
 case "${1:-read}" in
     read) kind=dsu ;;
+    bench) kind=dsu; CORAL_BENCH=1 ;;
     startup) kind=dsu-startup ;;
     setup-done) kind=dsu-startup; CORAL_SETUP_DONE=1 ;;
     setup-current) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1 ;;
@@ -21,7 +23,7 @@ case "${1:-read}" in
         if [[ $1 == performance || $1 == clocks || $1 == current-trace ]]; then CORAL_CURRENT_VAR=1; fi
         if [[ $1 == mi9-trace ]]; then CORAL_CURRENT_VAR=1; CORAL_BAR_LOG=1; CORAL_MIGRATION_SEED=1; fi
         if [[ $1 != clocks ]]; then CORAL_QUEUE_TEST=1; fi ;;
-    *) echo "Usage: $0 [read|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|current-trace|mi9-trace]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|current-trace|mi9-trace]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then
@@ -38,7 +40,9 @@ bash lab/verify.sh "$kind"
 cmp "$a/$kind/Image" "$a/$kind/Image.audited"
 (
     cd "$lab"
-    shasum -a 256 artifacts/xnu-dsu "artifacts/$kind/Image.audited" "artifacts/$kind/coral-$kind.img" \
+    kernel=artifacts/xnu-dsu
+    if [[ $CORAL_BENCH == 1 ]]; then kernel=artifacts/xnu-bench; fi
+    shasum -a 256 "$kernel" "artifacts/$kind/Image.audited" "artifacts/$kind/coral-$kind.img" \
         "private/apple/24B156/test/$kind-stage.apfs" > "artifacts/$kind/verified.sha256"
     shasum -a 256 -c "artifacts/$kind/verified.sha256"
 )

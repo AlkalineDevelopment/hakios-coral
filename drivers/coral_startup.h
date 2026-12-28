@@ -227,6 +227,9 @@ void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS])
 }
 static uint64_t coral_sensor_start;
 static thread_call_t coral_monitor;
+#ifdef CORAL_BENCH
+#include "coral_skin_adc.h"
+#endif
 
 // There is one writer, the independent sensor thread. Until the loader,
 // all three OSM tables and a full thermal sample agree, leave clocks alone.
@@ -244,6 +247,11 @@ static void coral_regulate(void)
     for (unsigned i=0;i<CORAL_OSM_GROUPS;++i) {
         struct coral_steps *s=&coral_clock_steps[i];
         unsigned next=coral_clock_level(s,coral_tsens_now(v),cell,fresh);
+#ifdef CORAL_BENCH
+        unsigned cap=coral_skin_cap(skin_flags,i);
+        if (skin_error) next=0;
+        while (cap && next && coral_rates[i][next]>cap) --next;
+#endif
         if (next<s->level) reduced=true;
         if (!coral_clock_vote(s,coral_clock_domains[i],i,next)) {
             psci_system_reset();
@@ -1174,6 +1182,26 @@ static int coral_guard_status SYSCTL_HANDLER_ARGS
 }
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_guard, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
     NULL,0,coral_guard_status,"I","Live Coral thermal guard");
+#ifdef CORAL_BENCH
+#include "coral_bench.h"
+void coral_bench_heat(struct coral_bench_report *r);
+void coral_bench_heat(struct coral_bench_report *r)
+{
+    uint64_t v=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE);
+    uint64_t b=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE);
+    uint64_t last=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
+    r->mode=coral_clock_mode;
+    r->die=coral_tsens_now(v);
+    r->peak=coral_tsens_peak(v);
+    r->cell=b&2047;
+    r->cuts=__atomic_load_n(&coral_reductions,__ATOMIC_RELAXED);
+    r->faults=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED);
+    r->skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE);
+    r->guard=coral_guarded && !(b>>56) && coral_tsens_count(v)==28 &&
+        coral_sample_current(last,mach_absolute_time(),coral_sensor_limit/2);
+    coral_clock_snapshot(r->mhz);
+}
+#endif
 
 static void coral_sensors(void *arg, wait_result_t result)
 {
@@ -1185,6 +1213,9 @@ static void coral_sensors(void *arg, wait_result_t result)
         coral_sample_temperature();
         if (battery) {
             coral_sample_gauge();
+#ifdef CORAL_BENCH
+            skin_poll();
+#endif
             if (coral_guarded && coral_gauge_enabled &&
                 coral_tsens_count(__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE))==28)
                 __atomic_store_n(&coral_healthy_at,mach_absolute_time(),__ATOMIC_RELEASE);
@@ -1228,8 +1259,17 @@ static void coral_sensors_init(void)
         uint32_t survey=0;
         if (PE_parse_boot_argn("coral_osm",&survey,sizeof(survey)) && (survey==1 || survey==2)) {
             uint32_t direct=0,seconds=1;
-            if (survey==2 && (!PE_parse_boot_argn("coral_dsu",&direct,sizeof(direct)) || direct!=1 ||
-                !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) || seconds)) return;
+            if (survey==2) {
+                if (!PE_parse_boot_argn("coral_dsu",&direct,sizeof(direct)) || direct!=1 ||
+                    !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds))) return;
+#ifdef CORAL_BENCH
+                uint32_t bench=0;
+                if (seconds!=180 || !PE_parse_boot_argn("coral_bench",&bench,sizeof(bench)) || bench!=1) return;
+                skin_error=skin_route();
+#else
+                if (seconds) return;
+#endif
+            }
             volatile uint32_t *base=(volatile uint32_t *)ml_io_map_with_prot(
                 CORAL_OSM_FIRST,CORAL_OSM_SPAN,VM_PROT_READ|(survey==2 ? VM_PROT_WRITE : 0));
             coral_osm_base=base;

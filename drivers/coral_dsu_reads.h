@@ -2,10 +2,17 @@
 // Shared by XNU and the host controller model. Included after the DSU map.
 #pragma once
 #include "coral_cache_probe.h"
-// A small direct-mapped cache keeps nearby APFS reads together. Never
-// publish a byte to a caller until the entire group matches the Mac.
+// The 64 direct slots also stage validated batches for the optional wide
+// cache. Give a promoted slot an unused or evicted buffer in exchange.
+// No extra 64 KiB copy, no DMA pointers and no shared buffer ownership.
 #define DSU_LINES 64u
-static struct dsu_line { unsigned tag; uint8_t bytes[DSU_CHUNK]; } dsu_cache[DSU_LINES];
+struct dsu_line { unsigned tag; uint8_t *bytes; };
+static struct dsu_line dsu_cache[DSU_LINES];
+static uint8_t dsu_small[DSU_LINES][DSU_CHUNK];
+static void dsu_cache_init(void)
+{
+    for (unsigned i=0;i<DSU_LINES;i++) dsu_cache[i]=(struct dsu_line){0,dsu_small[i]};
+}
 static struct coral_cache_probe dsu_probe;
 _Static_assert(DSU_PAGES/DSU_GROUP==CORAL_GROUPS && DSU_LINES==CORAL_REAL_LINES &&
                DSU_CHUNK==65536,"probe geometry");
@@ -85,9 +92,11 @@ static void dsu_leave(unsigned i)
     if (i<CORAL_QMAX) __atomic_store_n(&dsu_pending[i],0,__ATOMIC_RELAXED);
 }
 
+#include "coral_dsu_wide.h"
+
 // Never fetch unrelated data to fill slots. A request spanning a fragmented
 // group stays on the original extent walker. A collision stays serialized.
-static unsigned dsu_demand(unsigned group,size_t remaining)
+static __attribute__((noinline)) unsigned dsu_demand(unsigned group,size_t remaining)
 {
     unsigned groups[CORAL_QMAX],n=0;
     struct dsu_location range;
@@ -101,7 +110,8 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
         unsigned g=group+j;
         uint64_t bit=1ULL<<(g%DSU_LINES);
         mask|=bit;
-        if (dsu_cache[g%DSU_LINES].tag==g+1 || !dsu_group_range(&port,g,&range)) continue;
+        if (dsu_cache[g%DSU_LINES].tag==g+1 || dsu_wide_hit(g,false) ||
+            !dsu_group_range(&port,g,&range)) continue;
         groups[n++]=g;
     }
     // Reserve every waiting hit before selecting misses. Slot order
@@ -120,7 +130,7 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
             if (dsu_cache[index].tag==tag+k) {
                 mask|=1ULL<<index;
                 hints[i]|=DSU_HANDLED<<k;
-            }
+            } else if (dsu_wide_hit(tag+k-1,false)) hints[i]|=DSU_HANDLED<<k;
         }
         if (word!=hints[i]) __atomic_store_n(&dsu_pending[i],hints[i],__ATOMIC_RELAXED);
     }

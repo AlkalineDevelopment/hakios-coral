@@ -3,6 +3,7 @@
 // desired-state index. Voltage, clock sources, limits and LUTs stay in firmware.
 #pragma once
 #include "coral_osm.h"
+#include "coral_thermal_guard.h"
 #include "thermal_core.h"
 
 #define CORAL_OSM_DCVS 0xbcu
@@ -59,11 +60,12 @@ static inline bool coral_steps_init(struct coral_steps *s,const volatile uint32_
 
 // HakiOS thermal_core.h supplies the same one-row hysteresis as thermal=2.
 // Use the more restrictive of the two measurements. The independent hard
-// stop is 80 C die / 40 C cell. All inputs here are tenths of a degree.
+// stop is 80 C die / 42 C cell. All inputs here are tenths of a degree.
 static inline unsigned coral_clock_level(const struct coral_steps *s,int hot,int cell,bool fresh)
 {
     static const struct th_policy die={.clear=600,.trip=650,.critical=760};
-    static const struct th_policy battery={.clear=330,.trip=350,.critical=370};
+    static const struct th_policy battery={.clear=CORAL_CELL_CLEAR,.trip=CORAL_CELL_STEP,
+                                           .critical=CORAL_CELL_MIN};
     if (!fresh || hot<0 || cell<0 || !s->count || s->level>=s->count) return 0;
     unsigned top=s->count-1, step=top-s->level;
     unsigned a=th_row(top,0,th_next_step(step,top,hot,&die));

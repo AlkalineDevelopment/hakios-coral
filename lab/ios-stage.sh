@@ -52,6 +52,10 @@ case "$mode" in
     dsu)
         [[ $build == 24B156 && $cpus == 8 ]]
         flags+=(-DCORAL_DSU -DCORAL_MOUNT_ONLY -DCORAL_HOLD=25)
+        if [[ ${CORAL_BENCH:-0} == 1 ]]; then
+            flags+=(-DCORAL_BENCH)
+            sources+=(user/bench.c)
+        fi
         sources+=(user/surface.c) ;;
     trace|mount|monitor|vmstat|vmstat-ram)
         flags+=(-DCORAL_MOUNT_ONLY)

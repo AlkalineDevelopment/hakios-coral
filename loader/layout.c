@@ -370,6 +370,21 @@ static bool button_nodes(const void *fdt, const struct nodes *n)
            WORDS(up,"linux,code",115) && WORDS(up,"gpios",ph,6,1);
 }
 
+static bool skin_nodes(const void *fdt,int arb)
+{
+    int chip=child_of(fdt,arb,"qcom,pm8150l@4");
+    int adc=child_of(fdt,chip,"vadc@3100"),tm=child_of(fdt,chip,"adc_tm@3500");
+    int s=child_of(fdt,adc,"sdm_therm"),zone=child_of(fdt,tm,"sdm_therm");
+    int size=-1;
+    if (s<0 || zone<0 || !is(fdt,chip,"compatible","qcom,spmi-pmic") || !WORDS(chip,"reg",4,0) ||
+        !is(fdt,adc,"compatible","qcom,spmi-adc5") || !WORDS(adc,"reg",0x3100,0x100) ||
+        !is(fdt,tm,"compatible","qcom,adc-tm5") || !WORDS(tm,"reg",0x3500,0x100) ||
+        !WORDS(adc,"qcom,adc-vdd-reference",1875) || !is(fdt,s,"label","sdm_therm") ||
+        !WORDS(s,"reg",0x4e) || !WORDS(zone,"reg",0x4e) || !WORDS(s,"qcom,pre-scaling",1,1) ||
+        !WORDS(s,"qcom,hw-settle-time",200)) return false;
+    return fdt_getprop(fdt,s,"qcom,ratiometric",&size) && size==0;
+}
+
 static bool touch_supply(const void *fdt, int supply, uint32_t mbox, const char *name,
                          const char *child, const char *label, uint32_t min, uint32_t max,
                          int st, const char *rail)
@@ -514,6 +529,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.storage = storage_node(fdt,&n);
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);
+    r.skin=r.buttons && skin_nodes(fdt,n.spmi);
     r.touch = touch_nodes(fdt,&n);
     r.panel = panel_nodes(fdt,&n);
     *result = r;

@@ -307,9 +307,15 @@ bool show_contact(const struct contact_test *t, unsigned seconds)
 #ifdef CORAL_DSU
 #include "../drivers/coral_ufs_report.h"
 #endif
+#ifdef CORAL_BENCH
+#include "bench_view.h"
+#endif
 
 int show_volumes(const struct volume_result *v)
 {
+#ifdef CORAL_BENCH
+    if (bench_report.phase || bench_error) return show_benchmark();
+#endif
     if (!open_surface()) return false;
     uint32_t accent=v->error ? AMBER : MINT;
     fill(surface,0,0,WIDTH,HEIGHT,DARK);

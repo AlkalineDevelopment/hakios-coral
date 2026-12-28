@@ -76,6 +76,11 @@ if [[ ${1:-ram} == dsu ]]; then
     echo '#define CORAL_DSU_SHA2 1' >> "$stage/coral_ufs_profile.h"
     python3 -B "$repo/tools/dsu_trust.py" "$lab/private/apple/24B156" "$stage/coral_job_pin.h"
     python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
+    if [[ ${CORAL_BENCH:-0} == 1 ]]; then
+        echo '#define CORAL_BENCH 1' >> "$stage/coral_ufs_profile.h"
+        python3 -B "$repo/tools/bench_trace.py" "$lab/private/apple/24B156" \
+            "${CORAL_BENCH_TRACE:-$lab/private/coral-live-35/trace54/disk.trace}" "$stage/coral_bench_data.h"
+    fi
 else
     echo '#define CORAL_DSU 0' >> "$stage/coral_ufs_profile.h"
 fi
@@ -142,5 +147,6 @@ else
 fi
 grep -qx "#define CONFIG_SPARSE_IMAGE $expected" "$XNU_SRC/bsd/dev/board/kconfig.h"
 grep -qx "#define CONFIG_APFS_CHECK 0" "$XNU_SRC/bsd/dev/board/kconfig.h"
+if [[ $variant == dsu && ${CORAL_BENCH:-0} == 1 ]]; then variant=bench; fi
 cp -L "$XNU_SRC/BUILD/obj/mach.development.bcm2837" "$lab/artifacts/xnu-$variant"
 shasum -a 256 "$lab/artifacts/xnu-$variant"

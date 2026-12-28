@@ -3,6 +3,58 @@
 #include <stdio.h>
 #include <string.h>
 #include "../drivers/coral_clock_control.h"
+#include "../drivers/coral_skin.h"
+static uint8_t adc[256];
+static unsigned polls,requests;
+static bool timeout;
+static bool sensor_read(unsigned reg,uint8_t *d,unsigned n)
+{
+    assert(reg+n<=sizeof(adc));
+    memcpy(d,adc+reg,n);
+    return true;
+}
+static bool sensor_write(unsigned reg,uint8_t b)
+{
+    assert(reg>=0x42 && reg<=0x47);
+    if (reg==0x47) {
+        assert(b==128 && adc[0x42]==0x18 && adc[0x43]==0 && adc[0x44]==78 &&
+               adc[0x45]==2 && adc[0x46]==128);
+        adc[8]=2;
+        ++requests;
+    } else adc[reg]=b;
+    return true;
+}
+static void sensor_pause(void)
+{
+    if (++polls==2 && !timeout) adc[8]=1;
+}
+static void test_skin(void)
+{
+    const struct coral_adc_bus bus={sensor_read,sensor_write,sensor_pause};
+    int mc=0;
+    unsigned code=0;
+    assert(!coral_skin_temperature(0,&mc) && !coral_skin_temperature(0x8000,&mc));
+    adc[0x44]=1;
+    adc[0x50]=0xee;
+    adc[0x51]=0x25;
+    assert(!coral_skin_sample(&bus,&code,&mc) && code==0x25ee && mc>=39990 && mc<=40010);
+    assert(requests==1 && polls==2 && adc[0x44]==1 && !adc[0x42] && !adc[0x45] && !adc[0x46]);
+    assert(coral_skin_steps(0,39999)==0 && coral_skin_steps(0,40000)==1);
+    assert(coral_skin_steps(1,39500)==1 && coral_skin_steps(1,39000)==0);
+    unsigned limits[]={2131200,1804800,1401600,1056000,1056000,825600};
+    int points[]={40000,42000,44000,46000,47000,48000};
+    for (unsigned i=0;i<6;i++) {
+        unsigned f=coral_skin_steps(0,points[i]);
+        assert(coral_skin_cap(f,2)==limits[i] && !coral_skin_cap(f,1));
+        assert(coral_skin_cap(f,0)==(i<3 ? 0u : i==5 ? 672000u : 940800u));
+    }
+    adc[8]=2;
+    assert(coral_skin_sample(&bus,&code,&mc)==SKIN_BUSY && requests==1);
+    adc[8]=0;
+    polls=0;
+    timeout=true;
+    assert(coral_skin_sample(&bus,&code,&mc)==SKIN_TIMEOUT && requests==2 && polls==10);
+}
 
 static void test_group(unsigned g,unsigned count,unsigned inherited)
 {
@@ -24,14 +76,16 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
     assert(coral_clock_level(&s,320,290,true)==count-1);
     assert(coral_clock_level(&s,649,330,true)==count-1);
     assert(coral_clock_level(&s,650,330,true)==count-2);
-    assert(coral_clock_level(&s,490,350,true)==count-2);
+    assert(coral_clock_level(&s,490,399,true)==count-1);
+    assert(coral_clock_level(&s,490,400,true)==count-2);
+    assert(coral_clock_level(&s,490,409,true)==count-2);
     const unsigned half_khz[]={844800,1171200,1401600};
     assert(coral_rates[g][s.half]==half_khz[g]);
     assert(coral_clock_level(&s,719,300,true)==count-2);
     assert(coral_clock_level(&s,720,300,true)==s.half);
     assert(coral_clock_level(&s,759,300,true)==s.half);
     assert(coral_clock_level(&s,760,300,true)==0);
-    assert(coral_clock_level(&s,720,370,true)==0);
+    assert(coral_clock_level(&s,720,410,true)==0);
     for (unsigned i=0;i<count;i++) {
         struct coral_steps t=s;
         t.level=i;
@@ -42,13 +96,14 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
         assert(coral_clock_level(&t,760,300,true)==0);
         assert(coral_clock_level(&t,600,300,false)==0);
     }
-    assert(coral_clock_level(&s,450,370,true)==0);
+    assert(coral_clock_level(&s,450,410,true)==0);
     assert(coral_clock_level(&s,TH_NONE,310,true)==0);
     assert(coral_clock_level(&s,420,300,false)==0);
     assert(!coral_clock_vote(&s,regs,g,count));
     assert(coral_clock_vote(&s,regs,g,count-2));
     assert(coral_clock_level(&s,620,300,true)==count-2);
-    assert(coral_clock_level(&s,480,340,true)==count-2);
+    assert(coral_clock_level(&s,480,381,true)==count-2);
+    assert(coral_clock_level(&s,480,380,true)==count-1);
     assert(coral_clock_vote(&s,regs,g,0) && !*request);
     assert(!coral_clock_level(&s,650,300,true));
     *request=inherited;
@@ -79,6 +134,7 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
 
 int main(void)
 {
+    test_skin();
     test_group(0,18,15);
     test_group(1,17,0);
     test_group(2,20,0);

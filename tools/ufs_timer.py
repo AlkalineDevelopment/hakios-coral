@@ -7,7 +7,7 @@ import sys
 # The sweep can be unrolled. Both read paths share the timed matcher.
 REQUIRED = {"_coral_transfer": 3, "_coral_queue_read": 3, "_dsu_register": 2,
             "_dsu_matches": 2, "_dsu_strategy": 2}
-READERS = ("_dsu_fill", "_dsu_strategy")
+READERS = ("_dsu_fill", "_dsu_demand")
 ARM = "_AccelerateCrypto_SHA256_compress"
 SYMBOLS = tuple(dict.fromkeys((*REQUIRED, *READERS, "_coral_cpu_join", ARM)))
 

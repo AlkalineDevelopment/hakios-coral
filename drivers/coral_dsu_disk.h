@@ -130,6 +130,7 @@ uint64_t coral_dsu_batches(void)
 
 static bool dsu_prepare_disk(void)
 {
+    dsu_select_cache(NULL);
     if (!coral_ufs_read(&port)) return false;
     uint32_t saved;
     if (!coral_acquire(&port,&saved)) return false;
@@ -149,7 +150,8 @@ static bool dsu_prepare_disk(void)
         rc=dsu_queue_check();
         dsu_digest.enabled=rc==0;
         memset(dsu_sector,0,sizeof(dsu_sector));
-        memset(dsu_cache,0,sizeof(dsu_cache));
+        memset(dsu_small,0,sizeof(dsu_small));
+        dsu_cache_init();
     }
     port.report.result=rc;
     return coral_release(&port,saved);
@@ -175,6 +177,43 @@ static int dsu_ioctl(__unused dev_t dev,u_long cmd,caddr_t data,
 
 static int dsu_size(__unused dev_t dev) { return 512; }
 
+// Exactly the same controller and cache path for the block adapter and
+// the private diagnostic. Caller holds the disk mutex and checks bounds.
+static int dsu_read_locked(uint8_t *dst,uint64_t off,size_t len)
+{
+    if (port.report.result) return EIO;
+    uint32_t saved=0;
+    int err=0;
+    for (size_t left=len;left;) {
+        unsigned g=(unsigned)(off/DSU_CHUNK),at=(unsigned)(off%DSU_CHUNK);
+        uint8_t *bytes=dsu_wide_hit(g,true);
+        if (!bytes) {
+            if (dsu_cache[g%DSU_LINES].tag!=g+1) {
+                if (!saved && !coral_acquire(&port,&saved)) { err=EIO; break; }
+                port.report.result=dsu_demand(g,left+at);
+                if (port.report.result) { err=EIO; break; }
+            }
+            bytes=dsu_promote(g,left+at);
+            if (!bytes) { port.report.result=43; err=EIO; break; }
+        }
+        size_t n=DSU_CHUNK-at;
+        if (n>left) n=left;
+        memcpy(dst+len-left,bytes+at,n);
+#ifndef CORAL_BENCH
+        if (port.measure) coral_cache_use(&dsu_probe,g);
+#endif
+        left-=n;
+        off+=n;
+    }
+    if (saved && !coral_release(&port,saved)) err=EIO;
+    if (saved || err) dsu_publish();
+    return err;
+}
+
+#ifdef CORAL_BENCH
+#include "coral_dsu_bench.h"
+#endif
+
 static void dsu_strategy(buf_t bp)
 {
     int err=0;
@@ -196,27 +235,12 @@ static void dsu_strategy(buf_t bp)
         dsu_stats.requests++;
         if (depth>1) dsu_stats.overlapped++;
         if (depth>dsu_stats.peak) dsu_stats.peak=depth;
-        uint32_t saved=0;
-        if (port.report.result) err=EIO;
-        while (left && !err) {
-            unsigned g=(unsigned)(off/DSU_CHUNK), at=(unsigned)(off%DSU_CHUNK);
-            struct dsu_line *line=&dsu_cache[g%DSU_LINES];
-            if (line->tag!=g+1) {
-                if (!saved && !coral_acquire(&port,&saved)) { err=EIO; break; }
-                port.report.result=dsu_demand(g,left+at);
-                if (port.report.result) { err=EIO; break; }
-            }
-            size_t n=DSU_CHUNK-at;
-            if (n>left) n=left;
-            memcpy(dst+len-left,line->bytes+at,n);
-            if (port.measure) coral_cache_use(&dsu_probe,g);
-            left-=n;
-            off+=n;
-        }
-        if (saved && !coral_release(&port,saved)) err=EIO;
+        unsigned fills=port.report.verified;
+        err=dsu_read_locked(dst,off,len);
+        if (!err) left=0;
         if (port.measure && !err)
-            coral_cache_request(&dsu_probe,saved!=0,start-before,len,port.cleared,port.clear_ticks);
-        if (saved || err) dsu_publish();
+            coral_cache_request(&dsu_probe,port.report.verified!=fills,start-before,len,
+                                port.cleared,port.clear_ticks);
         dsu_stats.wait+=port.doorbell_ticks-prior;
         dsu_stats.busy+=coral_ticks()-start;
         __atomic_store_n(&dsu_batch_report,((uint64_t)dsu_batch_peak<<32)|dsu_extra_groups,__ATOMIC_RELEASE);

@@ -57,6 +57,12 @@ elif [[ $mode != probe ]]; then
     fi
     if [[ $mode == dsu || $mode == dsu-startup ]]; then
         kernel="$lab/artifacts/xnu-dsu"
+        if [[ ${CORAL_BENCH:-0} == 1 ]]; then
+            [[ $mode == dsu ]]
+            kernel="$lab/artifacts/xnu-bench"
+            flags+=(-DCORAL_BENCH -DCORAL_ACTIVE_CLOCKS)
+            grep -aFq 'coral_bench' "$kernel"
+        fi
         ramdisk="$lab/private/apple/24B156/test/$mode-stage.apfs"
         grep -aFq 'rcoralsys' "$kernel"
         grep -aFq 'coral_qpool' "$kernel"

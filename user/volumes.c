@@ -12,6 +12,9 @@ struct file_check { const char *path; unsigned bytes, crc; };
 #include "ios_files.h"
 
 static struct volume_result result;
+#ifdef CORAL_BENCH
+extern unsigned run_benchmark(void);
+#endif
 static uint32_t table[256];
 static unsigned char buffer[32768];
 
@@ -171,12 +174,23 @@ static void check_profile(void)
         || !has_arg(args,"coral_guard=1") || !has_arg(args,"coral_gauge=1")
 #else
         || !has_arg(args,"coral_reset_after=180")
+#ifdef CORAL_BENCH
+        || !has_arg(args,"coral_bench=1") || !has_arg(args,"coral_qtest=1")
+        || !has_arg(args,"coral_tsens=1") || !has_arg(args,"coral_gauge=1")
+        || !has_arg(args,"coral_guard=1") || !has_arg(args,"coral_osm=2")
+#endif
 #endif
 #else
         || !has_arg(args,"apfs_sparse=4194304")
 #endif
         )
         finish_volumes(3,4);
+#ifdef CORAL_BENCH
+    for (unsigned i=0;!feature("kern.hakios.coral_guard");i++) {
+        if (i>=40) finish_volumes(3,7);
+        sleep_us(100000);
+    }
+#endif
 #ifdef CORAL_RAM_STARTUP
     if (!has_arg(args,"exec_deny=PerfPowerServices,driverkitd") ||
         !has_arg(args,"exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1")) finish_volumes(3,6);
@@ -268,6 +282,10 @@ void check_volumes(void)
 #ifdef CORAL_VMSTAT
     int fault=run_vmstat(&result);
     if (fault) finish_volumes(8,(unsigned)fault);
+#endif
+#ifdef CORAL_BENCH
+    unsigned fault=run_benchmark();
+    if (fault) finish_volumes(9,fault);
 #endif
 #ifdef CORAL_FULL_DISK
     report_volumes(7,0);
