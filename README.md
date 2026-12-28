@@ -12,6 +12,8 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 [Run 90](docs/gallery.md#ufs-verification--runs-89-and-90) confirmed hardware-accelerated verification and a working platform UUID on the Pixel. At the same 100-second checkpoint, time holding the disk lock per verified 64 KiB group fell from 1.61 ms to 0.64 ms.
 
+The Pixel now starts XNU with a [32,768 vnode target](docs/dsu.md#vnode-capacity) for its filesystem caches. At 21 watchdog beats, [run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) showed zero Data Migrator exits compared with five on the previous boot.
+
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
 | Pixel 4 XL · UFS startup checks | Same boot · iOS startup bar |

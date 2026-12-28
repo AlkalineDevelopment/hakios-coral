@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) confirmed the new vnode target on the physical Pixel. At 21 watchdog beats the phone had allocated 10,968 vnodes. The original Data Migrator process was still active with zero exits, compared with five exits in run 91. Both samples still showed the startup console.
+
 [Run 91](docs/gallery.md#first-data-migrator-exit--run-91) identified Jetsam as the source of the first Data Migrator termination with the Mi 9 migration record. The first image with this trace reported only the reason namespace. It did not determine which resource or policy triggered the exit.
 
 At 100 seconds, [runs 89 and 90](docs/gallery.md#ufs-verification--runs-89-and-90) each showed 79 processes on the Pixel. Run 90 confirmed the platform UUID and Arm digest path. [Disk lock time per verified group](docs/hardware.md#2026-12-28--run-90--arm-verification-and-platform-uuid) fell from 1.61 to 0.64 ms.

@@ -337,3 +337,11 @@ Both samples show 79 processes, SpringBoard PID 31, backboardd PID 65 and the sa
 | <img src="photos/ufs-dm-91.png" width="280" alt="The initial Data Migrator PID is 123. The new migration preference and platform UUID checks passed."> | <img src="photos/ufs-exit-91.png" width="280" alt="The first Data Migrator exit shows signal 9, namespace 1, no matched signal request."> |
 
 [Run 91](hardware.md#2026-12-28--run-91--mi-9-migration-record) tested the Mi 9 previous-success record. The amber line links the exit to PID 123. Namespace 1 means Jetsam. The detailed cause was unavailable in this build.
+
+## Vnode capacity · runs 91 and 92
+
+| Pixel 4 XL · run 91 at 251 seconds | Same phone · run 92 at 253 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-vnodes-91.png" width="280" alt="Data Migrator PID 779 after five exits at 21 watchdog beats."> | <img src="photos/ufs-vnodes-92.png" width="280" alt="The original Data Migrator PID 124 with zero exits and 10,968 vnodes allocated at 21 watchdog beats."> |
+
+Both boots used the same 24B156 system and migration preferences. At 21 watchdog beats, [run 92](hardware.md#2026-12-28--run-92--vnode-capacity-on-the-pixel) still had the original Data Migrator process. The new `VN` line shows that XNU accepted the [32,768 vnode target](dsu.md#vnode-capacity). Both screens show the same CPU requests and UFS code zero.

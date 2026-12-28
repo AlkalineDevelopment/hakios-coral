@@ -1283,3 +1283,31 @@ At 251 seconds the current PID was 779 after five exits. The original SpringBoar
 * ARM64 Image SHA-256 `d9ff91662d7298f4a4c7561dfae0bcc506eaad7fb84e27abdbe70f6786b12310`
 * XNU SHA-256 `efdf650451e83964ef51db1f31f2824862e31cc06782738778fb30ad2b12485c`
 * Startup stage SHA-256 `c0709c6ee16b5bbf32f42c6bb727c55e543325204058346d09c1eb02f282faca`
+
+## 2026-12-28 · Run 92 · Vnode capacity on the Pixel
+
+Fastboot accepted the [temporary build](https://github.com/AlkalineDevelopment/hakios-coral/commit/6894df2) at 05:07:36.100 UTC. Android reported slot A, all 68 partition links, DSU installed and disabled, and 32.7 °C at the battery. The host verified 236,000 groups across the complete 15,466,496,000-byte 24B156 system image and checked the serialized device tree. This run kept the [Mi 9 migration record](#2026-12-28--run-91--mi-9-migration-record) and changed the [vnode target](dsu.md#vnode-capacity). The thermal guard and service watchdog remained enabled.
+
+At 20 seconds the job check had passed, the console showed `A50 SEED UUID OK`, and the live count read `VN 1009/32768`. At 36 seconds it read `VN 1799/32768`. This confirms the running kernel used the larger target. The allocated count includes cached entries. It cannot establish whether run 91 exhausted reclaimable entries.
+
+The 36-second sample showed 79 processes, SpringBoard PID 31, backboardd PID 65, thermalmonitord PID 61 and zero UFS errors. The queue selected depth 31 with 294, 188 and 146 µs per 64 KiB group at depths 1, 4 and 31. The CPU groups peaked at 1,786 / 2,419 / 2,842 MHz and all 28 temperature sensors returned readings.
+
+At 99 seconds the Pixel showed 140 processes, six watchdog beats, `VN 4362/32768`, Data Migrator PID 124 with zero exits and all 26 temperature products recently delivered. UFS reported 37,599 verified groups with code zero.
+
+| Pixel 4 XL | Run 91 | Run 92 |
+| --- | ---: | ---: |
+| Console seconds | 158 | 159 |
+| Watchdog beats | 12 | 12 |
+| CPU requests, MHz | 1210 / 1709 / 2131 | 1210 / 1709 / 2131 |
+| Verified 64 KiB groups | 46,054 | 46,052 |
+| UFS code | 0 | 0 |
+| Processes | 195 | 205 |
+| Data Migrator | Absent after one SIGKILL | PID 124, zero exits |
+| Vnodes, allocated / target | Unmeasured | 7,823 / 32,768 |
+
+At [21 watchdog beats](gallery.md#vnode-capacity--runs-91-and-92) both trials had the same three CPU requests and 26 recent temperature readings. Run 91 showed PID 779 after five Data Migrator exits at 251 seconds. Run 92 showed the original PID 124 with zero exits at 253 seconds. The vnode count was 10,968, with 229 processes, 51,565 verified groups and UFS code zero. Both photos still show the diagnostic console. Run 91 had no Jetsam subcode, so the reason for that run's first kill cannot be recovered from this comparison.
+
+* Android container SHA-256 `beea4304752b4fbcccf6aa0d48f138270abc157c70ca86a76d7c384b25c11b3b`
+* ARM64 Image SHA-256 `b65f95a346b50b7681e85cc1a7fd67736a320844e5f99fba1c440ba677a9cb88`
+* XNU SHA-256 `6ded096be84da8166083dca240c998521368e82e68d9d81a193ad816a60bca31`
+* Startup stage SHA-256 `8ade209543e67e02d7fafde84b72416864cf15bf70f31f6778b9f6e8dea7d475`
