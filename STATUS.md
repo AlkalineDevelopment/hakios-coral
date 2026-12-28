@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Run 95](docs/gallery.md#measuring-the-startup-wait--run-95) reached the startup bar by 81 seconds. At 161 seconds the Pixel had counted 12,022 repeat reads and measured disk lock contention. A migration worker had accumulated 0.3 seconds of CPU in 78 seconds. This was a short performance test. Android returned after a manual restart. The late watchdog failure remains open.
+
 [Run 94](docs/gallery.md#springboard-watchdog-panic--run-94) identified **SpringBoard** as the overdue service. The Pixel reached the bar by 88 seconds and showed a [watchdog panic](docs/hardware.md#springboard-watchdog-panic-on-the-pixel) at a sample time of 5,454 seconds. Two SpringBoard processes received SIGKILL in the watchdog namespace. The Mi 9 display component registered three times and recorded no mode requests. One migration wrapper failed. Its relationship to the missed check-in remains unknown. Android returned automatically. No iOS lock or home screen was observed.
 
 In [run 93](docs/gallery.md#live-migration-counters--run-93) the Pixel showed the iOS startup bar by 89 seconds. The same XNU binary as run 92 ran with Setup Complete and no saved data version or previous migration result. [The last two bar samples](docs/gallery.md#after-the-bar-stopped-moving--run-93) show migration activity behind a stationary bar. SpringBoard changed PIDs before [XNU returned](docs/hardware.md#the-last-two-bar-samples-and-return-to-android) at about 91 minutes. Android reported `watchdog`. No lock or home screen was observed. The cause of the return is unresolved.

@@ -1395,3 +1395,31 @@ The first and latest recorded SpringBoard exits were `SB31 S9 N20` and `SB2837 S
 Data Migrator had zero recorded exits. One of the five migration wrapper exits was marked failed. The trace does not identify the plug-in or establish why SpringBoard missed its check-in. UFS reported code zero. No lock or home screen was observed.
 
 The phone restarted on its own. At 17:09:40 UTC Android reported boot complete on slot A with both boot reasons set to `watchdog`. The stock build, 68 numbered partition links and installed but disabled DSU were verified. No further image was booted.
+
+## 2026-12-28 · Run 95 · Short UFS performance trace
+
+At 22:01:23.495 UTC fastboot accepted the temporary [powerlog-trace](dsu.md#powerlog-comparison) image built from `a114d50`. The Pixel 4 XL started on stock Android slot A with the DSU installed and disabled, 100% charge and a 24.5 °C battery. The run used the same 24B156 disk as run 94, fresh RAM data, Setup preferences, no migration record, 32,768 vnodes, eight CPUs, the display component and the active thermal guard. The host verified the 236,000 group digests, stage, original job list and final image before the phone test.
+
+By 26 console seconds all 15 file checks, early boot and the job check had passed. At 52 seconds SpringBoard PID 31 and backboardd PID 65 were present. The display showed 28 valid thermal channels, a 66.3 °C hottest reading so far, one thermal reduction and no invalid-input reductions. The three requested and peak frequencies were 1,786 / 2,419 / 2,842 MHz. The sweep measured 293 / 191 / 145 µs per group. The driver selected a limit of 31 and had seen a batch of 11.
+
+| [Panel photographs](gallery.md#measuring-the-startup-wait--run-95) | 81 s | 161 s |
+| --- | ---: | ---: |
+| Presentations / watchdog beats | 28 / 4 | 110 / 12 |
+| UFS verified groups including 66 during preparation | 35,321 | 47,650 |
+| Actual unique / repeat fills after preparation | 27,974 / 7,281 | 35,562 / 12,022 |
+| Consumed / issued waiter fills | 2,690 / 3,069 | 3,164 / 3,579 |
+| Lock held / clearing DMA buffers | 19.1 / 0.4 s | 33.7 / 0.6 s |
+| RAMFS file data / available memory | 207 / 4,332 MiB | 268 / 3,774 MiB |
+| Read bytes requested | 1,467 MiB | 1,944 MiB |
+| Demand lookups / direct 4 MiB model fills | 45,886 / 34,862 | 63,989 / 47,151 |
+
+The startup bar was visible by 81 seconds. The exact first frame is unknown. At both samples, SpringBoard PID 31, backboardd PID 65, thermalmonitord PID 61 and Data Migrator PID 121 were present. The panel showed UFS code zero, no migrator or wrapper exits, `BL I1 X0 R0 D0` and `PPS1/0`. The PowerLog override passed readback. No execution attempt was seen. This does not establish which Mach services launchd registered.
+
+At 161 seconds wrapper PID 162 showed 78 seconds of observation with 0.3 seconds of task CPU time. This includes neither any previous work nor CPU used by other processes. The storage lock p95/p99 acquisition buckets ended at 16.384/65.536 ms for hit-only reads and 1.024/32.768 ms for reads requiring the controller. A queued read can be satisfied while its caller waits. See the [counter definitions](dsu.md#measuring-cache-reuse-and-contention).
+
+After the short test, the phone was restarted with the power button. Android reported `ro.boot.bootreason=reboot,longkey`. ADB confirmed boot complete at 22:05:40 UTC, 257 seconds after the fastboot acceptance, with the original slot A, 68 partition links, disabled installed DSU and 27.0 °C battery. No panic or interactive iOS screen was observed during the test. It did not test the late run 94 failure.
+
+* Android container SHA-256 `17900c935304dfbd02da65404c5b558207b67e904b2e802525f21c0174aafa91`
+* ARM64 Image SHA-256 `de5475a3b3b0507d84a5222e8ab5e5adfcd58091d1e013e088d37b2fc5396db4`
+* XNU SHA-256 `a7deb60438875c3a3f40ed1aa5de385083a42f45bd526bab308e6f7ba3629670`
+* Startup stage SHA-256 `5d3d59503a8ca6fe14bd40b3e469e5070999c51966d78839f1e7db80d90faccc`

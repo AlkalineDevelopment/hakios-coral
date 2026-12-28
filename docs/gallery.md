@@ -377,3 +377,11 @@ In the first half hour of [run 94](hardware.md#2026-12-28--run-94--springboard-d
 | <img src="photos/ufs-migration-94.png" width="310" alt="Full startup bar with SpringBoard PID 31, two clean wrapper exits and 503 watchdog beats."> | <img src="photos/ufs-return-94.png" width="310" alt="SpringBoard watchdog panic with two recorded watchdog kills and a third SpringBoard PID of 2887."> |
 
 The bar disappeared and the panel went dark. The [panic report](hardware.md#springboard-watchdog-panic-on-the-pixel) named SpringBoard. The display component registered three times and recorded no mode requests. The phone restarted into Android without an observed iOS lock or home screen.
+
+## Measuring the startup wait · run 95
+
+| Pixel 4 XL · 81 seconds | Same phone · 161 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-shadow-95.png" width="310" alt="Startup bar with 28 presentations and the first on-device cache estimates."> | <img src="photos/ufs-cache-95.png" width="310" alt="The migration worker has used 0.3 CPU seconds over 78 elapsed seconds. The storage trace has counted 12,022 repeat fills."> |
+
+[Run 95](hardware.md#2026-12-28--run-95--short-ufs-performance-trace) measured eight cache sizes during one physical boot. The [shadow caches](dsu.md#measuring-cache-reuse-and-contention) stored identifiers only. The Pixel kept its 4 MiB read cache, reached the bar and continued presenting frames. This short test ended with a manual restart after the readings were collected.
