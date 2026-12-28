@@ -7,6 +7,7 @@
 #include "coral_exit_record.h"
 #include "coral_cache_probe.h"
 #include "coral_tsens.h"
+#include "coral_lmh.h"
 
 struct coral_bar_sample {
     unsigned seconds,beats,swaps,sb,bb,tm,dm,dm_exits,dm_status;
@@ -16,6 +17,7 @@ struct coral_bar_sample {
     uint64_t memory;
     const char *bundle;
     uint64_t skin,die,cell;
+    struct coral_lmh_report lmh;
     unsigned peak_channel,input_cuts;
     unsigned fcc,wait_sb,wait_tm,wait_pl,wait_dm,mount_ms,writer_ms;
     bool display_enabled;
@@ -75,10 +77,21 @@ static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral
             snprintf(out->row[11],size,"DIE%d.%d M%d.%d %c%u F%u",now/10,now%10,
                      peak/10,peak%10,channel<16?'A':'B',channel%16,s->input_cuts);
         else snprintf(out->row[11],size,"DIE UNAVAILABLE F%u",s->input_cuts);
-        // Keep temperatures visible continuously. Only the storage detail
-        // alternates, between fill counts and lock acquisition percentiles.
-        if (!(s->seconds/10%2))
+        // Keep temperatures visible. Share the storage detail row with
+        // the hardware constraint registers, IRQ counts and isolation mask.
+        unsigned slot=(s->seconds/10)%(s->lmh.status ? 4 : 2);
+        if (!slot)
             snprintf(out->row[12],size,"D%u G%u R%u",c->direct,f[7],c->repeats);
+        if (slot==2)
+            snprintf(out->row[12],size,"LMH %u/%u ISO%02X",s->lmh.rate&65535,
+                     s->lmh.rate>>16,s->lmh.thermal&255);
+        if (slot==3)
+            snprintf(out->row[12],size,"IRQ %u/%u HI%u SV%02X",s->lmh.events[0],
+                     s->lmh.events[1],(s->lmh.thermal>>16)&3,(s->lmh.thermal>>8)&255);
+        if (s->lmh.status>CORAL_LMH_READY) {
+            out->sensor_error=true;
+            snprintf(out->row[12],size,"LMH E%u RC%d",s->lmh.status,s->lmh.error);
+        }
     }
 }
 

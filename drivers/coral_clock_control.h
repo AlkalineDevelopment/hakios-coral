@@ -5,14 +5,13 @@
 #include "coral_osm.h"
 #include "coral_thermal_guard.h"
 #include "coral_skin.h"
-#include "thermal_core.h"
 
 #define CORAL_OSM_DCVS 0xbcu
 
 struct coral_steps {
     uint32_t raw[CORAL_OSM_ROWS];
     uint8_t row[CORAL_OSM_ROWS];
-    unsigned count, level, half;
+    unsigned count, level, inherited;
 };
 
 // Stock coral TP1A.221005.002.B2 scaling_available_frequencies in kHz.
@@ -44,10 +43,8 @@ static inline bool coral_steps_init(struct coral_steps *s,const volatile uint32_
         if (!khz || khz<prior) return false;
         if (khz==prior) {
             if (s->count<2 || coral_rates[g][s->count] || s->level>=s->count || s->row[0]) return false;
-            unsigned limit=coral_rates[g][s->count-1]/2;
-            s->half=0;
-            while (s->half+1<s->count && coral_rates[g][s->half+1]<=limit) ++s->half;
-            return s->half>0;
+            s->inherited=s->level;
+            return true;
         }
         prior=khz;
         if (((raw>>16)&7)==1) continue;
@@ -59,38 +56,129 @@ static inline bool coral_steps_init(struct coral_steps *s,const volatile uint32_
     return false;
 }
 
-// HakiOS thermal_core.h supplies the same one-row hysteresis as thermal=2.
-// Use the more restrictive of the two measurements. The independent hard
-// stop is 80 C die / 42 C cell. All inputs here are tenths of a degree.
-static inline unsigned coral_clock_level(const struct coral_steps *s,int hot,int cell,bool fresh)
+// Target calculation from the Pixel's schedutil governor. The XNU port
+// supplies utilization from the busiest processor in each policy.
+enum { CORAL_UP_US=500, CORAL_DOWN_US=20000, CORAL_UTIL_MAX=1024 };
+static inline unsigned coral_utilization(uint64_t elapsed,uint64_t idle)
 {
-    static const struct th_policy die={.clear=600,.trip=650,.critical=760};
-    static const struct th_policy battery={.clear=CORAL_CELL_CLEAR,.trip=CORAL_CELL_STEP,
-                                           .critical=CORAL_CELL_MIN};
-    if (!fresh || hot<0 || cell<0 || !s->count || s->level>=s->count) return 0;
-    unsigned top=s->count-1, step=top-s->level;
-    unsigned a=th_row(top,0,th_next_step(step,top,hot,&die));
-    unsigned b=th_row(top,0,th_next_step(step,top,cell,&battery));
-    // Step down toward half speed from 65 C, cap immediately at 72 C.
-    // Never accelerate a slower domain when hot. Battery limits and
-    // the minimum-speed fallback at 76 C can always request less.
-    if (hot>=die.trip && hot<die.critical) {
-        unsigned cap=s->level<s->half ? s->level : s->half;
-        if (hot>=720 || a<cap) a=cap;
-    }
-    return a<b ? a : b;
+    if (idle>=elapsed || elapsed>UINT64_MAX/CORAL_UTIL_MAX) return 0;
+    return (unsigned)((elapsed-idle)*CORAL_UTIL_MAX/elapsed);
 }
 
-static inline unsigned coral_native_level(const struct coral_steps *s,unsigned domain,
-                                         unsigned skin,bool valid)
+struct coral_load_sample {
+    uint64_t at,idle[8];
+};
+
+static inline void coral_busy_domains(const struct coral_load_sample *before,
+        const struct coral_load_sample *now,unsigned isolated,unsigned util[3])
 {
-    if (!valid || domain>=3 || !s->count || s->count>CORAL_OSM_ROWS ||
-        s->level>=s->count) return 0;
+    for (unsigned i=0;i<3;i++) util[i]=0;
+    if (!before->at || now->at<=before->at) return;
+    for (unsigned cpu=0;cpu<8;cpu++) {
+        unsigned g=cpu<4 ? 0 : cpu<7 ? 1 : 2;
+        unsigned logical=7-cpu;
+        if ((isolated&(1u<<cpu)) || now->idle[logical]<before->idle[logical]) continue;
+        unsigned busy=coral_utilization(now->at-before->at,
+                                       now->idle[logical]-before->idle[logical]);
+        if (busy>util[g]) util[g]=busy;
+    }
+}
+
+// Track each independent controller's HIGH/LOW crossings. The limit
+// register can reflect the current request outside mitigation. Never
+// interpret a cold, idle vote as a permanent maximum for that cluster.
+static inline unsigned coral_lmh_active(unsigned previous,const int32_t tm0[16])
+{
+    unsigned flags=0;
+    for (unsigned i=0;i<12;i++) {
+        unsigned domain=i<4 ? 1 : 2;
+        int t=tm0[i<4 ? i+1 : i+3];
+        if (t>=CORAL_LMH_HIGH/100 || ((previous&domain) &&
+            (t>CORAL_LMH_LOW/100 || t< -400))) flags|=domain;
+    }
+    return flags;
+}
+
+static inline unsigned coral_die_limit(unsigned domain,unsigned active,
+        unsigned lmh_khz,unsigned pop_khz)
+{
+    unsigned cap=domain ? pop_khz : 0;
+    if (active&(domain ? 2u : 1u)) {
+        // An invalid register during mitigation cannot authorize a boost.
+        // A valid full-rate vote is allowed during hardware recovery.
+        if (!lmh_khz) return coral_rates[domain][0];
+        if (!coral_lmh_recovered(domain!=0,lmh_khz) &&
+            (!cap || lmh_khz<cap)) cap=lmh_khz;
+    }
+    return cap;
+}
+
+// The PoP cooling maps address CPU4..7. Their shared LMH controller
+// receives the lowest nonzero vote. Level 0 means no additional ceiling.
+static inline unsigned coral_pop_limit(const unsigned step[2])
+{
+    unsigned cap=0;
+    for (unsigned i=0;i<2;i++) {
+        unsigned top=i ? 19 : 16;
+        if (step[i]>top) return UINT32_MAX;
+        if (!step[i]) continue;
+        unsigned khz=coral_rates[1+i][top-step[i]];
+        if (!cap || khz<cap) cap=khz;
+    }
+    return cap;
+}
+
+// Only the worker owns the mailbox after initialization. The only
+// post-startup request is the firmware's two-value thermal FCAP packet.
+// Derive it from the two cooling states, never a caller-supplied rate.
+static inline int coral_pop_vote(const struct coral_lmh_bus *bus,struct coral_lmh_page *page,
+        uint64_t physical,const unsigned step[2],unsigned *applied)
+{
+    unsigned cap=coral_pop_limit(step);
+    if (cap==UINT32_MAX || !coral_lmh_address(page,physical)) return -1;
+    if (cap==*applied) return 0; // No release of an inherited vote at boot.
+    page->value[0]=0x54484d4c;
+    page->value[1]=0;
+    page->value[2]=0x46434150;
+    page->value[3]=2;
+    page->value[4]=cap ? cap : UINT32_MAX;
+    page->value[5]=cap!=0;
+    page->extra[0]=0x6370312d;
+    for (unsigned j=1;j<8;j++) page->extra[j]=0;
+    bus->publish(page);
+    uint64_t answer=0;
+    int rc=bus->invoke(0x42001310,0x15,physical,6*sizeof(uint32_t),0x44435653,
+                       physical+64,&answer);
+    if (!rc) *applied=cap;
+    return rc;
+}
+
+static inline unsigned coral_clock_ceiling(const struct coral_steps *s,unsigned domain,
+                                           unsigned skin,unsigned limit)
+{
+    if (domain>=CORAL_OSM_GROUPS || !s->count || s->count>CORAL_OSM_ROWS) return 0;
     unsigned cap=coral_skin_cap(skin,domain);
-    // Preserve the gradual one-row ramp on recovery and on initial boot.
-    // A new lower ceiling takes effect on this sample.
-    unsigned next=s->level+(s->level+1<s->count);
-    while (cap && next && coral_rates[domain][next]>cap) --next;
+    if (limit && (!cap || limit<cap)) cap=limit;
+    unsigned row=s->count-1;
+    while (cap && row && coral_rates[domain][row]>cap) --row;
+    return row;
+}
+
+static inline unsigned coral_clock_level(const struct coral_steps *s,unsigned g,
+        unsigned util,unsigned ceiling,uint64_t elapsed_us)
+{
+    if (g>=CORAL_OSM_GROUPS || s->count>CORAL_OSM_ROWS || ceiling>=s->count ||
+        s->level>=s->count || util>CORAL_UTIL_MAX) return 0;
+    unsigned top=coral_rates[g][s->count-1];
+    unsigned freq=(unsigned)((uint64_t)(top+(top>>2))*util/CORAL_UTIL_MAX);
+    // Active policy floors observed on TP1A.221005.002.B2. A thermal
+    // ceiling always wins, including below a normal policy floor.
+    if (!g && freq<576000) freq=576000;
+    unsigned next=0;
+    while (next<ceiling && coral_rates[g][next]<freq) ++next;
+    if (s->level>ceiling) return next;
+    if (next>s->level && elapsed_us<CORAL_UP_US) return s->level;
+    if (next<s->level && elapsed_us<CORAL_DOWN_US) return s->level;
     return next;
 }
 

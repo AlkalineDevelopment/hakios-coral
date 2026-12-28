@@ -52,7 +52,8 @@ int show_benchmark(void)
     bench_row(2105,WHITE,"DIE HI BAT",r->die,r->peak,r->cell);
     bench_row(2220,WHITE,"CUT BAD Q",r->cuts,r->faults,r->q[3]);
     fill(surface,SIDE,2335,WIDTH-2*SIDE,5,accent);
-    label(surface,SIDE,2380,8,accent,"SDM  X100C  PEAK  RAW");
+    bench_row(2380,r->lmh.status==1 ? MINT : AMBER,"LMH ST IRQ",r->lmh.status,
+              r->lmh.events[0],r->lmh.events[1]);
     bench_row(2490,WHITE,"SKIN",r->skin&16383,(r->skin>>14)&16383,(r->skin>>28)&65535);
     bench_row(2605,adc ? AMBER : WHITE,"ERR N CAP",adc,(r->skin>>50)&1023,(r->skin>>44)&63);
     bench_row(2715,(r->fcc>>24) ? AMBER : WHITE,"FCC MA ST E",

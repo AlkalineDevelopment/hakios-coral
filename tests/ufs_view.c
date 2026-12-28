@@ -380,6 +380,20 @@ static void check_progress(void)
     s.seconds=100;
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[12],"D25328 G22200 R8270"));
+    s.lmh=(struct coral_lmh_report){.status=CORAL_LMH_READY,.events={3,5},
+        .thermal=(2<<16)|(64<<8)|64,.rate=(2419u<<16)|1786};
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[12],"LMH 1786/2419 ISO40"));
+    s.seconds=110;
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[12],"IRQ 3/5 HI2 SV40"));
+    s.lmh.status=CORAL_LMH_IRQ1;
+    s.lmh.error=-12;
+    coral_bar_format(&text,&s);
+    assert(text.sensor_error && !strcmp(text.row[12],"LMH E18 RC-12"));
+    s.lmh=(struct coral_lmh_report){0};
+    s.seconds=100;
+    coral_bar_format(&text,&s);
     memcpy(panel,clean,sizeof(panel));
     nboxes=0;
     assert(coral_bar_draw(panel,&text) && nboxes==CORAL_BAR_ROWS);
@@ -439,6 +453,14 @@ int main(int argc,char **argv)
         .sweep=(31ULL<<48)|(146ULL<<32)|(188ULL<<16)|295
     };
     struct coral_ufs_view error=sample;
+    error.lmh=(struct coral_lmh_report){.status=CORAL_LMH_READY,.events={1,2},.thermal=64};
+    error.seconds=4;
+    render(panel,&error);
+    assert(shown("T28/28 LMH OK") && shown("IRQ 1/2 I40"));
+    error.lmh=(struct coral_lmh_report){.status=CORAL_LMH_COMMAND,.error=-4};
+    render(panel,&error);
+    assert(shown("LMH E6") && shown("RC -4"));
+    error=sample;
     error.seen|=CORAL_HOST_UUID;
     render(panel,&error);
     error.seen|=CORAL_MIGRATION_SEEDED;

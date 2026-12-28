@@ -1,0 +1,30 @@
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -697,3 +697,27 @@
+  /*
+   * This routine finds a thread in a task by its unique id
+   * Returns a referenced thread or THREAD_NULL if the thread was not found
++diff --git a/osfmk/kern/processor.c b/osfmk/kern/processor.c
++--- a/osfmk/kern/processor.c
+++++ b/osfmk/kern/processor.c
++@@ -850,6 +850,20 @@
++ 	return KERN_SUCCESS;
++ }
++
+++// The Pixel board polls unrounded idle time for its CPU frequency policy.
+++// Keep the processor layout and recount bookkeeping inside Mach.
+++bool coral_idle_ticks(unsigned logical, uint64_t *ticks);
+++bool
+++coral_idle_ticks(unsigned logical, uint64_t *ticks)
+++{
+++    if (logical >= MAX_CPUS || !processor_array[logical]) {
+++        return false;
+++    }
+++    struct recount_usage usage = { 0 };
+++    recount_processor_usage(&processor_array[logical]->pr_recount, &usage, ticks);
+++    return true;
+++}
+++
++ void
++ processor_cpu_load_info(processor_t processor,
++     natural_t ticks[static CPU_STATE_MAX])

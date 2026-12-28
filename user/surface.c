@@ -306,6 +306,7 @@ bool show_contact(const struct contact_test *t, unsigned seconds)
 #include "volumes.h"
 #ifdef CORAL_DSU
 #include "../drivers/coral_ufs_report.h"
+#include "../drivers/coral_lmh_report.h"
 #endif
 #ifdef CORAL_BENCH
 #include "bench_view.h"
@@ -338,7 +339,14 @@ int show_volumes(const struct volume_result *v)
     size_t size=sizeof(d);
     if (syscall6(SYS_sysctlbyname,(long)name,(long)length(name),(long)&d,(long)&size,0,0) ||
         size!=sizeof(d)) d.result=99;
-    metric(surface,815,"UFS CODE",d.result);
+    if (v->stage==3 && v->error) {
+        struct coral_lmh_report lmh={0};
+        size=sizeof(lmh);
+        name="kern.hakios.coral_lmh";
+        if (syscall6(SYS_sysctlbyname,(long)name,(long)length(name),(long)&lmh,(long)&size,0,0)
+            || size!=sizeof(lmh)) lmh.status=99;
+        metric(surface,815,"LMH STATUS",lmh.status);
+    } else metric(surface,815,"UFS CODE",d.result);
 #else
     metric(surface,815,"KERNEL MASK",v->profile);
 #endif

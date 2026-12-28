@@ -208,6 +208,10 @@ static void coral_end_hardware(volatile uint32_t *fb,const struct coral_end_view
     unsigned count=coral_tsens_count(s->temperature),channel=s->peak_channel;
     char a[64],b[40],chip[16],peak[16],cell[16];
     snprintf(b,sizeof(b),"H%u F%u",s->heat,s->invalid);
+    if (s->lmh.status==CORAL_LMH_READY)
+        snprintf(b,sizeof(b),"IRQ%u/%u I%02X",s->lmh.events[0],s->lmh.events[1],s->lmh.thermal&255);
+    else if (s->lmh.status)
+        snprintf(b,sizeof(b),"LMH E%u RC%d",s->lmh.status,s->lmh.error);
     coral_section(fb,2324,"CLOCKS / TEMP",b);
     coral_celsius(chip,count,coral_tsens_now(s->temperature));
     coral_celsius(peak,count,coral_tsens_peak(s->temperature));
@@ -216,7 +220,7 @@ static void coral_end_hardware(volatile uint32_t *fb,const struct coral_end_view
     else coral_celsius(cell,(s->battery>>40)&65535,(int)((s->battery&2047)^1024)-1024);
     snprintf(a,sizeof(a),"T%u %s %c%u %s B%s",count,chip,channel<16?'A':'B',channel%16,peak,cell);
     coral_end_line(fb,2406,8,code || count!=28 ? AMBER : WHITE,a);
-    if (s->clock_mode==2) {
+    if (s->clock_mode==2 || s->clock_mode==3) {
         unsigned skin_error=(unsigned)(s->skin>>60),fcc_error=s->fcc>>24;
         if (s->skin) {
             unsigned t=(unsigned)s->skin&16383;

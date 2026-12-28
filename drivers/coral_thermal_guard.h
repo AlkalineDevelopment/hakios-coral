@@ -1,18 +1,84 @@
 // SPDX-License-Identifier: MIT
-// Limits for supervised lab trials only. XNU has no production Pixel
-// cooling policy. On a trip, give control back to stock Android.
+// Coral's thermal zones use physical CPU indices. The loader starts on
+// CPU7, so XNU logical IDs run in the other direction.
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
 #include "coral_tsens.h"
+#include "coral_lmh.h"
 
-static inline bool coral_die_trip(int hot10,bool active)
+// TSENS values are in tenths, the fuel gauge in hundredths, skin in mC.
+enum {
+    CORAL_HAL_SEVERE=950, CORAL_HAL_SHUTDOWN=1250,
+    CORAL_CPU_ISOLATE=1100, CORAL_CPU_CLEAR=1000, CORAL_POP_TRIP=950,
+    CORAL_CELL_SHUTDOWN=6000, CORAL_SKIN_SHUTDOWN=56000
+};
+
+struct coral_die {
+    unsigned tripped;        // Independent hysteresis per TSENS input
+    unsigned isolated;       // Physical CPU mask
+    unsigned severe;         // HAL CPU mask, informational
+    unsigned hot_domains;    // Affected LMH controllers
+    bool shutdown;
+};
+
+static inline unsigned coral_logical_mask(unsigned physical)
 {
-    return hot10>=(active ? 800 : 700);
+    unsigned logical=0;
+    for (unsigned i=0;i<8;i++)
+        if (physical&(1u<<i)) logical|=1u<<(7-i);
+    return logical;
 }
-// The fuel gauge reports hundredths of a degree. OSM consumes tenths.
-enum { CORAL_CELL_CLEAR=380, CORAL_CELL_STEP=400, CORAL_CELL_MIN=410, CORAL_CELL_RESET=420 };
-static inline bool coral_cell_trip(int cell100) { return cell100<0 || cell100>=CORAL_CELL_RESET*10; }
+
+// sched_isolate_cpu rejects an attempt to remove the last available CPU.
+// Preserve that CPU across polls. Resolve simultaneous trips in CPU order.
+static inline unsigned coral_isolate(unsigned prior,unsigned requested)
+{
+    if (requested!=255) return requested;
+    unsigned available=(~prior)&255;
+    for (unsigned i=8;i;i--)
+        if (available&(1u<<(i-1))) return requested^(1u<<(i-1));
+    return 127;
+}
+
+// cpu-0-[0..3]-step and cpu-1-[0..7]-step. Each cooling map has
+// THERMAL_MAX_LIMIT as *both* bounds, i.e. scheduler isolation. The
+// second sensor on a big CPU must clear independently of the first.
+static inline struct coral_die coral_die_update(unsigned prior,const int32_t tm0[16],int gpu1)
+{
+    struct coral_die d={0};
+    for (unsigned i=0;i<12;i++) {
+        unsigned ch=i<4 ? i+1 : i+3;
+        unsigned cpu=i<4 ? i : 4+(i&3);
+        int t=tm0[ch];
+        if (t>=CORAL_CPU_ISOLATE || ((prior&(1u<<i)) &&
+            (t>CORAL_CPU_CLEAR || t< -400))) {
+            d.tripped|=1u<<i;
+            d.isolated|=1u<<cpu;
+        }
+        if (t>=CORAL_LMH_HIGH/100) d.hot_domains|=1u<<(cpu>=4);
+        // Only the first eight CPU inputs are in the Android thermal HAL.
+        if (i<8 && t>=CORAL_HAL_SEVERE) d.severe|=1u<<cpu;
+        if (i<8 && t>=CORAL_HAL_SHUTDOWN) d.shutdown=true;
+    }
+    if (tm0[15]>=CORAL_HAL_SHUTDOWN || gpu1>=CORAL_HAL_SHUTDOWN)
+        d.shutdown=true;
+    return d;
+}
+
+// SM8150 pop-mem-step only acts on policies 4 and 7. The step_wise
+// governor changes one cooling state on a rising or falling trend.
+// THERMAL_MAX_LIMIT-1 stops at the lowest frequency, before isolation.
+static inline unsigned coral_pop_step(unsigned step,unsigned rows,int before,int now)
+{
+    if (!rows) return 0;
+    if (step>=rows) step=rows-1;
+    if (now>=CORAL_POP_TRIP && now>before && step+1<rows) ++step;
+    if (now<CORAL_POP_TRIP && now<before && step && now>=-400) --step;
+    return step;
+}
+
+static inline bool coral_cell_trip(int cell100) { return cell100>=CORAL_CELL_SHUTDOWN; }
 
 static inline bool coral_sample_current(uint64_t last,uint64_t now,uint64_t limit)
 {

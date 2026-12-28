@@ -85,10 +85,9 @@ void coral_main(const void *tree)
     p.digitizer=p.gauge && r.touch && r.buttons;
 #if defined(CORAL_DSU)
     p.osm=p.gauge && r.osm && r.timer && r.cpus;
-#ifdef CORAL_NATIVE
     p.skin=p.osm && r.skin;
     p.fcc=p.skin && r.fcc;
-#endif
+    p.lmh=p.fcc && r.lmh;
 #ifdef CORAL_BENCH
     p.digitizer=false;
 #endif

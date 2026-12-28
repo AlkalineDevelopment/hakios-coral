@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: APSL-2.0
+// Included by coral_startup.h on the physical DSU path. Only this worker
+// writes OSM. The slower battery and skin sampler publishes one snapshot.
+#pragma once
+#include "coral_lmh_irq.h"
+
+extern bool coral_cpu_map_ready(void);
+extern unsigned coral_lmh_references(void);
+extern bool coral_idle_ticks(unsigned logical,uint64_t *ticks);
+static uint64_t coral_governor_at;
+static unsigned coral_cooling_input;
+enum { CORAL_INPUT_VALID=1u<<6, CORAL_LOAD_SAMPLES=20000/CORAL_UP_US };
+
+static bool coral_controlled(void)
+{
+    return coral_clock_mode==2 || coral_clock_mode==3;
+}
+
+static struct coral_lmh_report coral_lmh_snapshot(void)
+{
+    struct coral_lmh_report r={
+        .status=__atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE),
+        .thermal=__atomic_load_n(&coral_lmh_thermal,__ATOMIC_ACQUIRE),
+        .rate=__atomic_load_n(&coral_lmh_rates,__ATOMIC_ACQUIRE)
+    };
+    for (unsigned g=0;g<2;g++)
+        r.events[g]=__atomic_load_n(&coral_lmh_events[g],__ATOMIC_RELAXED);
+    if ((r.status>=CORAL_LMH_ABI && r.status<CORAL_LMH_TOPOLOGY) ||
+        r.status==CORAL_LMH_REFERENCE || r.status==CORAL_LMH_FREQ_CAP) r.error=coral_lmh_error;
+    return r;
+}
+
+static bool coral_governor_live(void)
+{
+    uint64_t at=__atomic_load_n(&coral_governor_at,__ATOMIC_ACQUIRE);
+    return coral_controlled() &&
+        __atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)==CORAL_LMH_READY &&
+        !(__atomic_load_n(&coral_lmh_thermal,__ATOMIC_ACQUIRE)&(1u<<28)) &&
+        (__atomic_load_n(&coral_cooling_input,__ATOMIC_ACQUIRE)&CORAL_INPUT_VALID) &&
+        coral_sample_current(at,mach_absolute_time(),coral_sensor_limit/2);
+}
+
+static int32_t coral_read_tsens(unsigned controller,unsigned channel)
+{
+    const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[controller]+0xa0+4*channel);
+    uint32_t raw=*reg;
+    return raw==UINT32_MAX ? TH_NONE : th_tsens_tenths(raw);
+}
+
+struct coral_mitigation {
+    struct coral_die die;
+    unsigned active,pending,step[2],limit[3],applied;
+    int previous;
+    bool valid;
+};
+
+// Sample the CPU channels independently from the diagnostic display.
+// Poll the two OSM limit registers on Google's 10 ms mitigation interval.
+static void coral_mitigate(struct coral_mitigation *m,unsigned pending)
+{
+    int32_t tm[16]={0};
+    bool valid=true;
+    for (unsigned i=0;i<12;i++) {
+        unsigned ch=i<4 ? i+1 : i+3;
+        tm[ch]=coral_read_tsens(0,ch);
+        if (tm[ch]==TH_NONE) valid=false;
+    }
+    tm[15]=coral_read_tsens(0,15);
+    int gpu=coral_read_tsens(1,11),pop=coral_read_tsens(1,3);
+    struct coral_die d=coral_die_update(m->die.tripped,tm,gpu);
+    if (d.shutdown) { m->valid=false; coral_thermal_off(); return; }
+    d.isolated=coral_isolate(m->die.isolated,d.isolated);
+    if (d.isolated!=m->die.isolated)
+        sched_perfcontrol_update_recommended_cores_reason(
+            coral_logical_mask(255u^d.isolated),REASON_CLPC_SYSTEM,0);
+    m->die=d;
+    m->valid=valid && tm[15]!=TH_NONE && gpu!=TH_NONE && pop!=TH_NONE;
+    m->active=coral_lmh_active(m->active,tm);
+    if (pop!=TH_NONE) {
+        for (unsigned g=1;g<3;g++) {
+            unsigned count=coral_clock_steps[g].count;
+            unsigned step=coral_pop_step(m->step[g-1],count,m->previous,pop);
+            m->step[g-1]=step;
+        }
+        m->previous=pop;
+    }
+    if (m->valid && coral_pop_limit(m->step)!=m->applied) {
+        int rc=coral_pop_vote(&coral_lmh_transport,coral_lmh_buffer(&coral_lmh_mailbox),
+                              coral_lmh_physical,m->step,&m->applied);
+        if (rc) {
+            coral_lmh_error=rc;
+            __atomic_store_n(&coral_lmh_status,CORAL_LMH_FREQ_CAP,__ATOMIC_RELEASE);
+            m->valid=false;
+            return;
+        }
+        // Google starts limit polling after an explicit FCAP vote too.
+        gic_v3_spi_mask(65);
+        __atomic_fetch_or(&coral_lmh_pending,2,__ATOMIC_RELEASE);
+        pending|=2;
+        m->pending&=~2u;
+    }
+    // A frequency vote from any one of CPU4..7 constrains their shared
+    // LMH domain. Apply the resulting ceiling to both OSM tables.
+    unsigned rates=0,limit[2];
+    for (unsigned g=0;g<2;g++) {
+        limit[g]=coral_lmh_khz(coral_clock_domains[g][CORAL_LMH_LIMIT/4]);
+        rates|=((limit[g]+500)/1000)<<(16*g);
+        if ((pending&m->pending&(1u<<g)) && coral_lmh_recovered(g,limit[g])) {
+            coral_lmh_rearm(g);
+            pending&=~(1u<<g);
+        }
+    }
+    m->pending=pending;
+    for (unsigned g=0;g<3;g++)
+        m->limit[g]=coral_die_limit(g,pending,limit[g!=0],m->applied);
+    unsigned status=d.isolated | d.severe<<8 | m->active<<16 |
+        (m->step[0]<<18) | (m->step[1]<<23) | ((unsigned)!m->valid<<28) | (pending<<29);
+    __atomic_store_n(&coral_lmh_rates,rates,__ATOMIC_RELEASE);
+    __atomic_store_n(&coral_lmh_thermal,status,__ATOMIC_RELEASE);
+}
+
+static void coral_governor(void *arg,wait_result_t result)
+{
+#pragma unused(arg,result)
+    static struct coral_load_sample history[CORAL_LOAD_SAMPLES];
+    struct coral_mitigation cooling={.previous=TH_NONE};
+    uint64_t interval,thermal,checked=0,last[3]={0};
+    clock_interval_to_absolutetime_interval(CORAL_UP_US,NSEC_PER_USEC,&interval);
+    clock_interval_to_absolutetime_interval(10,NSEC_PER_MSEC,&thermal);
+    bool demand=coral_clock_mode==2;
+    if (!demand) interval=thermal;
+    unsigned pos=0;
+    while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
+        uint64_t start=mach_absolute_time();
+        unsigned pending=__atomic_load_n(&coral_lmh_pending,__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)!=CORAL_LMH_READY) {
+            cooling.valid=false;
+        } else if (!checked || start-checked>=thermal || (pending&~cooling.pending)) {
+            coral_mitigate(&cooling,pending);
+            checked=start;
+        }
+        struct coral_load_sample sample={0};
+        bool valid=cooling.valid;
+        if (demand) for (unsigned i=0;i<8;i++)
+            if (!coral_idle_ticks(i,&sample.idle[i])) valid=false;
+        sample.at=mach_absolute_time();
+        unsigned util[3]={0};
+        if (demand) {
+            struct coral_load_sample *base=history[pos].at ? &history[pos] : &history[0];
+            coral_busy_domains(base,&sample,cooling.die.isolated,util);
+            history[pos]=sample;
+            pos=(pos+1)%CORAL_LOAD_SAMPLES;
+        }
+        unsigned input=__atomic_load_n(&coral_cooling_input,__ATOMIC_ACQUIRE);
+        uint64_t healthy=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
+        bool fresh=valid && (input&CORAL_INPUT_VALID) &&
+            coral_sample_current(healthy,mach_absolute_time(),coral_sensor_limit/2);
+        bool cut=false;
+        for (unsigned g=0;g<3;g++) {
+            struct coral_steps *s=&coral_clock_steps[g];
+            unsigned cap=fresh ? coral_clock_ceiling(s,g,input&63,cooling.limit[g]) : 0;
+            uint64_t ns;
+            absolutetime_to_nanoseconds(sample.at-last[g],&ns);
+            unsigned row=demand ? coral_clock_level(s,g,util[g],cap,ns/NSEC_PER_USEC) :
+                (s->inherited<cap ? s->inherited : cap);
+            if (row==s->level && start!=checked) continue;
+            if (cap<s->level) cut=true;
+            bool changed=row!=s->level;
+            if (!coral_clock_vote(s,coral_clock_domains[g],g,row)) {
+                psci_system_reset();
+                thread_terminate(current_thread());
+                return;
+            }
+            if (changed) last[g]=mach_absolute_time();
+        }
+        if (cut) __atomic_add_fetch(fresh ? &coral_reductions : &coral_input_drops,1,__ATOMIC_RELAXED);
+        if (fresh) __atomic_store_n(&coral_governor_at,sample.at,__ATOMIC_RELEASE);
+        // Never spin or try to catch up on missed deadlines.
+        uint64_t now=mach_absolute_time(),deadline=start+interval;
+        if (deadline<=now) deadline=now+interval;
+        (void)assert_wait_deadline((event_t)&coral_governor_at,THREAD_UNINT,deadline);
+        thread_block(THREAD_CONTINUE_NULL);
+    }
+    thread_terminate(current_thread());
+}
+
+static void coral_governor_start(void)
+{
+    if (!coral_controlled() || __atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)) return;
+    unsigned status=coral_cpu_map_ready() ? coral_lmh_start() : CORAL_LMH_TOPOLOGY;
+    if (status==CORAL_LMH_READY) {
+        coral_lmh_error=(int)coral_lmh_references();
+        if (coral_lmh_error) status=CORAL_LMH_REFERENCE;
+    }
+    if (status==CORAL_LMH_READY) status=coral_lmh_attach();
+    if (status==CORAL_LMH_READY) {
+        thread_t worker;
+        // A complete governor sample is separately required for handoff.
+        __atomic_store_n(&coral_lmh_status,CORAL_LMH_READY,__ATOMIC_RELEASE);
+        if (kernel_thread_start(coral_governor,NULL,&worker)==KERN_SUCCESS) {
+            thread_deallocate(worker);
+            return;
+        }
+        gic_v3_spi_detach(65);
+        gic_v3_spi_detach(64);
+        status=CORAL_LMH_WORKER;
+    }
+    __atomic_store_n(&coral_lmh_status,status,__ATOMIC_RELEASE);
+}

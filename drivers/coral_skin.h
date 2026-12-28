@@ -45,8 +45,15 @@ static inline unsigned coral_skin_cap(unsigned flags,unsigned group)
            flags&2 ? 1804800 : flags&1 ? 2131200 : 0;
 }
 
-// Normal-mode wired FCC vote. State zero contributes no vote. At the
-// fourth step Android stops charging. This port returns to Android.
+// First three CPU7 loops and FCC run every 2 s. The high skin monitor
+// runs every second, so keep the other three latches between samples.
+static inline unsigned coral_skin_tick(unsigned flags,int mc,bool slow)
+{
+    unsigned next=coral_skin_steps(flags,mc);
+    return slow ? next : ((flags&7)|(next&56));
+}
+
+// Normal-mode wired FCC vote. State zero contributes no vote.
 static inline unsigned coral_fcc_level(unsigned level,int mc)
 {
     static const int onset[]={39000,41000,43000,48000};
@@ -57,16 +64,22 @@ static inline unsigned coral_fcc_level(unsigned level,int mc)
     return level;
 }
 
-// Match chg_update_charger() before SM8150's 50 mA conversion. The Coral
-// tree supplies 25 parts per thousand of headroom. Apply this only to
-// the new thermal vote, never repeatedly to the inherited hardware value.
-// A zero return here means leave the hardware alone.
-static inline unsigned coral_fcc_reduction(unsigned level,unsigned present)
+// The installed Coral pack reports 3712 mAh design capacity. Use the
+// floral temperature table and Google's initial voltage-tier selection.
+// This is a ceiling only. It cannot raise, resume or set float voltage.
+static inline unsigned coral_fcc_ceiling(unsigned level,int cell100,unsigned mv)
 {
-    static const unsigned ua[]={0,1850000,925000,500000};
-    if (!level || level>=4 || !present) return 0;
-    unsigned limit=(ua[level]/1000)*(1000-25)/50000;
-    return present>limit ? limit : 0;
+    static const unsigned ua[]={3700000,1850000,925000,500000};
+    static const unsigned percent[][3]={{30,10,0},{50,30,30},{100,70,50},
+                                         {80,50,50},{50,50,0},{30,0,0}};
+    if (level>=4 || cell100<0 || cell100>=5500 || mv<2000 || mv>4400) return 0;
+    unsigned row=cell100<1000 ? 0 : cell100<2000 ? 1 : cell100<4200 ? 2 :
+                 cell100<4600 ? 3 : cell100<4800 ? 4 : 5;
+    unsigned tier=mv>4225 ? 2 : mv>4125 ? 1 : 0;
+    unsigned target=percent[row][tier]*3712u*10u;
+    target=((target+12500)/25000)*25000;
+    if (target>ua[level]) target=ua[level];
+    return (target/1000)*(1000-25)/50000;
 }
 
 // Call under the SPMI lock. Only a stable initial value can be lowered.
@@ -74,15 +87,28 @@ static inline unsigned coral_fcc_reduction(unsigned level,unsigned present)
 struct coral_fcc_bus {
     bool (*read_limit)(uint8_t *value);
     bool (*lower_limit)(uint8_t value);
+    bool (*read_command)(uint8_t *value);
+    bool (*disable)(uint8_t value);
 };
 
-static inline unsigned coral_fcc_update(const struct coral_fcc_bus *bus,unsigned level,
+static inline unsigned coral_fcc_update(const struct coral_fcc_bus *bus,unsigned ceiling,
                                         uint8_t *setting,unsigned *changes)
 {
     uint8_t check=0;
+    if (!ceiling) {
+        uint8_t cmd;
+        *setting=0;
+        if (!bus->read_command(&cmd)) return 4;
+        if (!(cmd&1)) return 0;
+        if (!bus->read_command(&check) || check!=cmd ||
+            !bus->disable((uint8_t)(cmd&~1u)) ||
+            !bus->read_command(&check) || check!=(cmd&~1u)) return 5;
+        ++*changes;
+        return 0;
+    }
     if (!bus->read_limit(setting)) return 2;
-    unsigned lower=coral_fcc_reduction(level,*setting);
-    if (!lower) return 0;
+    if (*setting<=ceiling) return 0;
+    unsigned lower=ceiling;
     if (!bus->read_limit(&check) || check!=*setting || lower>=check ||
         !bus->lower_limit((uint8_t)lower) ||
         !bus->read_limit(&check) || check!=lower) return 3;

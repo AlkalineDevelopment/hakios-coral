@@ -134,9 +134,54 @@ class MapTests(unittest.TestCase):
             "-tx /soc/google,charger google,thermal-mitigation 0",
             "-tx /soc/google,charger google,chg-cc-tolerance 0",
             "-d /soc/google,charger google,chg-cc-tolerance",
+            "-tx /soc/google,battery google,chg-cc-limits 0",
+            "-tx /soc/google,battery google,fv-uv-resolution 0",
             "-tx /soc/google,battery google,chg-temp-limits 0",
         ):
             self.assertEqual(self.profile(edit, mode="fcc"), (0,), edit)
+
+    def test_coral_lmh(self):
+        self.assertEqual(self.profile(mode="lmh"), (1,))
+        hw = "/soc/qcom,cpucc/qcom,limits-dcvs@18350800"
+        zones = "/soc/thermal-zones"
+        cpu = f"{zones}/cpu-1-2-step"
+        for change in (
+            f"-tx {hw} qcom,affinity 0", f"-tx {hw} reg 18358800 1000 18323000 1000",
+            f"-ts {hw} status disabled", f"-tx {hw} qcom,legacy-lmh-enable 1",
+            f"-tx {hw} qcom,plat-mitigation-disable 1", f"-tx {hw} interrupts 0 20 4",
+            f"-tx {hw} interrupt-parent 45", f"-tx {hw} interrupts-extended 45 0 21 4",
+            "-tx /soc/interrupt-controller@0xb220000 interrupt-parent 1",
+            "-tx /soc/qcom,cpucc interrupt-parent 45",
+            f"-tx {hw} isens_vref_1p8-supply 6e", f"-d {hw} isens-vref-0p8-settings",
+            f"-tx {hw} isens-vref-1p8-settings 1b7740 1b7740 0",
+            "-tx /soc/rpmh-regulator-ldoa5 qcom,mode-threshold-currents 0 6000",
+            "-tx /soc/rpmh-regulator-ldoa12/regulator-pm8150-l12-ao qcom,set 3",
+            "-tx /soc/rpmh-regulator-ldoa5/regulator-pm8150-l5-ao regulator-min-microvolt 0",
+            "-ts /soc/rpmh-regulator-ldoa5/regulator-pm8150-l5-ao status disabled",
+            "-tx /soc/mailbox@18220000 qcom,drv-id 3",
+            "-tx /cpus/cpu@600 qcom,lmh-dcvs 5", "-d /cpus/cpu@0 qcom,lmh-dcvs",
+            f"-tx {zones}/lmh-dcvs-00/trips/active-config temperature 13880",
+            f"-tx {zones}/lmh-dcvs-01/trips/active-config hysteresis 0",
+            f"-tx {zones}/lmh-dcvs-01 thermal-sensors 5",
+            f"-tx {cpu} thermal-sensors bf 8",
+            f"-tx {cpu}/trips/cpu12-config temperature 13880",
+            f"-tx {cpu}/cooling-maps/cpu12_cdev cooling-device 18 fffffffe fffffffe",
+            f"-d {zones}/cpu-1-6-step/trips/cpu16-config hysteresis",
+            f"-tx {zones}/pop-mem-step polling-delay-passive 0",
+            f"-tx {zones}/pop-mem-step/trips/pop-trip temperature 1",
+            f"-tx {zones}/pop-mem-step/cooling-maps/pop_cdev7 cooling-device 1a ffffffff fffffffe",
+        ):
+            self.assertEqual(self.profile(change, mode="lmh"), (0,), change)
+
+    def test_pixel_thermal_policy(self):
+        for name in ("lmh", "osm", "rails", "lmh_power", "governor"):
+            exe = Path(self.tmp.name) / name
+            subprocess.run([
+                "clang", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                ROOT / f"tests/{name}.c", "-o", exe,
+            ], check=True)
+            subprocess.run([exe], check=True)
 
     def test_gauge_bus(self):
         base = Path(os.environ.get("HAKIOS", LAB / "hakios-dev"))

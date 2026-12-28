@@ -169,6 +169,15 @@ static void check_profile(void)
         !has_arg(args,"coral_first=7")
 #ifdef CORAL_DSU
         || !has_arg(args,"coral_dsu=1")
+#if defined(CORAL_RAM_STARTUP) || defined(CORAL_BENCH)
+        || !has_arg(args,"coral_lmh=1")
+        || !has_arg(args,"coral_skin=1") || !has_arg(args,"coral_fcc=1")
+#if defined(CORAL_ACTIVE_CLOCKS) || defined(CORAL_BENCH)
+        || !has_arg(args,"coral_osm=2")
+#else
+        || !has_arg(args,"coral_osm=3")
+#endif
+#endif
 #ifdef CORAL_RAM_STARTUP
         || !has_arg(args,"coral_reset_after=0") || !has_arg(args,"coral_tsens=1")
         || !has_arg(args,"coral_guard=1") || !has_arg(args,"coral_gauge=1")
@@ -177,7 +186,7 @@ static void check_profile(void)
 #ifdef CORAL_BENCH
         || !has_arg(args,"coral_bench=1") || !has_arg(args,"coral_qtest=1")
         || !has_arg(args,"coral_tsens=1") || !has_arg(args,"coral_gauge=1")
-        || !has_arg(args,"coral_guard=1") || !has_arg(args,"coral_osm=2")
+        || !has_arg(args,"coral_guard=1")
 #endif
 #endif
 #else

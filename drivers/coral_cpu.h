@@ -9,6 +9,13 @@
 static uint32_t coral_cpu_bits;
 #if CORAL_DSU
 #include "coral_dsu_digest.h"
+bool coral_cpu_map_ready(void);
+bool coral_cpu_map_ready(void)
+{
+    // All eight logical CPUs, all eight physical affinities, CPU7 first.
+    // Reject either an inconsistent ordering or a failed join.
+    return __atomic_load_n(&coral_cpu_bits,__ATOMIC_ACQUIRE)==0x1700ffffu;
+}
 static uint32_t coral_sha2_bits;
 uint32_t coral_sha2_mask(void);
 uint32_t coral_sha2_mask(void)

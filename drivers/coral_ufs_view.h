@@ -11,6 +11,7 @@ struct coral_ufs_view {
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
     uint64_t skin;
     unsigned fcc;
+    struct coral_lmh_report lmh;
     unsigned vnodes,vnode_target;
     bool arm_digest;
     const char *exit_text;
@@ -183,16 +184,24 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
     const int values[]={now,peak,cell};
     for (unsigned i=0;i<3;++i) {
         bool valid=i==2 ? samples && !code : count!=0;
-        bool warm=i==2 ? cell>=CORAL_CELL_STEP : values[i]>=650;
+        bool warm=i==2 ? cell>=420 : values[i]>=CORAL_LMH_HIGH/100;
         coral_cell(fb,x[i],1749,380,7,false,CORAL_SUBTLE,keys[i]);
         coral_celsius(t,valid,values[i]);
         coral_cell(fb,x[i],1819,380,10,false,!valid ? MUTED : warm ? AMBER : WHITE,t);
     }
-    snprintf(a,sizeof(a),"SENSORS %u/28",count);
+    if (s->lmh.status==CORAL_LMH_READY)
+        snprintf(a,sizeof(a),"T%u/28 LMH OK",count);
+    else if (s->lmh.status)
+        snprintf(a,sizeof(a),"LMH E%u",s->lmh.status);
+    else snprintf(a,sizeof(a),"SENSORS %u/28",count);
     if (code) snprintf(b,sizeof(b),"ERR %u D%u N%u",code,(unsigned)(s->battery>>24)&65535,samples);
     else if (samples) snprintf(b,sizeof(b),"%u MV  N%u",(unsigned)(s->battery>>11)&8191,samples);
     else memcpy(b,"--",3);
-    coral_pair(fb,1940,575,7,a,b,code ? AMBER : WHITE);
+    if (s->lmh.status>CORAL_LMH_READY) snprintf(b,sizeof(b),"RC %d",s->lmh.error);
+    else if (s->lmh.status && (s->seconds/4)%2)
+        snprintf(b,sizeof(b),"IRQ %u/%u I%02X",s->lmh.events[0],s->lmh.events[1],s->lmh.thermal&255);
+    coral_pair(fb,1940,575,7,a,b,code || s->lmh.status>CORAL_LMH_READY ||
+               s->lmh.thermal ? AMBER : WHITE);
     if (s->skin && !(s->skin>>60)) {
         unsigned raw=(unsigned)s->skin&16383;
         snprintf(a,sizeof(a),"SKIN %u.%02uC",raw/100,raw%100);
@@ -201,7 +210,7 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
     } else if (s->skin>>60) {
         snprintf(a,sizeof(a),"SKIN ERR %u",(unsigned)(s->skin>>60));
         snprintf(b,sizeof(b),"INPUT CUTS %u",s->invalid);
-    } else if (s->clock_mode==2) {
+    } else if (s->clock_mode==2 || s->clock_mode==3) {
         snprintf(a,sizeof(a),"HEAT CUTS %u",s->heat);
         snprintf(b,sizeof(b),"INPUT CUTS %u",s->invalid);
     } else {

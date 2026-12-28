@@ -1,0 +1,20 @@
+--- a/arch/arm64/kernel/psci_smp.c
++++ b/arch/arm64/kernel/psci_smp.c
+@@ -69,2 +69,3 @@
+ #define PSCI_AFFINITY_INFO      0xC4000004u
++#define PSCI_SYSTEM_OFF         0x84000008u
+ #define PSCI_SYSTEM_RESET       0x84000009u
+@@ -126,3 +127,13 @@
+ static const char *psci_error(int64_t status);
+
++/* Coral's Android framework shutdown severity requires power off. */
++void coral_thermal_off(void);
++void
++coral_thermal_off(void)
++{
++    (void)psci_call(PSCI_SYSTEM_OFF, 0, 0, 0);
++    /* If firmware refuses, hand control back to the stock OS. */
++    (void)psci_call(PSCI_SYSTEM_RESET, 0, 0, 0);
++}
++
+ /*

@@ -371,10 +371,9 @@ int main(int argc, char **argv)
 #ifdef CORAL_ACTIVE_CLOCKS
     strcat(command," coral_osm=2");
 #else
-    strcat(command," coral_osm=1");
+    strcat(command," coral_osm=3");
 #endif
     assert(!strcmp(a->commandLine,command));
-#ifdef CORAL_NATIVE
     p.skin=true;
     assert(materialize(base,&p,19200000,0));
     strcat(command," coral_skin=1");
@@ -383,10 +382,17 @@ int main(int argc, char **argv)
     assert(materialize(base,&p,19200000,0));
     strcat(command," coral_fcc=1");
     assert(!strcmp(a->commandLine,command));
-#endif
+    p.lmh=true;
+    assert(materialize(base,&p,19200000,0));
+    strcat(command," coral_lmh=1");
+    assert(!strcmp(a->commandLine,command));
+    p.fcc=false;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strstr(a->commandLine,"coral_lmh="));
     p.ufs_dma=0;
     assert(materialize(base,&p,19200000,0));
     assert(!strstr(a->commandLine,"coral_osm="));
+    assert(!strstr(a->commandLine,"coral_lmh="));
 #endif
 #elif defined(CORAL_UFS)
     assert(!p.ufs_dma && !p.tsens);

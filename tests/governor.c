@@ -1,0 +1,268 @@
+// SPDX-License-Identifier: MIT
+// Link the board worker against deterministic clock, interrupt, thermal
+// and kernel-thread substitutes. No SMC or device access on the host.
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../drivers/coral_clock_control.h"
+
+typedef int kern_return_t,wait_result_t,thread_t;
+typedef void *event_t;
+enum { KERN_SUCCESS, THREAD_UNINT, THREAD_CONTINUE_NULL, REASON_CLPC_SYSTEM,
+       TH_NONE=-2730, NSEC_PER_USEC=1000, NSEC_PER_MSEC=1000000 };
+static struct coral_steps coral_clock_steps[3];
+static uint32_t sensor[2][64],regs[3][1024],ack[2];
+static uintptr_t coral_tm[2];
+static volatile uint32_t *coral_clock_domains[3];
+static unsigned coral_lmh_status,coral_lmh_rates,coral_lmh_thermal;
+static int coral_lmh_error;
+static struct coral_lmh_storage coral_lmh_mailbox;
+static const uint64_t coral_lmh_physical=0x101004000ULL;
+static uint64_t time_now=1000000000ULL,deadline,coral_healthy_at,coral_sensor_limit=6000000000ULL;
+static unsigned coral_clock_mode=2,coral_reductions,coral_input_drops;
+static bool coral_finished;
+static unsigned attached,masked,detached,fail_irq,fail_start,fail_ref,fail_thread;
+static unsigned off,reset,step,recommended,starts,fcap,fail_cap;
+static void (*entry)(void *,int);
+static void (*interrupts[2])(void *,uint32_t);
+static int th_tsens_tenths(uint32_t raw) { return (int)raw; }
+static void coral_thermal_off(void) { ++off; }
+static void psci_system_reset(void) { ++reset; }
+static uint64_t mach_absolute_time(void) { return time_now; }
+static void clock_interval_to_absolutetime_interval(unsigned n,unsigned unit,uint64_t *v)
+{ *v=(uint64_t)n*unit; }
+static void absolutetime_to_nanoseconds(uint64_t ticks,uint64_t *ns) { *ns=ticks; }
+static void assert_wait_deadline(event_t p,int kind,uint64_t at)
+{ assert(p && kind==THREAD_UNINT && at>time_now); deadline=at; }
+static void thread_block(int);
+static thread_t current_thread(void) { return 1; }
+static void thread_terminate(thread_t t) { assert(t==1); }
+static void thread_deallocate(thread_t t) { assert(t==1); }
+static int kernel_thread_start(void (*fn)(void *,int),void *arg,thread_t *t)
+{
+    assert(!arg && fn && !entry && attached==3);
+    if (fail_thread) return 1;
+    entry=fn;
+    *t=1;
+    return 0;
+}
+static void sched_perfcontrol_update_recommended_cores_reason(uint64_t mask,int reason,int opts)
+{
+    assert(mask && mask<=255 && reason==REASON_CLPC_SYSTEM && !opts);
+    recommended=(unsigned)mask;
+}
+static void hakios_barrier(void) {}
+static uintptr_t ml_io_map(unsigned addr,size_t len)
+{
+    assert((addr==0x18358808 || addr==0x18350808) && len==4);
+    return (uintptr_t)&ack[addr==0x18350808];
+}
+static unsigned coral_lmh_start(void) { starts++; return fail_start ? fail_start : 1; }
+static void publish(struct coral_lmh_page *p) { assert(p==coral_lmh_buffer(&coral_lmh_mailbox)); }
+static int invoke(uint32_t fid,uint32_t info,uint64_t a,uint64_t b,uint64_t c,
+                  uint64_t ext,uint64_t *answer)
+{
+    assert(fid==0x42001310 && info==0x15 && a==coral_lmh_physical && b==24);
+    assert(c==0x44435653 && ext==a+64 && answer);
+    fcap=coral_lmh_buffer(&coral_lmh_mailbox)->value[4];
+    return fail_cap ? -4 : 0;
+}
+static const struct coral_lmh_bus coral_lmh_transport={invoke,publish};
+#include "../drivers/coral_governor.h"
+
+bool coral_cpu_map_ready(void) { return fail_start!=CORAL_LMH_TOPOLOGY; }
+unsigned coral_lmh_references(void) { return fail_ref; }
+bool coral_idle_ticks(unsigned cpu,uint64_t *ticks)
+{
+    assert(cpu<8);
+    *ticks=0; // All CPUs busy.
+    return true;
+}
+int gic_v3_spi_attach(uint32_t id,bool edge,void (*handle)(void *,uint32_t),void *ctx)
+{
+    assert((id==64 || id==65) && !edge && !ctx);
+    if (fail_irq==id) return 1;
+    interrupts[id-64]=handle;
+    attached|=1u<<(id-64);
+    return 0;
+}
+void gic_v3_spi_detach(uint32_t id)
+{
+    assert(attached&(1u<<(id-64)));
+    attached&=~(1u<<(id-64));
+    detached|=1u<<(id-64);
+}
+void gic_v3_spi_mask(uint32_t id)
+{
+    assert(attached&(1u<<(id-64)));
+    masked|=1u<<(id-64);
+}
+void gic_v3_spi_unmask(uint32_t id)
+{
+    assert((masked&(1u<<(id-64))) && ack[id-64]==0xff);
+    masked&=~(1u<<(id-64));
+}
+
+static void setup(void)
+{
+    for (unsigned g=0;g<3;g++) {
+        uint32_t *r=regs[g];
+        r[0]=1;
+        coral_clock_domains[g]=r;
+        r[CORAL_OSM_REQUEST/4]=g ? 0 : 15;
+        r[CORAL_LMH_LIMIT/4]=g ? 148 : 93;
+        unsigned i=0;
+        for (;coral_rates[g][i];i++) {
+            unsigned k=coral_rates[g][i];
+            r[(CORAL_OSM_LUT+i*CORAL_OSM_STRIDE)/4]=(4u<<16) |
+                (k==300000 ? 0 : 0x40000000u+k/19200);
+        }
+        r[(CORAL_OSM_LUT+i*CORAL_OSM_STRIDE)/4]=r[(CORAL_OSM_LUT+(i-1)*CORAL_OSM_STRIDE)/4];
+        assert(coral_steps_init(&coral_clock_steps[g],r,g));
+    }
+    for (unsigned c=0;c<2;c++) {
+        coral_tm[c]=(uintptr_t)sensor[c];
+        for (unsigned ch=0;ch<16;ch++) sensor[c][40+ch]=500;
+    }
+    coral_cooling_input=CORAL_INPUT_VALID;
+    coral_healthy_at=time_now;
+}
+
+static void check_error(unsigned status)
+{
+    coral_lmh_status=detached=0;
+    coral_governor_start();
+    assert(coral_lmh_snapshot().status==status && !entry && !attached);
+    assert(!coral_governor_live());
+    unsigned n=starts;
+    coral_governor_start();
+    assert(n==starts);
+}
+
+static void thread_block(int action)
+{
+    assert(action==THREAD_CONTINUE_NULL);
+    assert(deadline-time_now==(coral_clock_mode==2 ? 500000 : 10000000));
+    time_now=deadline;
+    unsigned a=coral_clock_steps[0].level,b=coral_clock_steps[1].level,c=coral_clock_steps[2].level;
+    if (coral_clock_mode==3) {
+        assert(!b && !c && !off && !reset && coral_governor_live());
+        switch (++step) {
+        case 1: assert(a==15); coral_cooling_input|=63; break;
+        case 2: assert(a==4); coral_cooling_input=CORAL_INPUT_VALID; break;
+        case 3: assert(a==15); coral_finished=true; break;
+        default: assert(0);
+        }
+        return;
+    }
+    assert(coral_clock_mode==2 && !reset && !off);
+    switch (++step) {
+    case 2:
+        assert(a==17 && b==16 && c==19 && coral_governor_live());
+        sensor[0][49]=800; // A9. No private reset or half-speed limit.
+        break;
+    case 22:
+        assert(a==17 && b==16 && c==19);
+        regs[1][CORAL_LMH_LIMIT/4]=73;
+        interrupts[1](NULL,65);
+        assert(masked==2);
+        break;
+    case 23:
+        assert(a==17 && b==6 && c==5 && !ack[1]);
+        assert(coral_lmh_snapshot().events[1]==1);
+        regs[1][CORAL_LMH_LIMIT/4]=126;
+        break;
+    case 43:
+        assert(masked==2 && !ack[1] && b==16 && c==15);
+        regs[1][CORAL_LMH_LIMIT/4]=148;
+        break;
+    case 63:
+        assert(!masked && ack[1]==0xff && c==19);
+        coral_cooling_input=CORAL_INPUT_VALID|63;
+        break;
+    case 64:
+        assert(a==4 && b==16 && c==0);
+        coral_cooling_input=0;
+        break;
+    case 65:
+        assert(!a && !b && !c && !coral_governor_live());
+        coral_cooling_input=CORAL_INPUT_VALID;
+        sensor[0][49]=1100;
+        break;
+    case 83:
+        assert(recommended==253 && (coral_lmh_snapshot().thermal&255)==64);
+        sensor[0][49]=1001;
+        break;
+    case 103:
+        assert(recommended==253);
+        sensor[0][49]=1000;
+        sensor[1][43]=950;
+        break;
+    case 123:
+        assert(recommended==255 && fcap==2323200 && b==15 && c==14);
+        sensor[1][43]=949;
+        break;
+    case 143:
+        assert(fcap==UINT32_MAX && b==16 && c==19);
+        sensor[0][49]=UINT32_MAX;
+        break;
+    case 163:
+        assert(!a && !b && !c && !coral_governor_live());
+        sensor[0][49]=640;
+        break;
+    case 183:
+        assert(coral_governor_live());
+        fail_cap=1;
+        sensor[1][43]=950;
+        break;
+    case 203:
+        assert(!coral_governor_live() && !a && !b && !c);
+        assert(coral_lmh_snapshot().status==CORAL_LMH_FREQ_CAP && coral_lmh_snapshot().error==-4);
+        coral_finished=true;
+        break;
+    default: assert(step<204);
+    }
+}
+
+int main(void)
+{
+    setup();
+    fail_start=CORAL_LMH_TOPOLOGY;
+    check_error(CORAL_LMH_TOPOLOGY);
+    assert(!starts);
+    fail_start=CORAL_LMH_COMMAND+4;
+    check_error(fail_start);
+    fail_start=0;
+    fail_ref=49;
+    check_error(CORAL_LMH_REFERENCE);
+    assert(coral_lmh_snapshot().error==49);
+    fail_ref=0;
+    regs[1][CORAL_LMH_LIMIT/4]=UINT32_MAX;
+    check_error(CORAL_LMH_REGISTER);
+    regs[1][CORAL_LMH_LIMIT/4]=148;
+    fail_irq=64;
+    check_error(CORAL_LMH_IRQ0);
+    fail_irq=65;
+    check_error(CORAL_LMH_IRQ1);
+    assert(detached==1);
+    fail_irq=0;
+    fail_thread=1;
+    check_error(CORAL_LMH_WORKER);
+    assert(detached==3);
+    fail_thread=coral_lmh_status=0;
+    coral_clock_mode=3;
+    coral_governor_start();
+    assert(entry && !coral_governor_live());
+    entry(NULL,0);
+    assert(step==3);
+    coral_finished=false;
+    coral_clock_mode=2;
+    step=attached=coral_lmh_status=coral_reductions=0;
+    coral_governor_at=0;
+    entry=NULL;
+    coral_governor_start();
+    assert(entry && !coral_governor_live());
+    entry(NULL,0);
+    assert(step==203 && coral_reductions && coral_input_drops);
+    puts("PASS Coral governor, LMH interrupt recovery, thermal clocks, live guard and faults");
+}

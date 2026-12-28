@@ -53,5 +53,21 @@ int main(void)
     reject(43,0x00373100,CORAL_DB_NOT_FOUND);
     reject(47,0x700001,CORAL_DB_ENTRY);
     reject(47,0xffffffff,CORAL_DB_ENTRY);
+    struct coral_rails refs={0};
+    assert(coral_lookup_pair((uintptr_t)db,256,read32,&refs,true)==CORAL_DB_NOT_FOUND);
+    db[37]=0x3231; // ldoa12
+    db[43]=0x35;   // ldoa5
+    assert(!coral_lookup_pair((uintptr_t)db,256,read32,&refs,true));
+    assert(refs.digital==0x40300 && refs.analog==0x40330);
+    assert(parse(256)==CORAL_DB_NOT_FOUND);
+    db[3]=3u<<16;
+    db[52]=0x40334;
+    assert(coral_lookup_pair((uintptr_t)db,256,read32,&refs,true)==CORAL_DB_ENTRY);
+    assert(!refs.digital && !refs.analog);
+    db[52]=0;
+    db[40]=0x42100;
+    assert(coral_lookup_pair((uintptr_t)db,256,read32,&refs,true)==CORAL_DB_ENTRY);
+    db[40]=0x41300;
+    assert(coral_lookup_pair((uintptr_t)db,256,read32,&refs,true)==CORAL_DB_ENTRY);
     puts("PASS: bounded command database, unique VRM names and separate addresses");
 }

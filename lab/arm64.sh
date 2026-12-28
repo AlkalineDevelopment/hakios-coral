@@ -70,8 +70,12 @@ elif [[ $mode != probe ]]; then
         flags+=(-DCORAL_DSU)
         if [[ ${CORAL_NATIVE:-0} == 1 ]]; then
             flags+=(-DCORAL_NATIVE)
+        fi
+        if [[ $mode == dsu-startup || ${CORAL_BENCH:-0} == 1 ]]; then
             grep -aFq 'coral_skin' "$kernel"
             grep -aFq 'coral_fcc' "$kernel"
+            grep -aFq 'coral_lmh' "$kernel"
+            grep -aFq 'coral_lmh=1' "$ramdisk"
         fi
         if [[ $mode == dsu-startup ]]; then
             case ${CORAL_ACTIVE_CLOCKS:-0} in

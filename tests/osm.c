@@ -48,24 +48,82 @@ static bool lower_limit(uint8_t v)
     if (fault!=6) fcc=v;  // Simulate an ignored write.
     return true;
 }
+static uint8_t command;
+static bool read_command(uint8_t *v)
+{
+    if (++reads==fault) return false;
+    if (reads==2 && fault==4) command=0xc7;
+    *v=command;
+    return true;
+}
+static bool disable(uint8_t v)
+{
+    assert(!(v&1) && (v|1)==command && !writes && reads==2);
+    ++writes;
+    if (fault==5) return false;
+    if (fault!=6) command=v;
+    return true;
+}
 static void test_fcc(void)
 {
-    const struct coral_fcc_bus bus={read_limit,lower_limit};
+    const struct coral_fcc_bus bus={read_limit,lower_limit,read_command,disable};
     for (fault=0;fault<=6;fault++) {
         uint8_t setting=0;
         unsigned changes=0;
         reads=writes=0;
         fcc=40;  // The 2 A ceiling observed on this Pixel.
-        unsigned error=coral_fcc_update(&bus,1,&setting,&changes);
+        unsigned error=coral_fcc_update(&bus,36,&setting,&changes);
         assert(error==(fault==0 ? 0u : fault==1 ? 2u : 3u));
         assert(changes==!fault && writes==(fault==0 || fault==3 || fault>=5));
         if (fault==4) assert(fcc==8);
         if (fault) continue;
         assert(fcc==36 && setting==36 && reads==3);
-        assert(!coral_fcc_update(&bus,1,&setting,&changes));
-        assert(!coral_fcc_update(&bus,0,&setting,&changes));
+        assert(!coral_fcc_update(&bus,36,&setting,&changes));
+        assert(!coral_fcc_update(&bus,72,&setting,&changes));
         assert(writes==1 && changes==1 && reads==5 && fcc==36);
     }
+    for (fault=0;fault<=6;fault++) {
+        uint8_t setting=40;
+        unsigned changes=0;
+        reads=writes=0;
+        command=0xa5;
+        unsigned error=coral_fcc_update(&bus,0,&setting,&changes);
+        assert(error==(fault==0 ? 0u : fault==1 ? 4u : 5u));
+        assert(changes==!fault && writes==(fault==0 || fault==3 || fault>=5));
+        if (fault) continue;
+        assert(command==0xa4 && !setting && reads==3);
+        assert(!coral_fcc_update(&bus,0,&setting,&changes));
+        assert(command==0xa4 && reads==4 && writes==1);
+    }
+    fault=0;
+    for (unsigned n=0;n<256;n++) {
+        for (unsigned level=0;level<4;level++) {
+            uint8_t setting=0;
+            unsigned changes=0;
+            reads=writes=0;
+            fcc=(uint8_t)n;
+            const unsigned limits[]={72,36,18,9};
+            unsigned limit=coral_fcc_ceiling(level,3000,4000);
+            assert(limit==limits[level]);
+            assert(!coral_fcc_update(&bus,limit,&setting,&changes));
+            assert(fcc==(n>limit ? limit : n));
+            assert(changes==(n>limit) && writes==changes);
+        }
+    }
+    const unsigned expected[][3]={{21,7,0},{36,21,21},{72,50,36},
+                                  {58,36,36},{36,36,0},{21,0,0}};
+    const int temp[]={0,1000,2000,4200,4600,4800,5500};
+    for (unsigned row=0;row<6;row++) {
+        for (int t=temp[row];t<temp[row+1];t++) {
+            assert(coral_fcc_ceiling(0,t,4125)==expected[row][0]);
+            assert(coral_fcc_ceiling(0,t,4126)==expected[row][1]);
+            assert(coral_fcc_ceiling(0,t,4225)==expected[row][1]);
+            assert(coral_fcc_ceiling(0,t,4226)==expected[row][2]);
+            assert(!coral_fcc_ceiling(4,t,3900));
+        }
+    }
+    assert(!coral_fcc_ceiling(0,-1,3900) && !coral_fcc_ceiling(0,5500,3900));
+    assert(!coral_fcc_ceiling(0,3000,4401));
 }
 
 static void test_skin(void)
@@ -86,16 +144,11 @@ static void test_skin(void)
     assert(coral_fcc_level(1,41000)==2 && coral_fcc_level(0,43000)==3);
     assert(coral_fcc_level(3,42000)==2 && coral_fcc_level(2,40000)==1);
     assert(coral_fcc_level(0,48000)==4 && coral_fcc_level(0,-1)==4);
-    for (unsigned n=0;n<256;n++) {
-        // 1850, 925 and 500 mA after Google's 2.5% margin and 50 mA steps.
-        const unsigned limits[]={0,36,18,9,0};
-        for (unsigned level=0;level<=4;level++) {
-            unsigned change=coral_fcc_reduction(level,n);
-            assert(change==(n>limits[level] ? limits[level] : 0));
-            assert(!change || (change<n && level>0 && level<4));
-            assert(!change || !coral_fcc_reduction(level,change));
-        }
-    }
+    assert(coral_skin_tick(0,44000,false)==0);
+    assert(coral_skin_tick(0,44000,true)==7);
+    assert(coral_skin_tick(7,48000,false)==63);
+    assert(coral_skin_tick(63,39000,false)==7);
+    assert(!coral_skin_tick(63,39000,true));
     unsigned limits[]={2131200,1804800,1401600,1056000,1056000,825600};
     int points[]={40000,42000,44000,46000,47000,48000};
     for (unsigned i=0;i<6;i++) {
@@ -137,51 +190,32 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
     struct coral_steps s={0};
     memcpy(copy,regs,sizeof(regs));
     assert(coral_steps_init(&s,regs,g) && s.count==count && s.level==inherited);
-    for (unsigned i=inherited;i<count-1;i++) {
-        unsigned n=coral_clock_level(&s,510,330,true);
-        assert(n==i+1 && coral_clock_vote(&s,regs,g,n) && *request==n);
-    }
-    assert(coral_native_level(&s,g,0,true)==count-1);
-    assert(!coral_native_level(&s,g,0,false));
+    assert(coral_clock_level(&s,g,1024,count-1,499)==inherited);
+    assert(coral_clock_level(&s,g,1024,count-1,500)==count-1);
+    assert(coral_clock_vote(&s,regs,g,count-1));
+    assert(coral_clock_level(&s,g,0,count-1,19999)==count-1);
+    assert(coral_clock_level(&s,g,0,count-1,20000)==(g ? 0u : 3u));
+    assert(!coral_clock_level(&s,g,1024,0,0));
     for (unsigned i=0;i<64;i++) {
-        unsigned level=coral_native_level(&s,g,i,true);
+        unsigned level=coral_clock_ceiling(&s,g,i,0);
         unsigned cap=coral_skin_cap(i,g);
         assert(level<count && (!cap || coral_rates[g][level]<=cap));
         if (cap) assert(level==count-1 || coral_rates[g][level+1]>cap);
+        for (unsigned util=0;util<=1024;util++) {
+            unsigned n=coral_clock_level(&s,g,util,level,20000);
+            uint64_t freq=(uint64_t)coral_rates[g][count-1]*5*util/4096;
+            if (!g && freq<576000) freq=576000;
+            assert(n<=level && (n==level || coral_rates[g][n]>=freq));
+            assert(!n || coral_rates[g][n-1]<freq);
+        }
     }
-    assert(coral_clock_level(&s,320,290,true)==count-1);
-    assert(coral_clock_level(&s,649,330,true)==count-1);
-    assert(coral_clock_level(&s,650,330,true)==count-2);
-    assert(coral_clock_level(&s,490,399,true)==count-1);
-    assert(coral_clock_level(&s,490,400,true)==count-2);
-    assert(coral_clock_level(&s,490,409,true)==count-2);
-    const unsigned half_khz[]={844800,1171200,1401600};
-    assert(coral_rates[g][s.half]==half_khz[g]);
-    assert(coral_clock_level(&s,719,300,true)==count-2);
-    assert(coral_clock_level(&s,720,300,true)==s.half);
-    assert(coral_clock_level(&s,759,300,true)==s.half);
-    assert(coral_clock_level(&s,760,300,true)==0);
-    assert(coral_clock_level(&s,720,410,true)==0);
     for (unsigned i=0;i<count;i++) {
-        struct coral_steps t=s;
-        t.level=i;
-        assert(coral_clock_level(&t,720,300,true)==(i<s.half ? i : s.half));
-        assert(coral_clock_level(&t,650,300,true)==(i>s.half ? i-1 : i));
-        assert(coral_clock_level(&t,600,300,true)==(i+1<count ? i+1 : i));
-        assert(coral_clock_level(&t,601,300,true)==i);
-        assert(coral_clock_level(&t,760,300,true)==0);
-        assert(coral_clock_level(&t,600,300,false)==0);
+        assert(coral_clock_ceiling(&s,g,0,coral_rates[g][i])==i);
+        assert(coral_clock_level(&s,g,1024,i,500)==i);
+        assert(coral_clock_vote(&s,regs,g,i) && *request==i);
     }
-    assert(coral_clock_level(&s,450,410,true)==0);
-    assert(coral_clock_level(&s,TH_NONE,310,true)==0);
-    assert(coral_clock_level(&s,420,300,false)==0);
     assert(!coral_clock_vote(&s,regs,g,count));
-    assert(coral_clock_vote(&s,regs,g,count-2));
-    assert(coral_clock_level(&s,620,300,true)==count-2);
-    assert(coral_clock_level(&s,480,381,true)==count-2);
-    assert(coral_clock_level(&s,480,380,true)==count-1);
     assert(coral_clock_vote(&s,regs,g,0) && !*request);
-    assert(!coral_clock_level(&s,650,300,true));
     *request=inherited;
     assert(memcmp(regs,copy,sizeof(regs))==0);
     assert(coral_steps_init(&s,regs,g));

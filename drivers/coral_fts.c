@@ -17,6 +17,7 @@
 #include "kernel.h"
 #include "coral_report.h"
 #include "coral_vrm.h"
+#include "coral_ufs_profile.h"
 
 #define CORAL_SE4_VOTE (1u<<14)
 #define CORAL_WRAP0_VOTES (15u<<6)
@@ -164,6 +165,33 @@ static unsigned check_engine(void)
 }
 
 #include "coral_power.h"
+#if CORAL_DSU
+// LMH uses the same active RPMh sequencer as touch. No dependency on
+// touch initialization, and no shared mutable port or completion counts.
+unsigned coral_lmh_references(void);
+unsigned coral_lmh_references(void)
+{
+    uint32_t enable=0;
+    if (!PE_parse_boot_argn("coral_lmh",&enable,sizeof(enable)) || enable!=1) return 1;
+    vm_offset_t locator=ml_io_map(0x0c3f000c,8);
+    if (!locator) return 2;
+    unsigned addr=read32(locator,0),bytes=read32(locator,4);
+    if (addr!=0x85f20000 || bytes!=0x1148 || !coral_db_range(addr,bytes)) return 3;
+    vm_offset_t db=ml_io_map(addr,bytes);
+    struct coral_tcs port={.isens=true};
+    if (!db) return 4;
+    unsigned rc=coral_lookup_pair(db,bytes,read32,&port.rails,true);
+    if (rc) return 10+rc;
+    port.rsc=ml_io_map(0x18220000,0x4000);
+    if (!port.rsc || read32(port.rsc,0)!=0x10700 || read32(port.rsc,12)!=0x800c8104)
+        return 5;
+    hakios_rpmh_lock();
+    rc=tcs_request(&port);
+    if (!rc) rc=tcs_request(&port);
+    hakios_rpmh_unlock();
+    return rc;
+}
+#endif
 #include "coral_geni.h"
 #include "coral_contacts.h"
 #include "coral_digitizer.h"
@@ -250,11 +278,13 @@ static unsigned identify(void)
     // low and route the touchscreen to the application processor.
     if (!pin_take(4)) return 37;
     hakios_rpmh_lock();
-    unsigned err=tcs_request(false);
+    struct coral_tcs port={.rsc=ft.rsc,.rails=ft.rails};
+    unsigned err=tcs_request(&port);
     if (!err) {
         ft_wait(1);
-        err=tcs_request(true);
+        err=tcs_request(&port);
     }
+    ft.report.rails=port.completed;
     hakios_rpmh_unlock();
     if (err) return err;
     ft_wait(5);

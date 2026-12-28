@@ -88,7 +88,7 @@ The [profile generator](../tools/pixel_startup.py) accepts only the pinned 24B15
 
 `HX` covers the first 16 products and `HY` the other ten. Each row shows published, opened and successfully read bit masks. A full row indicates at least one read from each source. It does not prove that a particular client remains healthy.
 
-A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at a hottest sensor reading of 80 °C with active clock control or 70 °C otherwise, outside the 0 °C to below 42 °C battery interval, or after six seconds without a complete sample. The native profiles include skin and charger health in that check. Watchdogd remains active. These emergency limits are local to the supervised experiment. A direct reset can bypass the terminal report. A stalled kernel can also stall the guard.
+The [thermal guard](cpu-thermal.md) requires a fresh reading from all 28 SoC channels, the battery and the skin sensor. It also requires the charger path, both LMH controllers and a live clock worker. A missing input lowers requests immediately. Six seconds without a healthy sample or worker heartbeat requests a restart. Watchdogd remains active. These checks run independently of the display. A hardware hang can also stall the guard.
 
 ### Job list verification
 
@@ -106,8 +106,8 @@ For comparison, `performance` selects the previous version marker used in [run 8
 
 | Option | CPU frequency | Read queue |
 | --- | --- | --- |
-| `setup-current` | Observe inherited states | Single slot |
-| `queue-test` | Observe inherited states | Compare depths |
+| `setup-current` | Inherited speeds with thermal ceilings | Single slot |
+| `queue-test` | Inherited speeds with thermal ceilings | Compare depths |
 | `clocks` | Active thermal control | Single slot |
 | `performance` | Active thermal control | Compare depths |
 | `performance-fresh` | Active thermal control | Compare depths |
@@ -116,7 +116,7 @@ For comparison, `performance` selects the previous version marker used in [run 8
 | `mi9-trace` | Same as `current-trace`, with an explicit previous success record | Compare depths |
 | `display-trace` | Fresh data with display completion | Compare depths |
 | `powerlog-trace` | Display completion and volatile PowerLog override | Compare depths |
-| `native-trace` | Skin-based CPU ceilings and wired current limits, with PowerLog and migration tracing | Compare depths, request 1 GiB cache |
+| `native-trace` | Demand-based CPU clocks with LMH, PowerLog and migration tracing | Compare depths, request 1 GiB cache |
 
 ### Queued UFS reads
 
@@ -130,25 +130,11 @@ A waiting request publishes its starting group and the length of its range, capp
 
 ### CPU clocks and cooling
 
-The loader checks the live SM8150 device tree. The [controller](../drivers/coral_clock_control.h) checks all three enabled OSM domains, their inherited states and the 55 non-boost entries reported by Android on the lab phone. Its only control write requests a row in the firmware frequency table. A readback checks every change. Other devices or tables can leave the controller in observation mode. The code never programs voltages.
+All supervised DSU startup profiles and the standalone performance diagnostic use the same [Pixel 4 XL LMH and thermal policy](cpu-thermal.md). The storage-only `read` profile does not request this control path. The loader checks the live board configuration and the kernel validates all 55 non-boost clock rows before using them. An incompatible table or failed LMH initialization blocks handoff to iOS.
 
-The current `native-trace` and `bench` profiles sample the [Pixel skin thermistor](../drivers/coral_skin_adc.h) every two seconds. They apply the [CPU ceilings and wired charge limits](boot-performance.md#cpu-skin-and-charging) from the phone's normal-mode policy. Clock recovery advances one supported row per second. The charger can only lower an inherited current ceiling. A required reduction that fails verification or a skin reading of 48 °C requests a return to Android. The GPU and wireless charger have no control path here.
+The performance profiles request frequencies based on the busiest CPU in each group. The comparison profiles keep the inherited rows as their maximum, lowering them when cooling is required. Both respect the Pixel's skin limits, independent CPU cooling zones and the shared memory temperature limit. The [wired charger](../drivers/coral_skin_adc.h) can reduce current or stop charging. This build cannot raise the inherited limit or restart charging.
 
-The revised sampler polls again after a busy indication that occurred before programming the ADC. A busy sample cannot refresh the guard. An uncertain conversion request, bad reading or failed restoration stays latched. The two-second poll continues independently of the framebuffer. The handset has demonstrated readings and normal-temperature clock requests. The revised recovery and hot-state transitions have only been tested on the host.
-
-The earlier profiles use the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/thermal_core.h). Each second it considers the hottest SoC input and the battery separately. Both must allow a higher request. The following step and recovery rules apply only to these comparison profiles. The independent die and cell emergency returns apply to both paths.
-
-| Action | Hottest SoC input | Battery |
-| --- | ---: | ---: |
-| Allow one step up | ≤ 60 °C | ≤ 38 °C |
-| Request one step down | ≥ 65 °C, down to the half-speed cap | ≥ 40 °C |
-| Cap at half speed immediately | ≥ 72 °C | — |
-| Request minimum | ≥ 76 °C | ≥ 41 °C |
-| Independent restart | ≥ 80 °C | ≥ 42 °C or below 0 °C |
-
-`REQ` and `PEAK` list MHz for CPUs 0–3, 4–6 and 7 in that order. The peaks come from independent cycle counters measured over roughly one second, including idle time. They can come from different samples. Run 87 used a 56 °C first step and one reduction count, `T`. Subsequent builds separate reductions due to temperature (`H`) and invalid or stale input (`F`). `E0`, `E1` or `E2` indicates a rejected table. A missing sample can force the lowest request before the independent restart guard expires. This is a supervised experiment. It does not assume that Android's hardware thermal policy survived a reboot.
-
-The half-speed caps are 844.8, 1,171.2 and 1,401.6 MHz. Each is the highest permitted row at or below half that group’s rated maximum. A hot domain already below the cap stays below it. Battery and missing-input limits still take priority.
+`REQ` and `PEAK` list MHz for CPUs 0–3, 4–6 and 7. Independent cycle counters measure the peaks over roughly one second, including idle time. A peak can predate the current request. `LMH OK` confirms the firmware calls, reference supplies and interrupt registration. The alternating `IRQ` row counts interrupts for each controller and shows the physical isolation mask in hex. A zero count does not demonstrate mitigation.
 
 `MAX` identifies the hottest reading since boot across 28 internal sensors. `A` and `B` identify TSENS0 and TSENS1, followed by the channel number in the [SM8150 thermal map](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#101). `BAT` comes from the separate fuel gauge. Neither measures the skin. Following [Google’s three-read sequence](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#299), the sampler gives a missing channel two further chances before declaring the sample incomplete. Coral requires a valid status bit on every accepted reading.
 
@@ -157,7 +143,7 @@ The half-speed caps are 844.8, 1,171.2 and 1,401.6 MHz. Each is the highest perm
 The [physical startup view](../drivers/coral_ufs_view.h) keeps the low-level input and service diagnostics above the title. The clock at the right of the title measures seconds since XNU started the console. The five compact rows cover file checks, launchd, cache delivery, early boot and job verification. A service PID means the process was present during that sample. Data Migrator can move between `ACTIVE` and `SEEN` more than once. Neither status certifies the outcome of migration.
 
 * **CPU MHz** lists requested and measured peak rates together for the small, big and prime CPU groups.
-* **Chip now**, **max** and **battery** show degrees Celsius. The maximum includes a channel identifier. Heat cuts count reductions requested for temperature. Input cuts count reductions after incomplete or stale samples.
+* **Chip now**, **max** and **battery** show degrees Celsius. The maximum includes a channel identifier. An amber chip value marks the LMH high threshold. The battery changes color at the first reduced-current hot tier.
 * **UFS reads** reports the read status, total verified 64 KiB groups, additional groups served in batches, selected depth and maximum observed batch. The test table compares microseconds per group. The bottom rows show time holding the disk lock, peak caller count, hardware wait and hash percentages, and the proportion of requests that overlapped.
 
 On a service exit, a full-width amber message takes the place of the app and Setup row directly below `JOBS CHECK`. The message can persist after a service restarts. It identifies the process, signal and XNU exit namespace. A kernel panic draws a separate report.
@@ -225,7 +211,9 @@ For any shadow model, estimated hit rate is `1 − fills/N`. Compare candidate f
 | `WAIT S T D P` | Decimal block hints for the first thread sampled in SpringBoard, thermalmonitord, Data Migrator and the wrapper. 2 means Mach receive, 10 user lock, 98 unknown wait and 99 unavailable. Zero can also mean no matching task. |
 | `L…/… V B` | Cumulative RAM mount and writer lock acquisition times in ms, valid TSENS channels and battery °C. |
 | `DIE M A/B F` | Current hottest die reading, peak, peak source and reductions due to invalid inputs. Amber sensor rows indicate an invalid observation. |
-| `D G R` | Model fills for 4 MiB direct and 1 GiB eight-way caches, then actual repeat fills. Alternates every ten seconds with the storage acquisition percentiles. |
+| `D G R` | Model fills for 4 MiB direct and 1 GiB eight-way caches, then actual repeat fills. Shares a row with storage wait percentiles and the two LMH readings, rotating every ten seconds. |
+| `LMH …/… ISO` | Limit registers in MHz and physical CPU isolation mask. A register sampled outside a mitigation event can reflect an idle request. |
+| `IRQ …/… HI SV` | Controller interrupt counts, two-bit HIGH/LOW observation and hex HAL severe CPU mask. |
 
 The [run 98 photograph](photos/ufs-launchservices-98.png) predates the continuously visible die and battery fields. `LOCK MS` then showed the same two acquisition times and both storage rows appeared together.
 

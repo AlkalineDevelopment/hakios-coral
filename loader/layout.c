@@ -35,9 +35,9 @@ static bool on(const void *tree, int node)
 
 struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
-    int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
+    int timer, intc, pdc, ufs, pinctrl, spi, spmi, keys, route, mdp;
     int panel, mode, mode90, splash, dump, primary, selected;
-    int gcc, locator, rsc, l14, l17, tsens0, tsens1, se7, osm, thermal_zones;
+    int gcc, locator, rsc, l5, l12, l14, l17, tsens0, tsens1, se7, osm, thermal_zones;
 };
 
 static int child_of(const void *tree, int parent, const char *unit)
@@ -85,6 +85,7 @@ static bool locate(const void *fdt, struct nodes *n)
             FIND(tsens1,"tsens@c223000")
             FIND(thermal_zones,"thermal-zones")
             FIND(intc,"interrupt-controller@17a00000")
+            FIND(pdc,"interrupt-controller@0xb220000")
             FIND(ufs,"ufshc@1d84000")
             FIND(pinctrl,"pinctrl@03000000")
             FIND(spi,"spi@890000")
@@ -92,6 +93,8 @@ static bool locate(const void *fdt, struct nodes *n)
             FIND(gcc,"qcom,gcc")
             FIND(locator,"qcom,cmd-db@c3f000c")
             FIND(rsc,"mailbox@18220000")
+            FIND(l5,"rpmh-regulator-ldoa5")
+            FIND(l12,"rpmh-regulator-ldoa12")
             FIND(l14,"rpmh-regulator-ldoa14")
             FIND(l17,"rpmh-regulator-ldoa17")
             FIND(spmi,"qcom,spmi@c440000")
@@ -408,12 +411,29 @@ static bool charger_nodes(const void *fdt,const struct nodes *n)
         WORDS(config,"google,chg-cc-tolerance",25) &&
         is(fdt,cell,"compatible","google,battery") &&
         WORDS(cell,"google,chg-temp-limits",0,100,200,420,460,480,550) &&
+        WORDS(cell,"google,chg-cc-limits",30,10,0,50,30,30,100,70,50,80,50,50,50,50,0,30,0,0) &&
+        WORDS(cell,"google,fv-uv-resolution",25000) &&
         WORDS(cell,"google,chg-cv-limits",4200000,4300000,4400000);
 }
 
-static bool touch_supply(const void *fdt, int supply, uint32_t mbox, const char *name,
+static bool rpmh_nodes(const void *fdt,const struct nodes *n)
+{
+    int reserved=child_of(fdt,n->rm,"xbl_aop_mem");
+    if (n->rsc<0 || n->locator<0 || reserved<0) return false;
+    uint32_t mbox=fdt_get_phandle(fdt,n->rsc);
+    return mbox && mbox!=UINT32_MAX &&
+        is(fdt,n->locator,"compatible","qcom,cmd-db") &&
+        WORDS(n->locator,"reg",0x0c3f000c,8) &&
+        WORDS(reserved,"reg",0,0x85e00000,0,0x140000) &&
+        fdt_getprop(fdt,reserved,"no-map",NULL) &&
+        is(fdt,n->rsc,"compatible","qcom,tcs-drv") && is(fdt,n->rsc,"label","apps_rsc") &&
+        WORDS(n->rsc,"reg",0x18220000,0x100,0x18220d00,0x3000) &&
+        WORDS(n->rsc,"qcom,drv-id",2) && WORDS(n->rsc,"qcom,tcs-config",2,2,0,3,1,3,3,1);
+}
+
+static bool rpmh_supply(const void *fdt, int supply, uint32_t mbox, const char *name,
                          const char *child, const char *label, uint32_t min, uint32_t max,
-                         int st, const char *rail)
+                         int consumer, const char *rail)
 {
     int reg = child_of(fdt, supply, child);
     if (reg < 0) return false;
@@ -421,9 +441,34 @@ static bool touch_supply(const void *fdt, int supply, uint32_t mbox, const char 
     return ph && ph != UINT32_MAX && is(fdt,supply,"compatible","qcom,rpmh-vrm-regulator") &&
            is(fdt,supply,"qcom,regulator-type","pmic5-ldo") &&
            is(fdt,supply,"qcom,resource-name",name) && WORDS(supply,"mboxes",mbox,0) &&
-           on(fdt,reg) && is(fdt,reg,"regulator-name",label) &&
+           (fdt_getprop(fdt,reg,"status",NULL) ? on(fdt,reg) : min==max) &&
+           is(fdt,reg,"regulator-name",label) &&
            WORDS(reg,"regulator-min-microvolt",min) && WORDS(reg,"regulator-max-microvolt",max) &&
-           WORDS(st,rail,ph);
+           WORDS(consumer,rail,ph);
+}
+
+// Only the performance controller has ISENS supplies. Both are fixed
+// active-only references. Google's 20 mA load selects HPM on both LDOs.
+static bool lmh_supplies(const void *fdt,const struct nodes *n,int hw)
+{
+    if (!rpmh_nodes(fdt,n)) return false;
+    uint32_t mbox=fdt_get_phandle(fdt,n->rsc);
+    for (unsigned i=0;i<2;i++) {
+        int supply=i ? n->l5 : n->l12;
+        const char *child=i ? "regulator-pm8150-l5-ao" : "regulator-pm8150-l12-ao";
+        int reg=child_of(fdt,supply,child);
+        unsigned uv=i ? 880000 : 1800000;
+        const char *settings=i ? "isens-vref-0p8-settings" : "isens-vref-1p8-settings";
+        if (reg<0 || (fdt_getprop(fdt,supply,"status",NULL) && !on(fdt,supply)) ||
+            !rpmh_supply(fdt,supply,mbox,i ? "ldoa5" : "ldoa12",child,
+                         i ? "pm8150_l5_ao" : "pm8150_l12_ao",uv,uv,hw,
+                         i ? "isens_vref_0p8-supply" : "isens_vref_1p8-supply") ||
+            !WORDS(reg,"qcom,set",1) || !WORDS(reg,"qcom,init-voltage",uv) ||
+            !WORDS(supply,"qcom,supported-modes",2,4) ||
+            !WORDS(supply,"qcom,mode-threshold-currents",0,1) ||
+            !WORDS(hw,settings,uv,uv,20000)) return false;
+    }
+    return true;
 }
 
 static bool touch_nodes(const void *fdt, const struct nodes *n)
@@ -436,24 +481,15 @@ static bool touch_nodes(const void *fdt, const struct nodes *n)
     if (!ph || ph==UINT32_MAX || !is(fdt,spi,"compatible","qcom,spi-geni") ||
         !on(fdt,spi) || !WORDS(spi,"reg",0x890000,0x4000)) return false;
     int st = fdt_subnode_offset(fdt,spi,"touchscreen@0");
-    int reserved = child_of(fdt,n->rm,"xbl_aop_mem");
-    if (n->gcc < 0 || n->rsc < 0 || reserved < 0 || st < 0) return false;
+    if (n->gcc < 0 || st < 0 || !rpmh_nodes(fdt,n)) return false;
     uint32_t clock = fdt_get_phandle(fdt,n->gcc), mbox = fdt_get_phandle(fdt,n->rsc);
     if (!clock || clock==UINT32_MAX || !mbox || mbox==UINT32_MAX ||
         !WORDS(n->gcc,"reg",0x100000,0x1f0000) ||
         fdt_node_check_compatible(fdt,n->gcc,"qcom,gcc-sm8150-v2") ||
         !WORDS(spi,"clocks",clock,0x59,clock,0x79,clock,0x7a) ||
-        !is(fdt,n->locator,"compatible","qcom,cmd-db") ||
-        !WORDS(n->locator,"reg",0x0c3f000c,8) ||
-        !WORDS(reserved,"reg",0,0x85e00000,0,0x140000) ||
-        !fdt_getprop(fdt,reserved,"no-map",NULL) ||
-        !is(fdt,n->rsc,"compatible","qcom,tcs-drv") ||
-        !is(fdt,n->rsc,"label","apps_rsc") ||
-        !WORDS(n->rsc,"reg",0x18220000,0x100,0x18220d00,0x3000) ||
-        !WORDS(n->rsc,"qcom,drv-id",2) || !WORDS(n->rsc,"qcom,tcs-config",2,2,0,3,1,3,3,1) ||
-        !touch_supply(fdt,n->l14,mbox,"ldoa14","regulator-pm8150-l14","pm8150_l14",
+        !rpmh_supply(fdt,n->l14,mbox,"ldoa14","regulator-pm8150-l14","pm8150_l14",
                       1800000,1840000,st,"vdd-supply") ||
-        !touch_supply(fdt,n->l17,mbox,"ldoa17","regulator-pm8150-l17","pm8150_l17",
+        !rpmh_supply(fdt,n->l17,mbox,"ldoa17","regulator-pm8150-l17","pm8150_l17",
                       2856000,3008000,st,"avdd-supply")) return false;
     return WORDS(st,"st,disp-rate-gpio",ph,128,0) &&
            is(fdt,st,"compatible","st,fts") && on(fdt,st) && WORDS(st,"reg",0) &&
@@ -529,6 +565,94 @@ static bool tsens_node(const void *fdt, int node, uint32_t srot, uint32_t tm)
     return !fdt_getprop(fdt,node,"status",NULL) || on(fdt,node);
 }
 
+// The two limits controllers do not have the same topology as the three
+// frequency tables. Resolve all phandles in the live tree before opting in.
+static bool lmh_nodes(const void *fdt,const struct nodes *n)
+{
+    static const char *const blocks[]={"qcom,limits-dcvs@18358800","qcom,limits-dcvs@18350800"};
+    static const char *const zones[]={"lmh-dcvs-00","lmh-dcvs-01"};
+    uint32_t controllers[2],cpu[8],sensor=fdt_get_phandle(fdt,n->tsens0);
+    if (!sensor || sensor==UINT32_MAX) return false;
+    // The SM8150 PDC uses the parent's GIC interrupt specifier unchanged.
+    if (n->pdc<0 || n->intc<0 || !is(fdt,n->pdc,"compatible","qcom,pdc-sm8150") ||
+        !WORDS(n->pdc,"reg",0x0b220000,0x400) || !WORDS(n->pdc,"#interrupt-cells",3) ||
+        !WORDS(n->intc,"#interrupt-cells",3) ||
+        !WORDS(0,"interrupt-parent",fdt_get_phandle(fdt,n->pdc)) ||
+        !WORDS(n->pdc,"interrupt-parent",fdt_get_phandle(fdt,n->intc)) ||
+        fdt_getprop(fdt,n->soc,"interrupt-parent",NULL) ||
+        fdt_getprop(fdt,n->osm,"interrupt-parent",NULL)) return false;
+    for (unsigned i=0;i<2;i++) {
+        int hw=child_of(fdt,n->osm,blocks[i]);
+        int z=child_of(fdt,n->thermal_zones,zones[i]);
+        int t=child_of(fdt,child_of(fdt,z,"trips"),"active-config");
+        if (hw<0 || z<0 || t<0 || (i && !lmh_supplies(fdt,n,hw))) return false;
+        uint32_t ph=fdt_get_phandle(fdt,hw);
+        if (!ph || ph==UINT32_MAX || (i && ph==controllers[0]) ||
+            !is(fdt,hw,"compatible","qcom,msm-hw-limits") ||
+            (fdt_getprop(fdt,hw,"status",NULL) && !on(fdt,hw)) ||
+            fdt_getprop(fdt,hw,"qcom,legacy-lmh-enable",NULL) ||
+            fdt_getprop(fdt,hw,"qcom,plat-mitigation-disable",NULL) ||
+            fdt_getprop(fdt,hw,"interrupt-parent",NULL) ||
+            fdt_getprop(fdt,hw,"interrupts-extended",NULL) ||
+            !WORDS(hw,"#thermal-sensor-cells",0) ||
+            !WORDS(hw,"qcom,affinity",i) || !WORDS(hw,"interrupts",0,32+i,4) ||
+            !WORDS(hw,"reg",i ? 0x18350800 : 0x18358800,0x1000,
+                  i ? 0x18325800 : 0x18323000,0x1000) ||
+            !WORDS(z,"thermal-sensors",ph) || fdt_getprop(fdt,z,"disable-thermal-zone",NULL) ||
+            !is(fdt,z,"thermal-governor","user_space") || !is(fdt,t,"type","passive") ||
+            !WORDS(t,"temperature",85000) || !WORDS(t,"hysteresis",25000)) return false;
+        controllers[i]=ph;
+    }
+    int child;
+    unsigned mask=0;
+    fdt_for_each_subnode(child,fdt,n->cpus) {
+        if (!is(fdt,child,"device_type","cpu")) continue;
+        int len;
+        const fdt32_t *reg=fdt_getprop(fdt,child,"reg",&len);
+        if (!reg || len!=8 || (read64(reg)&~UINT64_C(0x700))) return false;
+        unsigned id=(unsigned)(read64(reg)>>8);
+        cpu[id]=fdt_get_phandle(fdt,child);
+        if (!cpu[id] || cpu[id]==UINT32_MAX ||
+            !WORDS(child,"qcom,lmh-dcvs",controllers[id>=4])) return false;
+        mask|=1u<<id;
+    }
+    if (mask!=255 || child!=-FDT_ERR_NOTFOUND) return false;
+    // A1..4 have one input per efficiency core. A7..10 and A11..14
+    // are two independent inputs per performance core, including CPU7.
+    for (unsigned i=0;i<12;i++) {
+        char zone[]="cpu-0-0-step",trip[]="cpu00-config",map[]="cpu00_cdev";
+        zone[4]=trip[3]=map[3]=i<4 ? '0' : '1';
+        zone[6]=trip[4]=map[4]=(char)('0'+(i<4 ? i : i-4));
+        int z=child_of(fdt,n->thermal_zones,zone);
+        int t=child_of(fdt,child_of(fdt,z,"trips"),trip);
+        int c=child_of(fdt,child_of(fdt,z,"cooling-maps"),map);
+        if (t<0 || c<0) return false;
+        uint32_t ph=fdt_get_phandle(fdt,t);
+        unsigned id=i<4 ? i : 4+(i&3);
+        if (!ph || ph==UINT32_MAX || !WORDS(z,"thermal-sensors",sensor,i<4 ? i+1 : i+3) ||
+            fdt_getprop(fdt,z,"disable-thermal-zone",NULL) ||
+            !is(fdt,z,"thermal-governor","step_wise") || !is(fdt,t,"type","passive") ||
+            !WORDS(t,"temperature",110000) || !WORDS(t,"hysteresis",10000) ||
+            !WORDS(c,"trip",ph) || !WORDS(c,"cooling-device",cpu[id],0xfffffffe,0xfffffffe))
+            return false;
+    }
+    int pop=child_of(fdt,n->thermal_zones,"pop-mem-step");
+    int trip=child_of(fdt,child_of(fdt,pop,"trips"),"pop-trip");
+    int maps=child_of(fdt,pop,"cooling-maps");
+    if (trip<0 || maps<0 || !WORDS(pop,"thermal-sensors",fdt_get_phandle(fdt,n->tsens1),3) ||
+        !WORDS(pop,"polling-delay-passive",10) || !is(fdt,pop,"thermal-governor","step_wise") ||
+        !is(fdt,trip,"type","passive") || !WORDS(trip,"temperature",95000) ||
+        !WORDS(trip,"hysteresis",0)) return false;
+    for (unsigned i=4;i<8;i++) {
+        char name[]="pop_cdev4";
+        name[8]=(char)('0'+i);
+        int c=child_of(fdt,maps,name);
+        if (c<0 || !WORDS(c,"trip",fdt_get_phandle(fdt,trip)) ||
+            !WORDS(c,"cooling-device",cpu[i],0xffffffff,0xfffffffd)) return false;
+    }
+    return true;
+}
+
 bool inspect(const void *fdt, size_t available, struct report *result)
 {
     *result = (struct report){0};
@@ -557,6 +681,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.buttons = button_nodes(fdt,&n);
     r.skin=r.buttons && skin_nodes(fdt,&n);
     r.fcc=r.skin && r.gauge && charger_nodes(fdt,&n);
+    r.lmh=r.osm && r.tsens && r.cpus && r.fcc && lmh_nodes(fdt,&n);
     r.touch = touch_nodes(fdt,&n);
     r.panel = panel_nodes(fdt,&n);
     *result = r;
