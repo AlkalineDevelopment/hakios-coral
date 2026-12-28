@@ -36,17 +36,17 @@ static inline bool coral_domain_celsius100(const int32_t tm0[16],const int32_t t
     unsigned index=ch-CORAL_DOMAIN_FIRST;
     if (index/2>=sizeof(masks)/sizeof(masks[0])) return false;
     uint32_t bits=masks[index/2];
-    int peak=-400, total=0, count=0;
+    int peak=-400, sum=0, count=0;
     for (unsigned i=0;i<28;i++) {
         if (!(bits&(1u<<i))) continue;
         int t=i<16 ? tm0[i] : tm1[i-16];
         if (t < -400 || t>1500) return false;
         if (t>peak) peak=t;
-        total+=t;
+        sum+=t;
         ++count;
     }
     if (!count) return false;
-    *out=(index&1) ? peak*10 : total*10/count;
+    *out=(index&1) ? peak*10 : sum*10/count;
     return true;
 }
 

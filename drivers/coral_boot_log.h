@@ -6,6 +6,17 @@
 // Stamp the first request and subsequent reply per process role. Each
 // field uses elapsed seconds plus one so zero still means unobserved.
 enum { CORAL_LOG_BB, CORAL_LOG_SB, CORAL_LOG_DAEMON, CORAL_LOG_ROLES };
+// These words only gain fields. Once every eligible role for a message
+// direction has its timestamp, no later message can affect the sample.
+static inline bool coral_log_pending(const unsigned *timing,bool reply,bool outgoing)
+{
+    unsigned mask=reply ? 0xffff0000u : 0xffffu;
+    if (outgoing==reply)
+        return !(__atomic_load_n(&timing[CORAL_LOG_DAEMON],__ATOMIC_RELAXED)&mask);
+    return !(__atomic_load_n(&timing[CORAL_LOG_BB],__ATOMIC_RELAXED)&mask) ||
+           !(__atomic_load_n(&timing[CORAL_LOG_SB],__ATOMIC_RELAXED)&mask);
+}
+
 static inline void coral_log_sample(unsigned timing[CORAL_LOG_ROLES],
                                     const char *name, bool reply, bool outgoing, unsigned seconds)
 {

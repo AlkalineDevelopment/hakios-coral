@@ -1,0 +1,20 @@
+diff --git a/kernel/patches/0002-platform-arm64.patch b/kernel/patches/0002-platform-arm64.patch
+--- a/kernel/patches/0002-platform-arm64.patch
++++ b/kernel/patches/0002-platform-arm64.patch
+@@ -911,3 +911,3 @@
+ +++ b/osfmk/arm64/locore.s
+-@@ -980,6 +980,133 @@ el1_sp1_serror_vector_long:
++@@ -980,6 +980,137 @@ el1_sp1_serror_vector_long:
+  .endmacro
+@@ -1027,7 +1027,11 @@
+ +Lhakios_tb_done:
+++#include "../../bsd/dev/board/kconfig.h"
+++#if CONFIG_QCOM_CPUFREQ
+++	/* Only the optional upstream governor logs this shared count. */
+ +	adrp	x3, EXT(hakios_tb_emulated)@page
+ +	add		x3, x3, EXT(hakios_tb_emulated)@pageoff
+ +	ldr		x1, [x3]
+ +	add		x1, x1, #1
+ +	str		x1, [x3]
+++#endif
+ +	mrs		x0, ELR_EL1

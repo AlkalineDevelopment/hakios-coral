@@ -234,6 +234,8 @@ void coral_logging_attempt(void);
 void coral_logging_attempt(void)
 {
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_tm[0]) return;
+    if (__atomic_load_n(&coral_attempt_times[CORAL_LOG_BB],__ATOMIC_RELAXED) &&
+        __atomic_load_n(&coral_attempt_times[CORAL_LOG_SB],__ATOMIC_RELAXED)) return;
     proc_t proc=current_proc();
     if (!proc) return;
     const char *name=proc_best_name(proc);
@@ -256,7 +258,9 @@ void coral_logging_time(bool reply, bool outgoing)
     // Record whether the IDs are observed at all, even if neither UI
     // process has made its call. Do not retain the other callers' names.
     unsigned bit=1u<<((reply ? 2 : 0)+(outgoing ? 0 : 1));
-    __atomic_fetch_or(&coral_log_seen,bit,__ATOMIC_RELAXED);
+    if (!(__atomic_load_n(&coral_log_seen,__ATOMIC_RELAXED)&bit))
+        __atomic_fetch_or(&coral_log_seen,bit,__ATOMIC_RELAXED);
+    if (!coral_log_pending(coral_log_times,reply,outgoing)) return;
     proc_t proc=current_proc();
     if (!proc) return;
     uint64_t ns=0;
@@ -623,10 +627,10 @@ static void coral_storage_row(volatile uint32_t *fb,unsigned misses)
 {
 #if CORAL_DSU
     (void)misses;
-    uint64_t row=coral_dsu_progress();
-    unsigned error=(unsigned)(row>>32);
-    coral_number(fb,2020,"UFS CODE",error,row!=0,error ? AMBER : MINT);
-    coral_number(fb,2160,"UFS 64K",(unsigned)row,row!=0,WHITE);
+    uint64_t progress=coral_dsu_progress();
+    unsigned error=(unsigned)(progress>>32);
+    coral_number(fb,2020,"UFS CODE",error,progress!=0,error ? AMBER : MINT);
+    coral_number(fb,2160,"UFS 64K",(unsigned)progress,progress!=0,WHITE);
     unsigned jobs=coral_job_state();
     if (jobs==8) coral_row(fb,2300,"JOBS CHECK","PASS",MINT);
     else coral_number(fb,2300,"JOBS CHECK",jobs,true,jobs>1 ? AMBER : MUTED);
@@ -803,9 +807,9 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
 
 static void coral_refresh(struct coral_tasks tasks)
 {
-    uint64_t ns;
-    absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
-    unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
+    uint64_t elapsed_ns;
+    absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&elapsed_ns);
+    unsigned sec=(unsigned)(elapsed_ns/NSEC_PER_SEC);
     unsigned prior=__atomic_load_n(&coral_service_sample,__ATOMIC_RELAXED);
     __atomic_store_n(&coral_service_sample,coral_service_update(prior,tasks.services),__ATOMIC_RELEASE);
     unsigned before=__atomic_load_n(&coral_setup_sample,__ATOMIC_RELAXED);

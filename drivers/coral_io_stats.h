@@ -8,10 +8,10 @@ struct coral_io_stats {
     unsigned requests, overlapped, peak;
 };
 
-static inline unsigned coral_io_pct(uint64_t part,uint64_t total)
+static inline unsigned coral_io_pct(uint64_t part,uint64_t whole)
 {
-    if (!total || part>total) return 0;
-    return (unsigned)((part*100+total/2)/total);
+    if (!whole || part>whole) return 0;
+    return (unsigned)((part*100+whole/2)/whole);
 }
 
 // Keep a coherent snapshot for the display. Time is in tenths of a second

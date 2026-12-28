@@ -307,6 +307,7 @@ int main(void)
 {
     test_boot_measurements();
     unsigned logs[CORAL_LOG_ROLES]={0};
+    for (unsigned i=0;i<4;i++) assert(coral_log_pending(logs,(i&2)!=0,(i&1)!=0));
     coral_log_sample(logs,"backboardd",true,false,2);
     coral_log_sample(logs,"logd",false,true,3);
     coral_log_sample(logs,"notlogd",false,false,3);
@@ -314,6 +315,8 @@ int main(void)
     coral_log_sample(logs,"backboardd",false,true,5);
     coral_log_sample(logs,"backboardd",false,true,7);
     coral_log_sample(logs,"logd",false,false,8);
+    assert(!coral_log_pending(logs,false,false) && coral_log_pending(logs,true,true));
+    assert(coral_log_pending(logs,false,true));
     coral_log_sample(logs,"logd",true,true,9);
     coral_log_sample(logs,"backboardd",true,false,10);
     coral_log_sample(logs,"backboardd",true,false,12);
@@ -321,6 +324,11 @@ int main(void)
     assert(logs[CORAL_LOG_BB]==(6u|(11u<<16)));
     assert(logs[CORAL_LOG_DAEMON]==(9u|(10u<<16)));
     assert(logs[CORAL_LOG_SB]==1);
+    assert(!coral_log_pending(logs,false,true) && coral_log_pending(logs,true,false));
+    coral_log_sample(logs,"SpringBoard",true,false,65535);
+    assert(coral_log_pending(logs,true,false));
+    coral_log_sample(logs,"SpringBoard",true,false,65534);
+    for (unsigned i=0;i<4;i++) assert(!coral_log_pending(logs,(i&2)!=0,(i&1)!=0));
     test_iohid_temperature();
     assert(coral_setup_task("com.apple.datamigrator")==1);
     assert(coral_setup_task("Setup")==2 && coral_setup_task("PreBoard")==4);
