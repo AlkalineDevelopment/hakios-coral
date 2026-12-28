@@ -132,6 +132,7 @@ static void test_iohid_temperature(void)
     assert(coral_boot_event_for("CORAL HOST UUID UNAVAILABLE")==CORAL_HOST_MISSING);
     assert(!coral_boot_event_for("CORAL HOST UUID PASS extra"));
     assert(coral_boot_event_for("CORAL STAGE fresh var version ready")==CORAL_CURRENT_DATA);
+    assert(coral_boot_event_for("CORAL STAGE migration result seeded")==CORAL_MIGRATION_SEEDED);
     assert(!coral_boot_event_for("CORAL STAGE fresh var version"));
     char setup_label[12];
     coral_setup_label(coral_setup_update(1,6),setup_label);

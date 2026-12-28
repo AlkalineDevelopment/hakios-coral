@@ -1,0 +1,18 @@
+diff --git a/kernel/patches/0006-bsd-process.patch b/kernel/patches/0006-bsd-process.patch
+--- a/kernel/patches/0006-bsd-process.patch
++++ b/kernel/patches/0006-bsd-process.patch
+@@ -1498,3 +1498,3 @@
+  	target_act = (thread_t)port_name_to_thread(uap->thread_port,
+-@@ -2064,6 +2072,18 @@ psignal_internal(proc_t p, task_t task, thread_t thread, int flavor, int signum,
++@@ -2064,6 +2072,20 @@ psignal_internal(proc_t p, task_t task, thread_t thread, int flavor, int signum,
+  	char                    *launchd_exit_reason_desc = NULL;
+@@ -1508,2 +1508,4 @@
+ +
+++		extern void coral_migration_signal(proc_t, proc_t);
+++		coral_migration_signal(p, self);
+ +		snprintf(line, sizeof(line), "exec: SIGKILL to %s[%d] from %s[%d], reason namespace %u code %#llx\n",
+@@ -1517,3 +1519,3 @@
+  	}
+-@@ -3111,6 +3131,14 @@ postsig_locked(int signum)
++@@ -3111,6 +3133,14 @@ postsig_locked(int signum)
+  			p->p_sigacts.ps_sig = signum;

@@ -2,21 +2,22 @@
 // Optional direct-panel measurements on the 24B156 startup bar only.
 // Include after the existing freestanding glyphs. Do not pass an IOSurface.
 #pragma once
+#include "coral_migration.h"
 
 struct coral_bar_sample {
     unsigned seconds,beats,swaps,sb,bb,tm,dm,dm_exits,dm_status;
     unsigned helpers,plugins,exits,failures;
-    uint64_t disk,io;
+    uint64_t disk,io,dm_kill,pl_kill;
 };
 
 struct coral_bar_text {
-    char row[5][32]; // Keep room to detect overflow at 25 characters.
+    char row[7][32]; // Keep room to detect overflow at 25 characters.
     bool alert;
 };
 
 static inline bool coral_plugin_task(const char *name)
 {
-    return name && !strcmp(name,"com.apple.migrationpluginwrapper");
+    return coral_migration_role(name)==CORAL_PL;
 }
 
 // Format on the existing two-second sampler, outside the swap path.
@@ -33,7 +34,9 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
     snprintf(out->row[3],size,"PL %u X%u BAD %u",s->plugins,s->exits,s->failures);
     snprintf(out->row[4],size,"UFS %u E%u %u.%uS",(unsigned)s->disk,code,io/10,io%10);
     out->alert=code || s->failures || (s->dm_exits && s->dm_status);
-    for (unsigned i=0;i<5;++i) if (strlen(out->row[i])>25) {
+    coral_migration_label(out->row[5],CORAL_DM,s->dm_kill);
+    coral_migration_label(out->row[6],CORAL_PL,s->pl_kill);
+    for (unsigned i=0;i<7;++i) if (strlen(out->row[i])>25) {
         memcpy(out->row[i],"COUNT OVERFLOW",sizeof("COUNT OVERFLOW"));
         out->alert=true;
     }
@@ -64,7 +67,7 @@ static inline bool coral_bar_visible(const volatile uint32_t *fb)
 static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_text *text)
 {
     if (!coral_bar_visible(fb)) return false;
-    for (unsigned i=0;i<5;i++)
-        label(fb,SIDE,650+i*90,8,i==0 ? MINT : (text->alert && i>=2 ? AMBER : WHITE),text->row[i]);
+    for (unsigned i=0;i<7;i++) if (text->row[i][0])
+        label(fb,SIDE,650+i*90,8,i==0 ? MINT : (i>=5 || (text->alert && i>=2) ? AMBER : WHITE),text->row[i]);
     return true;
 }

@@ -88,6 +88,7 @@ static unsigned coral_plugin_exits,coral_plugin_failures;
 static struct coral_temp_transfers coral_transfers;
 static unsigned coral_tm_exits,coral_dm_exits,coral_dm_status,coral_tm_reason;
 static uint64_t coral_tm_missing;
+static struct coral_migration_trace coral_migration;
 
 void coral_temp_delivery(unsigned channel,bool success);
 void coral_temp_delivery(unsigned channel,bool success)
@@ -122,12 +123,32 @@ static void coral_tm_exit(os_reason_t r)
 }
 #endif
 
+void coral_migration_signal(proc_t target,proc_t actor);
+void coral_migration_signal(proc_t target,proc_t actor)
+{
+#if CORAL_DSU
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_bar_log ||
+        coral_migration_role(proc_best_name(target))==CORAL_OTHER) return;
+    coral_migration_request(&coral_migration,proc_uniqueid(target),
+        coral_migration_actor(actor ? proc_best_name(actor) : NULL),
+        actor ? (unsigned)proc_getpid(actor) : 0);
+#else
+    (void)target; (void)actor;
+#endif
+}
+
 void coral_process_exit(proc_t proc,int rv);
 void coral_process_exit(proc_t proc,int rv)
 {
 #if CORAL_DSU
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
     const char *name=proc_best_name(proc);
+    if (coral_bar_log && WIFSIGNALED(rv) && WTERMSIG(rv)==SIGKILL) {
+        unsigned role=coral_migration_role(name);
+        if (role!=CORAL_OTHER)
+            coral_migration_commit(&coral_migration,role,proc_uniqueid(proc),(unsigned)proc_getpid(proc),
+                proc->p_exit_reason ? proc->p_exit_reason->osr_namespace : 0);
+    }
     if (!strcmp(name,"thermalmonitord")) coral_tm_exit(proc->p_exit_reason);
     else if (coral_setup_task(name)==1) {
         unsigned status=WIFSIGNALED(rv) ? 256u|(unsigned)WTERMSIG(rv) : (unsigned)WEXITSTATUS(rv);
@@ -649,6 +670,7 @@ static void coral_live_ufs(volatile uint32_t *fb,const struct coral_tasks *tasks
     s.health.missing=__atomic_load_n(&coral_tm_missing,__ATOMIC_RELAXED);
     s.health.dm_exits=__atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE);
     s.health.dm_status=__atomic_load_n(&coral_dm_status,__ATOMIC_RELAXED);
+    s.health.dm_kill=__atomic_load_n(&coral_migration.first[CORAL_DM],__ATOMIC_ACQUIRE);
     coral_read_transfers(&s.health,&coral_transfers,sec);
     coral_clock_snapshot(s.mhz);
     coral_draw_ufs_view(fb,&s);
@@ -735,7 +757,8 @@ static void coral_live_services(volatile uint32_t *fb)
     // On UFS the first two service cells show the live thermal and
     // migration PIDs. A thermal exit replaces the pin survey with context.
 #if CORAL_DSU
-    if (__atomic_load_n(&coral_tm_exits,__ATOMIC_ACQUIRE))
+    if (__atomic_load_n(&coral_tm_exits,__ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&coral_migration.first[CORAL_DM],__ATOMIC_ACQUIRE))
         fill(fb,SIDE,300,WIDTH-2*SIDE,62,DARK);
     else
 #endif
@@ -888,6 +911,8 @@ static void coral_refresh(struct coral_tasks tasks)
             .sb=tasks.springboard,.bb=tasks.backboard,.tm=tasks.thermal,.dm=tasks.migrator,
             .dm_exits=__atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE),
             .dm_status=__atomic_load_n(&coral_dm_status,__ATOMIC_RELAXED),
+            .dm_kill=__atomic_load_n(&coral_migration.first[CORAL_DM],__ATOMIC_ACQUIRE),
+            .pl_kill=__atomic_load_n(&coral_migration.first[CORAL_PL],__ATOMIC_ACQUIRE),
             .plugins=tasks.plugins,.helpers=tasks.helpers,
             .exits=__atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
             .failures=__atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED),

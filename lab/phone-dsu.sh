@@ -6,18 +6,20 @@ cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
+export CORAL_MIGRATION_SEED=0
 case "${1:-read}" in
     read) kind=dsu ;;
     startup) kind=dsu-startup ;;
     setup-done) kind=dsu-startup; CORAL_SETUP_DONE=1 ;;
     setup-current) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1 ;;
     queue-test) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1; CORAL_QUEUE_TEST=1 ;;
-    current-trace|performance-trace|performance-fresh|performance|clocks)
+    mi9-trace|current-trace|performance-trace|performance-fresh|performance|clocks)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1
         if [[ $1 == performance-trace || $1 == current-trace ]]; then CORAL_BAR_LOG=1; fi
         if [[ $1 == performance || $1 == clocks || $1 == current-trace ]]; then CORAL_CURRENT_VAR=1; fi
+        if [[ $1 == mi9-trace ]]; then CORAL_CURRENT_VAR=1; CORAL_BAR_LOG=1; CORAL_MIGRATION_SEED=1; fi
         if [[ $1 != clocks ]]; then CORAL_QUEUE_TEST=1; fi ;;
-    *) echo "Usage: $0 [read|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|current-trace]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [read|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|current-trace|mi9-trace]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then

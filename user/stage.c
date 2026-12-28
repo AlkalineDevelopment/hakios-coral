@@ -125,8 +125,8 @@ static void check_host(void)
 
 #if defined(CORAL_RAM_STARTUP) && (!defined(CORAL_DSU) || defined(CORAL_CURRENT_VAR))
 // This /var was created for the mounted build. There is no previous OS
-// or user data. Supply only the version, never a migration result, Setup
-// state or account preferences. The ramfs goes away at the next reset.
+// or user data. Only the explicit Mi 9 comparison also seeds a synthetic
+// last migration result. The ramfs goes away at the next reset.
 static void version_file(const char *path, unsigned owner)
 {
     static const unsigned char version[]={
@@ -182,6 +182,9 @@ static void fresh_var_version(void)
 #undef ROOT_PREFS
 #undef MOBILE_PREFS
     say("CORAL STAGE fresh var version ready\n");
+#ifdef CORAL_MIGRATION_SEED
+    say("CORAL STAGE migration result seeded\n");
+#endif
 }
 #endif
 

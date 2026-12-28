@@ -77,6 +77,9 @@ static void coral_service_rows(volatile uint32_t *fb,const struct coral_ufs_view
         else snprintf(a,sizeof(a),"TM %s",h->reason==CORAL_WHY_CHECKIN ? "MISSED CHECKIN" :
                       h->reason==CORAL_WHY_OTHER ? "OTHER CONTEXT" : "NO DETAIL");
         coral_cell(fb,SIDE,300,CORAL_TEXT_WIDTH,7,false,AMBER,a);
+    } else if (h->dm_kill) {
+        coral_migration_label(a,CORAL_DM,h->dm_kill);
+        coral_cell(fb,SIDE,300,CORAL_TEXT_WIDTH,7,false,AMBER,a);
     }
 }
 
@@ -109,6 +112,8 @@ static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view 
             prefs=(s->seen&CORAL_SETUP_PREFS) ? "A50 PREFS UUID OK" : "APPS 50 UUID OK";
         if (s->seen&CORAL_HOST_MISSING)
             prefs=(s->seen&CORAL_SETUP_PREFS) ? "A50 PREFS UUID --" : "APPS 50 UUID --";
+        if (s->seen&CORAL_MIGRATION_SEEDED)
+            prefs=(s->seen&CORAL_HOST_UUID) ? "A50 SEED UUID OK" : "A50 SEED UUID --";
         coral_cell(fb,SIDE,949,730,7,false,CORAL_SUBTLE,(s->seen&CORAL_APPS) ? prefs : "");
         coral_cell(fb,SIDE+740,949,480,7,true,CORAL_SUBTLE,b);
     }

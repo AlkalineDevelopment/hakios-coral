@@ -117,21 +117,27 @@ def generate(root, header, setup_done):
     print(f"Pixel thermal profile, 26 measured products, {len(apps)} app aliases, setup_done={setup_done}")
 
 
-def check_volume_version(stage, current):
-    # This exact plist contains one key. A fabricated result would mask a
-    # first-run failure and prevent us from testing the build comparison.
-    expected = plistlib.dumps({"LastSystemVersion": "24B156"}, fmt=plistlib.FMT_BINARY)
+def check_volume_version(stage, current, migration_seed=False):
+    # No result in ordinary profiles. The explicit comparison must carry
+    # precisely the two Mi 9 keys and both builds must match the restore.
+    values = {"LastSystemVersion": "24B156"}
+    if migration_seed:
+        if not current:
+            raise ValueError("Migration seed needs a current volume")
+        values["DMLastMigrationResults"] = {"buildVersion": "24B156", "success": True}
+    expected = plistlib.dumps(values, fmt=plistlib.FMT_BINARY)
     if (stage.count(expected) != int(current) or stage.count(b"LastSystemVersion") != int(current)
             or stage.count(b"CORAL STAGE fresh var version ready") != int(current)
-            or b"DMLastMigrationResults" in stage):
+            or stage.count(b"CORAL STAGE migration result seeded") != int(migration_seed)
+            or stage.count(b"DMLastMigrationResults") != int(migration_seed)):
         raise ValueError("Unexpected fresh volume version or migration result")
 
 
-def audit(root, stage, kernel, image, setup_done, epoch, current=False):
+def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
-    check_volume_version(stage, current)
+    check_volume_version(stage, current, migration_seed)
     for marker in (b"CORAL HOST UUID PASS", b"CORAL HOST UUID UNAVAILABLE"):
         if stage.count(marker) != 1:
             raise ValueError("Missing Pixel host UUID probe")
@@ -163,7 +169,8 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False):
             raise ValueError("Unexpected Setup preferences")
         if last.replace(tzinfo=datetime.timezone.utc).timestamp() > epoch:
             raise ValueError("Setup date exceeds boot calendar")
-    print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, current_var={current}")
+    print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, "
+          f"current_var={current}, migration_seed={migration_seed}")
 
 
 if __name__ == "__main__":
@@ -172,12 +179,14 @@ if __name__ == "__main__":
     parser.add_argument("output_or_stage", type=Path)
     parser.add_argument("--setup-done", action="store_true")
     parser.add_argument("--current-var", action="store_true", help="require the fresh build marker during audit")
+    parser.add_argument("--migration-seed", action="store_true", help="require a synthetic Mi 9 result during audit")
     parser.add_argument("--audit", type=Path, nargs=2, metavar=("KERNEL", "IMAGE"))
     args = parser.parse_args()
     if args.audit:
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
-              args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime), args.current_var)
+              args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime),
+              args.current_var, args.migration_seed)
     else:
-        if args.current_var:
-            parser.error("--current-var requires --audit")
+        if args.current_var or args.migration_seed:
+            parser.error("volume checks require --audit")
         generate(args.root, args.output_or_stage, args.setup_done)

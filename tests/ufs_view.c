@@ -93,6 +93,35 @@ static void check_progress(void)
     coral_bar_format(&text,&s);
     assert(text.alert && !strcmp(text.row[3],"PL 2 X10 BAD 1"));
     s.failures=0;
+    struct coral_migration_trace t={0};
+    assert(coral_migration_role("com.apple.datamigrator")==CORAL_DM);
+    assert(coral_migration_role("datamigratorhelper")==CORAL_OTHER);
+    coral_migration_request(&t,25,coral_migration_actor("launchd"),1);
+    coral_migration_commit(&t,CORAL_DM,25,134,2);
+    coral_migration_request(&t,26,coral_migration_actor("watchdogd"),86);
+    coral_migration_commit(&t,CORAL_DM,26,492,20);
+    coral_migration_request(&t,28,coral_migration_actor("com.apple.datamigrator"),134);
+    coral_migration_commit(&t,CORAL_PL,28,177,2);
+    s.dm_kill=t.first[CORAL_DM];
+    s.pl_kill=t.first[CORAL_PL];
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[5],"DM134 S9 N2 LD1"));
+    assert(!strcmp(text.row[6],"PL177 S9 N2 DM134"));
+    memcpy(panel,clean,sizeof(panel));
+    nboxes=0;
+    assert(coral_bar_draw(panel,&text) && nboxes==7);
+    assert(!memcmp(panel+1250*WIDTH,clean+1250*WIDTH,(HEIGHT-1250)*PITCH));
+    memset(&t,0,sizeof(t));
+    coral_migration_request(&t,33,coral_migration_actor("watchdogd"),88);
+    coral_migration_request(&t,49,coral_migration_actor("private name"),991);
+    coral_migration_commit(&t,CORAL_DM,33,121,20);
+    coral_migration_commit(&t,CORAL_PL,49,99999,255);
+    s.dm_kill=t.first[CORAL_DM];
+    s.pl_kill=t.first[CORAL_PL];
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[5],"DM121 S9 N20 UNK0"));
+    assert(!strcmp(text.row[6],"PL99999 S9 N255 P991"));
+    s.dm_kill=s.pl_kill=0;
     s.disk|=33ULL<<32;
     coral_bar_format(&text,&s);
     assert(text.alert && !strcmp(text.row[4],"UFS 30336 E33 45.2S"));
@@ -110,7 +139,7 @@ static void render(uint32_t *out,const struct coral_ufs_view *view)
     fill(out,SIDE,300,WIDTH-2*SIDE,62,DARK);
     checked_label(out,SIDE,210,7,WHITE,"LD 60/60");
     checked_label(out,SIDE+640,210,7,MINT,"FT 7/0 H15");
-    if (!view->health.tm_exits)
+    if (!view->health.tm_exits && !view->health.dm_kill)
         checked_label(out,SIDE,300,7,WHITE,"P 00000010 10000000 C03C0 LF");
     coral_draw_ufs_view(out,view);
 }
@@ -140,6 +169,10 @@ int main(int argc,char **argv)
     struct coral_ufs_view error=sample;
     error.seen|=CORAL_HOST_UUID;
     render(panel,&error);
+    error.seen|=CORAL_MIGRATION_SEEDED;
+    error.health.dm_kill=(134ULL<<32)|(2u<<24)|(1u<<17)|1u;
+    render(panel,&error);
+    error.health.dm_kill=0;
     error.seen=sample.seen|CORAL_HOST_MISSING;
     render(panel,&error);
     error.seen|=CORAL_BACKBOARD;

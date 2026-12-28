@@ -67,6 +67,27 @@ class PixelStartup(unittest.TestCase):
         self.assertEqual(prefs, dict(SetupDone=True, SetupFinishedAllSteps=True,
                                     SetupVersion=99, ForceNoBuddy=True, SetupState="SetupUsingAssistant"))
 
+    def test_migration_seed_is_exact_and_opt_in(self):
+        marker = b"CORAL STAGE fresh var version ready"
+        seed = b"CORAL STAGE migration result seeded"
+        values = {"LastSystemVersion": "24B156",
+                  "DMLastMigrationResults": {"success": True, "buildVersion": "24B156"}}
+        data = plistlib.dumps(values, fmt=plistlib.FMT_BINARY)
+        stage = marker + seed + data
+        startup.check_volume_version(stage, True, True)
+        for current, enabled in ((False, False), (False, True), (True, False)):
+            with self.assertRaises(ValueError):
+                startup.check_volume_version(stage, current, enabled)
+        for bad in (data, marker + data, stage + data, stage.replace(b"24B156", b"24B119"),
+                    stage + b"DMLastMigrationResults"):
+            with self.assertRaises(ValueError):
+                startup.check_volume_version(bad, True, True)
+        for key, value in (("success", False), ("success", 1), ("buildVersion", "24B119")):
+            record = dict(values["DMLastMigrationResults"], **{key: value})
+            tampered = plistlib.dumps(dict(values, DMLastMigrationResults=record), fmt=plistlib.FMT_BINARY)
+            with self.assertRaises(ValueError):
+                startup.check_volume_version(marker + seed + tampered, True, True)
+
     def test_fresh_version_is_independent_from_setup(self):
         marker = b"CORAL STAGE fresh var version ready"
         data = plistlib.dumps({"LastSystemVersion": "24B156"}, fmt=plistlib.FMT_BINARY)

@@ -4,6 +4,7 @@
 #pragma once
 #include "coral_hid_temp.h"
 #include "coral_heartbeat.h"
+#include "coral_migration.h"
 
 struct coral_temp_transfers {
     uint64_t last[CORAL_TEMP_COUNT];
@@ -14,6 +15,7 @@ struct coral_service_health {
     unsigned thermal, migrator;
     unsigned recent, direct, errors, age;
     unsigned tm_exits, dm_exits, dm_status;
+    uint64_t dm_kill;
     uint64_t missing;
     unsigned reason;
 };
