@@ -14,7 +14,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 The Pixel now starts XNU with a [32,768 vnode target](docs/dsu.md#vnode-capacity) for its filesystem caches. At 21 watchdog beats, [run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) showed zero Data Migrator exits compared with five on the previous boot.
 
-[Run 93](docs/gallery.md#live-migration-counters--run-93) reached the iOS startup bar by 89 seconds on fresh data. The Pixel displayed live migration and service counters above the bar.
+[Run 93](docs/gallery.md#live-migration-counters--run-93) reached the iOS startup bar by 89 seconds on fresh data. [Migration continued behind a stationary bar](docs/gallery.md#after-the-bar-stopped-moving--run-93). SpringBoard restarted and the Pixel returned to Android after about 91 minutes. No lock screen was observed.
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 

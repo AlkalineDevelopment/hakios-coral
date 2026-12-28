@@ -2,7 +2,7 @@
 
 ## 2026-12-28 UTC
 
-In [run 93](docs/gallery.md#live-migration-counters--run-93) the Pixel showed the iOS startup bar by 89 seconds. The same XNU binary as run 92 ran with Setup Complete and no saved data version or previous migration result. The display now shows migration wrapper activity and service exits above the bar.
+In [run 93](docs/gallery.md#live-migration-counters--run-93) the Pixel showed the iOS startup bar by 89 seconds. The same XNU binary as run 92 ran with Setup Complete and no saved data version or previous migration result. [The last two bar samples](docs/gallery.md#after-the-bar-stopped-moving--run-93) show migration activity behind a stationary bar. SpringBoard changed PIDs before [XNU returned](docs/hardware.md#the-last-two-bar-samples-and-return-to-android) at about 91 minutes. Android reported `watchdog`. No lock or home screen was observed. The cause of the return is unresolved.
 
 [Run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) confirmed the new vnode target on the physical Pixel. At 21 watchdog beats the phone had allocated 10,968 vnodes. The original Data Migrator process was still active with zero exits, compared with five exits in run 91. Android reported a watchdog reset after about 56 minutes. No startup bar was observed.
 

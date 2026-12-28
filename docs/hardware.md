@@ -1330,6 +1330,32 @@ At 46 seconds the Pixel displayed `A50 PREFS UUID OK`, 1,822 of 32,768 vnodes, a
 
 [Run 89](#2026-12-28--run-89--fresh-ufs-startup-with-clock-control) reached a similar bar near 186 seconds with the same Setup and migration preference choices. Run 93 started with a cooler battery and also had the later kernel optimizations. The timings cannot isolate the effect of any one change.
 
+### The last two bar samples and return to Android
+
+The Pixel returned to Android after about 91 minutes. No iOS lock or home screen was observed. The samples below come from the physical panel. The startup clock begins after fastboot, and the counters above the bar only refresh on a new presentation.
+
+| Startup seconds | Watchdog beats | Presentations | Thermal PID | UFS groups | UFS lock time |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 89 | 5 | 18 | 61 | 36,928 | 21.3 s |
+| 751 | 71 | 420 | 579 | 54,860 | 43.5 s |
+| 1,325 | 128 | 751 | 579 | 55,256 | 43.7 s |
+| 1,447 | 141 | 817 | 842 | 55,342 | 43.7 s |
+| 2,143 | 210 | 1,225 | 1,105 | 56,346 | 44.3 s |
+| 2,784 | 274 | 1,611 | 1,372 | 61,647 | 47.1 s |
+| 3,016 | 298 | 2,744 | 1,372 | 69,117 | 64.7 s |
+| 3,286 | 325 | 2,967 | 1,372 | 75,687 | 79.9 s |
+| 3,610 | 357 | 3,175 | 1,372 | 76,488 | 80.5 s |
+| 4,477 | 444 | 3,678 | 1,372 | 76,527 | 80.5 s |
+| 5,051 | 501 | 3,679 | 1,372 | 77,249 | 81.0 s |
+
+Through the 5,051-second sample the bar showed SpringBoard PID 31, backboardd PID 65, Data Migrator PID 124 with zero exits and one active migration wrapper. The thermal service changed PIDs four times. The first wrapper exit appeared by 3,016 seconds and the second by 5,051. Neither was counted as a failure. The counters do not identify individual plug-ins or their results.
+
+[Two consecutive presentation counts](gallery.md#after-the-bar-stopped-moving--run-93) were 574 startup seconds apart. While the bar looked full, the watchdog advanced 57 beats and XNU verified another 722 groups. In 24B156, Data Migrator caps its time estimate at 99% and skips repeating an unchanged progress value. This explains how the display can stop updating during continued work.
+
+The bar was still visible at 14:13:06 UTC. The panel was dark by 14:16:16. The camera preview caught the [return report](photos/ufs-return-93.png) at 14:17:05. The top rows of the report were outside the preview. The last process sample was at 5,434 seconds, with SpringBoard PID **2,875** and backboardd PID **65**. `DM2 SU0 PB0` means Data Migrator was present at the last sample and neither Setup nor PreBoard had been sampled. The report showed 3,689 presentations, 540 watchdog beats, 87,844 verified groups, UFS code zero and a battery reading of 32.3 °C.
+
+`XNU RETURN` is a [fallback label](../drivers/coral_boot_log.h) when the bounded buffer lacks a recognized panic header. It identifies neither the return caller nor the reason SpringBoard restarted. The bootloader warning followed automatically. At 14:17:36 Android reported boot complete. Both `ro.boot.bootreason` and `sys.boot.reason` were `watchdog`, with no service named. The stock build, slot A, 68 numbered partition links and installed but disabled DSU were verified. No additional image was booted.
+
 * Android container SHA-256 `bd97f987ddaeb800e165225ae4e49a163b573ac257204c459d3f2e8a9d33851d`
 * ARM64 Image SHA-256 `e658802d946b651eafcb82c7c0d72f86ade20e9780b17b7c91244048c0583f47`
 * XNU SHA-256 `6ded096be84da8166083dca240c998521368e82e68d9d81a193ad816a60bca31`

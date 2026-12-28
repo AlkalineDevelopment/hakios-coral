@@ -353,3 +353,11 @@ Both boots used the same 24B156 system and migration preferences. At 21 watchdog
 | <img src="photos/ufs-start-93.png" width="270" alt="The Pixel shows the 32,768 vnode target, Setup preferences, UUID, CPU peaks and depth 31."> | <img src="photos/ufs-bar-93.png" width="300" alt="The iOS startup bar with live frame and migration counters. Data Migrator PID 124 and one plug-in wrapper are active."> |
 
 [Run 93](hardware.md#2026-12-28--run-93--fresh-data-with-32768-vnodes) kept the kernel from run 92 and Setup Complete. With both migration records omitted on fresh data, the startup bar returned. The [readout](dsu.md#watching-the-first-frame) shows 18 presentations, five watchdog beats and zero reported UFS errors. The bar can advance with elapsed time, so its length does not measure completed migration work.
+
+## After the bar stopped moving · run 93
+
+| Pixel 4 XL · 4,477 seconds | Same phone · 5,051 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-plateau-93.png" width="310" alt="Presentation 3,678, heartbeat 444 and one clean wrapper exit."> | <img src="photos/ufs-migration-93.png" width="310" alt="Presentation 3,679, heartbeat 501 and two clean wrapper exits."> |
+
+The Pixel presented one more frame in 9 minutes 34 seconds. The counters show another 57 watchdog beats, one more clean migration wrapper exit and 722 more verified UFS groups. Both photos still show SpringBoard PID 31. The [return report](photos/ufs-return-93.png) showed PID 2875 before Android came back. The [hardware record](hardware.md#the-last-two-bar-samples-and-return-to-android) explains what the camera caught. No lock or home screen was observed.
