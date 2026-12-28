@@ -25,7 +25,7 @@ The script reuses the kernel worktree, replaces its current outputs and checks t
 
 ## How XNU finds and checks the image
 
-1. The direct loader validates the board, CPU, timer, memory map and idle UFS controller. The [XNU driver](../drivers/coral_ufs.c) owns an aligned 80 KiB DMA area. It [checks both GPT copies](storage.md#native-xnu-reads--run-77), including the expected geometry and 15 entries on LUN 0.
+1. The direct loader validates the board, CPU, timer, memory map and idle UFS controller. The [XNU driver](../drivers/coral_ufs.c) reserves a 2,112 KiB aligned DMA pool for the DSU profiles. It [checks both GPT copies](storage.md#native-xnu-reads--run-77), including the expected geometry and 15 entries on LUN 0.
 2. The [disk adapter](../drivers/coral_dsu_disk.h) reads the 16 MiB metadata partition for Android logical partition tables. It checks geometry, header and table digests and rejects conflicting usable maps. The [parser](../drivers/coral_dsu.h) requires read-only `system_gsi`, a single backing device of the measured size and non-overlapping aligned linear extents within `userdata`. The image must cover exactly 3,776,000 pages. There is no raw partition interface.
 3. The [host index](../tools/dsu_index.py) records a SHA-256 digest for each of 236,000 groups of 64 KiB. Before exposing the disk, XNU verifies each container's first group and the last group of the file. Every subsequent cache fill must match its digest before a kernel caller receives data. A failed check stops further disk reads. The 64-line cache consumes 4 MiB. The media command set is limited to readiness, capacity and reads.
 4. The [first process](../user/stage.c) mounts `/dev/rcoralsys` read-only, switches root to System and mounts both Cryptexes. The [volume checks](../user/volumes.c) cover all three mount flags, the kernel profile, eight CPUs and the size and CRC of 15 files. In the diagnostic the process draws the result and requests a restart after 25 seconds. The 180-second fallback is limited to this diagnostic.
@@ -71,3 +71,35 @@ The [host check](../tools/dsu_trust.py) reads the N104AP StaticTrustCache from t
 The [single-entry service](../drivers/coral_cache_service.h) implements a read-only query for a privileged client with the trust-cache entitlement. It matches the requested CDHash, opens the two fixed regular files on the same read-only root mount without following symlinks and verifies the complete envelope, CodeDirectory and all 619 pages, including the final partial page. No other hash is accepted. This is a build-specific trust decision for the port. It provides neither a general signing service nor Apple's device trust chain.
 
 A value of 1 means the service registered. Steps 5 through 7 check the paths, the read-only mount, file sizes and page digests. Only a successful check shows PASS. The host [verifier test](../tests/job_cache.cpp) checks the original inputs, short reads, invalid queries, altered signatures and a change in each page.
+
+## Performance profile
+
+Run `bash lab/phone-dsu.sh performance` for the combined **host build** used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). All four options below use the same `setup-current` data settings and replace the same local output. The previous slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active.
+
+| Option | CPU frequency | Read queue |
+| --- | --- | --- |
+| `setup-current` | Observe inherited states | Single slot |
+| `queue-test` | Observe inherited states | Compare depths |
+| `clocks` | Active thermal control | Single slot |
+| `performance` | Active thermal control | Compare depths |
+
+### Queued UFS reads
+
+The [preflight](../drivers/coral_dsu_reads.h) reads two sets of 31 groups with slot zero, checks their digests and compares every byte with the [queued transfers](../drivers/coral_dsu_queue.h) at depths 1, 4 and 31. The second pass reverses the order. The driver chooses a deeper queue only for an improvement over 10%. A command or data error stops the trial. A timed-out slot and its DMA area stay quarantined until restart. The driver clears the pool on first use, then clears only the touched bytes once per handback. The [timer audit](../tools/ufs_timer.py) checks the actual linked kernel for counter reads.
+
+The camera shows microseconds per 64 KiB for each depth in `Q`, followed by the chosen depth `D` and the largest live batch `M`. These transfer times exclude the comparison and hashing. `N` counts additional groups in live batches. `C` is the maximum number of overlapping disk callers. `O` is the percentage arriving with another call outstanding. `IO` measures seconds holding the storage lock, including time preempted. `W` and `V` are the percentages of that time spent waiting for hardware and checking digests. Cache fills may include the same group more than once.
+
+### CPU clocks and cooling
+
+The loader checks the live SM8150 device tree. The [controller](../drivers/coral_clock_control.h) checks all three enabled OSM domains, their inherited states and the 55 non-boost entries reported by Android on the lab phone. Its only control write requests a row in the firmware frequency table. A readback checks every change. Other devices or tables can leave the controller in observation mode. The code never programs voltages.
+
+Each second the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/thermal_core.h) considers the hottest SoC input and the battery separately. Both must allow a higher request. The Pixel uses the following limits under supervision.
+
+| Action | Hottest SoC input | Battery |
+| --- | ---: | ---: |
+| Allow one step up | ≤ 51 °C | ≤ 33 °C |
+| Request one step down | ≥ 56 °C | ≥ 35 °C |
+| Request minimum | ≥ 62 °C | ≥ 37 °C |
+| Independent restart | ≥ 70 °C | ≥ 40 °C or below 0 °C |
+
+`REQ` and `PEAK` list MHz for CPUs 0–3, 4–6 and 7 in that order. The peaks come from independent cycle counters measured over roughly one second, including idle time. They can come from different samples. `T` counts intervals with a reduction, including incomplete input. `E0`, `E1` or `E2` indicates a rejected table. A missing sample can force the lowest request before the independent restart guard expires. This is a supervised experiment. It does not assume that Android's hardware thermal policy survived a reboot.

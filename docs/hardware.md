@@ -1096,36 +1096,6 @@ The final display showed PANIC PROCESS EXIT, task PID 24, 2,622 verified groups,
 * XNU SHA-256 `2a81297d04c58cee28724299af2fd4ca5e081d69d60ae699f97fb51aa3619007`
 * Startup stage SHA-256 `53e95fb915186371c9cacb6f7ca838ebfeef68d46096d892833a67b526d1ef70`
 
-## 2026-12-28 · Run 83 · Supervised startup past ten minutes
-
-Fastboot accepted the temporary image at 02:00:22.664 UTC. The [new first stage](https://github.com/AlkalineDevelopment/hakios-coral/commit/5f7aa37) kept the 62 sensor positions in their original order, preserving all 12 calculated entries and all 39 measured rows under supervision. Ten unmatched physical inputs became optional alongside the original optional Tarc. The kernel and the 14.4 GiB system image were identical to run 82. The [manual Home gesture property](touch.md#touch-during-ios-startup) was added after this build.
-
-At 46 seconds the phone showed cache delivery, job verification and `APPS 50 PREFS SET`. At 96 seconds both UI processes were visible. At 186 seconds the phone reported 108 processes, 31,963 verified groups, UFS code 0 and four watchdog beats. The [photo](gallery.md#supervised-ufs-startup--run-83) shows `HY 03FF/03FF/0000` before the first completed read of that group. The battery gauge reported 30.4 °C and 4,365 mV at sample 93. The hottest of 28 on-chip probes was 50.4 °C.
-
-The diagnostic still showed the original UI process IDs at 190 seconds and gave way to the startup bar by 02:03:53 UTC. In three photographs around 02:04:04, 02:06:56 and 02:10:35 UTC, the bright segment measured 3, 13 and 15 camera columns above 240 grayscale. The bar remained on screen more than ten minutes after the bootloader completed the transfer. That exceeds the two prior failure times and the historical 420-second timer. This observation alone cannot show the service's later check-ins, completed migration or a usable lock screen.
-
-* Android container SHA-256 `1e40ad47c439163c1efd49e20c60e5e2fd02290848be719c74875248e19cf10e`
-* ARM64 Image SHA-256 `4e31262080ecf1992d96e3662eea57b56611d9778f417960141ee1e113efafa2`
-* XNU SHA-256 `04134661f05d7c5d851398d1bb25a2872182979e6a3e30abba89286d525c2a6b`
-* Startup stage SHA-256 `14350065d6335938ed6af4fbbe4e842c2d183967efde3b2837fd799374107c4a`
-
-## 2026-12-28 · Run 82 · Pixel thermal inputs and Setup preferences
-
-[The combined build](https://github.com/AlkalineDevelopment/hakios-coral/commit/d8437d7) added a [Pixel temperature profile and independent guard](dsu.md#pixel-temperature-inputs), a normal non-cacheable UFS DMA window, read-only access to the staged applications, two [compatibility changes](comparison.md#changes-relevant-to-the-pixel) and the opt-in Setup preferences. Fastboot accepted it at 01:52:09.371 UTC.
-
-At 133 seconds the phone showed `JOBS CHECK PASS`, `APPS 50 PREFS SET`, early boot complete, SpringBoard PID 31, backboardd PID 65, 79 processes, 16,940 verified reads and UFS code 0. The first stage read back all preferences. No gesture was sent. At 193 seconds the console showed a thermal service exit. The compositor took over seconds later. A bright segment grew from zero to five camera columns above 240 grayscale between two views 88 seconds apart.
-
-The exit report showed **PANIC WD THERMAL**, `TM 61/6/2`, 20 watchdog beats, 228 swaps and the same two UI process IDs at 339 seconds. Both masks were full, `HX FFFF/FFFF/FFFF` and `HY 03FF/03FF/03FF`. All 26 temperature products had been opened and read. The peak die reading was 50.8 °C. Battery sample 170 was 29.1 °C at 4,365 mV. UFS code 0 accompanied 46,073 verified fills. DataMigrator was in the last sample, with no observed Setup or PreBoard process.
-
-The first recorded thermalmonitord exit was SIGABRT in the signal namespace. This differs from the earlier watchdog kill. There was no missing-sensor list in the final report. Its absence cannot establish successful service check-ins. The profile had removed 11 sensor entries, changing the indices of other rows. The next trial retained all indices.
-
-Android returned on slot A at 01:58:57.885 UTC after 408.51 seconds with unchanged mappings and DSU disabled.
-
-* Android container SHA-256 `f86293eb9a6cd265bb86df200a2c022326d4a5f6f909295f889236da9913600e`
-* ARM64 Image SHA-256 `96d5a8369c29154978736fd1bfbc4e223af91e0ec42a52f393deba149302a9c4`
-* XNU SHA-256 `04134661f05d7c5d851398d1bb25a2872182979e6a3e30abba89286d525c2a6b`
-* Startup stage SHA-256 `a6d678f4d09f4495bc0bf72067bf94015b22d8ae2a73da206506b6cb7674013f`
-
 ## 2026-12-28 · Run 81 · Verified job list and UI processes
 
 [This kernel](https://github.com/AlkalineDevelopment/hakios-coral/commit/e10a42c) added the [single-entry job list verifier](dsu.md#job-list-verification) and preserved the bootloader's pull-up setting on the [battery bus](relay.md#pixel-battery-gauge). The first stage and Android-managed image were unchanged from run 80. The bootloader accepted the temporary image at 01:31:18.697 UTC.
@@ -1144,3 +1114,77 @@ Stock Android returned automatically at 01:38:37.121 UTC after 438.42 seconds, o
 * ARM64 Image SHA-256 `fe8f106673ecf181c48eebedabb7f40d51880cfadf82493c8e58573335c92ee7`
 * XNU SHA-256 `7832746535226e3432d1716d2f46c271f72e99875581b7df137d650d5c1e00e6`
 * Startup stage SHA-256 `53e95fb915186371c9cacb6f7ca838ebfeef68d46096d892833a67b526d1ef70`
+
+## 2026-12-28 · Run 82 · Pixel thermal inputs and Setup preferences
+
+[The combined build](https://github.com/AlkalineDevelopment/hakios-coral/commit/d8437d7) added a [Pixel temperature profile and independent guard](dsu.md#pixel-temperature-inputs), a normal non-cacheable UFS DMA window, read-only access to the staged applications, two [compatibility changes](comparison.md#changes-relevant-to-the-pixel) and the opt-in Setup preferences. Fastboot accepted it at 01:52:09.371 UTC.
+
+At 133 seconds the phone showed `JOBS CHECK PASS`, `APPS 50 PREFS SET`, early boot complete, SpringBoard PID 31, backboardd PID 65, 79 processes, 16,940 verified reads and UFS code 0. The first stage read back all preferences. No gesture was sent. At 193 seconds the console showed a thermal service exit. The compositor took over seconds later. A bright segment grew from zero to five camera columns above 240 grayscale between two views 88 seconds apart.
+
+The exit report showed **PANIC WD THERMAL**, `TM 61/6/2`, 20 watchdog beats, 228 swaps and the same two UI process IDs at 339 seconds. Both masks were full, `HX FFFF/FFFF/FFFF` and `HY 03FF/03FF/03FF`. All 26 temperature products had been opened and read. The peak die reading was 50.8 °C. Battery sample 170 was 29.1 °C at 4,365 mV. UFS code 0 accompanied 46,073 verified fills. DataMigrator was in the last sample, with no observed Setup or PreBoard process.
+
+The first recorded thermalmonitord exit was SIGABRT in the signal namespace. This differs from the earlier watchdog kill. There was no missing-sensor list in the final report. Its absence cannot establish successful service check-ins. The profile had removed 11 sensor entries, changing the indices of other rows. The next trial retained all indices.
+
+Android returned on slot A at 01:58:57.885 UTC after 408.51 seconds with unchanged mappings and DSU disabled.
+
+* Android container SHA-256 `f86293eb9a6cd265bb86df200a2c022326d4a5f6f909295f889236da9913600e`
+* ARM64 Image SHA-256 `96d5a8369c29154978736fd1bfbc4e223af91e0ec42a52f393deba149302a9c4`
+* XNU SHA-256 `04134661f05d7c5d851398d1bb25a2872182979e6a3e30abba89286d525c2a6b`
+* Startup stage SHA-256 `a6d678f4d09f4495bc0bf72067bf94015b22d8ae2a73da206506b6cb7674013f`
+
+## 2026-12-28 · Run 83 · Supervised startup past ten minutes
+
+Fastboot accepted the temporary image at 02:00:22.664 UTC. The [new first stage](https://github.com/AlkalineDevelopment/hakios-coral/commit/5f7aa37) kept the 62 sensor positions in their original order, preserving all 12 calculated entries and all 39 measured rows under supervision. Ten unmatched physical inputs became optional alongside the original optional Tarc. The kernel and the 14.4 GiB system image were identical to run 82. The [manual Home gesture property](touch.md#touch-during-ios-startup) was added after this build.
+
+At 46 seconds the phone showed cache delivery, job verification and `APPS 50 PREFS SET`. At 96 seconds both UI processes were visible. At 186 seconds the phone reported 108 processes, 31,963 verified groups, UFS code 0 and four watchdog beats. The [photo](gallery.md#supervised-ufs-startup--run-83) shows `HY 03FF/03FF/0000` before the first completed read of that group. The battery gauge reported 30.4 °C and 4,365 mV at sample 93. The hottest of 28 on-chip probes was 50.4 °C.
+
+The diagnostic still showed the original UI process IDs at 190 seconds and gave way to the startup bar by 02:03:53 UTC. In three photographs around 02:04:04, 02:06:56 and 02:10:35 UTC, the bright segment measured 3, 13 and 15 camera columns above 240 grayscale. The bar remained on screen more than ten minutes after the bootloader completed the transfer. That exceeds the two prior failure times and the historical 420-second timer. This observation alone cannot show the service's later check-ins, completed migration or a usable lock screen.
+
+* Android container SHA-256 `1e40ad47c439163c1efd49e20c60e5e2fd02290848be719c74875248e19cf10e`
+* ARM64 Image SHA-256 `4e31262080ecf1992d96e3662eea57b56611d9778f417960141ee1e113efafa2`
+* XNU SHA-256 `04134661f05d7c5d851398d1bb25a2872182979e6a3e30abba89286d525c2a6b`
+* Startup stage SHA-256 `14350065d6335938ed6af4fbbe4e842c2d183967efde3b2837fd799374107c4a`
+
+A later photograph at about 02:26 UTC showed the bright segment near halfway. The operator ended run 83 manually while it was advancing. Android returned at 02:33:56.278 UTC on slot A with all 68 partition links unchanged.
+
+## 2026-12-28 · Run 84 · First queued read
+
+Fastboot accepted the temporary package at 02:38:00.825 UTC. After 300 successful single-slot commands the first queued read reported code 13. The stage stopped without mounting the system. Android returned automatically after 69.63 seconds. The [timer correction](https://github.com/AlkalineDevelopment/hakios-coral/commit/6060dce) below invalidates any inference about the actual duration of that request.
+
+* Android container SHA-256 `7021b5250f983cd6e4a2dc8d7f078e55be50d481ecf9c6c3d253a36787bfbe70`
+* ARM64 Image SHA-256 `95e2d2d5747ca1009fc4b05bbe008723f0e88f42af1aa3a37d30cc22358b07ac`
+* XNU SHA-256 `ee92413b3fd96d015f1762d38752cdca6253bdf601279639ba7d1aad8ab14f87`
+* Startup stage SHA-256 `0ead9e93cfaa921c6bbb67975934449a4c03258ab377cbf32ee7c7e5afcc041f`
+
+## 2026-12-28 · Run 85 · Controller status and inherited clocks
+
+At 02:44:44.585 UTC the trial separated the command buffers and used a polled request. The screen showed issued and pending masks of 2, controller status `10F`, events `401` and code 13 on command 301. Requested and measured MHz agreed at 1,632 / 710 / 826. Android returned automatically after 69.37 seconds with all 68 partition links unchanged. No slot was reused after a reported timeout.
+
+* Android container SHA-256 `521f29cdca49cdce98de19194d5461ba9194cc2cb1ba2eafc6c585a28308339e`
+* ARM64 Image SHA-256 `3027ae0a6278ea1b7e8f26989915cd4db9d375e0ce68f78627766c43e5c4619a`
+* XNU SHA-256 `565e0efb4983231ee04b588b17983ec6fd9279393cfeeaa0100e6c580ac0be20`
+* Startup stage SHA-256 `50897559f23ae899395c67166a244f0bc5f99e657401506e32c7d4443bf965a2`
+
+## 2026-12-28 · Run 86 · One-slot control
+
+At 02:46:17.622 UTC the same kernel and stage started without the queue sweep. The original single-slot path included the change to clear each touched DMA span once. The version marker read back as `VAR 24B156`. SpringBoard and backboardd were absent at 76 seconds and present at 98 seconds. The [102-second sample](gallery.md#faster-startup-on-ufs--runs-86-and-87) shows 79 processes and 10,575 verified groups. The two faster CPU domains stayed at their Android minimum rates.
+
+At 404 seconds the phone still showed the diagnostic, 197 processes, 26 watchdog beats, DataMigrator present and no UFS error. The operator restarted the phone. Android returned at 02:54:35.423 UTC with the same 68 partition links. Its three CPU policies reported 18, 17 and 20 available frequencies, with no boost entries.
+
+Discard the saturated `IO 9999.9`, wait and verification percentages from this build. Disassembly showed the Darwin assembler had treated the semicolon after `isb` as a comment, omitting the virtual counter read in the UFS driver. Code 13 in both earlier trials could be immediate. Console elapsed time, counts and CPU cycle sampling are independent.
+
+* Android container SHA-256 `c634ee523656564f736ceb002613a2b056ef173ee8f383a2d7d20b0e85a86b0f`
+* ARM64 Image SHA-256 `6168f749590b20bba1356208ba9d7aba57a79f88c5fea3981f53cdff714bcc05`
+* XNU SHA-256 `565e0efb4983231ee04b588b17983ec6fd9279393cfeeaa0100e6c580ac0be20`
+* Startup stage SHA-256 `50897559f23ae899395c67166a244f0bc5f99e657401506e32c7d4443bf965a2`
+
+## 2026-12-28 · Run 87 · Queued reads and active clock control
+
+Fastboot accepted the [combined build](https://github.com/AlkalineDevelopment/hakios-coral/commit/94d5075) at 02:56:35.052 UTC. The [linked timer check](../tools/ufs_timer.py) found 18 ordered counter reads. The phone passed both 31-group sweeps and selected depth 31. The same groups averaged 294, 187 and 146 µs per 64 KiB at depths 1, 4 and 31. This measures transfer cost within the sweep. It does not predict an end-to-end boot time.
+
+Job verification passed by 32 seconds. The console showed the early boot message by 44 seconds and both UI processes by 52 seconds. The [56-second photograph](gallery.md#faster-startup-on-ufs--runs-86-and-87) shows 79 processes and 10,156 verified groups. At 151 seconds there were 133 processes, eight watchdog beats, 62,485 verified groups, no UFS error and a maximum live batch of 13. The controller reported 12 reductions, a peak die reading of 57.4 °C and 30.7 °C at the cell. Peak cycle rates for the three groups were 1,786 / 2,323 / 2,419 MHz. DataMigrator was present. These samples establish earlier service startup. Display and interaction must be measured separately.
+
+* Android container SHA-256 `0807d77dfad89c0c8373996565f34c9c1ecf0e777d2d54d43776d52a82c32b1a`
+* ARM64 Image SHA-256 `8190665e163d7484685f77f905ae525ebe1988198f83258d9bb2a419484ebe07`
+* XNU SHA-256 `60bcaa9c703951b1da06071479626c3b8ab121dcd46219d430bb289e763e1fde`
+* Startup stage SHA-256 `ca7a6d11a47481f3fbb79c2f61248332d048fe7abfd9e664ade3a4014836e1a3`

@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Runs 86 and 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) compared two physical starts of iOS 27.2.1 with the same fresh data profile. Both UI processes were visible by 52 seconds with clock control and queued reads. They were still absent at 76 seconds with the inherited clocks and one slot. The [queue comparison](docs/dsu.md#performance-profile) verified all 31 read slots. No lock or home screen has been confirmed.
+
 [Run 83](docs/gallery.md#supervised-ufs-startup--run-83) continued displaying the iOS startup bar beyond ten minutes on the Pixel 4 XL with the watchdog active. The [Setup preference](docs/dsu.md#applications-and-setup) was present and 50 application paths were readable. [Run 82](docs/hardware.md#2026-12-28--run-82--pixel-thermal-inputs-and-setup-preferences) confirmed successful reads of all 26 temperature products before a thermal service abort. We have yet to verify a lock screen, Home screen or manual gesture in iOS.
 
 [Run 81](docs/gallery.md#springboard-and-backboardd-from-ufs--run-81) verified the original job list on the phone and confirmed cache delivery, Apple launchd early boot and both UI processes on the full [UFS system image](docs/dsu.md). The phone then displayed the iOS startup bar. The [369-second sample](docs/hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) showed 439 presentations and no UFS error. The watchdog reported an expired thermal service and 31 missing sensor names. Android returned to slot A automatically. A working home screen and touch interaction in iOS remain unverified.

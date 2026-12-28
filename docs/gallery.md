@@ -290,8 +290,18 @@ The operator observed slow movement. Two photos show the bright edge advancing b
 
 ## Supervised UFS startup · run 83
 
-| Pixel 4 XL · 186 seconds | Same phone · over ten minutes after transfer |
+| Pixel 4 XL · 186 seconds | Same phone · 25 minutes after transfer |
 | :---: | :---: |
-| <img src="photos/ufs-sensors-83.png" width="280" alt="Pixel 4 XL shows 50 application paths, Setup preferences read back, four watchdog beats and a verified launchd job list"> | <img src="photos/ufs-bar-83.png" width="280" alt="iOS 27.2.1 startup bar still displayed after ten minutes, with a short bright segment at the left edge"> |
+| <img src="photos/ufs-sensors-83.png" width="280" alt="Pixel 4 XL shows 50 application paths, Setup preferences read back, four watchdog beats and a verified launchd job list"> | <img src="photos/ufs-bar-83.png" width="280" alt="iOS 27.2.1 startup bar still displayed after 25 minutes with its leading edge near the middle"> |
 
 [Run 83](hardware.md#2026-12-28--run-83--supervised-startup-past-ten-minutes) kept the iOS watchdog active and preserved the [thermal profile's sensor order](dsu.md#pixel-temperature-inputs). Earlier boots ended at 339 and 369 seconds. This time the leading edge kept advancing beyond both points. The first process had read back the optional Setup preferences. No touch was generated. The photos are rotated 180° and cropped to the same phone. The blue strip is a reflection.
+
+## Faster startup on UFS · runs 86 and 87
+
+| Pixel 4 XL · run 86 at 102 seconds | Same phone · run 87 at 56 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-clock-86.png" width="280" alt="At 102 seconds 79 processes are running and 10,575 groups have passed verification. The inherited big and prime clocks are 710 and 826 MHz."> | <img src="photos/ufs-clock-87.png" width="280" alt="At 56 seconds 79 processes are running and 10,156 groups have passed verification. The queue depth is 31. The big and prime counters peaked at 2323 and 2419 MHz."> |
+
+Both photos show iOS 27.2.1 on the same system image, SpringBoard PID 31, backboardd PID 65 and a verified launchd job list. The times come from the phone's startup console. They mark comparable samples during startup. A working lock screen requires separate evidence.
+
+[Run 87](hardware.md#2026-12-28--run-87--queued-reads-and-active-clock-control) combined [thermal control and queued reads](dsu.md#performance-profile). The average transfer time per 64 KiB in the preflight fell from 294 µs to 146 µs. The old `IO 9999.9` on the left was a timer bug. Disregard that row. The elapsed time and CPU counters use independent measurements.
