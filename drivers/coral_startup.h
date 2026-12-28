@@ -74,10 +74,12 @@ static struct coral_gauge_bus coral_gauge;
 static bool coral_gauge_enabled;
 static uint64_t coral_battery;
 static bool coral_guarded;
-static uint64_t coral_healthy_at,coral_sensor_start,coral_sensor_limit;
-static thread_call_t coral_monitor;
+static uint64_t coral_healthy_at,coral_sensor_limit;
 extern void psci_system_reset(void);
 
+#if CORAL_DSU
+static uint64_t coral_sensor_start;
+static thread_call_t coral_monitor;
 // Independent of the console and of user space. A dead sampling thread
 // or incomplete set of inputs must not leave a phone running unattended.
 static void coral_sensor_check(__unused thread_call_param_t a,__unused thread_call_param_t b)
@@ -91,6 +93,7 @@ static void coral_sensor_check(__unused thread_call_param_t a,__unused thread_ca
     clock_interval_to_deadline(1,NSEC_PER_SEC,&deadline);
     thread_call_enter_delayed(coral_monitor,deadline);
 }
+#endif
 
 bool coral_digitizer_allowed(void)
 {

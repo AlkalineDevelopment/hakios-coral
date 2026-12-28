@@ -120,8 +120,8 @@ bool IOWatchdog::start(IOService *provider)
         CoralWatch::lock=nullptr;
         return false;
     }
-    // Initial launch may take many minutes under software emulation. The
-    // independent loader_return hard reset remains armed on both targets.
+    // The initial deadline ends on the first heartbeat. There is no
+    // elapsed-time reset on the supervised direct UFS startup path.
     unsigned initial=CoralWatch::initial;
     CoralWatch::period=CONFIG_VIRTIO_BLK ? 300 : 45;
     clock_interval_to_deadline(initial,kSecondScale,&CoralWatch::state.deadline);
