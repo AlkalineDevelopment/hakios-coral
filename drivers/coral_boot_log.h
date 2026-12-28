@@ -66,6 +66,13 @@ static inline unsigned coral_setup_state(unsigned sample, unsigned bit)
     return (sample&(bit<<3)) ? 2 : (sample&bit) ? 1 : 0;
 }
 
+static inline void coral_setup_label(unsigned sample, char out[12])
+{
+    memcpy(out,"DM0 SU0 PB0",12);
+    for (unsigned i=0; i<3; ++i)
+        out[2+4*i]+=(char)coral_setup_state(sample,1u<<i);
+}
+
 // The presenter and the diagnostic refresh can both be active during
 // handoff. At shutdown, never wait on either from a stopped CPU.
 #define CORAL_PANEL_CLOSED (1u<<31)
@@ -94,7 +101,7 @@ enum coral_boot_event {
     CORAL_SHUTDOWN = 16u, CORAL_JOB_EXIT = 32u, CORAL_RUNNINGBOARD = 64u,
     CORAL_BACKBOARD = 128u, CORAL_SPRINGBOARD = 256u,
     CORAL_LOGD = 512u, CORAL_WATCHDOGD = 1024u,
-    CORAL_APPS = 2048u, CORAL_SETUP_PREFS = 4096u,
+    CORAL_APPS = 2048u, CORAL_SETUP_PREFS = 4096u, CORAL_CURRENT_DATA = 8192u,
 };
 
 static inline const char *coral_shutdown_label(unsigned seen)
@@ -426,6 +433,7 @@ static inline unsigned coral_boot_event_for(const char *line)
 {
     if (!strcmp(line,"CORAL APP ALIASES 50 PASS")) return CORAL_APPS;
     if (!strcmp(line,"CORAL SETUP PREFERENCES PASS")) return CORAL_SETUP_PREFS;
+    if (!strcmp(line,"CORAL STAGE fresh var version ready")) return CORAL_CURRENT_DATA;
     if (!strcmp(line,"CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110"))
         return CORAL_MOUNTS;
     if (!strcmp(line,"Cache sent to launchd successfully")) return CORAL_CACHE;

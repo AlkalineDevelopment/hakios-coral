@@ -117,10 +117,21 @@ def generate(root, header, setup_done):
     print(f"Pixel thermal profile, 26 measured products, {len(apps)} app aliases, setup_done={setup_done}")
 
 
-def audit(root, stage, kernel, image, setup_done, epoch):
+def check_volume_version(stage, current):
+    # This exact plist contains one key. A fabricated result would mask a
+    # first-run failure and prevent us from testing the build comparison.
+    expected = plistlib.dumps({"LastSystemVersion": "24B156"}, fmt=plistlib.FMT_BINARY)
+    if (stage.count(expected) != int(current) or stage.count(b"LastSystemVersion") != int(current)
+            or stage.count(b"CORAL STAGE fresh var version ready") != int(current)
+            or b"DMLastMigrationResults" in stage):
+        raise ValueError("Unexpected fresh volume version or migration result")
+
+
+def audit(root, stage, kernel, image, setup_done, epoch, current=False):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
+    check_volume_version(stage, current)
     profile = pixel_profile((root / "System/Library/ThermalMonitor/N104AP-Info.plist").read_bytes())
     if stage.count(profile) != 1:
         raise ValueError("Wrong Pixel thermal profile in stage")
@@ -146,7 +157,7 @@ def audit(root, stage, kernel, image, setup_done, epoch):
             raise ValueError("Unexpected Setup preferences")
         if last.replace(tzinfo=datetime.timezone.utc).timestamp() > epoch:
             raise ValueError("Setup date exceeds boot calendar")
-    print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}")
+    print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, current_var={current}")
 
 
 if __name__ == "__main__":
@@ -154,10 +165,13 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("output_or_stage", type=Path)
     parser.add_argument("--setup-done", action="store_true")
+    parser.add_argument("--current-var", action="store_true", help="require the fresh build marker during audit")
     parser.add_argument("--audit", type=Path, nargs=2, metavar=("KERNEL", "IMAGE"))
     args = parser.parse_args()
     if args.audit:
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
-              args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime))
+              args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime), args.current_var)
     else:
+        if args.current_var:
+            parser.error("--current-var requires --audit")
         generate(args.root, args.output_or_stage, args.setup_done)

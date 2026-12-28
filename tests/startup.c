@@ -86,6 +86,11 @@ static void test_iohid_temperature(void)
     assert(coral_boot_event_for("CORAL APP ALIASES 50 PASS")==CORAL_APPS);
     assert(!coral_boot_event_for("CORAL APP ALIASES 49 PASS"));
     assert(coral_boot_event_for("CORAL SETUP PREFERENCES PASS")==CORAL_SETUP_PREFS);
+    assert(coral_boot_event_for("CORAL STAGE fresh var version ready")==CORAL_CURRENT_DATA);
+    assert(!coral_boot_event_for("CORAL STAGE fresh var version"));
+    char setup_label[12];
+    coral_setup_label(coral_setup_update(1,6),setup_label);
+    assert(!strcmp(setup_label,"DM1 SU2 PB2"));
     uint64_t masks[2]={0};
     for (unsigned i=0; i<CORAL_TEMP_COUNT; ++i) {
         masks[i/16]|=coral_temp_bit(i,CORAL_TEMP_PUBLISHED);

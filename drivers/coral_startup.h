@@ -356,9 +356,8 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     } else if (!sensors[0]) coral_gauge_row(fb,2900);
     // A task label at x=110 spans at most 15 characters at scale 10.
     unsigned setup=__atomic_load_n(&coral_setup_sample,__ATOMIC_ACQUIRE);
-    char state[]="DM0 SU0 PB0";
-    for (unsigned i=0; i<3; ++i)
-        state[2+4*i]+=(char)coral_setup_state(setup,1u<<i);
+    char state[12];
+    coral_setup_label(setup,state);
     label(fb,SIDE+900,2680,6,WHITE,state);
     return true;
 }
@@ -661,6 +660,13 @@ static void coral_refresh(struct coral_tasks tasks)
         coral_temperature_row(fb);
         coral_live_services(fb);
         coral_gauge_row(fb,2640);
+#if CORAL_DSU
+        char states[12];
+        coral_setup_label(setup,states);
+        fill(fb,SIDE,2740,WIDTH-2*SIDE,80,DARK);
+        label(fb,SIDE,2740,9,WHITE,states);
+        if (seen&CORAL_CURRENT_DATA) label(fb,SIDE+680,2740,9,MINT,"VAR 24B156");
+#endif
         if (last_exit[0]) {
             fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);
             label(fb,SIDE,395,9,AMBER,last_exit);

@@ -48,6 +48,12 @@ Use `bash lab/phone-dsu.sh setup-done` to request a first boot with Setup marked
 
 `APPS 50 PREFS SET` confirms the aliases and preference readback. It does not confirm that iOS honored the preference. This option never schedules a gesture or sets an activation, account or migration result. Swipe manually if the lock screen appears.
 
+For a separate comparison, `bash lab/phone-dsu.sh setup-current` also records `LastSystemVersion` on the new, blank data volume. The value comes from the verified build, 24B156. The first process creates the files exclusively, reads them back and reports `VAR 24B156`. The audit rejects a prefilled `DMLastMigrationResults`. A fresh template can still need first-run initialization. Never apply this test to existing data.
+
+The [manual navigation setting](touch.md#touch-during-ios-startup) describes the lack of a Home key. The direct loader supplies the first stage's creation time as a lower bound for the calendar. Without a real-time clock the platform otherwise starts at the kernel build date, potentially earlier than the new preferences. Reusing an older package can still start behind real time.
+
+The live diagnostic reports snapshots of DataMigrator (`DM`), Setup (`SU`) and PreBoard (`PB`) until the first compositor frame. A 0 means unseen, 1 means seen earlier and 2 means present in the latest sample. A process can finish between observations. The counters describe process presence only.
+
 ### Pixel temperature inputs
 
 The [SoC sampler](../drivers/coral_startup.h) reads all 28 TSENS channels. A separate [battery gauge](relay.md#pixel-battery-gauge) supplies cell temperature. Seven additional groups use [Pixel channel masks](../drivers/coral_domains.h) for AOSS, the CPU subsystem, the full chip, both controller banks and two performance cores. Each produces the mean and maximum of a complete sample. With the original CPU, GPU, NPU and battery sources, the driver publishes 26 products. A filtered mean shares the raw source with its unfiltered counterpart. The groups overlap and are not 26 independent sensors.

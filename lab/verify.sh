@@ -38,6 +38,11 @@ case "$kind" in
             1) options+=(--setup-done) ;;
             *) echo "CORAL_SETUP_DONE must be 0 or 1" >&2; exit 2 ;;
         esac
+        case ${CORAL_CURRENT_VAR:-0} in
+            0) ;;
+            1) options+=(--current-var) ;;
+            *) echo "CORAL_CURRENT_VAR must be 0 or 1" >&2; exit 2 ;;
+        esac
         python3 -B tools/pixel_startup.py "$fw/mounted/root" "$fw/test/$kind-stage.apfs" \
             --audit "$lab/artifacts/xnu-dsu" "$lab/artifacts/$kind/Image" \
             ${options[@]+"${options[@]}"}

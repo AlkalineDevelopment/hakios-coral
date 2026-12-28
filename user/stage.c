@@ -107,7 +107,11 @@ static void writable_var(void)
     say("CORAL STAGE writable var in RAM\n");
 }
 
-#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_DSU)
+#if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
+#include "pixel_startup.h"
+#endif
+
+#if defined(CORAL_RAM_STARTUP) && (!defined(CORAL_DSU) || defined(CORAL_CURRENT_VAR))
 // This /var was created for the mounted build. There is no previous OS
 // or user data. Supply only the version, never a migration result, Setup
 // state or account preferences. The ramfs goes away at the next reset.
@@ -116,6 +120,9 @@ static void version_file(const char *path, unsigned owner)
     static const unsigned char version[]={
 #include "var_version.inc"
     };
+#ifdef CORAL_DSU
+    fresh_file(path,version,sizeof(version),0600,owner);
+#else
     long fd=syscall6(SYS_open,(long)path,0xa01 /* O_CREAT | O_EXCL | O_WRONLY */,0600,0,0,0);
     if (fd<0) stop(path,fd);
     long n=syscall6(SYS_write,fd,(long)version,sizeof(version),0,0,0);
@@ -123,6 +130,7 @@ static void version_file(const char *path, unsigned owner)
     if (n!=sizeof(version)) stop(path,n<0?n:-5);
     if (err) stop(path,err);
     if ((err=syscall6(16,(long)path,owner,owner,0,0,0))) stop(path,err);
+#endif
 }
 
 static void fresh_var_version(void)
@@ -168,10 +176,6 @@ static void cryptex_links(void)
 }
 #endif
 
-#if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
-#include "pixel_startup.h"
-#endif
-
 void start(void)
 {
     long fd=syscall6(SYS_open,(long)"/dev/console",0x20002,0,0,0,0);
@@ -193,7 +197,7 @@ void start(void)
 #if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
     pixel_preferences();
 #endif
-#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_DSU)
+#if defined(CORAL_RAM_STARTUP) && (!defined(CORAL_DSU) || defined(CORAL_CURRENT_VAR))
     fresh_var_version();
 #endif
 #ifdef CORAL_FULL_DISK

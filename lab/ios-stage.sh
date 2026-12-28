@@ -71,6 +71,11 @@ case "$mode" in
                     1) flags+=(-DCORAL_SETUP_DONE); options+=(--setup-done) ;;
                     *) echo "CORAL_SETUP_DONE must be 0 or 1" >&2; exit 2 ;;
                 esac
+                case ${CORAL_CURRENT_VAR:-0} in
+                    0) ;;
+                    1) flags+=(-DCORAL_CURRENT_VAR) ;;
+                    *) echo "CORAL_CURRENT_VAR must be 0 or 1" >&2; exit 2 ;;
+                esac
                 python3 -B tools/pixel_startup.py "$fw/mounted/root" "$work/pixel_startup.inc" \
                     ${options[@]+"${options[@]}"}
             else
@@ -90,7 +95,7 @@ case "$mode" in
             python3 -B tools/var_template.py "$work/apfs-tool" "$out/system.apfs" \
                 "$fw/mounted/root" "$work/var_template.inc"
             # ios_checks verified the mounted system's ProductBuildVersion.
-            if [[ $mode != dsu-startup ]]; then
+            if [[ $mode != dsu-startup || ${CORAL_CURRENT_VAR:-0} == 1 ]]; then
                 python3 - "$build" > "$work/var_version.inc" <<'PYTHON'
 import plistlib, sys
 version = plistlib.dumps({"LastSystemVersion": sys.argv[1]}, fmt=plistlib.FMT_BINARY)

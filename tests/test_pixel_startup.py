@@ -67,6 +67,18 @@ class PixelStartup(unittest.TestCase):
         self.assertEqual(prefs, dict(SetupDone=True, SetupFinishedAllSteps=True,
                                     SetupVersion=99, ForceNoBuddy=True, SetupState="SetupUsingAssistant"))
 
+    def test_fresh_version_is_independent_from_setup(self):
+        marker = b"CORAL STAGE fresh var version ready"
+        data = plistlib.dumps({"LastSystemVersion": "24B156"}, fmt=plistlib.FMT_BINARY)
+        startup.check_volume_version(data + marker, True)
+        startup.check_volume_version(startup.setup_preferences(), False)
+        for bad in (marker, data, data + marker + b"DMLastMigrationResults",
+                    data.replace(b"24B156", b"24B119") + marker, marker + data * 2):
+            with self.assertRaisesRegex(ValueError, "volume version"):
+                startup.check_volume_version(bad, True)
+        with self.assertRaisesRegex(ValueError, "volume version"):
+            startup.check_volume_version(data + marker, False)
+
     def test_opt_in_and_app_list(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
