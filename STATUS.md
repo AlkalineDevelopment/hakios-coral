@@ -1,5 +1,9 @@
 # Bring-up status
 
+## 2026-12-28 UTC
+
+[Run 77](docs/gallery.md#native-xnu-reads-ufs--run-77) verified repeated reads of the primary partition table inside XNU on the Pixel 4 XL. [The new driver](docs/storage.md#native-xnu-reads--run-77) is read-only and limited to two metadata blocks. All 28 SoC temperature readings updated independently of the iOS startup console. Android returned automatically on slot A in 81.88 seconds. A storage-backed iOS volume and an interactive SpringBoard remain unverified.
+
 ## 2026-12-27 UTC
 
 [Run 35](docs/gallery.md#updated-ram-boot-profile--run-35) confirmed the updated RAM boot profile on the phone. [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) started the iOS 27.2.1 arm64e vm_stat child on the Pixel and observed its output and status 0. Android returned to slot A after 90.68 seconds.

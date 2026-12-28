@@ -1,6 +1,6 @@
 # Coral boot photographs
 
-The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. New VM tests use Cortex-A76. Paired entries show QEMU on the left and the Pixel display on the right. New entries pair a significant result on both platforms. The [hardware log](hardware.md) records diagnostics and intermediate attempts. Click an image for the full resolution. The [hardware record](hardware.md) lists the software versions, checksums and outcomes.
+The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. Current entries document significant results on the physical phone. Earlier paired entries show the Cortex-A76 guest on the left and the Pixel on the right. The [hardware log](hardware.md) records intermediate attempts, versions and checksums. Click an image for full resolution.
 
 ## 01 · Bootloader handoff
 
@@ -265,3 +265,9 @@ The Pixel photo shows 82 seconds. The A76 guest used the wider [run 51 disk](har
 The Pixel displayed its first iOS 27.2.1 (24B156) startup frame in [run 59](hardware.md#2026-12-27--run-59--covering-the-later-a76-reads). The bar appeared about 138 seconds into startup and stayed visible for at least 39 seconds. The last console sample showed SpringBoard PID 32, backboardd PID 65 and zero failed reads. The phone returned to Android automatically. We have yet to see a home screen.
 
 The images show the same milestone on different builds. The A76 guest used the [run 54 RAM disk](hardware.md#2026-12-27--run-54--lz4-hc-and-panic-location) and a longer timer. Its first 1440 × 3040 BGRA swap came from backboardd after 2,238 seconds of emulation. The phone used the expanded disk and a software watchdog. We rotated the Photo Booth image 180° and cropped it to the display. The bright strip below the bar is a reflection of the Mac.
+
+## Native XNU reads UFS · run 77
+
+<img src="photos/ufs-xnu-77.png" width="320" alt="Pixel 4 XL displaying UFS READ PASS with 15 matching partitions, three identical reads, three queue restorations and 28 live temperature inputs">
+
+[Run 77](hardware.md#2026-12-28--run-77--native-xnu-reads-the-pixel-partition-table) moved the [partition table read](storage.md#native-xnu-reads--run-77) into XNU. The phone read the same 8192 bytes three times and restored the firmware queue after each read. The hottest sensor measured 35.2 °C at sample 8. An open diagnostic drew this screen. The horizontal strip is a reflection. We rotated the camera image 180° and cropped it to the phone.

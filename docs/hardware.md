@@ -1041,3 +1041,18 @@ The phone was already at the bootloader warning on the next camera check. The fi
 * ARM64 second stage SHA-256 `d5e4b1a362743e8cdb878826d98befe86d851cb39d4abe8cac3f8466c9c7857e`
 * XNU SHA-256 `4c7f6c62f5f4d0fbb14547a34f2a52ef810a853ef477f6b81d09e239fdbfd8b7`
 * USB md0 SHA-256 `2b0f7cea670ef39d4026d28a56a34e146899a2612d7d1ae678464fc89912a5de`
+
+## 2026-12-28 · Run 77 · Native XNU reads the Pixel partition table
+
+The [Coral UFS driver](storage.md#native-xnu-reads--run-77) in [5766f9c](https://github.com/AlkalineDevelopment/hakios-coral/commit/5766f9c) read the physical Pixel 4 XL from XNU 12377.121.6. The phone used a temporary Android v2 boot container, an eight-core direct handoff and the 4 MiB open diagnostic root. No Linux relay, sparse system disk or emulator participated. The host verified the boot container against the original ARM64 Image and passed 86 tests, including controller fault cases.
+
+The bootloader accepted the image at 00:50:17.216 UTC. At 00:50:39 the phone showed **UFS READ PASS**. The [photograph](gallery.md#native-xnu-reads-ufs--run-77) shows a 4096-byte logical block size, 15/15 matching GPT entries, identical data across three reads, 12 commands and 3/3 queue restorations. Each round independently read the two primary GPT blocks. The kernel checked both CRCs before returning bytes to PID 1.
+
+All 28 temperature inputs were valid. The sample counter advanced from 6 through 8 to 12. The photo shows 352 tenths of a degree Celsius on the hottest probe. The sensor thread ran without the 420-second startup profile. PID 1 requests a restart after its observations, with an independent 90-second fallback for this short diagnostic. This run did not launch iOS or test its thermal watchdog.
+
+At 00:51:39.125 UTC Android had completed startup on the same phone, build TP1A.221005.002.B2, slot A. The 68 by-name mappings matched the preflight inventory. Battery level was 100% and temperature was 26.0 °C. The elapsed time after fastboot accepted the image was 81.88 seconds. The driver issued no media writes. Checking names and lengths does not verify partition contents.
+
+* Android container SHA-256 `ced4e2804e0900d0fc9747a4b7f9ca612587c6a2c8bc46fe59baa99a31ac7f56`
+* ARM64 Image SHA-256 `4a39784178324dfe46ef9dfcc975435c06942db7357feea8efaddc42571f9b98`
+* XNU SHA-256 `e72661e7d27184b9f6751e1023e2faa13a9ea0ce4345f7752eea500d1f1ac6f3`
+* Diagnostic root SHA-256 `5def0b54e27112ae83e24d5344f7a238dce7cb31e2d328c99e13839c299af365`

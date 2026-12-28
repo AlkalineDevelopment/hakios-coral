@@ -79,3 +79,17 @@ On December 26, 2026 the same MP handset, firmware, slot, LLVM 23.1.8, Android h
 The full transaction trace is available in the emulator only. The physical result is the diagnostic's own report. It does not validate the other five logical units, a persistent XNU storage driver, the backup table or filesystem contents.
 
 Fastboot finished at 20:24:06 UTC. Android returned on slot A at 20:25:34 UTC (88 s, 29.2 °C). A fresh ADB check of the 68 by-name mappings to sd partitions across all six logical units matched the original inventory exactly. This checks the mapping, not the contents of those partitions.
+
+## Native XNU reads · run 77
+
+[The phone](gallery.md#native-xnu-reads-ufs--run-77) now reads the primary GPT from a process in XNU. The [driver](../drivers/coral_ufs.c) is specific to the direct `ufs` build. The normal builds use an empty entry point. The upstream UEFI storage stack stays disabled. The Pixel has no resident UEFI service to answer reads after the direct handoff.
+
+To reproduce the host checks and build, use the existing [local lab](direct.md) with the pinned HakiOS and XNU sources. Run `bash lab/phone-ufs.sh` from this checkout. The script does not contact a phone, run QEMU or require a restore image. It reuses the working kernel tree, replaces its own outputs and records hashes in `$CORAL_LAB/artifacts/ufs/verified.sha256`. Its temporary boot container is `artifacts/ufs/coral-ufs.img`. Do not flash it. A hardware hang may require a physical restart.
+
+1. The loader verifies the live memory map, Qualcomm boot CPU, 19.2 MHz counter and storage node. Two controller observations 10 ms apart must agree. The loader reserves an aligned 16 KiB page in its own BSS below XNU RAM. Only a validated handoff includes the DMA address.
+2. The [XNU port](../drivers/coral_ufs_io.h) checks the known controller version, slot count, list alignment, run state, status and both doorbells. It installs its own list only while idle. The original list is never dereferenced. The only register stores control the transfer list and ring slot zero.
+3. The root-only character device `/dev/rcoral-gpt` serves PID 1. It accepts exactly 8192 bytes at offset zero. Each of at most three rounds issues readiness, capacity and one-block reads of LBA 1 and LBA 2. The only retry is a readiness check after UNIT ATTENTION. No caller can choose a command, LUN, partition or media address.
+4. The [same request validator](../loader/request.c) as the standalone test checks the bytes read back from DMA memory before submission. The kernel verifies the phone capacity, [GPT structure, CRCs and 15 entries](../loader/gpt.c). It restores and verifies the original queue before returning a successful result. On timeout it quarantines the DMA page until reset. Any failed round stops further I/O.
+5. The [open test process](../user/init.c) compares the bytes from three separate opens. The [screen](../user/surface.c) reports counts and the [temperature sampler](relay.md#reading-the-thermal-report). The [host model](../tests/ufs_port.c) exercises the same transfer code with synthetic headers, damaged descriptors, failed completions, a stuck doorbell, loss of ownership and failed restoration.
+
+The [hardware result](hardware.md#2026-12-28--run-77--native-xnu-reads-the-pixel-partition-table) establishes a read path for metadata only. No filesystem was mounted from UFS, and the stock partition map has no dedicated iOS system partition.

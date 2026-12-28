@@ -1,10 +1,12 @@
 # HakiOS for Google Pixel 4 XL
 
-An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to reach an interactive SpringBoard from RAM. All phone tests use temporary boots. **Do not flash the test images.**
+An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
+
+**XNU now reads the Pixel’s UFS partition table.** In [run 77](docs/gallery.md#native-xnu-reads-ufs--run-77), the [read-only driver](docs/storage.md#native-xnu-reads--run-77) returned identical data three times, matched all 15 entries and restored the firmware queue after each read. All 28 SoC temperature inputs were live. This diagnostic does not mount the iOS system volume.
 
 **The Pixel 4 XL displayed the iOS startup bar from RAM** in [run 59](docs/gallery.md#ios-startup-bar--run-59). SpringBoard and backboardd kept their original process IDs through 317 seconds in [run 64](docs/hardware.md#2026-12-27--run-64--setup-resources-and-synchronous-composition). **An interactive home screen remains unverified.**
 
-The [RAM startup test](docs/hardware.md#2026-12-27--run-76--leave-the-touchscreen-bus-to-xnu) now starts the Pixel's FTM5 touchscreen alongside Apple's launchd. XNU starts scanning and an iOS client opens the [touch event queue](docs/touch.md#touchscreen-ownership-during-the-relay). The RAM volume includes [11 service directories](docs/relay.md#fresh-data-volume-template) missing from the restore. The [thermal watchdog](docs/hardware.md#2026-12-27--run-72--gpu-and-neural-processor-temperatures) previously reported 31 missing inputs after an iOS client read 12 real temperature channels.
+The earlier [RAM startup test](docs/hardware.md#2026-12-27--run-76--leave-the-touchscreen-bus-to-xnu) started the Pixel's FTM5 touchscreen alongside Apple's launchd. XNU starts scanning and an iOS client opens the [touch event queue](docs/touch.md#touchscreen-ownership-during-the-relay). The RAM volume includes [11 service directories](docs/relay.md#fresh-data-volume-template) missing from the restore. The [thermal watchdog](docs/hardware.md#2026-12-27--run-72--gpu-and-neural-processor-temperatures) previously reported 31 missing inputs after an iOS client read 12 real temperature channels.
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 

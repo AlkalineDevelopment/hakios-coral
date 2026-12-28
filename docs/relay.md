@@ -169,7 +169,7 @@ Before the first swap, a title like `BB 65 SIG 9 NS 20` reports a signalled exit
 
 ### Reading the thermal report
 
-The [loader](../loader/layout.c) verifies both TSENS nodes against Google's [SM8150 device tree](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150.dtsi#3515). A physical boot CPU with the Qualcomm part number observed on Coral is also required. The QEMU fixture copies the phone's device tree, so the tree by itself cannot distinguish the two. The loader adds `coral_tsens=1` only when those checks pass in the native startup profile.
+The [loader](../loader/layout.c) verifies both TSENS nodes against Google's [SM8150 device tree](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150.dtsi#3515). A physical boot CPU with the Qualcomm part number observed on Coral is also required. The QEMU fixture copies the phone's device tree, so the tree by itself cannot distinguish the two. The loader adds `coral_tsens=1` only when those checks pass in the native startup or [UFS diagnostic](storage.md#native-xnu-reads--run-77) profile.
 
 A dedicated [sensor thread](../drivers/coral_startup.h) maps the measurement windows read-only and polls once per second. It runs independently of the console, the disk type and the restart timer. The optional battery gauge runs every other sample. The read-only `kern.hakios.coral_tsens` value contains four 16-bit fields from high to low, the sample sequence, valid count, peak and latest maximum. Temperatures are signed tenths of a degree. Sequence numbers wrap. A count of zero means there is no current reading.
 
