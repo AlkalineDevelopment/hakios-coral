@@ -217,8 +217,15 @@ static void coral_end_hardware(volatile uint32_t *fb,const struct coral_end_view
     snprintf(a,sizeof(a),"T%u %s %c%u %s B%s",count,chip,channel<16?'A':'B',channel%16,peak,cell);
     coral_end_line(fb,2406,8,code || count!=28 ? AMBER : WHITE,a);
     if (s->clock_mode==2) {
-        snprintf(a,sizeof(a),"MHZ %u %u %u",s->mhz[0]&65535,s->mhz[1]&65535,s->mhz[2]&65535);
-        coral_end_line(fb,2488,8,WHITE,a);
+        unsigned skin_error=(unsigned)(s->skin>>60),fcc_error=s->fcc>>24;
+        if (s->skin) {
+            unsigned t=(unsigned)s->skin&16383;
+            if (skin_error) snprintf(b,sizeof(b),"SK E%u",skin_error);
+            else snprintf(b,sizeof(b),"SK%u.%02u",t/100,t%100);
+            snprintf(a,sizeof(a),"%u/%u/%u %s",s->mhz[0]&65535,s->mhz[1]&65535,
+                     s->mhz[2]&65535,b);
+        } else snprintf(a,sizeof(a),"MHZ %u %u %u",s->mhz[0]&65535,s->mhz[1]&65535,s->mhz[2]&65535);
+        coral_end_line(fb,2488,8,skin_error ? AMBER : WHITE,a);
         char pct[3][6];
         for (unsigned i=0;i<3;++i) {
             unsigned n=(unsigned)v->vote[i],low=(unsigned)(v->vote[i]>>32);
@@ -226,8 +233,13 @@ static void coral_end_hardware(volatile uint32_t *fb,const struct coral_end_view
                                       (unsigned)(((uint64_t)low*100+n/2)/n));
             else memcpy(pct[i],"--",3);
         }
-        snprintf(a,sizeof(a),"BELOW MAX %s %s %s",pct[0],pct[1],pct[2]);
-        coral_end_line(fb,2570,8,CORAL_SUBTLE,a);
+        if (s->skin) {
+            if (fcc_error) snprintf(b,sizeof(b),"FCC E%u",fcc_error);
+            else if (skin_error) snprintf(b,sizeof(b),"FCC --");
+            else snprintf(b,sizeof(b),"FCC%u",(s->fcc&255)*50);
+            snprintf(a,sizeof(a),"%s LO %s %s %s",b,pct[0],pct[1],pct[2]);
+        } else snprintf(a,sizeof(a),"BELOW MAX %s %s %s",pct[0],pct[1],pct[2]);
+        coral_end_line(fb,2570,8,fcc_error ? AMBER : CORAL_SUBTLE,a);
     } else {
         snprintf(a,sizeof(a),"OSM MODE %u",s->clock_mode);
         coral_end_line(fb,2488,8,s->clock_mode>=10 ? AMBER : MUTED,a);

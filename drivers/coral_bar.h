@@ -6,6 +6,7 @@
 #include "coral_display.h"
 #include "coral_exit_record.h"
 #include "coral_cache_probe.h"
+#include "coral_tsens.h"
 
 struct coral_bar_sample {
     unsigned seconds,beats,swaps,sb,bb,tm,dm,dm_exits,dm_status;
@@ -14,7 +15,8 @@ struct coral_bar_sample {
     struct coral_cache_sample cache;
     uint64_t memory;
     const char *bundle;
-    uint64_t skin;
+    uint64_t skin,die,cell;
+    unsigned peak_channel,input_cuts;
     unsigned fcc,wait_sb,wait_tm,wait_pl,wait_dm,mount_ms,writer_ms;
     bool display_enabled;
     unsigned display,seen;
@@ -23,7 +25,7 @@ struct coral_bar_sample {
 enum { CORAL_BAR_ROWS=14 };
 struct coral_bar_text {
     char row[CORAL_BAR_ROWS][32]; // Keep room to detect overflow at 25 characters.
-    bool alert,worker,extended;
+    bool alert,worker,extended,sensor_error;
 };
 
 static inline bool coral_plugin_task(const char *name)
@@ -53,13 +55,30 @@ static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral
     if (c->capacity) {
         unsigned t=(unsigned)s->skin&16383;
         snprintf(out->row[7],size,"SK%u.%02u FCC%u C%uM",t/100,t%100,(s->fcc&255)*50,c->capacity);
+        if (!s->skin) snprintf(out->row[7],size,"SK -- FCC -- C%uM",c->capacity);
         if ((s->skin>>60) || (s->fcc>>24))
             snprintf(out->row[7],size,"SK ERR%u FCC ERR%u",(unsigned)(s->skin>>60),s->fcc>>24);
         snprintf(out->row[8],size,"BND %s",s->bundle ? s->bundle : "NO OPEN SEEN");
         snprintf(out->row[9],size,"WAIT S%u T%u D%u P%u",
                  s->wait_sb,s->wait_tm,s->wait_dm,s->wait_pl);
-        snprintf(out->row[10],size,"LOCK MS %u %u",s->mount_ms,s->writer_ms);
-        snprintf(out->row[11],size,"D%u G%u R%u",c->direct,f[7],c->repeats);
+        unsigned n=coral_tsens_count(s->die),cell=s->cell&2047,channel=s->peak_channel;
+        int now=coral_tsens_now(s->die),peak=coral_tsens_peak(s->die);
+        out->sensor_error=(s->skin>>60) || (s->fcc>>24) || (s->cell>>56) || n!=28 ||
+                          !s->skin || !s->cell || now<0 || peak<0;
+        if (!s->cell || (s->cell>>56))
+            snprintf(out->row[10],size,"L%u/%u V%u BAT E%u",s->mount_ms,s->writer_ms,n,
+                     (unsigned)(s->cell>>56));
+        else
+            snprintf(out->row[10],size,"L%u/%u V%u B%u.%u",s->mount_ms,s->writer_ms,
+                     n,cell/10,cell%10);
+        if (n && now>=0 && peak>=0)
+            snprintf(out->row[11],size,"DIE%d.%d M%d.%d %c%u F%u",now/10,now%10,
+                     peak/10,peak%10,channel<16?'A':'B',channel%16,s->input_cuts);
+        else snprintf(out->row[11],size,"DIE UNAVAILABLE F%u",s->input_cuts);
+        // Keep temperatures visible continuously. Only the storage detail
+        // alternates, between fill counts and lock acquisition percentiles.
+        if (!(s->seconds/10%2))
+            snprintf(out->row[12],size,"D%u G%u R%u",c->direct,f[7],c->repeats);
     }
 }
 
@@ -67,6 +86,7 @@ static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral
 static inline void coral_bar_format(struct coral_bar_text *out,const struct coral_bar_sample *s)
 {
     unsigned io=(unsigned)s->io&0xfffff,code=(unsigned)(s->disk>>32);
+    out->sensor_error=false;
     unsigned size=sizeof(out->row[0]);
     snprintf(out->row[0],size,"XNU %uS WD%u F%u",s->seconds,s->beats,s->swaps);
     snprintf(out->row[1],size,"SB%u BB%u TM%u",s->sb,s->bb,s->tm);
@@ -130,7 +150,8 @@ static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_t
         bool trace=(i==5 && text->row[i][0]=='B') || (i==6 && text->worker);
         bool warning=i<7 && !trace && (i>=5 || (text->alert && i>=2));
         unsigned y=text->extended ? 376+i*80+(i>=7 ? 24 : 0) : 650+i*90;
-        label(fb,SIDE,y,8,(i==0 || i==7) ? MINT : warning ? AMBER : WHITE,text->row[i]);
+        if (text->sensor_error && (i==7 || i==10 || i==11)) warning=true;
+        label(fb,SIDE,y,8,warning ? AMBER : (i==0 || i==7) ? MINT : WHITE,text->row[i]);
     }
     return true;
 }

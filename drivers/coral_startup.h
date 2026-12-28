@@ -243,12 +243,15 @@ static void coral_regulate(void)
     bool fresh=coral_gauge_enabled && !(b>>56) && coral_tsens_count(v)==28 &&
         coral_sample_current(last,mach_absolute_time(),coral_sensor_limit/2);
     int cell=(int)(b&0x7ff);
+#ifdef CORAL_NATIVE
+    fresh=fresh && !skin_error && !fcc_error && cell>=0 && cell<CORAL_CELL_RESET &&
+        coral_tsens_now(v)>=0;
+#endif
     bool reduced=false;
     for (unsigned i=0;i<CORAL_OSM_GROUPS;++i) {
         struct coral_steps *s=&coral_clock_steps[i];
 #ifdef CORAL_NATIVE
-        unsigned next=coral_native_level(s,i,skin_flags,fresh && !skin_error && !fcc_error &&
-            cell>=0 && cell<CORAL_CELL_RESET && coral_tsens_now(v)>=0);
+        unsigned next=coral_native_level(s,i,skin_flags,fresh);
 #else
         unsigned next=coral_clock_level(s,coral_tsens_now(v),cell,fresh);
 #endif
@@ -1079,6 +1082,10 @@ static void coral_refresh(struct coral_tasks tasks)
             .bundle=coral_current_plugin(tasks.worker.uid),
             .skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE),
             .fcc=__atomic_load_n(&fcc_status,__ATOMIC_ACQUIRE),
+            .die=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE),
+            .cell=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE),
+            .peak_channel=__atomic_load_n(&coral_peak_channel,__ATOMIC_RELAXED),
+            .input_cuts=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED),
             .wait_sb=tasks.wait_sb,.wait_tm=tasks.wait_tm,.wait_pl=tasks.wait_pl,.wait_dm=tasks.wait_dm,
             .mount_ms=coral_acquisition_ms(&coral_mount_ticks),
             .writer_ms=coral_acquisition_ms(&coral_writer_ticks),
@@ -1222,7 +1229,8 @@ void coral_bench_heat(struct coral_bench_report *r)
     r->faults=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED);
     r->skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE);
     r->fcc=__atomic_load_n(&fcc_status,__ATOMIC_ACQUIRE);
-    r->guard=coral_guarded && !(b>>56) && coral_tsens_count(v)==28 &&
+    r->guard=coral_guarded && !(b>>56) && r->skin && !(r->skin>>60) &&
+        !(r->fcc>>24) && coral_tsens_count(v)==28 &&
         coral_sample_current(last,mach_absolute_time(),coral_sensor_limit/2);
     coral_clock_snapshot(r->mhz);
 }
@@ -1246,7 +1254,7 @@ static void coral_sensors(void *arg, wait_result_t result)
 #endif
 #endif
             if (coral_guarded && coral_gauge_enabled &&
-#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+#ifdef CORAL_NATIVE
                 !skin_error && !fcc_error &&
 #endif
                 coral_tsens_count(__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE))==28)

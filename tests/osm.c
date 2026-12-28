@@ -5,17 +5,19 @@
 #include "../drivers/coral_clock_control.h"
 #include "../drivers/coral_skin.h"
 static uint8_t adc[256];
-static unsigned polls,requests;
+static unsigned polls,requests,transactions;
 static bool timeout;
 static bool sensor_read(unsigned reg,uint8_t *d,unsigned n)
 {
     assert(reg+n<=sizeof(adc));
+    ++transactions;
     memcpy(d,adc+reg,n);
     return true;
 }
 static bool sensor_write(unsigned reg,uint8_t b)
 {
     assert(reg>=0x42 && reg<=0x47);
+    ++transactions;
     if (reg==0x47) {
         assert(b==128 && adc[0x42]==0x18 && adc[0x43]==0 && adc[0x44]==78 &&
                adc[0x45]==2 && adc[0x46]==128);
@@ -28,6 +30,44 @@ static void sensor_pause(void)
 {
     if (++polls==2 && !timeout) adc[8]=1;
 }
+
+static uint8_t fcc;
+static unsigned reads,writes,fault;
+static bool read_limit(uint8_t *v)
+{
+    if (++reads==fault) return false;
+    if (reads==2 && fault==4) fcc=8;  // A different owner lowered the current.
+    *v=fcc;
+    return true;
+}
+static bool lower_limit(uint8_t v)
+{
+    assert(v && v<fcc && !writes && reads==2);
+    ++writes;
+    if (fault==5) return false;
+    if (fault!=6) fcc=v;  // Simulate an ignored write.
+    return true;
+}
+static void test_fcc(void)
+{
+    const struct coral_fcc_bus bus={read_limit,lower_limit};
+    for (fault=0;fault<=6;fault++) {
+        uint8_t setting=0;
+        unsigned changes=0;
+        reads=writes=0;
+        fcc=40;  // The 2 A ceiling observed on this Pixel.
+        unsigned error=coral_fcc_update(&bus,1,&setting,&changes);
+        assert(error==(fault==0 ? 0u : fault==1 ? 2u : 3u));
+        assert(changes==!fault && writes==(fault==0 || fault==3 || fault>=5));
+        if (fault==4) assert(fcc==8);
+        if (fault) continue;
+        assert(fcc==36 && setting==36 && reads==3);
+        assert(!coral_fcc_update(&bus,1,&setting,&changes));
+        assert(!coral_fcc_update(&bus,0,&setting,&changes));
+        assert(writes==1 && changes==1 && reads==5 && fcc==36);
+    }
+}
+
 static void test_skin(void)
 {
     const struct coral_adc_bus bus={sensor_read,sensor_write,sensor_pause};
@@ -47,11 +87,13 @@ static void test_skin(void)
     assert(coral_fcc_level(3,42000)==2 && coral_fcc_level(2,40000)==1);
     assert(coral_fcc_level(0,48000)==4 && coral_fcc_level(0,-1)==4);
     for (unsigned n=0;n<256;n++) {
-        const unsigned limits[]={0,37,18,10,0};
+        // 1850, 925 and 500 mA after Google's 2.5% margin and 50 mA steps.
+        const unsigned limits[]={0,36,18,9,0};
         for (unsigned level=0;level<=4;level++) {
             unsigned change=coral_fcc_reduction(level,n);
             assert(change==(n>limits[level] ? limits[level] : 0));
             assert(!change || (change<n && level>0 && level<4));
+            assert(!change || !coral_fcc_reduction(level,change));
         }
     }
     unsigned limits[]={2131200,1804800,1401600,1056000,1056000,825600};
@@ -62,11 +104,24 @@ static void test_skin(void)
         assert(coral_skin_cap(f,0)==(i<3 ? 0u : i==5 ? 672000u : 940800u));
     }
     adc[8]=2;
-    assert(coral_skin_sample(&bus,&code,&mc)==SKIN_BUSY && requests==1);
+    unsigned start=transactions;
+    unsigned error=coral_skin_next(&bus,SKIN_OK,&code,&mc);
+    assert(error==SKIN_BUSY && requests==1 && !code && !mc && transactions==start+1);
+    assert(coral_skin_next(&bus,error,&code,&mc)==SKIN_BUSY && transactions==start+2);
+    assert(adc[0x44]==1 && adc[8]==2);
+    adc[8]=1;
+    polls=0;
+    assert(coral_skin_next(&bus,error,&code,&mc)==SKIN_OK);
+    assert(code==0x25ee && requests==2 && adc[0x44]==1);
     adc[8]=0;
     polls=0;
     timeout=true;
-    assert(coral_skin_sample(&bus,&code,&mc)==SKIN_TIMEOUT && requests==2 && polls==10);
+    assert(coral_skin_next(&bus,SKIN_OK,&code,&mc)==SKIN_TIMEOUT && requests==3 && polls==10);
+    start=transactions;
+    for (unsigned e=SKIN_TREE;e<=SKIN_RESTORE;e++) {
+        if (e!=SKIN_BUSY) assert(coral_skin_next(&bus,e,&code,&mc)==e);
+    }
+    assert(transactions==start && requests==3 && !mc && !code);
 }
 
 static void test_group(unsigned g,unsigned count,unsigned inherited)
@@ -155,6 +210,7 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
 
 int main(void)
 {
+    test_fcc();
     test_skin();
     test_group(0,18,15);
     test_group(1,17,0);

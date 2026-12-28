@@ -57,14 +57,38 @@ static inline unsigned coral_fcc_level(unsigned level,int mc)
     return level;
 }
 
-// Google indexes thermal-mitigation by level. The charger driver rounds
-// down to whole 50 mA steps. Zero here always means leave the hardware alone.
+// Match chg_update_charger() before SM8150's 50 mA conversion. The Coral
+// tree supplies 25 parts per thousand of headroom. Apply this only to
+// the new thermal vote, never repeatedly to the inherited hardware value.
+// A zero return here means leave the hardware alone.
 static inline unsigned coral_fcc_reduction(unsigned level,unsigned present)
 {
     static const unsigned ua[]={0,1850000,925000,500000};
     if (!level || level>=4 || !present) return 0;
-    unsigned limit=ua[level]/50000;
+    unsigned limit=(ua[level]/1000)*(1000-25)/50000;
     return present>limit ? limit : 0;
+}
+
+// Call under the SPMI lock. Only a stable initial value can be lowered.
+// Never retry a write with an unknown outcome or report an unverified change.
+struct coral_fcc_bus {
+    bool (*read_limit)(uint8_t *value);
+    bool (*lower_limit)(uint8_t value);
+};
+
+static inline unsigned coral_fcc_update(const struct coral_fcc_bus *bus,unsigned level,
+                                        uint8_t *setting,unsigned *changes)
+{
+    uint8_t check=0;
+    if (!bus->read_limit(setting)) return 2;
+    unsigned lower=coral_fcc_reduction(level,*setting);
+    if (!lower) return 0;
+    if (!bus->read_limit(&check) || check!=*setting || lower>=check ||
+        !bus->lower_limit((uint8_t)lower) ||
+        !bus->read_limit(&check) || check!=lower) return 3;
+    *setting=check;
+    ++*changes;
+    return 0;
 }
 
 enum { SKIN_OK,SKIN_TREE,SKIN_ROUTE,SKIN_OWNER,SKIN_READ,SKIN_BUSY,SKIN_CONFIG,
@@ -83,8 +107,9 @@ static inline unsigned coral_skin_sample(const struct coral_adc_bus *bus,unsigne
 {
     uint8_t saved[5],check[5],status,raw[2];
     *code=0;
-    if (!bus->read(8,&status,1) || !bus->read(0x42,saved,5)) return SKIN_READ;
+    if (!bus->read(8,&status,1)) return SKIN_READ;
     if (status&2) return SKIN_BUSY;
+    if (!bus->read(0x42,saved,5)) return SKIN_READ;
     uint8_t config[5]={(uint8_t)((saved[0]&0x83)|0x18),(uint8_t)(saved[1]&0xf8),
                        0x4e,(uint8_t)((saved[3]&0xf0)|2),(uint8_t)(saved[4]|0x80)};
     unsigned result=SKIN_CONFIG;
@@ -117,4 +142,16 @@ restore:
     if (!bus->read(0x42,check,5)) return SKIN_RESTORE;
     for (unsigned i=0;i<5;i++) if (check[i]!=saved[i]) return SKIN_RESTORE;
     return result;
+}
+
+// BUSY is detected before this driver touches the selector. A foreign
+// conversion can finish between polls. Never retry an ambiguous command,
+// timeout, ownership loss or failed restoration as if it were an idle ADC.
+static inline unsigned coral_skin_next(const struct coral_adc_bus *bus,unsigned previous,
+                                       unsigned *raw,int *mc)
+{
+    *raw=0;
+    *mc=0;
+    if (previous!=SKIN_OK && previous!=SKIN_BUSY) return previous;
+    return coral_skin_sample(bus,raw,mc);
 }

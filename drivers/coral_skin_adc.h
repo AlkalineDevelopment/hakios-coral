@@ -27,30 +27,27 @@ static void fcc_route(const struct hakios_spmi *arb)
     fcc_control=ml_io_map(0x0c600000UL+ARB_WRITE_CHANNEL*(unsigned)channel,ARB_WRITE_SIZE);
 }
 
+static bool fcc_read_limit(uint8_t *value)
+{
+    return !hakios_spmi_read(fcc_observer,0x61,value,1);
+}
+
+static bool fcc_lower_limit(uint8_t value)
+{
+    return value && !hakios_spmi_write(fcc_control,0x61,value);
+}
+
 static void fcc_poll(int mc)
 {
-    uint8_t state=0,setting=0,confirm=0;
+    static const struct coral_fcc_bus bus={fcc_read_limit,fcc_lower_limit};
+    uint8_t state=0,setting=0;
     fcc_level=coral_fcc_level(fcc_level,mc);
     if (fcc_level>=4) { psci_system_reset(); return; }
     fcc_error=1;
     if (fcc_observer && fcc_control) {
         hakios_spmi_lock();
         const char *e=hakios_spmi_read(fcc_observer,6,&state,1);
-        if (!e) e=hakios_spmi_read(fcc_observer,0x61,&setting,1);
-        fcc_error=e ? 2 : 0;
-        unsigned lower=coral_fcc_reduction(fcc_level,setting);
-        if (!e && lower) {
-            // A second read prevents acting on a changed limit. Hold the
-            // bus only for the transaction, never during ADC settling.
-            fcc_error=3;
-            if (!hakios_spmi_read(fcc_observer,0x61,&confirm,1) && confirm==setting &&
-                lower<confirm && !hakios_spmi_write(fcc_control,0x61,(uint8_t)lower) &&
-                !hakios_spmi_read(fcc_observer,0x61,&confirm,1) && confirm==lower) {
-                fcc_error=0;
-                setting=confirm;
-                ++fcc_changes;
-            }
-        }
+        fcc_error=e ? 2 : coral_fcc_update(&bus,fcc_level,&setting,&fcc_changes);
         hakios_spmi_unlock();
     }
     uint32_t v=setting | ((state&7u)<<8) | (fcc_level<<12) |
@@ -106,7 +103,7 @@ static void skin_poll(void)
     static unsigned peak,samples;
     unsigned code=0;
     int mc=0;
-    if (!skin_error) skin_error=coral_skin_sample(&bus,&code,&mc);
+    skin_error=coral_skin_next(&bus,skin_error,&code,&mc);
     if (!skin_error && (mc<0 || mc>125000)) skin_error=SKIN_RANGE;
     if (!skin_error) {
         ++samples;

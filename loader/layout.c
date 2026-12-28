@@ -37,7 +37,7 @@ struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
     int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
     int panel, mode, mode90, splash, dump, primary, selected;
-    int gcc, locator, rsc, l14, l17, tsens0, tsens1, se7, osm;
+    int gcc, locator, rsc, l14, l17, tsens0, tsens1, se7, osm, thermal_zones;
 };
 
 static int child_of(const void *tree, int parent, const char *unit)
@@ -83,6 +83,7 @@ static bool locate(const void *fdt, struct nodes *n)
             FIND(osm,"qcom,cpucc")
             FIND(tsens0,"tsens@c222000")
             FIND(tsens1,"tsens@c223000")
+            FIND(thermal_zones,"thermal-zones")
             FIND(intc,"interrupt-controller@17a00000")
             FIND(ufs,"ufshc@1d84000")
             FIND(pinctrl,"pinctrl@03000000")
@@ -370,9 +371,9 @@ static bool button_nodes(const void *fdt, const struct nodes *n)
            WORDS(up,"linux,code",115) && WORDS(up,"gpios",ph,6,1);
 }
 
-static bool skin_nodes(const void *fdt,int arb)
+static bool skin_nodes(const void *fdt,const struct nodes *n)
 {
-    int chip=child_of(fdt,arb,"qcom,pm8150l@4");
+    int chip=child_of(fdt,n->spmi,"qcom,pm8150l@4");
     int adc=child_of(fdt,chip,"vadc@3100"),tm=child_of(fdt,chip,"adc_tm@3500");
     int s=child_of(fdt,adc,"sdm_therm"),zone=child_of(fdt,tm,"sdm_therm");
     int size=-1;
@@ -382,7 +383,14 @@ static bool skin_nodes(const void *fdt,int arb)
         !WORDS(adc,"qcom,adc-vdd-reference",1875) || !is(fdt,s,"label","sdm_therm") ||
         !WORDS(s,"reg",0x4e) || !WORDS(zone,"reg",0x4e) || !WORDS(s,"qcom,pre-scaling",1,1) ||
         !WORDS(s,"qcom,hw-settle-time",200)) return false;
-    return fdt_getprop(fdt,s,"qcom,ratiometric",&size) && size==0;
+    // The Android engine and the reported SKIN zone must identify the
+    // same monitor and channel as the user ADC configuration.
+    uint32_t ph=fdt_get_phandle(fdt,tm);
+    int engine=child_of(fdt,n->thermal_zones,"sdm-therm");
+    int monitor=child_of(fdt,n->thermal_zones,"sdm-therm-monitor");
+    return ph && ph!=UINT32_MAX && WORDS(engine,"thermal-sensors",ph,0x4e) &&
+        WORDS(monitor,"thermal-sensors",ph,0x4e) &&
+        fdt_getprop(fdt,s,"qcom,ratiometric",&size) && size==0;
 }
 
 static bool charger_nodes(const void *fdt,const struct nodes *n)
@@ -397,6 +405,7 @@ static bool charger_nodes(const void *fdt,const struct nodes *n)
         WORDS(chg,"reg",0x1000,0x100) && is(fdt,config,"compatible","google,charger") &&
         is(fdt,config,"google,chg-power-supply","charger") &&
         WORDS(config,"google,thermal-mitigation",3700000,1850000,925000,500000) &&
+        WORDS(config,"google,chg-cc-tolerance",25) &&
         is(fdt,cell,"compatible","google,battery") &&
         WORDS(cell,"google,chg-temp-limits",0,100,200,420,460,480,550) &&
         WORDS(cell,"google,chg-cv-limits",4200000,4300000,4400000);
@@ -546,7 +555,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.storage = storage_node(fdt,&n);
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);
-    r.skin=r.buttons && skin_nodes(fdt,n.spmi);
+    r.skin=r.buttons && skin_nodes(fdt,&n);
     r.fcc=r.skin && r.gauge && charger_nodes(fdt,&n);
     r.touch = touch_nodes(fdt,&n);
     r.panel = panel_nodes(fdt,&n);

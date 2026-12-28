@@ -118,6 +118,9 @@ class MapTests(unittest.TestCase):
             f"-tx {adc} reg 3500 100", f"-tx {adc} qcom,adc-vdd-reference 700",
             f"-tx {channel} reg 4d", f"-tx {channel} qcom,pre-scaling 1 3",
             f"-tx {channel} qcom,hw-settle-time 12c", f"-d {channel} qcom,ratiometric",
+            "-tx /soc/thermal-zones/sdm-therm thermal-sensors 6af 4d",
+            "-tx /soc/thermal-zones/sdm-therm-monitor thermal-sensors 1 4e",
+            "-d /soc/thermal-zones/sdm-therm-monitor thermal-sensors",
             "-tx /soc/qcom,spmi@c440000 qcom,ee 1",
         ):
             self.assertEqual(self.profile(edit, mode="skin"), (0,), edit)
@@ -129,6 +132,8 @@ class MapTests(unittest.TestCase):
             f"-tx {bms}/sm8150_bms,chgr@1000 reg 1100 100",
             f"-ts {bms} compatible qcom,smb5",
             "-tx /soc/google,charger google,thermal-mitigation 0",
+            "-tx /soc/google,charger google,chg-cc-tolerance 0",
+            "-d /soc/google,charger google,chg-cc-tolerance",
             "-tx /soc/google,battery google,chg-temp-limits 0",
         ):
             self.assertEqual(self.profile(edit, mode="fcc"), (0,), edit)
