@@ -349,11 +349,24 @@ int show_volumes(const struct volume_result *v)
     metric(surface,1800,"ERROR",v->error);
     fill(surface,SIDE,1950,WIDTH-2*SIDE,4,MUTED);
 #ifdef CORAL_DSU
+    if (d.result && d.issued) {
+        fill(surface,SIDE,1160,WIDTH-2*SIDE,1640,DARK);
+        hex_result(1200,"ISSUED",d.issued);
+        hex_result(1340,"PENDING",d.pending);
+        hex_result(1480,"HCS",d.hc_status);
+        hex_result(1620,"EVENTS",d.hc_events);
+        metric(surface,1770,"COMMANDS",d.commands);
+        for (unsigned i=0;i<3;++i) {
+            metric(surface,1990+135*i,i==0?"CPU0 REQ":i==1?"CPU4 REQ":"CPU7 REQ",d.mhz[i]&65535);
+            metric(surface,2400+135*i,i==0?"CPU0 PEAK":i==1?"CPU4 PEAK":"CPU7 PEAK",d.mhz[i]>>16);
+        }
+    } else {
     metric(surface,2040,"GEOMETRY",d.geometry);
     metric(surface,2190,"LP CHECK",d.detail);
     metric(surface,2340,"EXTENTS",d.extents);
     metric(surface,2490,"VERIFIED",d.verified);
     metric(surface,2640,"COMMANDS",d.commands);
+    }
 #elif defined(CORAL_VMSTAT)
     metric(surface,2040,"CHILD PID",v->pid);
     metric(surface,2190,"WAIT STATUS",v->child_status);

@@ -82,6 +82,12 @@ extern void psci_system_reset(void);
 static const volatile uint32_t *coral_osm_base;
 static struct coral_osm_sample coral_osm_samples[CORAL_OSM_GROUPS];
 static uint32_t coral_osm_mhz[CORAL_OSM_GROUPS];
+void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS]);
+void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS])
+{
+    for (unsigned i=0;i<CORAL_OSM_GROUPS;++i)
+        out[i]=__atomic_load_n(&coral_osm_mhz[i],__ATOMIC_ACQUIRE);
+}
 static uint64_t coral_sensor_start;
 static thread_call_t coral_monitor;
 

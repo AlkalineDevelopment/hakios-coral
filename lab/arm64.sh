@@ -63,6 +63,11 @@ elif [[ $mode != probe ]]; then
         grep -aFq '/dev/rcoralsys' "$ramdisk"
         flags+=(-DCORAL_DSU)
         if [[ $mode == dsu-startup ]]; then
+            case ${CORAL_QUEUE_TEST:-0} in
+                0) ;;
+                1) flags+=(-DCORAL_QUEUE_TEST) ;;
+                *) echo "CORAL_QUEUE_TEST must be 0 or 1" >&2; exit 2 ;;
+            esac
             grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
             grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"

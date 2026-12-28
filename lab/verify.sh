@@ -50,7 +50,12 @@ case "$kind" in
         clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
             -fno-sanitize-recover=all -I"$work" tests/job_cache.cpp -o "$work/job-cache"
         "$work/job-cache" "$fw/mounted/root/System/Library/xpc/launchd.plist"{,.sig}
-        flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work") ;;
+        flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work")
+        case ${CORAL_QUEUE_TEST:-0} in
+            0) ;;
+            1) flags+=(-DCORAL_QUEUE_TEST) ;;
+            *) echo "CORAL_QUEUE_TEST must be 0 or 1" >&2; exit 2 ;;
+        esac ;;
     ufs) flags=(-DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
     prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;
     smp[248]) flags=("-DCORAL_CORES=${kind#smp}") ;;

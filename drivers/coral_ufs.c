@@ -103,6 +103,10 @@ static int coral_ufs_status SYSCTL_HANDLER_ARGS
     lck_mtx_lock(&coral_storage_lock);
     struct coral_ufs_report status=port.report;
     lck_mtx_unlock(&coral_storage_lock);
+#if CORAL_DSU
+    extern void coral_clock_snapshot(uint32_t out[3]);
+    coral_clock_snapshot(status.mhz);
+#endif
     return SYSCTL_OUT(req,&status,sizeof(status));
 }
 SYSCTL_DECL(_kern_hakios);

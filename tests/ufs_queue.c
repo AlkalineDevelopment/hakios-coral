@@ -47,16 +47,16 @@ static void model_data(void *dst,unsigned group)
 static void finish_slot(unsigned slot)
 {
     unsigned i=slot ? slot-1 : 0;
-    unsigned base=i*CORAL_QSTRIDE, tag=slot ? slot : 3;
+    unsigned base=i*CORAL_QSTRIDE, tag=slot ? slot : 3, cmd=base+(slot ? 2560 : 1024);
     struct trd tr;
     struct ucd uc;
     coral_dma_in(&tr,dma+8*slot,sizeof(tr));
-    coral_dma_in(&uc,dma+(base+1024)/4,sizeof(uc));
+    coral_dma_in(&uc,dma+cmd/4,sizeof(uc));
     uint32_t lba=coral_capacity_word(uc.command+18);
     assert(lba>=DATA+START && (lba-DATA-START)%16==0);
     unsigned g=(lba-DATA-START)/16;
     struct dsu_location r={lba,16};
-    assert(g<DSU_PAGES/16 && dsu_slot_permitted(&tr,&uc,r,WORK+base+1024,WORK+base+4096,tag));
+    assert(g<DSU_PAGES/16 && dsu_slot_permitted(&tr,&uc,r,WORK+cmd,WORK+base+4096,tag));
     assert(uc.command[16]==0x28 && !uc.command[2] && uc.command[24]==16);
     uint8_t *data=(uint8_t *)dma+base+4096;
     model_data(data,g);
@@ -74,7 +74,7 @@ static void finish_slot(unsigned slot)
         if (fault==ERROR_CODE) tr.status=9;
     }
     coral_dma_out(dma+slot*8,&tr,sizeof(tr));
-    coral_dma_out(dma+(base+1024)/4,&uc,sizeof(uc));
+    coral_dma_out(dma+cmd/4,&uc,sizeof(uc));
 }
 
 static uint32_t coral_reg(struct coral_port *p,unsigned off)
@@ -102,10 +102,10 @@ static void coral_ring_reads(struct coral_port *p,uint32_t mask)
 
 static void coral_fence(void)
 {
-    if (dma[8]!=0x15000000) return;
-    if (fault==BAD_CDB) dma[256+4]=0x2a;
-    if (fault==BAD_PRDT) dma[256+256]^=4;
-    if (fault==BAD_RESPONSE) dma[256+128]^=1;
+    if (dma[8]!=0x14000000) return;
+    if (fault==BAD_CDB) dma[640+4]=0x2a;
+    if (fault==BAD_PRDT) dma[640+256]^=4;
+    if (fault==BAD_RESPONSE) dma[640+128]^=1;
 }
 static uint64_t coral_ticks(void) {return ticks+=fault==STUCK ? 10000000 : 100;}
 static void coral_ring_slot_zero(struct coral_port *p)

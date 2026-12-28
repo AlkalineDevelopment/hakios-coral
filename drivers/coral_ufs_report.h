@@ -13,4 +13,5 @@ struct coral_ufs_report {
     uint32_t last, size, matched, rounds;
     uint32_t geometry, detail, extents, verified;
     uint32_t slots, data_first, data_last, usable_last, backup_gap, mirrors, blank16;
+    uint32_t issued, pending, hc_status, hc_events, mhz[3];
 };

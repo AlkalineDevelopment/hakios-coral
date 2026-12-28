@@ -35,7 +35,8 @@ static inline bool dsu_slot_permitted(const struct trd *tr,const struct ucd *uc,
         !data || (data&4095) || (cmd&127) ||
         !(cmd+sizeof(*uc)<=data || data+r.count*DSU_PAGE<=cmd)) return false;
     const uint8_t *p=uc->command;
-    if (tr->control!=0x15000000 || tr->reserved || tr->status!=15 || tr->reserved2 ||
+    uint32_t expected=(cmd&4095u)==2560u ? 0x14000000u : 0x15000000u;
+    if (tr->control!=expected || tr->reserved || tr->status!=15 || tr->reserved2 ||
         tr->ucd_lo!=cmd || tr->ucd_hi || tr->response!=0x00800080 || tr->prdt!=0x01000001 ||
         uc->data_lo!=data || uc->data_hi || uc->reserved || uc->last_byte!=r.count*4096-1 ||
         p[0]!=1 || p[1]!=0x40 || p[2] || p[3]!=tag || p[16]!=0x28 || p[24]!=r.count) return false;
