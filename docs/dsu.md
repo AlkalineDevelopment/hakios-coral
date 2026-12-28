@@ -169,6 +169,18 @@ After run 91, a Jetsam exit (`N1`) displays the [reason code](https://github.com
 
 This view cannot identify individual migration plug-ins or certify success. It is intended to separate ongoing disk activity and service turnover from a bar that continues animating on its own.
 
+### Reading a return after the bar
+
+**Host tested after [run 93](hardware.md#the-last-two-bar-samples-and-return-to-android).** The physical camera preview can crop the top of the terminal report. On a traced UFS return after the first presentation, four rows in the center now replace the earlier startup milestones unless the report has missing blocks. The [renderer](../drivers/coral_return_view.h) keeps the current PIDs and the main amber reason below them. The live iOS frames are unchanged.
+
+* `RET` gives the instruction index of the call to `loader_return` relative to the matching kernel's `__TEXT` base. Use the symbol containing `__TEXT + 4 × index` in that same build. `NA` means the address did not pass the range checks. `P` means XNU reported an active panic, `R` means it did not. The two sizes are the text examined and the total valid buffer span, rounded up to KiB. A missing or invalid header can leave both sizes at zero.
+* The first `SB` line identifies the first observed SpringBoard exit. A second line records the latest distinct one. `R` gives a return status, `S` a signal and `N` the [exit namespace](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/reason.h#L145-L177). `N1 J3` would indicate a vnode-related Jetsam exit. `N32 BLS` identifies BacklightServices. Only explicit display-mode watchdog text in that namespace produces `CB DM` or `CB DM SI`. The observer retains no description text.
+* `DM X`, `PL X` and `BAD` are cumulative Data Migrator exits, wrapper exits and failed wrapper exits. An exit alone cannot certify migration success.
+
+The [loader](../loader/adt.c) supplies a [512 KiB panic area](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/arch/arm64/boot/src/conventions.h#L30-L38). [XNU records the length of the text](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/arm/model_dep.c#L737-L811) before adding a compressed stack snapshot. The previous code discarded the entire description when the combined size exceeded 256 KiB. The [return path](../patches/0033-return-report.patch) now checks the header, cursor and stack boundary and limits the scan to the text. If XNU has yet to finalize the text length, it examines at most the first 4 KiB. The watchdog separately retains a fixed label when it invokes a panic. Its deadlines and reset behavior are unchanged.
+
+Run 93 used [the direct UFS arguments](../loader/adt.c) with `coral_dsu=1` and `coral_reset_after=0`. That path enables reset on exit and returns before scheduling any restart timer. Android also reported `watchdog` after the deliberate timed restart in [run 03](hardware.md#2026-12-26--xnu-tests-0305). That string alone cannot identify an iOS service. No panic buffer or return call site was recovered from run 93.
+
 ### Checking UFS data on Arm
 
 In run 89 at 169 seconds, verification accounted for 68% of the 45.2 seconds spent holding the disk lock. Hardware waits accounted for 16%. This identifies an early cost. It does not explain the time spent on the later progress bar.

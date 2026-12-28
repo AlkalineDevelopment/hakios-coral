@@ -30,6 +30,16 @@ static inline const char *coral_watch_target(const char *bytes, unsigned length)
     return "unknown";
 }
 
+// Terminal labels are literals. Never retain a pointer into a service message.
+static inline const char *coral_watch_failure(const char *target)
+{
+    if (!strcmp(target,"backboardd")) return "PANIC WD BACKBOARD";
+    if (!strcmp(target,"SpringBoard")) return "PANIC WD SPRINGBOARD";
+    if (!strcmp(target,"runningboardd")) return "PANIC WD RUNNINGBD";
+    if (!strcmp(target,"thermalmonitord")) return "PANIC WD THERMAL";
+    return "PANIC WD SERVICE";
+}
+
 // watchdogd can append thermalmonitord's missing-sensor list after the
 // first failure. Preserve only identifiers from the N104AP sensor map.
 // Never retain the 2 KiB message or use the result to feed the watchdog.

@@ -45,7 +45,58 @@ static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned s
 #define label checked_label
 #include "../drivers/coral_ufs_view.h"
 #include "../drivers/coral_bar.h"
+#include "../drivers/coral_return_view.h"
 #undef label
+
+static void check_return(void)
+{
+    struct coral_sb_exits exits={0};
+    struct coral_return_info info={.caller=100+64*1024*1024,.used=512*1024,.text=256*1024,.panic=true};
+    char line[32];
+    const char dm[]="BLS CB_DM watchdog: OSDI:private";
+    const char si[]="BLS CB_DM_SI watchdog: other";
+    const char unrelated[]="other\nBLS CB_DM watchdog: unrelated";
+    nboxes=0;
+    coral_return_rows(panel,&info,100,UINTPTR_MAX,&exits,0,0,0);
+    assert(nboxes==3);
+    coral_save_sb_exit(&exits,0,265,32,0,dm,sizeof(dm));
+    coral_save_sb_exit(&exits,100000,0,32,0,dm,sizeof(dm));
+    coral_save_sb_exit(&exits,31,512,32,0,dm,sizeof(dm));
+    assert(!exits.first && !exits.last);
+    coral_save_sb_exit(&exits,31,262,32,0,dm,sizeof(dm));
+    assert(exits.first==exits.last);
+    coral_sb_line(line,exits.first);
+    assert(!strcmp(line,"SB31 S6 N32 CB DM"));
+    coral_save_sb_exit(&exits,2875,265,20,0,dm,sizeof(dm));
+    coral_sb_line(line,exits.last);
+    assert(!strcmp(line,"SB2875 S9 N20"));
+    coral_save_sb_exit(&exits,2875,262,32,0,unrelated,sizeof(unrelated));
+    coral_sb_line(line,exits.last);
+    assert(!strcmp(line,"SB2875 S6 N32 BLS"));
+    coral_save_sb_exit(&exits,2875,262,32,0,dm,8);
+    coral_sb_line(line,exits.last);
+    assert(!strcmp(line,"SB2875 S6 N32 BLS"));
+    coral_save_sb_exit(&exits,2875,265,1,3,NULL,0);
+    coral_sb_line(line,exits.last);
+    assert(!strcmp(line,"SB2875 S9 N1 J3"));
+    coral_save_sb_exit(&exits,2875,0,0,0,NULL,0);
+    coral_sb_line(line,exits.last);
+    assert(!strcmp(line,"SB2875 R0 N0"));
+    coral_save_sb_exit(&exits,99999,255,32,0,si,sizeof(si));
+    coral_sb_line(line,exits.last);
+    assert(!strcmp(line,"SB99999 R255 N32 CB DM SI"));
+    coral_sb_line(line,exits.first);
+    assert(!strcmp(line,"SB31 S6 N32 CB DM"));
+    nboxes=0;
+    coral_return_rows(panel,&info,100,UINTPTR_MAX,&exits,UINT32_MAX,UINT32_MAX,UINT32_MAX);
+    assert(nboxes==4);
+    for (unsigned i=0;i<nboxes;++i) assert(boxes[i].y>=600 && boxes[i].bottom<1280);
+    info=(struct coral_return_info){0};
+    nboxes=0;
+    coral_return_rows(panel,&info,0,0,&exits,0,2,0);
+    assert(nboxes==4);
+    memset(panel,0,sizeof(panel));
+}
 
 static void check_progress(void)
 {
@@ -169,6 +220,7 @@ int main(int argc,char **argv)
     id[8]=0x80;
     id[6]=0x40;
     assert(!coral_host_string(id,host) && !host[0]);
+    check_return();
     check_progress();
     const struct coral_ufs_view sample={
         .seen=15|CORAL_APPS|CORAL_SETUP_PREFS|CORAL_CURRENT_DATA,

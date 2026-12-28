@@ -345,6 +345,18 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
     return "XNU PANIC";
 }
 
+// Keep a specific text diagnosis. If XNU could not finish the report,
+// the watchdog's own panic path can still identify its first failure.
+static inline const char *coral_final_label(bool timer,const char *buf,size_t n,
+                                            bool active,const char *failure)
+{
+    const char *reason=coral_exit_label(timer,buf,n);
+    if (failure && (!strcmp(reason,"XNU RETURN") || !strcmp(reason,"XNU PANIC")))
+        return failure;
+    if (active && !strcmp(reason,"XNU RETURN")) return "PANIC NO HEADER";
+    return reason;
+}
+
 // Zero marks an empty slot. Store distinct block IDs plus one.
 // The APFS geometry limits block numbers to well below UINT64_MAX.
 #define CORAL_MISS_LABELS 6

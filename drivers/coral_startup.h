@@ -18,6 +18,7 @@
 #include <console/video_console.h>
 #include "kernel.h"
 #include "coral_boot_log.h"
+#include "coral_return.h"
 #include "coral_heartbeat.h"
 #include "thermal_core.h"
 #define HAKIOS_MMIO_SYNC
@@ -40,6 +41,7 @@ extern unsigned long debugger_panic_caller;
 extern vm_offset_t ml_io_map_with_prot(vm_offset_t, vm_size_t, vm_prot_t);
 unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
+const char *coral_watchdog_failure(void);
 bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent);
 void coral_temp_publish(unsigned channel, bool valid, int celsius100);
 uint64_t coral_temp_activity(unsigned bank);
@@ -82,7 +84,11 @@ extern void psci_system_reset(void);
 #if CORAL_DSU
 #include "coral_service_health.h"
 #include "coral_bar.h"
+#include "coral_return_view.h"
 static bool coral_bar_log;
+static struct coral_sb_exits coral_sb;
+_Static_assert(OS_REASON_BACKLIGHTSERVICES==CORAL_SB_BACKLIGHT,"Backlight namespace changed");
+_Static_assert(OS_REASON_JETSAM==CORAL_SB_JETSAM,"Jetsam namespace changed");
 static struct coral_bar_text coral_bar_latest;
 static unsigned coral_plugin_exits,coral_plugin_failures;
 static struct coral_temp_transfers coral_transfers;
@@ -103,23 +109,27 @@ void coral_temp_delivery(unsigned channel,bool success)
                          (unsigned)(ns/NSEC_PER_SEC),success);
 }
 
-// The watchdog may attach more context to the initial SIGKILL than
-// appears in the loader log. Examine only its bounded description.
-static void coral_tm_exit(os_reason_t r)
+// kcdata_iter_string checks for a terminator in this item. The pointer
+// belongs to the exiting process and is consumed entirely inside the hook.
+static const char *coral_exit_description(os_reason_t r,unsigned ns)
 {
-    unsigned reason=CORAL_WHY_NONE;
-    uint64_t missing=0;
-    if (r && r->osr_namespace==OS_REASON_WATCHDOG && r->osr_kcd_buf &&
+    if (r && r->osr_namespace==ns && r->osr_kcd_buf &&
         r->osr_bufsize && r->osr_bufsize<=OS_REASON_BUFFER_MAX_SIZE) {
         kcdata_iter_t it=kcdata_iter(r->osr_kcd_buf,r->osr_bufsize);
         if (kcdata_iter_valid(it) && kcdata_iter_type(it)==KCDATA_BUFFER_BEGIN_OS_REASON) {
             it=kcdata_iter_find_type(it,EXIT_REASON_USER_DESC);
-            if (kcdata_iter_valid(it)) {
-                const char *s=kcdata_iter_string(it,0);
-                if (s) reason=coral_watch_context(s,(unsigned)strlen(s)+1,&missing);
-            }
+            if (kcdata_iter_valid(it)) return kcdata_iter_string(it,0);
         }
     }
+    return NULL;
+}
+
+static void coral_tm_exit(os_reason_t r)
+{
+    unsigned reason=CORAL_WHY_NONE;
+    uint64_t missing=0;
+    const char *s=coral_exit_description(r,OS_REASON_WATCHDOG);
+    if (s) reason=coral_watch_context(s,(unsigned)strlen(s)+1,&missing);
     __atomic_store_n(&coral_tm_missing,missing,__ATOMIC_RELAXED);
     __atomic_store_n(&coral_tm_reason,reason,__ATOMIC_RELAXED);
     __atomic_fetch_add(&coral_tm_exits,1,__ATOMIC_RELEASE);
@@ -155,7 +165,13 @@ void coral_process_exit(proc_t proc,int rv)
                 reason && reason->osr_namespace==OS_REASON_JETSAM ? reason->osr_code : 0);
         }
     }
-    if (!strcmp(name,"thermalmonitord")) coral_tm_exit(proc->p_exit_reason);
+    if (coral_bar_log && !strcmp(name,"SpringBoard")) {
+        os_reason_t r=proc->p_exit_reason;
+        const char *s=coral_exit_description(r,OS_REASON_BACKLIGHTSERVICES);
+        unsigned status=WIFSIGNALED(rv) ? 256u|(unsigned)WTERMSIG(rv) : (unsigned)WEXITSTATUS(rv);
+        coral_save_sb_exit(&coral_sb,(unsigned)proc_getpid(proc),status,r ? r->osr_namespace : 0,
+                           r ? r->osr_code : 0,s,s ? strlen(s) : 0);
+    } else if (!strcmp(name,"thermalmonitord")) coral_tm_exit(proc->p_exit_reason);
     else if (coral_setup_task(name)==1) {
         unsigned status=WIFSIGNALED(rv) ? 256u|(unsigned)WTERMSIG(rv) : (unsigned)WEXITSTATUS(rv);
         __atomic_store_n(&coral_dm_status,status,__ATOMIC_RELAXED);
@@ -260,8 +276,8 @@ void coral_startup_close(void);
 bool coral_present_begin(void);
 bool coral_trial_finished(void);
 void coral_present_done(void);
-bool coral_startup_end(bool timer, const char *log, size_t length);
-static void coral_summary(volatile uint32_t *fb, bool expanded);
+bool coral_startup_end(bool timer, const char *log, const struct coral_return_info *info);
+static void coral_summary(volatile uint32_t *fb, bool expanded, const struct coral_return_info *info);
 
 // Called only for the two numeric Firehose preference IDs. No arguments,
 // ports, log contents or other message data cross this boundary.
@@ -488,13 +504,14 @@ static bool coral_miss_grid(volatile uint32_t *fb, bool expanded)
 
 // A panic can run with the other processors stopped. No locks, allocation
 // or console services here. Never touch a surface owned by the compositor.
-static bool coral_draw_exit(bool timer, const char *log, size_t length)
+static bool coral_draw_exit(bool timer, const char *log, const struct coral_return_info *info)
 {
     if (!__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) ||
         !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) ||
         !coral_panel_ready() || !coral_panel_finish(&coral_panel_users)) return false;
     volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
-    const char *reason=coral_exit_label(timer,log,length);
+    size_t length=info ? info->text : 0;
+    const char *reason=coral_final_label(timer,log,length,info && info->panic,coral_watchdog_failure());
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
     bool expanded=__atomic_load_n(&coral_missing[CORAL_MISS_PREVIEW],__ATOMIC_ACQUIRE)!=0;
@@ -502,7 +519,7 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     // trial needs the full exit fields. Preserve the timed VM test card.
     if (!timer || coral_tm[0] || expanded ||
         __atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) {
-        coral_summary(fb,expanded);
+        coral_summary(fb,expanded,info);
         if (shutdown && strcmp(reason,shutdown)) {
             if (!expanded) fill(fb,0,390,WIDTH,90,DARK);
             label(fb,SIDE,expanded ? 2070 : 395,8,AMBER,shutdown);
@@ -555,10 +572,10 @@ static bool coral_draw_exit(bool timer, const char *log, size_t length)
     return true;
 }
 
-bool coral_startup_end(bool timer, const char *log, size_t length)
+bool coral_startup_end(bool timer, const char *log, const struct coral_return_info *info)
 {
     if (timer) __atomic_store_n(&coral_finished,true,__ATOMIC_RELEASE);
-    return coral_draw_exit(timer,log,length);
+    return coral_draw_exit(timer,log,info);
 }
 
 bool coral_trial_finished(void)
@@ -790,7 +807,7 @@ static void coral_live_services(volatile uint32_t *fb)
 
 // The final display is a separate report. It uses the last completed
 // two-second sample and never walks processes from a panic handler.
-static void coral_summary(volatile uint32_t *fb, bool expanded)
+static void coral_summary(volatile uint32_t *fb, bool expanded, const struct coral_return_info *info)
 {
     uint64_t sample=__atomic_load_n(&coral_sample,__ATOMIC_ACQUIRE);
     unsigned sb=(unsigned)(sample&0x1ffff), bb=(unsigned)((sample>>17)&0x1ffff);
@@ -855,13 +872,21 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
         return;
     }
 #if CORAL_DSU
-    // Keep the last confirmed boot milestones on a terminal report.
-    unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
-    static const char *const keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
-    for (unsigned i=0; i<4; i++) {
-        bool found=(seen&(1u<<i))!=0;
-        coral_row(fb,680+150*i,keys[i],found ? (i ? "SEEN" : "15/15") : "--",found ? MINT : MUTED);
+    if (info && coral_bar_log && swaps && !misses) {
+        coral_return_rows(fb,info,vm_kernel_stext,vm_kernel_etext,&coral_sb,
+            __atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE),
+            __atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
+            __atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED));
+    } else {
+        unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
+        static const char *const keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
+        for (unsigned i=0; i<4; i++) {
+            bool found=(seen&(1u<<i))!=0;
+            coral_row(fb,680+150*i,keys[i],found ? (i ? "SEEN" : "15/15") : "--",found ? MINT : MUTED);
+        }
     }
+#else
+    (void)info;
 #endif
     coral_number(fb,1380,"SB PID",sb,sb!=0,MINT);
     coral_number(fb,1525,"BB PID",bb,bb!=0,MINT);

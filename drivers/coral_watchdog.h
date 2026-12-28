@@ -17,6 +17,7 @@ extern "C" {
 #include "board.h"
 unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
+const char *coral_watchdog_failure(void);
 bool coral_trial_finished(void);
 }
 
@@ -26,6 +27,7 @@ static IOLock *lock;
 static thread_call_t timer;
 static unsigned publishedBeats;
 static uint64_t missingSensors;
+static const char *firstFailure;
 static unsigned initial;
 static unsigned period;
 
@@ -50,8 +52,12 @@ static void check(thread_call_param_t, thread_call_param_t)
     bool expired=coral_watch_due(&state,mach_absolute_time());
     if (!expired) thread_call_enter_delayed(timer,state.deadline);
     IOLockUnlock(lock);
-    if (expired && !coral_trial_finished())
+    if (expired && !coral_trial_finished()) {
+        const char *empty=nullptr;
+        __atomic_compare_exchange_n(&firstFailure,&empty,"PANIC WD TIMEOUT",false,
+                                    __ATOMIC_RELEASE,__ATOMIC_RELAXED);
         panic("watchdog timeout: Coral missed a watchdogd heartbeat");
+    }
 }
 
 static IOReturn receive()
@@ -79,6 +85,11 @@ extern "C" unsigned coral_watchdog_beats(void)
 extern "C" uint64_t coral_watchdog_sensors(void)
 {
     return __atomic_load_n(&CoralWatch::missingSensors,__ATOMIC_ACQUIRE);
+}
+
+extern "C" const char *coral_watchdog_failure(void)
+{
+    return __atomic_load_n(&CoralWatch::firstFailure,__ATOMIC_ACQUIRE);
 }
 
 // IOResources owns these services for the duration of the temporary boot.
@@ -167,12 +178,16 @@ IOReturn IOWatchdogUserClient::externalMethod(uint32_t selector,IOExternalMethod
         return kIOReturnSuccess;
     case CORAL_WD_BEAT:
         return CoralWatch::receive();
-    case CORAL_WD_REPORT:
+    case CORAL_WD_REPORT: {
         __atomic_store_n(&CoralWatch::missingSensors,
             coral_watch_sensors((const char *)args->structureInput,args->structureInputSize),
             __ATOMIC_RELEASE);
-        panic("userspace panic: watchdogd reported an expired service %s",
-              coral_watch_target((const char *)args->structureInput, args->structureInputSize));
+        const char *target=coral_watch_target((const char *)args->structureInput,args->structureInputSize);
+        const char *empty=nullptr;
+        __atomic_compare_exchange_n(&CoralWatch::firstFailure,&empty,coral_watch_failure(target),
+                                    false,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+        panic("userspace panic: watchdogd reported an expired service %s",target);
+    }
     case CORAL_WD_IOKIT:
         // This backend has no hardware IOKit busy-time counters.
         memset(args->structureOutput,0,2);

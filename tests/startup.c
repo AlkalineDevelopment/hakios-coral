@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../drivers/coral_boot_log.h"
+#include "../drivers/coral_return.h"
 #include "../drivers/coral_heartbeat.h"
 #include "../drivers/coral_hid_temp.h"
 #include "../drivers/coral_service_health.h"
@@ -13,6 +14,48 @@
 #include "../drivers/coral_thermal_guard.h"
 #include "../drivers/coral_osm.h"
 #include "../drivers/coral_io_stats.h"
+
+static void test_large_report(void)
+{
+    enum { header=256, capacity=512*1024-header, data=384*1024 };
+    static char buf[capacity]="panic(cpu 0): userspace panic: watchdogd reported an expired service SpringBoard";
+    uintptr_t base=(uintptr_t)buf;
+    size_t n=strlen(buf);
+    // The previous 256 KiB all-or-nothing check dropped the whole report.
+    // A contradictory marker in the binary part must never win the match.
+    const char extra[]="Coral missed a watchdogd heartbeat";
+    memcpy(buf+1024,extra,sizeof(extra));
+    for (size_t used=256*1024-1;used<=256*1024+1;used++) {
+        struct coral_return_info r=coral_return_range(base,base+used,capacity,header,n,header+1024);
+        assert(r.used==used && r.text==n);
+        assert(!strcmp(coral_exit_label(false,buf,r.text),"PANIC WD SPRINGBOARD"));
+    }
+    assert(coral_return_range(base,base+data,capacity,header,n,header+1024).text==n);
+    assert(coral_return_range(base,base+capacity,capacity,header,capacity,0).text==256*1024);
+    assert(coral_return_range(base,base+data,capacity,header,0,0).text==4096);
+    assert(coral_return_range(base,base+n,capacity,header,0,0).text==n);
+    assert(coral_return_range(base,base+data,capacity,header,0,header+512).text==512);
+    assert(!coral_return_range(base,base+data,capacity,header,n,header+n-1).text);
+    assert(!coral_return_range(base,base+data,capacity,header,n,header-1).text);
+    assert(!coral_return_range(base,base+data,capacity,header,n,header+data+1).text);
+    assert(!coral_return_range(base,base+n,capacity,header,n+1,0).text);
+    assert(!coral_return_range(base,base+capacity+1,capacity,header,n,0).text);
+    assert(!coral_return_range(base,base+n,capacity+1,header,n,0).text);
+    assert(!coral_return_range(base,base,capacity,header,n,0).text);
+    assert(!coral_return_range(0,base+n,capacity,header,n,0).text);
+    assert(!coral_return_range(UINTPTR_MAX,1,capacity,header,n,0).text);
+    const char *failure=coral_watch_failure("thermalmonitord");
+    assert(!strcmp(coral_final_label(false,NULL,0,false,NULL),"XNU RETURN"));
+    assert(!strcmp(coral_final_label(false,NULL,0,true,NULL),"PANIC NO HEADER"));
+    assert(!strcmp(coral_final_label(false,buf,7,true,failure),"PANIC WD THERMAL"));
+    assert(!strcmp(coral_final_label(false,buf,n,true,failure),"PANIC WD SPRINGBOARD"));
+    assert(!strcmp(coral_final_label(false,NULL,0,false,"PANIC WD TIMEOUT"),"PANIC WD TIMEOUT"));
+    assert(!strcmp(coral_final_label(true,NULL,0,true,failure),"TIMED RESET"));
+    assert(!strcmp(coral_watch_failure("SpringBoard"),"PANIC WD SPRINGBOARD"));
+    assert(!strcmp(coral_watch_failure("SpringBoardHelper"),"PANIC WD SERVICE"));
+    assert(!strcmp(coral_watch_failure("backboardd"),"PANIC WD BACKBOARD"));
+    assert(!strcmp(coral_watch_failure("runningboardd"),"PANIC WD RUNNINGBD"));
+}
 
 static void test_boot_measurements(void)
 {
@@ -309,6 +352,7 @@ static void test_exit_lines(void)
 
 int main(void)
 {
+    test_large_report();
     test_boot_measurements();
     unsigned logs[CORAL_LOG_ROLES]={0};
     for (unsigned i=0;i<4;i++) assert(coral_log_pending(logs,(i&2)!=0,(i&1)!=0));

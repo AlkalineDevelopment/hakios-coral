@@ -1,0 +1,43 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -593,4 +593,5 @@
+ /* After a Coral RAM handoff Linux is gone. There is no loader to return to. */
+ static bool coral_reset_on_exit;
+-extern bool coral_startup_end(bool timer, const char *log, size_t length);
++#include "../../bsd/dev/board/coral_return.h"
++extern bool coral_startup_end(bool timer, const char *log, const struct coral_return_info *info);
+ extern void psci_system_reset(void);
+@@ -600,5 +601,5 @@
+ {
+ 	printf("CORAL STARTUP DEADLINE\n");
+-	if (coral_startup_end(true, NULL, 0)) {
++	if (coral_startup_end(true, NULL, NULL)) {
+ 		/* Allow a final diagnostic photograph after the trial. */
+ 		delay_for_interval(6, NSEC_PER_SEC);
+@@ -614,9 +615,20 @@
+ #if defined(GENERIC_PSCI_SMP)
+ 	if (coral_reset_on_exit) {
+-		/* Only look for a panic marker inside the bounded debug buffer. */
+-		uintptr_t begin = (uintptr_t)debug_buf_base, end = (uintptr_t)debug_buf_ptr;
+-		size_t bytes = begin && end > begin && end - begin <= 256 * 1024 ? end - begin : 0;
+-		/* Keep an actual diagnostic visible for a photograph before reset. */
+-		bool report = coral_startup_end(false, debug_buf_base, bytes);
++		/* The embedded panic region also contains the stackshot. Use
++		 * the text boundary published by XNU, never the combined length. */
++		struct coral_return_info info = { 0 };
++		const struct embedded_panic_header *h = panic_info;
++		if (h && (uintptr_t)h == gPanicBase && gPanicSize >= sizeof(*h) &&
++		    gPanicSize <= 512u * 1024 && debug_buf_size == gPanicSize - sizeof(*h) &&
++		    (uintptr_t)debug_buf_base == gPanicBase + sizeof(*h) &&
++		    h->eph_magic == EMBEDDED_PANIC_MAGIC &&
++		    h->eph_version == EMBEDDED_PANIC_HEADER_CURRENT_VERSION &&
++		    h->eph_panic_log_offset == sizeof(*h)) {
++			info = coral_return_range((uintptr_t)debug_buf_base, (uintptr_t)debug_buf_ptr,
++			    debug_buf_size, sizeof(*h), h->eph_panic_log_len, h->eph_stackshot_offset);
++		}
++		info.panic = panic_active() != 0;
++		info.caller = (uintptr_t)__builtin_return_address(0);
++		bool report = coral_startup_end(false, debug_buf_base, &info);
+ 		delay_for_interval(report ? 20 : 8, NSEC_PER_SEC);
+ 		psci_system_reset();
