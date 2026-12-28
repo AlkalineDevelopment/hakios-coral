@@ -397,6 +397,7 @@ static void coral_number(volatile uint32_t *fb, unsigned y, const char *key,
 
 #if CORAL_DSU
 uint64_t coral_dsu_progress(void);
+unsigned coral_job_state(void);
 #endif
 
 static void coral_storage_row(volatile uint32_t *fb,unsigned misses)
@@ -407,6 +408,9 @@ static void coral_storage_row(volatile uint32_t *fb,unsigned misses)
     unsigned error=(unsigned)(row>>32);
     coral_number(fb,2020,"UFS CODE",error,row!=0,error ? AMBER : MINT);
     coral_number(fb,2160,"UFS 64K",(unsigned)row,row!=0,WHITE);
+    unsigned jobs=coral_job_state();
+    if (jobs==8) coral_row(fb,2300,"JOBS CHECK","PASS",MINT);
+    else coral_number(fb,2300,"JOBS CHECK",jobs,true,jobs>1 ? AMBER : MUTED);
 #else
     coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
 #endif
@@ -540,6 +544,15 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
         label(fb,SIDE,1960,strlen(row)>25 ? 6 : 8,WHITE,row);
         return;
     }
+#if CORAL_DSU
+    // Keep the last confirmed boot milestones on a terminal report.
+    unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
+    static const char *const keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
+    for (unsigned i=0; i<4; i++) {
+        bool found=(seen&(1u<<i))!=0;
+        coral_row(fb,680+150*i,keys[i],found ? (i ? "SEEN" : "15/15") : "--",found ? MINT : MUTED);
+    }
+#endif
     coral_number(fb,1380,"SB PID",sb,sb!=0,MINT);
     coral_number(fb,1525,"BB PID",bb,bb!=0,MINT);
     coral_number(fb,1670,"SWAPS",swaps,true,WHITE);

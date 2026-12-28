@@ -73,6 +73,7 @@ if [[ ${1:-ram} == ufs || ${1:-ram} == dsu ]]; then
 fi
 if [[ ${1:-ram} == dsu ]]; then
     echo '#define CORAL_DSU 1' >> "$stage/coral_ufs_profile.h"
+    python3 -B "$repo/tools/dsu_trust.py" "$lab/private/apple/24B156" "$stage/coral_job_pin.h"
     python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
 else
     echo '#define CORAL_DSU 0' >> "$stage/coral_ufs_profile.h"

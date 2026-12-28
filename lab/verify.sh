@@ -28,8 +28,13 @@ case "$kind" in
     dsu-startup)
         work=$(mktemp -d "$lab/verify-dsu.XXXXXX")
         trap 'rm -rf "$work"' EXIT
-        python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$work/target_profile.h"
+        fw="$lab/private/apple/24B156"
+        python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h"
         cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
+        python3 -B tools/dsu_trust.py "$fw" "$work/coral_job_pin.h"
+        clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=all -I"$work" tests/job_cache.cpp -o "$work/job-cache"
+        "$work/job-cache" "$fw/mounted/root/System/Library/xpc/launchd.plist"{,.sig}
         flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work") ;;
     ufs) flags=(-DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
     prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;

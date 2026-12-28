@@ -98,9 +98,11 @@ static inline unsigned coral_gauge_poll(const struct coral_gauge_bus *port,
     vm_offset_t pins[2]={port->south+98*4096,port->south+99*4096};
     uint32_t previous[2]={rd(pins[0]),rd(pins[1])};
     for (unsigned i=0; i<2; i++) {
-        // GPIO input with or without a pull-up, or the active QUP7 mux.
+        // TLMM GPIO98/99, drive 2 mA, output disabled. Direct ABL keeps
+        // QUP7 selected (mux 1 << 2) with pull-ups (3). Preserve that mux
+        // and bias. The relay instead leaves GPIO inputs or plain QUP7.
         uint32_t config=previous[i]&0x3ff;
-        if (config!=0 && config!=3 && config!=4) {
+        if (config!=0 && config!=3 && config!=4 && config!=7) {
             s->detail=config;
             return FG_PINS;
         }
@@ -157,7 +159,7 @@ static inline unsigned coral_gauge_poll(const struct coral_gauge_bus *port,
     for (unsigned i=0; i<2; ++i) {
         uint32_t active=(previous[i]&~0x3ffu)|4u;
         if (rd(pins[i])!=previous[i]) goto restore;
-        if (previous[i]==active) continue;
+        if ((previous[i]&4)!=0) continue; // already QUP7 with or without pulls
         changed[i]=true;
         wr(pins[i],active);
         if (rd(pins[i])!=active) goto restore;

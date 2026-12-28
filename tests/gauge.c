@@ -16,7 +16,7 @@ static void spin_us(unsigned us) { waited+=us; assert(waited<100000); }
 enum { GCC=0x100000, SOUTH=0x03d00000, PIN=SOUTH+98*4096,
        VOTE=GCC+0x5200c, BIT7CLK=1u<<17 };
 static unsigned pins[2], lines[2], votes, dfs, halted, fail_mux, scl_bad;
-static unsigned registers[256], pointers, vote_writes;
+static unsigned registers[256], pointers, vote_writes, pin_writes;
 
 static uint32_t rd(vm_offset_t a)
 {
@@ -41,13 +41,14 @@ static void wr(vm_offset_t a, uint32_t v)
         return;
     }
     if (a==PIN || a==PIN+4096) {
+        ++pin_writes;
         assert((votes&BIT7CLK) && (v==4 || v==3));
         if (!(fail_mux && a==PIN+4096 && v==4)) pins[(a-PIN)/4096]=v;
         return;
     }
     assert((votes&BIT7CLK) && !halted && a>=GENI_MODEL_BASE && a<GENI_MODEL_BASE+0x4000);
     if (a==GENI_MODEL_BASE+0x600) {
-        assert(pins[0]==4 && pins[1]==4);
+        assert((pins[0]==4 || pins[0]==7) && (pins[1]==4 || pins[1]==7));
         assert(((v>>9)&127)==0x36);
         assert(*geni_reg(0x278)==0x503018);
         if (v>>27==1) {
@@ -77,7 +78,7 @@ static void reset(void)
     lines[0]=lines[1]=1;
     votes=0x200003c0;
     dfs=0x21;
-    halted=fail_mux=scl_bad=waited=pointers=vote_writes=0;
+    halted=fail_mux=scl_bad=waited=pointers=vote_writes=pin_writes=0;
     memset(registers,0,sizeof(registers));
     registers[0x21]=0x4061;
     registers[0x1a]=51200;
@@ -113,6 +114,17 @@ int main(void)
     reset(); registers[0x21]=0x1105; check(FG_MODEL); assert(pointers==1);
     reset(); registers[0x21]=0x1111; check(FG_MODEL); assert(pointers==1);
     reset(); pins[0]=0x200; check(FG_PINS);
+    reset(); pins[0]=pins[1]=7; check(FG_OK);
+    assert(!pin_writes && pointers==6 && sample.mv==4000);
+    reset(); pins[0]=pins[1]=7; votes|=BIT7CLK; geni.running=true; check(FG_BUSY);
+    assert(!pin_writes && !vote_writes && !geni.commands);
+    reset(); pins[0]=pins[1]=7; lines[1]=0; check(FG_LINES);
+    assert(!pin_writes && !vote_writes && !geni.commands);
+    for (unsigned i=0; i<1024; ++i) {
+        if (i==0 || i==3 || i==4 || i==7) continue;
+        reset(); pins[0]=7; pins[1]=i; check(FG_PINS);
+        assert(!pin_writes && !vote_writes && !geni.commands);
+    }
     reset(); lines[1]=0; check(FG_LINES);
     reset(); votes|=BIT7CLK; check(FG_OK); assert(!vote_writes);
     reset(); votes|=BIT7CLK; geni.running=true; check(FG_BUSY);

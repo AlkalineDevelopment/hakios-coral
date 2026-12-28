@@ -341,6 +341,28 @@ int main(void)
     assert(coral_panic_index(100,UINTPTR_MAX,100+64*1024*1024,site));
     assert(!strcmp(site,"SITE 16777215"));
     const char assertion[]="panic(cpu 3 caller 0x0): recount.c:585 Assertion failed";
+    const char cache_exit[]="prefix\0panic(cpu 0 caller 0x1):  launchd_cache_loader[24] exited -- "
+        "exit reason namespace 7 subcode 0x1 description: Unable to find AMFI\n";
+    assert(!strcmp(coral_exit_label(false,cache_exit,sizeof(cache_exit)),"CACHE NO AMFI"));
+    const char other[]="panic(cpu 1): CS_KILLED launchd_cache_loader[123] exited -- "
+        "no exit reason available --\nlog: Unable to find AMFI";
+    assert(!strcmp(coral_exit_label(false,other,sizeof(other)),"CACHE LOADER EXIT"));
+    const char *bad_exit[]={
+        "panic(cpu 0): example[24] exited -- Unable to find AMFI",
+        "panic(cpu 0): text launchd_cache_loader[24] exited -- ",
+        "panic(cpu 0): launchd_cache_loader[] exited -- ",
+        "panic(cpu 0): launchd_cache_loader[1234567] exited -- ",
+        "panic(cpu 0): launchd_cache_loader[24] exited --",
+    };
+    for (unsigned i=0;i<sizeof(bad_exit)/sizeof(*bad_exit);++i)
+        assert(!coral_critical_detail(bad_exit[i],strlen(bad_exit[i])));
+    for (size_t len=1;len<sizeof(cache_exit);++len) {
+        char *partial=malloc(len);
+        assert(partial);
+        memcpy(partial,cache_exit,len);
+        (void)coral_critical_detail(partial,len);
+        free(partial);
+    }
     assert(coral_panic_site(assertion,sizeof(assertion)-1,site));
     assert(!strcmp(site,"RECOUNT.C 585"));
     assert(!coral_panic_task(assertion,sizeof(assertion),task,name));

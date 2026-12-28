@@ -124,6 +124,30 @@ static inline bool coral_span_has(const char *buf, size_t n, const char *word)
     return coral_find_span(buf,n,word)!=NULL;
 }
 
+// Critical processes may have longer names than the task display field.
+// Match the kernel's first-line exit format, never infer an identity from
+// the PID or a mention in the subsequent panic log.
+static inline const char *coral_critical_detail(const char *buf,size_t n)
+{
+    static const char loader[]="launchd_cache_loader[";
+    const char *p=coral_find_span(buf,n,"panic(cpu ");
+    if (!p) return NULL;
+    const char *limit=p;
+    while (limit<buf+n && limit-p<1024 && *limit && *limit!='\n' && *limit!='\r') ++limit;
+    p=coral_find_span(p,(size_t)(limit-p),"): ");
+    if (!p) return NULL;
+    p+=3;
+    while (p<limit && *p==' ') ++p;
+    if ((size_t)(limit-p)>=10 && !memcmp(p,"CS_KILLED ",10)) p+=10;
+    if ((size_t)(limit-p)<sizeof(loader) || memcmp(p,loader,sizeof(loader)-1)) return NULL;
+    p+=sizeof(loader)-1;
+    const char *digits=p;
+    while (p<limit && *p>='0' && *p<='9') ++p;
+    if (p==digits || p-digits>6 || limit-p<12 || memcmp(p,"] exited -- ",12)) return NULL;
+    if (coral_span_has(p,(size_t)(limit-p),"Unable to find AMFI")) return "CACHE NO AMFI";
+    return "CACHE LOADER EXIT";
+}
+
 // A PID 1 panic does not necessarily name the process that failed. Report
 // only keywords found in the bounded first line, never the message itself.
 static inline unsigned coral_launchd_hint(const char *buf, size_t n)
@@ -273,6 +297,8 @@ static inline const char *coral_exit_label(bool timer, const char *buf, size_t n
 {
     if (timer) return "TIMED RESET";
     if (!coral_span_has(buf,n,"panic(cpu")) return "XNU RETURN";
+    const char *critical=coral_critical_detail(buf,n);
+    if (critical) return critical;
     if (coral_span_has(buf,n,"initproc exited")) return "PANIC INIT EXIT";
     if (coral_span_has(buf,n,"Coral missed a watchdogd heartbeat")) return "PANIC WD TIMEOUT";
     if (coral_span_has(buf,n,"watchdogd reported an expired service backboardd")) return "PANIC WD BACKBOARD";
