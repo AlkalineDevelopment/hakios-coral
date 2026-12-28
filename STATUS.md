@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Run 89](docs/gallery.md#fresh-ufs-startup--run-89) returned to the iOS startup bar with active CPU control and UFS depth 31. The first frame appeared at about 186 seconds on the startup clock. The bar was still advancing near minute 45. The [performance comparison](docs/comparison.md#what-the-clocks-measure) separates this first frame from other ports' lock screen times.
+
 [Run 88](docs/gallery.md#active-thermal-control--run-88) showed SpringBoard and backboardd by 36 seconds. Each CPU group reached its highest ordinary Android frequency before the thermal policy reduced requests. The two phone photographs show early startup and the same services under sustained load.
 
 [Runs 86 and 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) compared two physical starts of iOS 27.2.1 with the same fresh data profile. Both UI processes were visible by 52 seconds with clock control and queued reads. They were still absent at 76 seconds with the inherited clocks and one slot. The [queue comparison](docs/dsu.md#performance-profile) verified all 31 read slots. No lock or home screen has been confirmed.

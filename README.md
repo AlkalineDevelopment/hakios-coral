@@ -8,13 +8,13 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 [Run 83](docs/gallery.md#supervised-ufs-startup--run-83) kept the startup bar moving for over 25 minutes with watchdogd active. Earlier trials stopped at the thermal watchdog. The Pixel now [publishes 26 temperature products](docs/dsu.md#pixel-temperature-inputs) and reads back an optional Setup preference on a fresh data volume.
 
-[Run 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) verified 31 simultaneous UFS reads. With [active thermal control](docs/dsu.md#performance-profile), [run 88](docs/gallery.md#active-thermal-control--run-88) reached all three stock CPU frequency limits and showed both UI processes by 36 seconds on the startup clock. **An interactive lock or home screen remains unverified.**
+[Run 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) verified 31 simultaneous UFS reads. With [active thermal control](docs/dsu.md#performance-profile), [run 88](docs/gallery.md#active-thermal-control--run-88) reached all three stock CPU frequency limits. [Run 89](docs/gallery.md#fresh-ufs-startup--run-89) combined both features on fresh data and reached the iOS startup bar at about 186 seconds. **An interactive lock or home screen remains unverified.**
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-| Pixel 4 XL · UFS startup checks | Pixel 4 XL · iOS startup bar |
+| Pixel 4 XL · UFS startup checks | Same boot · iOS startup bar |
 | :---: | :---: |
-| <img src="docs/photos/ufs-launchd-81.png" height="430" alt="Verified job cache and running UI services on the Pixel"> | <img src="docs/photos/ufs-bar-81.png" height="430" alt="Startup bar on the same physical Pixel 4 XL during run 81"> |
+| <img src="docs/photos/ufs-fresh-89.png" height="430" alt="Run 89 on the Pixel at 169 seconds, with the verified job list, UI services and DataMigrator active"> | <img src="docs/photos/ufs-bar-89.png" height="430" alt="The same Pixel showing progress on the iOS startup bar at 45 minutes"> |
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 

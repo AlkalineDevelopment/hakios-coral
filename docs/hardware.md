@@ -1218,6 +1218,10 @@ At 169 seconds the phone showed 103 processes, SpringBoard PID 31, backboardd PI
 
 The bar replaced the console between 03:35:10 and 03:35:14 UTC, about 186 seconds on the startup clock. The version marker is a candidate explanation for the difference from run 88. Initial temperatures and the timing of the clock increases also differed. The console retires at the first frame, so the last displayed measurements cannot establish subsequent thermal service health.
 
+The [two photographs](gallery.md#fresh-ufs-startup--run-89) show the last full diagnostic sample and the bar nearly 45 minutes after fastboot accepted the image. In the same camera crop, the bright part of the bar measured about 110 of 231 pixels at 03:57:39 UTC, 171 at 04:08:28 and 198 at 04:16:46. These measurements track the visible edge. They cannot determine how many migration tasks finished or predict the remaining time.
+
+At 169 seconds the disk lock had been held for 45.2 seconds, with 68% spent in digest checks and 16% waiting for transfers. The cache reservation, waiting range, Arm digest and clock counter changes came **after** this boot. No automated gestures were sent.
+
 * Android container SHA-256 `a6f5c458a943da32f99e62d2f85a1b5969b4bd6ac86f95f877a21efc4979d11e`
 * ARM64 Image SHA-256 `ebafb985e29383cbb09bc5e98db589075c9a2cbd3aa861eaf90d27ba6faa6308`
 * XNU SHA-256 `51ffc4dff43dc735a7c29a7c8a4d17d5124733b7a71760f520d8a912d0d05acd`

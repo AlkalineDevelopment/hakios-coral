@@ -313,3 +313,11 @@ Both photos show iOS 27.2.1 on the same system image, SpringBoard PID 31, backbo
 | <img src="photos/ufs-clock-88.png" width="280" alt="SpringBoard and backboardd running, 79 processes and measured peak CPU group rates of 1786, 2419 and 2842 MHz"> | <img src="photos/ufs-thermal-88.png" width="280" alt="182 processes, 28 live sensors, a 70.5 degree peak on CPU 5's sensor, 11 thermal reductions and zero reductions for missing data"> |
 
 [Run 88](hardware.md#2026-12-28--run-88--thermal-recovery-and-queue-reuse) reached the highest stock frequency in all three groups and then [adjusted the requested rates under load](dsu.md#cpu-clocks-and-cooling). The two photos show the chip reading, the separate battery temperature and the same UI process IDs. The startup console remains visible in both. A process ID alone cannot establish that iOS drew a lock screen.
+
+## Fresh UFS startup · run 89
+
+| Pixel 4 XL · 169 seconds on the console | Same boot · 45 minutes after fastboot |
+| :---: | :---: |
+| <img src="photos/ufs-fresh-89.png" width="280" alt="SpringBoard, backboardd and DataMigrator are running. The Pixel has verified 30,336 groups with UFS code zero."> | <img src="photos/ufs-bar-89.png" width="280" alt="About 86 percent of the iOS startup bar is filled on the same Pixel 4 XL."> |
+
+[Run 89](hardware.md#2026-12-28--run-89--fresh-ufs-startup-with-clock-control) combined fresh writable data with the 31-slot read queue and active clock control. The first iOS frame replaced the console at about 186 seconds. The bright edge advanced from roughly 48% to 86% between minutes 26 and 45. The blue strip below the bar is a reflection.
