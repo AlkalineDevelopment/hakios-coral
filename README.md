@@ -16,9 +16,9 @@ The Pixel now starts XNU with a [32,768 vnode target](docs/dsu.md#vnode-capacity
 
 [Run 93](docs/gallery.md#after-the-bar-stopped-moving--run-93) showed migration activity behind a stationary bar. In [run 94](docs/gallery.md#springboard-watchdog-panic--run-94) the Pixel reached the bar by 88 seconds. At about 91 minutes the phone reported a **SpringBoard watchdog panic** and restarted into Android. No iOS lock or home screen was observed.
 
-[Run 96](docs/gallery.md#physical-cache-replay-and-skin-temperature--run-96) measured **14.6% less read time** with a 1 GiB cache on the physical Pixel. The phone also read its skin thermistor in XNU. This was a storage diagnostic. The time to an interactive iOS screen is still unknown.
-
 [Run 95](docs/gallery.md#measuring-the-startup-wait--run-95) reached the bar by 81 seconds and measured storage contention, cache reuse and migration CPU time in a single short phone test. The late SpringBoard watchdog failure remains open.
+
+Two [physical storage tests](docs/boot-performance.md#real-cache-and-lock-measurements) measured **14.8% less time in reads** with a 1 GiB cache. [Run 98](docs/gallery.md#launchservices-on-the-pixel--run-98) used it during iOS startup with the Pixel’s skin thermistor and CPU limits. The startup bar appeared and the trace identified the LaunchServices migration bundle. The phone returned to Android without a captured panic or an interactive iOS screen.
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 

@@ -88,7 +88,7 @@ The [profile generator](../tools/pixel_startup.py) accepts only the pinned 24B15
 
 `HX` covers the first 16 products and `HY` the other ten. Each row shows published, opened and successfully read bit masks. A full row indicates at least one read from each source. It does not prove that a particular client remains healthy.
 
-A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at a hottest sensor reading of 80 °C with active clock control or 70 °C otherwise, outside the 0 °C to below 42 °C battery interval, or after six seconds without a complete sample. Watchdogd remains active. These are conservative limits for supervised experiments. They provide no calibrated chassis temperatures or production cooling policy. A stalled kernel can also stall the guard.
+A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at a hottest sensor reading of 80 °C with active clock control or 70 °C otherwise, outside the 0 °C to below 42 °C battery interval, or after six seconds without a complete sample. The native profiles include skin and charger health in that check. Watchdogd remains active. These emergency limits are local to the supervised experiment. A direct reset can bypass the terminal report. A stalled kernel can also stall the guard.
 
 ### Job list verification
 
@@ -100,7 +100,9 @@ A value of 1 means the service registered. Steps 5 through 7 check the paths, th
 
 ## Performance profile
 
-`bash lab/phone-dsu.sh performance-fresh` builds the current phone image on the host. `performance` selects the version seed used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). The first four options seed the data version. `performance-fresh` retains the Setup preferences and both performance features while leaving the fresh volume without a previous build number. All profiles replace the same local output. The previous slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active.
+`bash lab/phone-dsu.sh native-trace` builds and audits the current startup image on the host. It combines the display and PowerLog comparisons, 32,768 vnodes, Setup preferences, a fresh data volume with no previous version or migration record, and the [physical cache and sensor changes](boot-performance.md). There is no scripted swipe. Each startup profile replaces the same local output. The [standalone diagnostic](#standalone-performance-check) has its own output and never starts iOS. Neither build command contacts the phone.
+
+For comparison, `performance` selects the previous version marker used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). The first four options below seed that value. `performance-fresh` retains the Setup preferences and both performance features without the version marker. The slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active during iOS startup.
 
 | Option | CPU frequency | Read queue |
 | --- | --- | --- |
@@ -112,6 +114,9 @@ A value of 1 means the service registered. Steps 5 through 7 check the paths, th
 | `performance-trace` | Same as `performance-fresh`, with optional [bar diagnostics](#watching-the-first-frame) | Compare depths |
 | `current-trace` | Same as `performance`, with the version seed and bar diagnostics | Compare depths |
 | `mi9-trace` | Same as `current-trace`, with an explicit previous success record | Compare depths |
+| `display-trace` | Fresh data with display completion | Compare depths |
+| `powerlog-trace` | Display completion and volatile PowerLog override | Compare depths |
+| `native-trace` | Skin-based CPU ceilings and wired current limits, with PowerLog and migration tracing | Compare depths, request 1 GiB cache |
 
 ### Queued UFS reads
 
@@ -127,7 +132,11 @@ A waiting request publishes its starting group and the length of its range, capp
 
 The loader checks the live SM8150 device tree. The [controller](../drivers/coral_clock_control.h) checks all three enabled OSM domains, their inherited states and the 55 non-boost entries reported by Android on the lab phone. Its only control write requests a row in the firmware frequency table. A readback checks every change. Other devices or tables can leave the controller in observation mode. The code never programs voltages.
 
-Each second the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/thermal_core.h) considers the hottest SoC input and the battery separately. Both must allow a higher request. The supervised fallback since run 96 uses these limits. The 38/40/41/42 °C battery sequence separates recovery, the first reduction, minimum and restart. These are experimental safeguards and do not describe Android’s charge policy.
+The current `native-trace` and `bench` profiles sample the [Pixel skin thermistor](../drivers/coral_skin_adc.h) every two seconds. They apply the [CPU ceilings and wired charge limits](boot-performance.md#cpu-skin-and-charging) from the phone's normal-mode policy. Clock recovery advances one supported row per second. The charger can only lower an inherited current ceiling. A required reduction that fails verification or a skin reading of 48 °C requests a return to Android. The GPU and wireless charger have no control path here.
+
+The revised sampler polls again after a busy indication that occurred before programming the ADC. A busy sample cannot refresh the guard. An uncertain conversion request, bad reading or failed restoration stays latched. The two-second poll continues independently of the framebuffer. The handset has demonstrated readings and normal-temperature clock requests. The revised recovery and hot-state transitions have only been tested on the host.
+
+The earlier profiles use the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/thermal_core.h). Each second it considers the hottest SoC input and the battery separately. Both must allow a higher request. The following step and recovery rules apply only to these comparison profiles. The independent die and cell emergency returns apply to both paths.
 
 | Action | Hottest SoC input | Battery |
 | --- | ---: | ---: |
@@ -189,7 +198,7 @@ This view cannot identify individual migration plug-ins or certify success. It i
 
 ### Measuring cache reuse and contention
 
-After preparation, trace profiles collect a separate window of UFS statistics. The [probe](../drivers/coral_cache_probe.h) uses 160,368 bytes on the host, including a 29,500-byte bitmap for distinct fills. The real payload remains 4 MiB, direct mapped. The counters exclude the four opening groups and the sweep's 62 verified references. The original `UFS` total includes those. An accepted batch contributes fills only after every member passes verification.
+After preparation, trace profiles collect a separate window of UFS statistics. The [probe](../drivers/coral_cache_probe.h) uses 160,368 bytes on the host, including a 29,500-byte bitmap for distinct fills. The comparison profiles keep a 4 MiB direct-mapped payload. The counters exclude the four opening groups and the sweep's 62 verified references. The original `UFS` total includes those. An accepted batch contributes fills only after every member passes verification.
 
 | Panel | Interpretation |
 | --- | --- |
@@ -205,6 +214,21 @@ The terminal UFS line retains `U`, `R` and the two p99 bounds. The wait timer st
 
 For any shadow model, estimated hit rate is `1 − fills/N`. Compare candidate fills with `D`. The models replay demand order without speculative reads, waiter reservations, DMA latency or memory pressure. The real driver can produce a different number of fills. An outstanding waiter fill can still be used later. Counters are sampled independently without taking the disk mutex, so a busy sample can straddle a request.
 
+### Native trace on the bar
+
+`native-trace` requests an eight-way 1 GiB data cache after disk verification. The [reserve](../drivers/coral_dsu_reserve.h) checks for at least 2 GiB available before allocation and 1 GiB before each slab. If allocation fails or the pressure callback confirms less than 768 MiB available, the 4 MiB staging cache remains usable. Monitor actual capacity on the bar.
+
+| Field | Meaning |
+| --- | --- |
+| `SK FCC C` | Skin in °C, wired ceiling in mA, current data cache in MiB. A reported error supersedes these values. |
+| `BND` | Most recent matched open of a migration executable or Info.plist for the sampled wrapper. The prefix indexes the 57 known bundles. It cannot determine completion. |
+| `WAIT S T D P` | Decimal block hints for the first thread sampled in SpringBoard, thermalmonitord, Data Migrator and the wrapper. 2 means Mach receive, 10 user lock, 98 unknown wait and 99 unavailable. Zero can also mean no matching task. |
+| `L…/… V B` | Cumulative RAM mount and writer lock acquisition times in ms, valid TSENS channels and battery °C. |
+| `DIE M A/B F` | Current hottest die reading, peak, peak source and reductions due to invalid inputs. Amber sensor rows indicate an invalid observation. |
+| `D G R` | Model fills for 4 MiB direct and 1 GiB eight-way caches, then actual repeat fills. Alternates every ten seconds with the storage acquisition percentiles. |
+
+The [run 98 photograph](photos/ufs-launchservices-98.png) predates the continuously visible die and battery fields. `LOCK MS` then showed the same two acquisition times and both storage rows appeared together.
+
 ### Reading a return after the bar
 
 [Run 94](hardware.md#springboard-watchdog-panic-on-the-pixel) captured the earlier layout. The new [terminal report](../drivers/coral_return_view.h) has been checked on the host. On a physical DSU return with no sparse misses it groups the cause, UI, migration, thermal service, clocks and storage. The amber reason stays below the area often cropped by the camera. The panicked task can be the reporter. In run 94 watchdogd reported an expired SpringBoard check-in.
@@ -215,7 +239,7 @@ For any shadow model, estimated hit rate is `1 − fills/N`. Compare candidate f
 * While the startup bar is visible, a trace can show `PL411 1930S CPU41.7S`. This example means the oldest sampled wrapper was present for 1,930 seconds and accumulated 41.7 seconds of task CPU time. A sample gap or a new process identity starts a new observation. A wrapper can run several plug-ins. Low CPU can also reflect scheduling or work delegated to a different service.
 * `TM` shows the first and most recent thermalmonitord exits. Times on exit rows use the startup observer's clock. `EXIT HID` gives the number of channels with successful copies in the 30 seconds before the latest exit. `T` counts those whose latest recipient was the exiting PID. `NOW` uses the later sample. A list of missing sensors takes priority, with the combined mask from all reports and exit counts marked `X` and `T`. Successful delivery by itself cannot prove acceptance by the daemon. The two hex groups show published, opened and copied masks for products 0–15 and 16–25.
 * `RAMFS` and `AVAIL` show aggregate file pages across RAM mounts and XNU's available pages in MiB. `HI` and `LO` are independent extrema at the two-second sampling interval. These figures exclude RAMFS metadata from the file count and can miss short pressure spikes. Ancillary service errors take priority in this area.
-* `BELOW MAX` reports the fraction of valid sampled frequency requests below the highest table entry in each CPU domain. It does not measure executed cycles. The guard thresholds are unchanged.
+* `BELOW MAX` reports the fraction of valid sampled requests below the highest table entry in each CPU domain. It does not measure executed cycles. Native reports use `LO` for the same percentages. They also show the three requested frequencies in MHz, skin in °C and the wired ceiling in mA, or the relevant error codes.
 
 The [loader](../loader/adt.c) supplies a [512 KiB panic area](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/arch/arm64/boot/src/conventions.h#L30-L38). [XNU records the length of the text](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/arm/model_dep.c#L737-L811) before adding a compressed stack snapshot. The previous code discarded the entire description when the combined size exceeded 256 KiB. The [return path](../patches/0033-return-report.patch) now checks the header, cursor and stack boundary and limits the scan to the text. If XNU has yet to finalize the text length, it examines at most the first 4 KiB. The watchdog separately retains a fixed label when it invokes a panic. Its deadlines and reset behavior are unchanged.
 

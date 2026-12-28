@@ -1442,3 +1442,32 @@ Two writers and readback of their 32 MiB RAM file took 174,094 µs including pro
 The [skin thermistor](../drivers/coral_skin_adc.h) read 27.87 °C at raw code 13,476 and 29.62 °C at 12,888. All 36 samples succeeded. Android's last live reading before boot was 27.319 °C. Its first cached reading after the return was 30.023 °C. These readings are separated in time. No high-temperature trip was tested. Peak die was 48.8 °C, cell 26.0 °C at the last sample, maximum reported rates 1,786/2,419/2,842 MHz, zero cuts and zero invalid inputs.
 
 The result was photographed at 22:26:26 UTC. Android reported boot complete at 22:27:13.415 UTC, 141.18 seconds after the temporary boot was accepted. Both boot reason properties read `watchdog`. The diagnostic had already posted PASS and requested a timed return. Stock build, slot A, all 68 partition links and installed but disabled DSU were checked again. No flashing or storage writes from XNU.
+
+## 2026-12-28 · Run 97 · Charger readback and second cache comparison
+
+The second [standalone diagnostic](photos/ufs-bench-97.png), from `88b7167`, started at 22:40:28.275 UTC. Image SHA-256 was `0eb10b6d7c291d20440a510a9eaf6f7ffe199b2c2cfbd93c57f1a67eaffc4f33`. It added the PM8150B charge-current reading and used the skin-based CPU ceilings. No Apple launchd ran.
+
+Each of the four passes verified the ordered 276,316-page stream. The two 4 MiB passes took 12.887 and 12.490 seconds, the 1 GiB passes 10.851 and 10.712 seconds. Fills were again 25,107 and 21,707 respectively. Mean time inside reads fell 15.03%. The 230 ms allocation left 3,975 MiB available. The depth sweep measured 293/188/145 µs. The concurrent RAM test took 177,659 µs, including aggregate acquisition times of 3,259 µs for the mount and 85,278 µs for the writer lock.
+
+Skin rose from 27.98 to 29.60 °C in 36 samples, following Android’s 27.399 °C live sample. The gauge read 26.0 °C at the end. Die peaked at 48.4 °C. The wired charger reported a 2,000 mA ceiling and state 4 (taper), error 0. No thermal cut or active current reduction was required. The phone returned to stock Android at 22:42:52.744 UTC after 144.42 seconds. Slot A, 68 partition links and installed but disabled DSU were unchanged.
+
+## 2026-12-28 · Run 98 · LaunchServices on the Pixel
+
+Fastboot accepted the temporary `native-trace` image from `88b7167` at 22:43:27.477 UTC. Image SHA-256 was `9adf0b1d26ad9e3e8ad233680cba2c19043991fae18542c9e8a2ae392d516079`. The 24B156 system was on UFS. Writable data was fresh, with the Setup preference and no previous build number or migration history. The service watchdog was active. No elapsed-time restart was scheduled.
+
+| XNU elapsed | Physical observation |
+| ---: | --- |
+| 30 s | All 15 files checked, job verification passed, launchd and early boot observed. The vnode target was 32,768. |
+| [46 s](photos/ufs-skin-98.png) | SpringBoard 31, backboardd 65, thermalmonitord 61. All 28 TSENS channels valid. Hottest 55.0 °C, peak 71.3 °C on A8, battery 27.0 °C, skin 31.81 °C. All three CPU groups reached their top recorded rates. UFS chose depth 31. |
+| 62 s | The live view showed die 72.5 °C, battery 27.2 °C and skin 32.94 °C. The requested rates were still 1,786/2,419/2,842 MHz. |
+| By 79 s | The startup bar was visible. Camera observation at 22:45:03 UTC was roughly 96 seconds after fastboot acceptance. The XNU display clock starts later. |
+| 91 s | Data Migrator PID 119 and one wrapper. Bundle 01 was visible. |
+| [99 s](photos/ufs-launchservices-98.png) | Six watchdog beats, 845 presentations, same UI and thermal PIDs, no observed migrator or wrapper exits. Wrapper 160 showed 16 elapsed seconds and 0.0 CPU seconds at display precision. Skin 34.58 °C, wired ceiling 2,000 mA, capacity 1,024 MiB. |
+
+The [bundle observer](../drivers/coral_migration_watch.h) matched an open under `00LaunchServicesMigrator.migrator` by the wrapper's process identity. It cannot establish which method was executing. The first thread of SpringBoard showed a user lock. The other three sampled threads showed Mach receives. These [wait hints](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/block_hint.h) can occur during normal work. There was no evidence that this bundle failed.
+
+The last frame showed 30,961 verified fills with UFS code 0, 17.4 seconds of storage lock occupancy, 41 ms of RAM mount lock acquisition and 4 ms of writer acquisition. RAM files used 218 MiB with 3,189 MiB available. The two demand models counted 37,215 and 30,790 fills. The physical total also includes work outside the models.
+
+Android reported boot complete at 22:45:55.927 UTC, 148.42 seconds after acceptance. Uptime of 13.97 seconds puts Android kernel startup about 15 seconds after the last photo. The camera captured neither a terminal report nor an interactive iOS screen. Android reported `watchdog` on both successful timed returns too. No readable previous kernel log established the cause. Stock build TP1A.221005.002.B2, slot A, 68 partition links and installed but disabled DSU were unchanged.
+
+The subsequent ADC recovery, charge-current rounding and display changes described in the [performance notes](boot-performance.md) were checked on the host only. They were absent from this image.

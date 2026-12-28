@@ -1,0 +1,78 @@
+# Measuring startup on Pixel 4 XL
+
+The target is the first interactive frame on iOS 27.2.1 (24B156). Record time from fastboot acceptance, time to the first startup bar, the last active migration, the first usable frame and the terminal result separately. A bar, running processes and a registered display each answer different questions.
+
+## What accounts for the long wait?
+
+[Run 94](hardware.md#springboard-watchdog-panic-on-the-pixel) ended in a SpringBoard watchdog panic at 5,454 seconds. During a 597-second interval late in that run, the screen gained one presentation. The watchdog gained 59 beats. XNU verified another 858 groups and held its storage lock for approximately half a second more. The disk cannot explain most of that interval. Removing every read instruction in that interval would still leave the unanswered question of what the client was waiting for.
+
+[Run 95](hardware.md#2026-12-28--run-95--short-ufs-performance-trace) observed 0.3 seconds of CPU time for a migration wrapper over 78 seconds. That counts only this task. It can be blocked on a service, a timer or a different worker. The measurement does not identify the dependency. The most useful next observation is the same bundle over successive samples, its CPU delta, the first thread’s wait hint, and whether any corresponding storage or RAM lock counter moves.
+
+## Real cache and lock measurements
+
+The cache-size suggestions in the Coral performance notes were tested against seven archived A76 read streams. The table gives percent fewer 64 KiB fills relative to a cold, direct-mapped 4 MiB cache. The last column uses a different workload, the 63,989 lookups at 161 seconds in run 95. That comparison used a 4 MiB real cache plus simulated tags on the Pixel. It measures repeat reads, not elapsed time.
+
+| Capacity | Direct, archive | Four ways, archive | Eight ways, archive | Eight ways, run 95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 MiB | 0% | 0.47% | 0.53% | 0.98% |
+| 16 MiB | 1.67% | 1.97% | 2.02% | 4.23% |
+| 32 MiB | 2.51% | 2.94% | 2.93% | 5.88% |
+| 64 MiB | 3.53% | 4.07% | 4.17% | 7.58% |
+| 128 MiB | 4.68% | 5.25% | 5.36% | 9.34% |
+| 256 MiB | 6.48% | 6.81% | 6.74% | 11.77% |
+| 512 MiB | 8.82% | 9.48% | 9.71% | 15.66% |
+| 1 GiB | 11.33% | 13.11% | 13.52% | 19.90% |
+
+The [replay tool](../tools/cache_replay.py) can validate the returned bytes against the source disk. A synthetic stride of 64 groups exposed direct-mapped conflicts. Real traces showed more benefit from capacity. The physical [run 96](hardware.md#2026-12-28--run-96--physical-cache-replay) and [run 97](hardware.md#2026-12-28--run-97--charger-readback-and-second-cache-comparison) used actual data buffers. On each boot the Pixel replayed the same 276,316-page stream in A, B, B, A order. All eight ordered output digests matched.
+
+| Physical cache | Mean of four passes | Fills per pass | Available before apps in run 97 |
+| --- | ---: | ---: | ---: |
+| A · 4 MiB direct | 12.656 s | 25,107 | 5,002 MiB before allocation |
+| B · 1 GiB eight-way | 10.779 s | 21,707 | 3,975 MiB after allocation |
+
+**Keep the larger cache for native startup.** Time inside reads fell 14.83%, or 1.877 seconds per pass, with 13.54% fewer fills. Even charging a full allocation to each B pass would leave a 13.02% reduction. This fixed sequence excludes time spent starting services. It gives no estimate for the duration of migration. Run 98 confirmed that the cache was active under iOS. Its [pressure handler](../drivers/coral_dsu_reserve.h) can give the memory back if available memory falls below 768 MiB. That transition was not observed on the phone.
+
+| Candidate | Evidence and decision |
+| --- | --- |
+| Wider cache | Keep the separate 64 staging slots and promote into eight-way sets after validation. A pinned set keeps its staged data. A failed group invalidates the batch. Protect pending hits by group identity even when slots alias. |
+| Queue and SHA | Compare with the same preparation, depth sweep, digest selection and cold cache. The sweep generates 248 commands and verifies 62 reference groups. Four preparation groups precede it. The 31 limit is a ceiling. The serial replay isolates caching. |
+| DMA clearing | 731 ms of 46.798 s across four physical passes. Keep the single touched-span clear, ownership checks and timeout quarantine. |
+| Storage mutex | Run 95 hit-only p95/p99 acquisition buckets ended at 16.384/65.536 ms. Miss buckets ended at 1.024/32.768 ms. The long tail deserves tracking. The observed late stall had very little disk activity. Defer a separate unlocked hit path until correlated waits justify pinning shared buffers across lock boundaries. |
+| Verification overlap | In run 96, 28.289 s of controller wait and 3.986 s of digest work establish the scale of possible overlap. Even hiding all verification would save at most 8.52% in that test. Keep the existing validated publication order. |
+| RAM-backed data | Two concurrent writers plus complete readback of 32 MiB took 174 ms on the Pixel. Writer acquisition time summed to 84 ms. Same-file contention is measurable. Check real migration acquisition totals before changing file ordering or bounce buffers. RAM usage and available memory are sampled separately. |
+| Persistent data | Save the result of a successful clean migration in a dedicated writable volume once that milestone is proven. A forged prior version or a Setup preference does not reconstruct that state. |
+
+## Reference ports
+
+* The [Mi 9 builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/darwin/userland/root26-darwin.sh#L311-L343) removes the advertised PerfPowerServices job to avoid a synchronous PowerLog permission wait when the executable is refused. Coral writes a single volatile launchd override and verifies it. An absent execution attempt does not establish whether a client found a dead endpoint. The [Mi 9 display code](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/userland/userland/src/inject.c#L637-L674) describes another synchronous wait involving the EDR notification service. Check actual callers before adding a display service. Keep the watchdog, the fresh migration state and manual swipe.
+* [Scion’s S9 measurements](https://github.com/Scion-Project/scion-kernel/blob/00d42ed413d2683aa591f801abf581af106f48d6/docs/ios27/SPEED.md#L107-L141) separate first frames, GPU availability and later background work. The cold 27.3 GPU checkpoint is 121–147 seconds. All cores can remain busy for 16–24 minutes. This is another SoC, OS build and graphics path.
+* The [Pixel 4a instructions](https://github.com/lopro104/hakios_device_google_sunfish/blob/6a6de55a0e0fc3019e83b21c87d38a55244b88a6/ios27/BUILDING.md#L155-L161) report a roughly 90-second lock screen with a slower initial creation of a persistent data volume. Coral currently rebuilds writable data in RAM every time.
+* [ProjectMalum’s Pi 5 timeline](https://github.com/Cam396/ProjectMalum/blob/ff707d5a043e8d5df16c6f8c007b765c0ba35eba/docs/BOOT_PROFILE.md#L1-L46) assigns 146 seconds of one macOS run to a late desktop phase. Its useful technique here is separating intervals and measuring worker CPU and wait activity before changing the scheduler. Its desktop daemons and graphics hardware differ from Coral.
+
+## CPU, skin and charging
+
+The phone runs Android TP1A.221005.002.B2 with kernel `4.14.276-g6ef255005cea`. Its normal thermal engine uses `sdm-therm`. The [reported SKIN zone](https://android.googlesource.com/device/google/coral/+/refs/tags/android-13.0.0_r12/thermal_info_config_coral.json#209) is `sdm-therm-monitor`. Both map to PM8150L AMUX_THM2_PU2, channel 0x4e, in [Google's thermal tree](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/google/sm8150-floral-thermal.dtsi#169) and the local factory DTB with overlay 10. XNU verifies both references, the ADC route and bus ownership. Conversion follows the [ADC5 driver](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/iio/adc/qcom-spmi-adc5.c#467) and [100 kΩ curve](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/iio/adc/qcom-vadc-common.c#741).
+
+Two standalone runs produced 72 successful readings. Skin was 31.81 °C at the [46-second checkpoint](photos/ufs-skin-98.png) under iOS and 34.58 °C at [99 seconds](photos/ufs-launchservices-98.png). Android samples bracketing the tests were consistent with those values. They were taken at different times. This verifies a working measurement path over the observed range. The phone stayed below the first skin threshold.
+
+The table summarizes `thermal-engine-coral-normal_mode.conf` read from this Pixel, SHA-256 `15bc31b5bbe28904210df3da30ee8368782d81a3a9b397a055b73de255151a69`. The two numbers in the first column are trip and clear temperatures in °C. They refer to **skin**. The separate cell thermistor and the hottest of the 28 die readings can give very different values.
+
+| Trip / clear | Stock action | Native XNU profile |
+| --- | --- | --- |
+| 39 / 38, 41 / 40, 43 / 42 | Wired charging states 1, 2, 3 | Limit the configured ceiling to 1,800, 900, 450 mA respectively, never raise it |
+| 40 / 39, 42 / 41, 44 / 43 | CPU 7 ceilings | 2,131.2, 1,804.8, 1,401.6 MHz respectively |
+| 46 / 44, 47 / 46 | Additional CPU 0 and 7 limits, GPU limits | CPUs 0–3 at most 940.8 MHz and CPU 7 at most 1,056 MHz |
+| 48 / 47 for CPUs, 48 / 46 for charging | Stronger CPU and GPU limits, charge disable | Request an immediate return to Android |
+
+The listed CPU rules leave CPUs 4–6 unrestricted. The port applies these ceilings over its own gradual ramp. Android also uses a load governor, a GPU rule based on the difference between GPU and CPU temperatures, and other cooling devices. The port has no equivalent GPU frequency control. A two-second skin poll differs from Android's one-second high-skin monitor.
+
+The [charger table](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/google/sm8150-floral-battery.dtsi#204) specifies 1,850, 925 and 500 mA for [active thermal votes](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/google/google_charger.c#3616). After run 98 the driver gained Google's [25 per thousand reduction](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/google/google_charger.c#558) before division into [50 mA steps](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/google/sm8150_bms.c#927). The raw register values are 36, 18 and 9. A changed value before the write or a failed readback after it prevents a successful result. The [test](../tests/osm.c) exercises both cases and all 256 starting settings. Only readback of the inherited 2,000 mA ceiling has been observed on hardware. That value is neither measured draw nor the USB input limit.
+
+Google's [cell charging table](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/google/sm8150-floral-battery.dtsi#154) is a separate control loop. The [battery driver](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/google/google_battery.c#2677) tracks current, voltage tier, charging state and temperature. A working skin reading cannot replace those inputs. XNU leaves voltage, charging enable and wireless charging alone. Independent experimental emergency returns remain at 80 °C die with active clocks, cell outside 0 to below 42 °C, or six seconds without healthy samples. The native CPU path no longer uses the former 65/72/76 °C die or 40/41 °C cell steps. No heat or charger trip was induced.
+
+## What to check next
+
+1. **Identify the early return.** Run 98 ended before the camera captured a reason. A single busy ADC response could previously stop future conversions. The revised driver retries only a pre-conversion busy status on its next normal poll. It leaves the freshness deadline intact. There is no evidence that this fault occurred on run 98. A short capture across the previous return point should record the sensor status and terminal report, if any. A direct reset can bypass the report.
+2. **Separate migration from service startup.** Track bundle, wrapper identity and CPU delta across multiple samples. If the same LaunchServices wrapper persists, correlate its work with `lsd`, database activity and the SpringBoard wait. An open and a Mach receive alone provide no evidence of a deadlock. Check the PowerLog client if an endpoint wait is visible. Keep service watchdogs enabled.
+3. **Explain thermal service exits separately.** The old watchdog-namespace kills coincided with process changes. They do not establish that the chip was hot. Compare the last HID delivery, missing products, exit sender and the independent sensor guard on the same timeline. No thermalmonitord restart was visible in the final run 98 sample.
+4. **Measure a repeat boot after successful migration.** Once a usable frame and clean migration are confirmed, preserve a real writable data volume separately from Android. Compare cold and repeat startup with the same time origin. Avoid seeding a build number to simulate completed work.

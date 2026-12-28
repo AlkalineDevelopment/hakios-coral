@@ -391,3 +391,17 @@ The bar disappeared and the panel went dark. The [panic report](hardware.md#spri
 <img src="photos/ufs-bench-96.png" width="340" alt="The Pixel reports four matching reads. The 1 GiB passes took 10.844 and 10.708 seconds. The skin sensor reached 29.62 degrees Celsius over 36 samples.">
 
 The Pixel read the same 276,316 pages four times. Both 1 GiB passes beat both 4 MiB passes. The larger cache saved **1.847 seconds per pass** on average. The PM8150L returned 36 skin readings with zero errors. This [standalone test](hardware.md#2026-12-28--run-96--physical-cache-replay) finished without starting iOS and returned to Android automatically.
+
+## Wired charger readback · run 97
+
+<img src="photos/ufs-bench-97.png" width="340" alt="Run 97 shows four matching passes, 36 skin samples, zero sensor errors and a 2000 mA fast charge ceiling in taper state.">
+
+The next [physical replay](hardware.md#2026-12-28--run-97--charger-readback-and-second-cache-comparison) used the Pixel's skin-based CPU limits. The port read the wired charger's configured ceiling. Skin stayed below 30 °C, so the test exercised readback only. All data matched and the larger cache again took less time in both orders.
+
+## LaunchServices on the Pixel · run 98
+
+| Pixel 4 XL · 46 seconds | Same phone · 99 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-skin-98.png" width="310" alt="The Pixel reports all 28 chip sensors, skin at 31.81 degrees Celsius and CPU peaks of 1786, 2419 and 2842 MHz."> | <img src="photos/ufs-launchservices-98.png" width="310" alt="The iOS startup bar shows the LaunchServices migration bundle, the 1 GiB cache and skin at 34.58 degrees Celsius."> |
+
+[Run 98](hardware.md#2026-12-28--run-98--launchservices-on-the-pixel) combined the measured cache, skin-based CPU limits and migration tracing. The last photo shows the first identified migration bundle with zero observed wrapper failures. The phone returned to Android before a lock screen or a panic report was captured.

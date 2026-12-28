@@ -2,6 +2,10 @@
 
 ## 2026-12-28 UTC
 
+[Run 98](docs/gallery.md#launchservices-on-the-pixel--run-98) reached the startup bar by 79 seconds on the XNU clock. At 99 seconds the trace showed a LaunchServices migration wrapper, 34.58 °C skin, a 2,000 mA wired ceiling and 1,024 MiB cache. Android returned 148.42 seconds after fastboot acceptance. The reset cause is unknown. No lock or home screen was captured.
+
+[Run 97](docs/gallery.md#wired-charger-readback--run-97) repeated the [storage comparison](docs/boot-performance.md#real-cache-and-lock-measurements) and read the wired charge limit. All eight passes across runs 96 and 97 matched the expected data. Average time in read calls fell 14.8%. Physical thermal trips and current reductions remain untested.
+
 [Run 96](docs/gallery.md#physical-cache-replay-and-skin-temperature--run-96) verified the physical 1 GiB cache twice and the PM8150L skin sensor across 36 samples. The [standalone benchmark](docs/dsu.md#standalone-performance-check) returned to Android in 141 seconds. It never started Apple launchd.
 
 [Run 95](docs/gallery.md#measuring-the-startup-wait--run-95) reached the startup bar by 81 seconds. At 161 seconds the Pixel had counted 12,022 repeat reads and measured disk lock contention. A migration worker had accumulated 0.3 seconds of CPU in 78 seconds. This was a short performance test. Android returned after a manual restart. The late watchdog failure remains open.
