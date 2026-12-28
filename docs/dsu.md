@@ -74,7 +74,7 @@ A value of 1 means the service registered. Steps 5 through 7 check the paths, th
 
 ## Performance profile
 
-Run `bash lab/phone-dsu.sh performance` for the combined **host build** used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). All four options below use the same `setup-current` data settings and replace the same local output. The previous slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active.
+Run `bash lab/phone-dsu.sh performance` for the combined **host build** used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). The first four options seed the data version. `performance-fresh` retains the Setup preferences and both performance features while leaving the fresh volume without a previous build number. All profiles replace the same local output. The previous slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active.
 
 | Option | CPU frequency | Read queue |
 | --- | --- | --- |
@@ -82,6 +82,7 @@ Run `bash lab/phone-dsu.sh performance` for the combined **host build** used in 
 | `queue-test` | Observe inherited states | Compare depths |
 | `clocks` | Active thermal control | Single slot |
 | `performance` | Active thermal control | Compare depths |
+| `performance-fresh` | Active thermal control | Compare depths |
 
 ### Queued UFS reads
 
@@ -119,4 +120,8 @@ The [physical startup view](../drivers/coral_ufs_view.h) keeps the low-level inp
 
 On a service exit, a full-width amber message takes the place of the app and Setup row directly below `JOBS CHECK`. The message can persist after a service restarts. It identifies the process, signal and XNU exit namespace. A kernel panic draws a separate report.
 
-The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.
+Above the title, `TM` and `DM` give the current thermalmonitord and DataMigrator PIDs. A dash means absent from that sample. `X` counts exits. For the most recent migration exit, `R` means a return status and `S` means a signal. The thermal message replaces the pin row when available. The kernel retains only a category and known sensor identifiers from the bounded watchdog description.
+
+When thermalmonitord is present or has exited, `HID` counts distinct temperature products successfully copied during the last 30 seconds. `T` counts products whose most recent caller matches the current thermalmonitord PID. An intermediary may also read products. `AGE` measures time since the most recent successful copy, and `E` counts failed copy requests. These observations measure local delivery. Only watchdogd can report the result of its service poll.
+
+The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data, the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.

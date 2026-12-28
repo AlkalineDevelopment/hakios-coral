@@ -1203,3 +1203,7 @@ At [159 seconds](gallery.md#active-thermal-control--run-88) the console showed 1
 * ARM64 Image SHA-256 `37b50869678832beaad24ea02387b1b0f4cc0b30f3b6e4160aef0b720febf161`
 * XNU SHA-256 `27f575844937e6cda3c21757e480aa5d859bdde75e0c9eb2774f1f8bbb3e010c`
 * Startup stage SHA-256 `4315dbfec2f225b8744f3d550f4c2753c8ef9ba916ea76f91b008dc8c3430bf0`
+
+At 754 seconds the phone showed `TM 61 SIG 9 NS 20`. XNU namespace 20 means watchdog. The first recorded thermalmonitord process had been killed. There were 71 watchdog beats and 89,143 verified UFS groups. All 28 chip probes were valid, the hottest read 62.8 °C and the cell read 33.9 °C. The display latched the first exit, so this sample cannot tell us whether the job relaunched, which inputs it received or why it missed a check-in.
+
+At 1,329 seconds both original UI PIDs were still present. The console showed 128 beats and 128,225 verified groups with UFS code 0. No iOS frame had replaced the console. The operator restarted the phone and Android returned at 03:30:20 UTC on slot A with the same 68 partition links.
