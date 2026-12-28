@@ -305,3 +305,11 @@ The operator observed slow movement. Two photos show the bright edge advancing b
 Both photos show iOS 27.2.1 on the same system image, SpringBoard PID 31, backboardd PID 65 and a verified launchd job list. The times come from the phone's startup console. They mark comparable samples during startup. A working lock screen requires separate evidence.
 
 [Run 87](hardware.md#2026-12-28--run-87--queued-reads-and-active-clock-control) combined [thermal control and queued reads](dsu.md#performance-profile). The average transfer time per 64 KiB in the preflight fell from 294 µs to 146 µs. The old `IO 9999.9` on the left was a timer bug. Disregard that row. The elapsed time and CPU counters use independent measurements.
+
+## Active thermal control · run 88
+
+| Pixel 4 XL · 42 seconds | Same phone · 159 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-clock-88.png" width="280" alt="SpringBoard and backboardd running, 79 processes and measured peak CPU group rates of 1786, 2419 and 2842 MHz"> | <img src="photos/ufs-thermal-88.png" width="280" alt="182 processes, 28 live sensors, a 70.5 degree peak on CPU 5's sensor, 11 thermal reductions and zero reductions for missing data"> |
+
+[Run 88](hardware.md#2026-12-28--run-88--thermal-recovery-and-queue-reuse) reached the highest stock frequency in all three groups and then [adjusted the requested rates under load](dsu.md#cpu-clocks-and-cooling). The two photos show the chip reading, the separate battery temperature and the same UI process IDs. The startup console remains visible in both. A process ID alone cannot establish that iOS drew a lock screen.

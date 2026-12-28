@@ -1188,3 +1188,18 @@ Job verification passed by 32 seconds. The console showed the early boot message
 * ARM64 Image SHA-256 `8190665e163d7484685f77f905ae525ebe1988198f83258d9bb2a419484ebe07`
 * XNU SHA-256 `60bcaa9c703951b1da06071479626c3b8ab121dcd46219d430bb289e763e1fde`
 * Startup stage SHA-256 `ca7a6d11a47481f3fbb79c2f61248332d048fe7abfd9e664ade3a4014836e1a3`
+
+By 271 seconds DataMigrator had left the observed process list. At 440 seconds the console showed 202 processes, 37 watchdog beats, 78,834 verified groups and both original UI process IDs. The operator stopped this trial before a compositor handoff. Stock Android returned at 03:04:53.122 UTC on slot A with 68 partition links unchanged.
+
+## 2026-12-28 · Run 88 · Thermal recovery and queue reuse
+
+Fastboot accepted the temporary [temperature and queue revision](https://github.com/AlkalineDevelopment/hakios-coral/commit/cd9984c) at 03:07:11.977 UTC. The boot used the same 24B156 disk and fresh data settings as run 87. The driver checked the live OSM tables against the 55 ordinary states exposed by Android. The queue sweep again selected 31 slots. The averages at depths 1, 4 and 31 were 295, 188 and 146 µs per group. The [cache change](https://github.com/AlkalineDevelopment/hakios-coral/commit/aa9f325) also limits each waiting request to a single hint.
+
+The console reported the job check by 24 seconds, then SpringBoard and backboardd by 36 seconds. At 42 seconds it showed 79 processes, 11,204 verified groups, zero UFS errors and peak cycle rates of 1,786 / 2,419 / 2,842 MHz. The hottest input was TSENS0 channel 8, [associated with CPU 5](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#1036). It peaked at 66.7 °C. The current maximum across sensors was 58.5 °C, the battery was at 31.5 °C and four thermal reductions had occurred. There were no reductions for missing inputs. All three requests were back at their stock maxima at 58 seconds.
+
+At [159 seconds](gallery.md#active-thermal-control--run-88) the console showed 182 processes, 11 watchdog beats and 46,614 verified groups with no UFS error. The largest live batch was 11 groups. The hottest sensor was at 64.3 °C after a peak of 70.5 °C, with a cell reading of 31.8 °C. All 11 reductions were due to temperature. These samples do not test the 72 °C cap or force a restart. The host tests check the thresholds without heating the phone.
+
+* Android container SHA-256 `48f0d06b8a175d78673eb6c2f0b6e1bb5238a0002c411b68be63f8a4385fab11`
+* ARM64 Image SHA-256 `37b50869678832beaad24ea02387b1b0f4cc0b30f3b6e4160aef0b720febf161`
+* XNU SHA-256 `27f575844937e6cda3c21757e480aa5d859bdde75e0c9eb2774f1f8bbb3e010c`
+* Startup stage SHA-256 `4315dbfec2f225b8744f3d550f4c2753c8ef9ba916ea76f91b008dc8c3430bf0`

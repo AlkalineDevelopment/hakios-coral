@@ -8,7 +8,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 [Run 83](docs/gallery.md#supervised-ufs-startup--run-83) kept the startup bar moving for over 25 minutes with watchdogd active. Earlier trials stopped at the thermal watchdog. The Pixel now [publishes 26 temperature products](docs/dsu.md#pixel-temperature-inputs) and reads back an optional Setup preference on a fresh data volume.
 
-[Run 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) showed both UI processes by 52 seconds with [thermally controlled CPU clocks and queued UFS reads](docs/dsu.md#performance-profile). The phone verified 31 simultaneous read requests. **An interactive lock or home screen remains unverified.**
+[Run 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) verified 31 simultaneous UFS reads. With [active thermal control](docs/dsu.md#performance-profile), [run 88](docs/gallery.md#active-thermal-control--run-88) reached all three stock CPU frequency limits and showed both UI processes by 36 seconds on the startup clock. **An interactive lock or home screen remains unverified.**
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
