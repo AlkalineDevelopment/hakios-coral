@@ -90,6 +90,8 @@ The [preflight](../drivers/coral_dsu_reads.h) reads two sets of 31 groups with s
 
 The camera shows microseconds per 64 KiB for each depth in `Q`, followed by the chosen depth `D` and the largest live batch `M`. These transfer times exclude the comparison and hashing. `N` counts additional groups in live batches. `C` is the maximum number of overlapping disk callers. `O` is the percentage arriving with another call outstanding. `IO` measures seconds holding the storage lock, including time preempted. `W` and `V` are the percentages of that time spent waiting for hardware and checking digests. Cache fills may include the same group more than once.
 
+The [driver](../drivers/coral_dsu_reads.h) maps each 64 KiB group into one of 64 cache lines. Groups 4 MiB apart share a line. The active request now reserves its cache hits before adding any waiting reads. The batch also preserves waiting hits regardless of slot order. Evictions required by the active request are still allowed. The [controller test](../tests/ufs_queue.c) covers both conflicts at every index with depths 4 and 31. In these deliberately conflicting cases the requests took four commands instead of six, or three instead of five. These counts do not predict the frequency of conflicts on a phone.
+
 ### CPU clocks and cooling
 
 The loader checks the live SM8150 device tree. The [controller](../drivers/coral_clock_control.h) checks all three enabled OSM domains, their inherited states and the 55 non-boost entries reported by Android on the lab phone. Its only control write requests a row in the firmware frequency table. A readback checks every change. Other devices or tables can leave the controller in observation mode. The code never programs voltages.

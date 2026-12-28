@@ -72,37 +72,47 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
     if (dsu_depth<2 || !dsu_group_range(&port,group,&range)) return dsu_fill(group,first);
     groups[n++]=group;
     uint64_t mask=1ULL<<(group%DSU_LINES);
-    // Serve the caller's own span first.
-    for (unsigned j=1; j<CORAL_QMAX && n<dsu_depth && (size_t)j*DSU_CHUNK<remaining; ++j) {
+    // Reserve the caller's entire next cache window, including groups
+    // already present. A waiter must not evict a hit we are about to copy.
+    for (unsigned j=1; j<DSU_LINES && n<dsu_depth && (size_t)j*DSU_CHUNK<remaining; ++j) {
         unsigned g=group+j;
         uint64_t bit=1ULL<<(g%DSU_LINES);
-        if ((mask&bit) || dsu_cache[g%DSU_LINES].tag==g+1 || !dsu_group_range(&port,g,&range)) continue;
         mask|=bit;
+        if (dsu_cache[g%DSU_LINES].tag==g+1 || !dsu_group_range(&port,g,&range)) continue;
         groups[n++]=g;
     }
-    // Waiters cannot leave until they acquire this mutex. Consume each
-    // hint at most once. Otherwise two requests 64 groups apart can
-    // continually evict and re-verify each other before either gets in.
-    for (unsigned i=0; i<CORAL_QMAX && n<dsu_depth; ++i) {
+    // Reserve every waiting hit before selecting misses. Slot order
+    // must not decide whether one waiter's hit can be evicted by another.
+    // A waiter cannot clear its slot until it acquires this mutex. New
+    // waiters that join after this snapshot wait for the next batch.
+    unsigned hints[CORAL_QMAX],count=0;
+    if (n<dsu_depth) for (unsigned i=0; i<CORAL_QMAX; ++i) {
         unsigned word=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
         unsigned tag=word&~DSU_HANDLED;
         if (!tag) continue;
+        unsigned index=(tag-1)%DSU_LINES;
+        if (dsu_cache[index].tag==tag) {
+            mask|=1ULL<<index;
+            if (!(word&DSU_HANDLED)) __atomic_store_n(&dsu_pending[i],word|DSU_HANDLED,__ATOMIC_RELAXED);
+        } else if (!(word&DSU_HANDLED)) hints[count++]=i;
+    }
+    // Consume each hint at most once. Repeated requests 64 groups
+    // apart could otherwise continually evict and re-verify each other.
+    for (unsigned k=0; k<count && n<dsu_depth; ++k) {
+        unsigned i=hints[k];
+        unsigned tag=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
         unsigned g=tag-1;
         uint64_t bit=1ULL<<(g%DSU_LINES);
-        if (dsu_cache[g%DSU_LINES].tag==tag) {
-            mask|=bit;
+        if (mask&bit) {
+            unsigned j=0;
+            while (j<n && groups[j]!=g) j++;
+            if (j==n) continue;
         } else {
-            if ((word&DSU_HANDLED) || !dsu_group_range(&port,g,&range)) continue;
-            if (mask&bit) {
-                unsigned j=0;
-                while (j<n && groups[j]!=g) j++;
-                if (j==n) continue;
-            } else {
-                mask|=bit;
-                groups[n++]=g;
-            }
+            if (!dsu_group_range(&port,g,&range)) continue;
+            mask|=bit;
+            groups[n++]=g;
         }
-        if (!(word&DSU_HANDLED)) __atomic_store_n(&dsu_pending[i],word|DSU_HANDLED,__ATOMIC_RELAXED);
+        __atomic_store_n(&dsu_pending[i],tag|DSU_HANDLED,__ATOMIC_RELAXED);
     }
     if (n==1) return dsu_fill(group,first);
     unsigned rc=coral_queue_read(&port,groups,n);

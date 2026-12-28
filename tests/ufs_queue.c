@@ -155,6 +155,41 @@ static void reset(void)
     for (unsigned i=0;i<CORAL_POOL/4;++i) assert(!dma[i]);
 }
 
+// Model the copy loop in dsu_strategy. Verify the contents of the final
+// group too, even if a request only crosses into it by one byte.
+static void read_span(unsigned first,unsigned last)
+{
+    for (unsigned g=first;g<=last;g++) {
+        struct dsu_line *line=&dsu_cache[g%DSU_LINES];
+        if (line->tag!=g+1) assert(!dsu_demand(g,(last-g)*DSU_CHUNK+1));
+        model_data(dsu_sector,g);
+        assert(line->tag==g+1 && !memcmp(dsu_sector,line->bytes,DSU_CHUNK));
+    }
+}
+
+static void test_cache_conflicts(unsigned depth,unsigned index,bool waiting_hit)
+{
+    reset();
+    dsu_depth=depth;
+    unsigned hit=DSU_LINES+index, conflict=hit+DSU_LINES;
+    read_span(hit,hit);
+    // The first waiter misses in the exact line holding the cached hit.
+    // That hit belongs to either our own span or the second waiter.
+    unsigned b=dsu_join(conflict);
+    unsigned other=waiting_hit ? hit : hit+9;
+    unsigned c=dsu_join(other);
+    read_span(hit-1,waiting_hit ? hit-1 : hit);
+    assert(dsu_pending[b]==conflict+1 && dsu_pending[c]==((other+1)|DSU_HANDLED));
+    assert(dsu_cache[index].tag==hit+1);
+    dsu_leave(c);
+    read_span(other,other);
+    dsu_leave(b);
+    read_span(conflict,conflict);
+    unsigned unique=waiting_hit ? 3 : 4;
+    assert(port.report.commands==unique && port.report.verified==unique);
+    assert(coral_release(&port,ORIGINAL));
+}
+
 int main(void)
 {
     (void)dsu_geometry;
@@ -225,6 +260,12 @@ int main(void)
     assert(!dsu_demand(34,3*DSU_CHUNK) && dsu_cache[36].tag==37);
     dsu_leave(a);dsu_leave(b);dsu_leave(c);
     assert(coral_release(&port,ORIGINAL));
-    puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub and demand batching");
+    for (unsigned i=0;i<DSU_LINES;i++) {
+        test_cache_conflicts(4,i,false);
+        test_cache_conflicts(4,i,true);
+        test_cache_conflicts(31,i,false);
+        test_cache_conflicts(31,i,true);
+    }
+    puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub, demand batching and cached spans");
     return 0;
 }
