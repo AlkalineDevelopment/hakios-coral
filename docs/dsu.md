@@ -88,7 +88,7 @@ The [profile generator](../tools/pixel_startup.py) accepts only the pinned 24B15
 
 `HX` covers the first 16 products and `HY` the other ten. Each row shows published, opened and successfully read bit masks. A full row indicates at least one read from each source. It does not prove that a particular client remains healthy.
 
-A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at a hottest sensor reading of 80 °C with active clock control or 70 °C otherwise, outside the 0 °C to below 40 °C battery interval, or after six seconds without a complete sample. Watchdogd remains active. These are conservative limits for supervised experiments. They provide no calibrated chassis temperatures or production cooling policy. A stalled kernel can also stall the guard.
+A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at a hottest sensor reading of 80 °C with active clock control or 70 °C otherwise, outside the 0 °C to below 42 °C battery interval, or after six seconds without a complete sample. Watchdogd remains active. These are conservative limits for supervised experiments. They provide no calibrated chassis temperatures or production cooling policy. A stalled kernel can also stall the guard.
 
 ### Job list verification
 
@@ -127,15 +127,15 @@ A waiting request publishes its starting group and the length of its range, capp
 
 The loader checks the live SM8150 device tree. The [controller](../drivers/coral_clock_control.h) checks all three enabled OSM domains, their inherited states and the 55 non-boost entries reported by Android on the lab phone. Its only control write requests a row in the firmware frequency table. A readback checks every change. Other devices or tables can leave the controller in observation mode. The code never programs voltages.
 
-Each second the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/thermal_core.h) considers the hottest SoC input and the battery separately. Both must allow a higher request. The Pixel uses the following limits under supervision.
+Each second the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/thermal_core.h) considers the hottest SoC input and the battery separately. Both must allow a higher request. The supervised fallback since run 96 uses these limits. The 38/40/41/42 °C battery sequence separates recovery, the first reduction, minimum and restart. These are experimental safeguards and do not describe Android’s charge policy.
 
 | Action | Hottest SoC input | Battery |
 | --- | ---: | ---: |
-| Allow one step up | ≤ 60 °C | ≤ 33 °C |
-| Request one step down | ≥ 65 °C, down to the half-speed cap | ≥ 35 °C |
+| Allow one step up | ≤ 60 °C | ≤ 38 °C |
+| Request one step down | ≥ 65 °C, down to the half-speed cap | ≥ 40 °C |
 | Cap at half speed immediately | ≥ 72 °C | — |
-| Request minimum | ≥ 76 °C | ≥ 37 °C |
-| Independent restart | ≥ 80 °C | ≥ 40 °C or below 0 °C |
+| Request minimum | ≥ 76 °C | ≥ 41 °C |
+| Independent restart | ≥ 80 °C | ≥ 42 °C or below 0 °C |
 
 `REQ` and `PEAK` list MHz for CPUs 0–3, 4–6 and 7 in that order. The peaks come from independent cycle counters measured over roughly one second, including idle time. They can come from different samples. Run 87 used a 56 °C first step and one reduction count, `T`. Subsequent builds separate reductions due to temperature (`H`) and invalid or stale input (`F`). `E0`, `E1` or `E2` indicates a rejected table. A missing sample can force the lowest request before the independent restart guard expires. This is a supervised experiment. It does not assume that Android's hardware thermal policy survived a reboot.
 
@@ -230,3 +230,13 @@ The [selector](../drivers/coral_dsu_digest.h) enables the [XNU Arm provider](../
 The first four eligible groups have to match the same pinned digest with both providers. After that, `SHA ARM` replaces `HASH` on the console. Every later group still needs a full digest match before publication. A mismatch fails the read. The linked-kernel check inspects calls from both paths, timer placement, instruction support and vector saves. The [host model](../tests/ufs_queue.c) tests selection, fallback and failures.
 
 On Apple Silicon, run `bash lab/verify-digest.sh` after preparing the pinned XNU tree. The [test](../tests/dsu_digest.c) compares both providers with CommonCrypto for 960 size and alignment combinations and times synthetic groups. It removes its temporary objects on exit. These are Mac measurements. Compare the Pixel's own `IO TIME`, digest share, fill count and time to first frame at equivalent milestones.
+
+### Standalone performance check
+
+`bash lab/phone-dsu.sh bench` builds a temporary Pixel 4 XL diagnostic. The command only builds and verifies the image. It requires the local 24B156 system disk and an archived read trace. Set `CORAL_BENCH_TRACE` to choose a compatible private trace. The generated header contains page numbers and one expected output digest. The [generator](../tools/bench_trace.py) rejects unaligned requests and workloads outside its size bounds. No VM runs.
+
+On the Pixel, the test process stays PID 1 after checking the three volumes and 15 files. It never executes Apple launchd. Two processes append 4 KiB records to the same RAM file. PID 1 reads all 32 MiB back, checks order within each stream and removes the file. The two acquisition timers sum time across callers, including uncontested acquisitions. Their sum can exceed elapsed wall time.
+
+The [disk test](../drivers/coral_dsu_bench.h) reserves the larger cache once, measures the allocation separately and runs the same workload four times. Read A uses 4 MiB direct mapping. Read B uses 1 GiB with eight ways. Each starts cold. The order A, B, B, A checks whether the direction changes as the phone warms. The 64 staging slots remain separate. On verified consumption the [cache](../drivers/coral_dsu_wide.h) exchanges buffer pointers with an unpinned victim. Every 64 KiB fill must match its digest before publication. A second check over all ordered 4 KiB outputs runs outside the timed section. A pass requires both the expected fill count and the full output digest.
+
+The result screen gives milliseconds and fills per pass. The aggregate row gives milliseconds in controller wait, verification and DMA clearing. The depth sweep is in microseconds per group and excludes comparison. RAM times are microseconds. Die and cell readings are tenths of a degree. Skin is hundredths of a degree, with the peak, raw ADC code, error, number of samples and throttle mask. PID 1 requests a restart after showing the result for 25 seconds. A separate kernel callback is scheduled for 180 seconds. Both depend on kernel execution.

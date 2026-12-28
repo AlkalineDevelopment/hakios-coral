@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Run 96](docs/gallery.md#physical-cache-replay-and-skin-temperature--run-96) verified the physical 1 GiB cache twice and the PM8150L skin sensor across 36 samples. The [standalone benchmark](docs/dsu.md#standalone-performance-check) returned to Android in 141 seconds. It never started Apple launchd.
+
 [Run 95](docs/gallery.md#measuring-the-startup-wait--run-95) reached the startup bar by 81 seconds. At 161 seconds the Pixel had counted 12,022 repeat reads and measured disk lock contention. A migration worker had accumulated 0.3 seconds of CPU in 78 seconds. This was a short performance test. Android returned after a manual restart. The late watchdog failure remains open.
 
 [Run 94](docs/gallery.md#springboard-watchdog-panic--run-94) identified **SpringBoard** as the overdue service. The Pixel reached the bar by 88 seconds and showed a [watchdog panic](docs/hardware.md#springboard-watchdog-panic-on-the-pixel) at a sample time of 5,454 seconds. Two SpringBoard processes received SIGKILL in the watchdog namespace. The Mi 9 display component registered three times and recorded no mode requests. One migration wrapper failed. Its relationship to the missed check-in remains unknown. Android returned automatically. No iOS lock or home screen was observed.

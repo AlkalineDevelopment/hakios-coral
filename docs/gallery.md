@@ -385,3 +385,9 @@ The bar disappeared and the panel went dark. The [panic report](hardware.md#spri
 | <img src="photos/ufs-shadow-95.png" width="310" alt="Startup bar with 28 presentations and the first on-device cache estimates."> | <img src="photos/ufs-cache-95.png" width="310" alt="The migration worker has used 0.3 CPU seconds over 78 elapsed seconds. The storage trace has counted 12,022 repeat fills."> |
 
 [Run 95](hardware.md#2026-12-28--run-95--short-ufs-performance-trace) measured eight cache sizes during one physical boot. The [shadow caches](dsu.md#measuring-cache-reuse-and-contention) stored identifiers only. The Pixel kept its 4 MiB read cache, reached the bar and continued presenting frames. This short test ended with a manual restart after the readings were collected.
+
+## Physical cache replay and skin temperature · run 96
+
+<img src="photos/ufs-bench-96.png" width="340" alt="The Pixel reports four matching reads. The 1 GiB passes took 10.844 and 10.708 seconds. The skin sensor reached 29.62 degrees Celsius over 36 samples.">
+
+The Pixel read the same 276,316 pages four times. Both 1 GiB passes beat both 4 MiB passes. The larger cache saved **1.847 seconds per pass** on average. The PM8150L returned 36 skin readings with zero errors. This [standalone test](hardware.md#2026-12-28--run-96--physical-cache-replay) finished without starting iOS and returned to Android automatically.

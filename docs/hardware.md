@@ -1423,3 +1423,22 @@ After the short test, the phone was restarted with the power button. Android rep
 * ARM64 Image SHA-256 `de5475a3b3b0507d84a5222e8ab5e5adfcd58091d1e013e088d37b2fc5396db4`
 * XNU SHA-256 `a7deb60438875c3a3f40ed1aa5de385083a42f45bd526bab308e6f7ba3629670`
 * Startup stage SHA-256 `5d3d59503a8ca6fe14bd40b3e469e5070999c51966d78839f1e7db80d90faccc`
+
+## 2026-12-28 · Run 96 · Physical cache replay
+
+Fastboot accepted the [diagnostic](dsu.md#standalone-performance-check) from `cbdbb14` at 22:24:52.204 UTC. Boot image SHA-256 was `79644ee34464fdf024c1e4d24e8cc8edb46ec4a260207576c62b5792b03a6ebb`. Every pass replayed 276,316 aligned 4 KiB requests from the same archived run 54 trace on physical UFS. Each pass referenced 21,342 distinct 64 KiB groups. The order is fixed and serialized. It cannot reproduce a live scheduler or service startup.
+
+| [Physical result](photos/ufs-bench-96.png) | Time inside read calls | Verified fills | Ordered output |
+| --- | ---: | ---: | --- |
+| 4 MiB direct | 12.908 s | 25,107 | Match |
+| 1 GiB eight-way | 10.844 s | 21,707 | Match |
+| 1 GiB eight-way | 10.708 s | 21,707 | Match |
+| 4 MiB direct | 12.338 s | 25,107 | Match |
+
+Mean time fell from 12.623 to 10.776 seconds, down 14.63%. Fills fell 13.54%. Setup took 229 ms and available memory fell from 5,001 to 3,975 MiB. Counting setup once per pass would leave a 12.82% reduction. Across 46.798 seconds inside reads, controller polling accounted for 28.289 seconds, digest checks 3.986 seconds and DMA clearing 0.731 seconds. The separate queue sweep took 293, 187 and 147 µs per group at depths 1, 4 and 31. XNU selected 31. A single page-at-a-time replay does not exercise that depth.
+
+Two writers and readback of their 32 MiB RAM file took 174,094 µs including process and syscall overhead. Summed mount acquisitions cost 3,350 µs and writer acquisitions 83,774 µs. These are deliberately conflicting writes on one file. They cannot establish wait time in migration.
+
+The [skin thermistor](../drivers/coral_skin_adc.h) read 27.87 °C at raw code 13,476 and 29.62 °C at 12,888. All 36 samples succeeded. Android's last live reading before boot was 27.319 °C. Its first cached reading after the return was 30.023 °C. These readings are separated in time. No high-temperature trip was tested. Peak die was 48.8 °C, cell 26.0 °C at the last sample, maximum reported rates 1,786/2,419/2,842 MHz, zero cuts and zero invalid inputs.
+
+The result was photographed at 22:26:26 UTC. Android reported boot complete at 22:27:13.415 UTC, 141.18 seconds after the temporary boot was accepted. Both boot reason properties read `watchdog`. The diagnostic had already posted PASS and requested a timed return. Stock build, slot A, all 68 partition links and installed but disabled DSU were checked again. No flashing or storage writes from XNU.
