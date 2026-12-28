@@ -73,6 +73,11 @@ elif [[ $mode != probe ]]; then
                 1) flags+=(-DCORAL_QUEUE_TEST) ;;
                 *) echo "CORAL_QUEUE_TEST must be 0 or 1" >&2; exit 2 ;;
             esac
+            case ${CORAL_BAR_LOG:-0} in
+                0) ;;
+                1) flags+=(-DCORAL_BAR_LOG); grep -aFq 'coral_bar_log' "$kernel" ;;
+                *) echo "CORAL_BAR_LOG must be 0 or 1" >&2; exit 2 ;;
+            esac
             grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
             grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"

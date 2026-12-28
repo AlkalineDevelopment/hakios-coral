@@ -43,7 +43,64 @@ static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned s
 
 #define label checked_label
 #include "../drivers/coral_ufs_view.h"
+#include "../drivers/coral_bar.h"
 #undef label
+
+static void check_progress(void)
+{
+    struct coral_bar_sample s={.seconds=169,.beats=3,.swaps=12,.sb=31,.bb=65,.tm=61,
+        .dm=146,.disk=30336,.io=452,.helpers=1,.plugins=2,.exits=10};
+    struct coral_bar_text text={0};
+    coral_bar_format(&text,&s);
+    assert(!text.alert && !strcmp(text.row[0],"XNU 169S WD3 F12"));
+    assert(!strcmp(text.row[1],"SB31 BB65 TM61") && !strcmp(text.row[2],"DM 146 X0 H1"));
+    assert(!strcmp(text.row[3],"PL 2 X10 BAD 0") && !strcmp(text.row[4],"UFS 30336 E0 45.2S"));
+    assert(coral_plugin_task("com.apple.migrationpluginwrapper"));
+    assert(!coral_plugin_task(NULL) && !coral_plugin_task("com.apple.migrationpluginwrapper2"));
+    assert(!coral_plugin_task("com.apple.datamigrator"));
+    nboxes=0;
+    assert(!coral_bar_draw(panel,&text) && !nboxes);
+    fill(clean,278,1569,884,12,0xff4d4d4du);
+    for (unsigned i=0;i<=884;i++) {
+        clean[1575*WIDTH+278+(i ? i-1:0)]=i ? 0xffffffff : 0xff4d4d4du;
+        assert(coral_bar_visible(clean));
+    }
+    // A colored element, a thick band or a separate object is a different
+    // screen. Stop before writing any glyphs on an unrecognized frame.
+    memcpy(panel,clean,sizeof(panel));
+    panel[1575*WIDTH+720]=MINT;
+    assert(!coral_bar_draw(panel,&text) && !nboxes);
+    panel[1575*WIDTH+720]=0xffffffff;
+    panel[1560*WIDTH+720]=WHITE;
+    assert(!coral_bar_draw(panel,&text) && !nboxes);
+    panel[1560*WIDTH+720]=0;
+    panel[200*WIDTH+120]=MINT;
+    assert(!coral_bar_draw(panel,&text) && !nboxes);
+    panel[200*WIDTH+120]=0;
+    assert(coral_bar_draw(panel,&text) && nboxes==5);
+    assert(!memcmp(panel,clean,650*PITCH));
+    assert(!memcmp(panel+1066*WIDTH,clean+1066*WIDTH,(HEIGHT-1066)*PITCH));
+    for (unsigned i=0;i<nboxes;i++) assert(boxes[i].y>=650 && boxes[i].bottom<=1066);
+    s.dm_exits=1;
+    s.dm_status=256|9;
+    coral_bar_format(&text,&s);
+    assert(text.alert && !strcmp(text.row[2],"DM 146 X1 S9 H1"));
+    s.dm_status=0;
+    coral_bar_format(&text,&s);
+    assert(!text.alert && !strcmp(text.row[2],"DM 146 X1 R0 H1"));
+    s.failures=1;
+    coral_bar_format(&text,&s);
+    assert(text.alert && !strcmp(text.row[3],"PL 2 X10 BAD 1"));
+    s.failures=0;
+    s.disk|=33ULL<<32;
+    coral_bar_format(&text,&s);
+    assert(text.alert && !strcmp(text.row[4],"UFS 30336 E33 45.2S"));
+    s.swaps=s.beats=s.seconds=UINT32_MAX;
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[0],"COUNT OVERFLOW"));
+    memset(panel,0,sizeof(panel));
+    memset(clean,0,sizeof(clean));
+}
 
 static void render(uint32_t *out,const struct coral_ufs_view *view)
 {
@@ -59,6 +116,7 @@ static void render(uint32_t *out,const struct coral_ufs_view *view)
 
 int main(int argc,char **argv)
 {
+    check_progress();
     const struct coral_ufs_view sample={
         .seen=15|CORAL_APPS|CORAL_SETUP_PREFS|CORAL_CURRENT_DATA,
         .jobs=8,.setup=9,.seconds=159,.beats=11,.processes=182,.springboard=31,.backboard=65,

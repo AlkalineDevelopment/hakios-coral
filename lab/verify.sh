@@ -66,6 +66,11 @@ case "$kind" in
             0) ;;
             1) flags+=(-DCORAL_QUEUE_TEST) ;;
             *) echo "CORAL_QUEUE_TEST must be 0 or 1" >&2; exit 2 ;;
+        esac
+        case ${CORAL_BAR_LOG:-0} in
+            0) ;;
+            1) flags+=(-DCORAL_BAR_LOG) ;;
+            *) echo "CORAL_BAR_LOG must be 0 or 1" >&2; exit 2 ;;
         esac ;;
     ufs) flags=(-DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
     prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;

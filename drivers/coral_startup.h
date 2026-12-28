@@ -81,6 +81,10 @@ extern void psci_system_reset(void);
 
 #if CORAL_DSU
 #include "coral_service_health.h"
+#include "coral_bar.h"
+static bool coral_bar_log;
+static struct coral_bar_text coral_bar_latest;
+static unsigned coral_plugin_exits,coral_plugin_failures;
 static struct coral_temp_transfers coral_transfers;
 static unsigned coral_tm_exits,coral_dm_exits,coral_dm_status,coral_tm_reason;
 static uint64_t coral_tm_missing;
@@ -129,6 +133,10 @@ void coral_process_exit(proc_t proc,int rv)
         unsigned status=WIFSIGNALED(rv) ? 256u|(unsigned)WTERMSIG(rv) : (unsigned)WEXITSTATUS(rv);
         __atomic_store_n(&coral_dm_status,status,__ATOMIC_RELAXED);
         __atomic_fetch_add(&coral_dm_exits,1,__ATOMIC_RELEASE);
+    } else if (coral_bar_log && coral_plugin_task(name)) {
+        if (!WIFEXITED(rv) || WEXITSTATUS(rv))
+            __atomic_fetch_add(&coral_plugin_failures,1,__ATOMIC_RELAXED);
+        __atomic_fetch_add(&coral_plugin_exits,1,__ATOMIC_RELEASE);
     }
 #else
     (void)proc; (void)rv;
@@ -538,8 +546,21 @@ bool coral_present_begin(void)
 
 void coral_present_done(void)
 {
-    if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE))
+    if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) {
         __atomic_fetch_add(&coral_swaps,1,__ATOMIC_RELAXED);
+#if CORAL_DSU
+        // One presenter owns the panel through coral_panel_leave(). Never
+        // block it on the process sampler or acquire a storage lock here.
+        static bool retired;
+        if (coral_bar_log && !retired && __atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) &&
+            coral_panel_ready() && lck_mtx_try_lock(&coral_view_lock)) {
+            struct coral_bar_text sample=coral_bar_latest;
+            lck_mtx_unlock(&coral_view_lock);
+            if (!coral_bar_draw((volatile uint32_t *)vinfo.v_baseaddr,&sample))
+                retired=true;
+        }
+#endif
+    }
     coral_panel_leave(&coral_panel_users);
 }
 
@@ -553,7 +574,12 @@ void coral_startup_close(void)
     lck_mtx_unlock(&coral_view_lock);
 }
 
-struct coral_tasks { unsigned springboard, backboard, total, setup, services, thermal, migrator; };
+struct coral_tasks {
+    unsigned springboard, backboard, total, setup, services, thermal, migrator;
+#if CORAL_DSU
+    unsigned plugins,helpers;
+#endif
+};
 static int coral_task(proc_t proc, void *arg)
 {
     struct coral_tasks *tasks=arg;
@@ -563,6 +589,12 @@ static int coral_task(proc_t proc, void *arg)
     tasks->setup|=setup;
     tasks->services|=services;
     if (setup==1) tasks->migrator=(unsigned)proc_pid(proc);
+#if CORAL_DSU
+    if (coral_bar_log) {
+        if (coral_plugin_task(name)) ++tasks->plugins;
+        if (!strcmp(name,"datamigratorhelper")) ++tasks->helpers;
+    }
+#endif
     if (services==(1u<<5)) tasks->thermal=(unsigned)proc_pid(proc);
     if (!strcmp(name,"SpringBoard")) tasks->springboard=(unsigned)proc_pid(proc);
     if (!strcmp(name,"backboardd")) tasks->backboard=(unsigned)proc_pid(proc);
@@ -848,7 +880,26 @@ static void coral_refresh(struct coral_tasks tasks)
             snprintf(last_exit,sizeof(last_exit),"%s %u SIG %u NS %u",coral_exit_tags[i],pid,sig,ns);
     }
 
+#if CORAL_DSU
+    struct coral_bar_text progress={0};
+    if (coral_bar_log) {
+        struct coral_bar_sample sample={
+            .seconds=sec,.beats=coral_watchdog_beats(),.swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED),
+            .sb=tasks.springboard,.bb=tasks.backboard,.tm=tasks.thermal,.dm=tasks.migrator,
+            .dm_exits=__atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE),
+            .dm_status=__atomic_load_n(&coral_dm_status,__ATOMIC_RELAXED),
+            .plugins=tasks.plugins,.helpers=tasks.helpers,
+            .exits=__atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
+            .failures=__atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED),
+            .disk=coral_dsu_progress(),.io=coral_dsu_timing()
+        };
+        coral_bar_format(&progress,&sample);
+    }
+#endif
     lck_mtx_lock(&coral_view_lock);
+#if CORAL_DSU
+    if (coral_bar_log) coral_bar_latest=progress;
+#endif
     if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) &&
         !__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE) &&
         coral_panel_ready() && coral_panel_enter(&coral_panel_users)) {
@@ -1018,6 +1069,9 @@ static void coral_startup_init(void)
 #if CORAL_DSU
     uint32_t direct=0;
     if (seconds || !PE_parse_boot_argn("coral_dsu",&direct,sizeof(direct)) || direct!=1) return;
+    uint32_t trace=0;
+    coral_bar_log=coral_guarded && !CONFIG_VIRTIO_BLK && !board->display.scanout_pipe &&
+        !board->display.flip_region && PE_parse_boot_argn("coral_bar_log",&trace,sizeof(trace)) && trace==1;
 #else
     if (!CONFIG_SPARSE_IMAGE ||
         (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds && (seconds<30 || (seconds>240 && seconds!=420))))) return;

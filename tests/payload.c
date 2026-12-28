@@ -281,6 +281,9 @@ int main(int argc, char **argv)
 #else
              " coral_qtest=0"
 #endif
+#ifdef CORAL_BAR_LOG
+             " coral_bar_log=1"
+#endif
              " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_RAM_STARTUP)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"

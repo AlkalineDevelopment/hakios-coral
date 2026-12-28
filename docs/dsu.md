@@ -83,6 +83,7 @@ A value of 1 means the service registered. Steps 5 through 7 check the paths, th
 | `clocks` | Active thermal control | Single slot |
 | `performance` | Active thermal control | Compare depths |
 | `performance-fresh` | Active thermal control | Compare depths |
+| `performance-trace` | Same as `performance-fresh`, with optional [bar diagnostics](#watching-the-first-frame) | Compare depths |
 
 ### Queued UFS reads
 
@@ -129,6 +130,22 @@ Above the title, `TM` and `DM` give the current thermalmonitord and DataMigrator
 When thermalmonitord is present or has exited, `HID` counts distinct temperature products successfully copied during the last 30 seconds. `T` counts products whose most recent caller matches the current thermalmonitord PID. An intermediary may also read products. `AGE` measures time since the most recent successful copy, and `E` counts failed copy requests. These observations measure local delivery. Only watchdogd can report the result of its service poll.
 
 The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data, the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.
+
+### Watching the first frame
+
+The normal console retires when the compositor draws. For a long first start, `bash lab/phone-dsu.sh performance-trace` adds `coral_bar_log=1`. The [diagnostic](../drivers/coral_bar.h) checks the shape and margins of the known 1440 × 3040 startup bar on the Pixel's boot framebuffer. On matching frames the presenter draws five rows above the strip. It leaves the IOSurface and bar pixels untouched. The first different frame retires the readout for this boot. If the first frame is different or the geometry changes, the readout may never appear.
+
+The existing two-second sampler supplies the text. The presenter skips a busy sample and never waits on the disk. A stationary readout can also mean no new frame arrived.
+
+| Row | Meaning |
+| --- | --- |
+| `XNU` | Elapsed console seconds, watchdog beats and presentation count |
+| `SB BB TM` | Current SpringBoard, backboardd and thermalmonitord PIDs. Zero means absent in this sample. |
+| `DM` | DataMigrator PID, cumulative exits, latest return or signal and active helper count |
+| `PL` | Active migration wrapper processes, exits and abnormal or nonzero exits. A wrapper may host more than one operation. |
+| `UFS` | Verified 64 KiB fills, controller result and seconds holding the disk lock |
+
+This view cannot identify individual migration plug-ins or certify success. It is intended to separate ongoing disk activity and service turnover from a bar that continues animating on its own.
 
 ### Checking UFS data on Arm
 

@@ -120,7 +120,15 @@ static void end(struct writer *w)
 #else
 #define CORAL_Q_ARGS " coral_qtest=0"
 #endif
-#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS \
+#ifdef CORAL_BAR_LOG
+#if !defined(CORAL_QUEUE_TEST) || !defined(CORAL_ACTIVE_CLOCKS)
+#error "The progress log requires the performance profile"
+#endif
+#define CORAL_BAR_ARGS " coral_bar_log=1"
+#else
+#define CORAL_BAR_ARGS ""
+#endif
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS CORAL_BAR_ARGS \
     " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
 #elif defined(CORAL_DSU)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180"
