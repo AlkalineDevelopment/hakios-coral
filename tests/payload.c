@@ -34,7 +34,7 @@ static uint32_t word(const uint8_t *p)
 }
 
 static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
-                                   int cpu, unsigned depth, unsigned *groups)
+                                   int cpu, unsigned depth, unsigned *groups, unsigned *gestures)
 {
     assert(depth<=6 && end-p>=8);
     uint32_t props=word(p), children=word(p+4);
@@ -52,6 +52,11 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
         p+=36;
         size_t len=((size_t)n+3)&~(size_t)3;
         assert(len<=(size_t)(end-p));
+        if (!strcmp(key,"home-button-type")) {
+            assert(name && depth==1 && !strcmp(name,"buttons") && n==4 && word(p)==2);
+            ++*gestures;
+        }
+        assert(strcmp(key,"opposed-power-vol-buttons"));
         if (!strcmp(key,"name") || (cpu>=0 && !strcmp(key,"state"))) {
             assert(n && p[n-1]==0 && strlen((const char *)p)+1==n);
             if (key[0]=='n') name=(const char *)p;
@@ -101,7 +106,7 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
         assert(small==little && cluster==(little?'E':'P'));
     }
     for (unsigned i=0; i<children; i++)
-        p=inspect_node(p,end,cpus?(int)i:-1,depth+1,groups);
+        p=inspect_node(p,end,cpus?(int)i:-1,depth+1,groups,gestures);
     return p;
 }
 
@@ -242,7 +247,13 @@ int main(int argc, char **argv)
     assert(a->deviceTreeLength < TREE_ROOM && a->deviceTreeLength > NVRAM_BANK_SIZE);
     unsigned groups=0;
     const uint8_t *end=base+p.tree+a->deviceTreeLength;
-    assert(inspect_node(base+p.tree,end,-1,0,&groups)==end && groups==1);
+    unsigned gestures=0;
+    assert(inspect_node(base+p.tree,end,-1,0,&groups,&gestures)==end && groups==1);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+    assert(gestures==1);
+#else
+    assert(!gestures);
+#endif
     puts("PASS bounded ADT walk, Aff1 CPU addresses, states, clusters and timebase");
     assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == CORAL_XNU_BASE && a->memSizeActual == RAM_SIZE);
     assert(a->topOfKernelData == CORAL_XNU_BASE+p.top && a->video.v_baseAddr == CORAL_FB &&

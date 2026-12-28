@@ -112,11 +112,11 @@ bash lab/phone-vm.sh input swipe
 
 The VM supplies ST wire bytes only. It checks the exact sequence of commands and the rendered counters and pixel positions. Quiet and tap-only cases must stay blue. The positive trace contains one tap, one drag, six moves and two releases. The error cases stop on a controller fault during scanning or a foreign ID before scanning. The host tests exercise all 65,536 header and tool combinations, the axis ranges, slot boundaries, overlapping strokes and ring wraparound.
 
-## Touch during the timed iOS startup
+## Touch during iOS startup
 
 The [Mi 9 input notes](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/userland/userland/src/inject26.c#L249-L259) describe a wait for a digitizer when the event server has not opened it. Coral uses a built-in service and the physical contact decoder. It supplies no automatic gestures.
 
-The hardware loader adds `coral_fts=4` only on the timed startup path after checking the physical CPU, timer, touchscreen wiring, buttons, sensor map and gauge. The Cortex-A76 handoff fixture lacks the required hardware identity. The driver checks the controller ID, supply map and SPI state as in the direct test. SE4 and SE7 use different pins. The drivers serialize changes to their shared clock vote register.
+The hardware loader adds `coral_fts=4` on the supervised UFS and older timed startup paths after checking the physical CPU, timer, touchscreen wiring, buttons, sensor map and gauge. The Cortex-A76 handoff fixture lacks the required hardware identity. The driver checks the controller ID, supply map and SPI state as in the direct test. SE4 and SE7 use different pins. The drivers serialize changes to their shared clock vote register.
 
 The [event builder](../drivers/coral_digitizer.h) emits one hand with one child per active finger, retaining the lifted finger for its release frame. It uses binary contact and the HID constructor's default finger dimensions. The change mask distinguishes motion and contact transitions. On the host, 15,360 frames spanning all combinations of ten touch slots matched the corresponding IOHID events after a serialization round trip. The host test did not dispatch any input.
 
@@ -136,6 +136,10 @@ The report field `FT stage/error Hflags` uses the [FTS stage numbers](../drivers
 | 128 | The sensor thread stopped |
 
 Even a successful queue write does not show whether an iOS view handled a gesture. That requires an actual change on screen.
+
+[Run 82](hardware.md#2026-12-28--run-82--pixel-thermal-inputs-and-setup-preferences) reported `FT 7/0 H15` from a direct boot. The client opened the service, obtained the queue descriptor and registered notifications. These bits do not count touch events.
+
+The original iOS 27.2.1 N104AP tree specifies a 32-bit `home-button-type` of 2 in `/buttons`. The [Mi 9 loader](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/arch/arm64/boot/src/run.c#L562-L571) records that missing this property led to an on-screen request for a Home button. The [Pixel UFS loader](../loader/adt.c) uses that gesture type. It omits the opposed-keys property because the Pixel's power and volume keys are on the same side. The [payload test](../tests/payload.c) walks the resulting tree. Neither the button description nor the [Setup option](dsu.md#applications-and-setup) creates a touch event.
 
 ### Touch pins after the Linux relay
 

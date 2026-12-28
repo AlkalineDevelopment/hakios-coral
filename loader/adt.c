@@ -232,6 +232,11 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 #endif
     end(w);
     begin(w, "buttons");
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+    // N104AP's gesture interface. Coral has no physical Home key and
+    // its power and volume keys share a side. No events are generated.
+    u32(w,"home-button-type",2);
+#endif
     end(w);
     begin(w, "options");
     end(w);
