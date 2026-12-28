@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: APSL-2.0
-// Timed Coral RAM trial only. This is a diagnostic console, never an app frame.
+// Coral startup console. Retire on the first compositor frame.
 // Included once from bsd/dev/board/drivers.c.
 #pragma once
 #include <sys/param.h>
@@ -23,6 +23,7 @@
 #include "coral_gauge.h"
 #include "coral_hid_temp.h"
 #include "coral_tsens.h"
+#include "coral_ufs_profile.h"
 
 #define WIDTH 1440u
 #define HEIGHT 3040u
@@ -394,6 +395,23 @@ static void coral_number(volatile uint32_t *fb, unsigned y, const char *key,
     coral_row(fb,y,key,show ? num : "--",show ? colour : MUTED);
 }
 
+#if CORAL_DSU
+uint64_t coral_dsu_progress(void);
+#endif
+
+static void coral_storage_row(volatile uint32_t *fb,unsigned misses)
+{
+#if CORAL_DSU
+    (void)misses;
+    uint64_t row=coral_dsu_progress();
+    unsigned error=(unsigned)(row>>32);
+    coral_number(fb,2020,"UFS CODE",error,row!=0,error ? AMBER : MINT);
+    coral_number(fb,2160,"UFS 64K",(unsigned)row,row!=0,WHITE);
+#else
+    coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
+#endif
+}
+
 static void coral_miss_labels(volatile uint32_t *fb)
 {
     for (unsigned i=0; i<CORAL_MISS_LABELS; ++i) {
@@ -527,7 +545,7 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     coral_number(fb,1670,"SWAPS",swaps,true,WHITE);
     coral_number(fb,1815,"SAMPLE S",sec,true,WHITE);
     coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
-    coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
+    coral_storage_row(fb,misses);
 }
 
 static void coral_refresh(struct coral_tasks tasks)
@@ -582,7 +600,7 @@ static void coral_refresh(struct coral_tasks tasks)
             PE_initialize_console(NULL,kPEGraphicsMode);
             PE_initialize_console(NULL,kPEReleaseScreen);
             fill(fb,0,0,WIDTH,HEIGHT,DARK);
-            label(fb,SIDE,395,12,MINT,"XNU STARTUP LOG");
+            label(fb,SIDE,395,12,MINT,CORAL_DSU ? "XNU UFS LOG" : "XNU STARTUP LOG");
             fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
             __atomic_store_n(&coral_cleared,true,__ATOMIC_RELEASE);
         }
@@ -609,7 +627,7 @@ static void coral_refresh(struct coral_tasks tasks)
         coral_number(fb,1815,"ELAPSED S",sec,true,WHITE);
         unsigned beats=coral_watchdog_beats();
         coral_number(fb,1920,"WD BEATS",beats,true,beats ? MINT : MUTED);
-        coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
+        coral_storage_row(fb,misses);
         coral_miss_labels(fb);
         coral_panel_leave(&coral_panel_users);
     }
@@ -684,8 +702,14 @@ static void coral_startup_init(void)
     const struct hakios_board *board=hakios_board();
     if (!board || strcmp(board->name,"coral") || strcmp(board->soc,"sm8150")) return;
     coral_sensors_init();
-    if (!CONFIG_SPARSE_IMAGE || !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
+    if (!PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds))) return;
+#if CORAL_DSU
+    uint32_t direct=0;
+    if (seconds || !PE_parse_boot_argn("coral_dsu",&direct,sizeof(direct)) || direct!=1) return;
+#else
+    if (!CONFIG_SPARSE_IMAGE ||
         (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds && (seconds<30 || (seconds>240 && seconds!=420))))) return;
+#endif
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);
     thread_t thread;

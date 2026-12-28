@@ -1,0 +1,30 @@
+diff --git a/arch/arm64/kernel/loader_return.c b/arch/arm64/kernel/loader_return.c
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -593,3 +593,3 @@
+ /* After a Coral RAM handoff Linux is gone. There is no loader to return to. */
+-static bool coral_timed_boot;
++static bool coral_reset_on_exit;
+ extern bool coral_startup_end(bool timer, const char *log, size_t length);
+@@ -614,3 +614,3 @@
+ #if defined(GENERIC_PSCI_SMP)
+-	if (coral_timed_boot) {
++	if (coral_reset_on_exit) {
+ 		/* Only look for a panic marker inside the bounded debug buffer. */
+@@ -820,2 +820,11 @@
+ #if defined(GENERIC_PSCI_SMP)
++	/* Supervised direct boot has no host to return to and no duration limit.
++	 * Keep the existing panic/exit report and PSCI path, without a callout. */
++	uint32_t dsu = 0;
++	if (PE_parse_boot_argn("coral_dsu", &dsu, sizeof(dsu)) && dsu == 1 &&
++	    PE_parse_boot_argn("coral_reset_after", &seconds, sizeof(seconds)) && seconds == 0) {
++		coral_reset_on_exit = true;
++		printf("CORAL UFS RESET ON EXIT\n");
++		return;
++	}
+ 	if (PE_parse_boot_argn("coral_reset_after", &seconds, sizeof(seconds)) &&
+@@ -827,3 +836,3 @@
+ 		}
+-		coral_timed_boot = true;
++		coral_reset_on_exit = true;
+ 		clock_interval_to_deadline(seconds, NSEC_PER_SEC, &deadline);

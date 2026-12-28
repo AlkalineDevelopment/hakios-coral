@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: APSL-2.0
-// Coral RAM startup, included once from GenericARMPE.cpp. The watchdogd
+// Coral startup, included once from GenericARMPE.cpp. The watchdogd
 // service and selector contract follow the Cepheus port (see NOTICE.md).
 #pragma once
 #include <IOKit/IOKitKeys.h>
@@ -11,6 +11,7 @@
 #include <sys/systm.h>
 #include "kconfig.h"
 #include "coral_heartbeat.h"
+#include "coral_ufs_profile.h"
 
 extern "C" {
 #include "board.h"
@@ -221,9 +222,15 @@ static void coral_watchdog_start(void)
 {
     uint32_t seconds=0;
     const struct hakios_board *board=hakios_board();
-    if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") || strcmp(board->soc,"sm8150") ||
-        !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
+    if (!board || strcmp(board->name,"coral") || strcmp(board->soc,"sm8150") ||
+        !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds))) return;
+#if CORAL_DSU
+    uint32_t direct=0;
+    if (seconds || !PE_parse_boot_argn("coral_dsu",&direct,sizeof(direct)) || direct!=1) return;
+#else
+    if (!CONFIG_SPARSE_IMAGE ||
         (CONFIG_VIRTIO_BLK ? seconds!=5400u : (seconds && seconds!=180u && seconds!=240u && seconds!=420u))) return;
+#endif
     CoralWatch::initial=CONFIG_VIRTIO_BLK ? 1800u : (seconds ? seconds : 3600u);
     IOService *parent=IOService::getResourceService();
     if (!parent || !coral_publish_watch_service(OSTypeAlloc(CoralBootStage),parent) ||

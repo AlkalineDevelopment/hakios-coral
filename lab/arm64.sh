@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|dsu-startup|banks|panel|platform) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|dsu-startup|banks|panel|platform]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -55,12 +55,18 @@ elif [[ $mode != probe ]]; then
         grep -aFq 'coral_ufs_dma' "$kernel"
         grep -aFq '/dev/rcoral-gpt' "$ramdisk"
     fi
-    if [[ $mode == dsu ]]; then
+    if [[ $mode == dsu || $mode == dsu-startup ]]; then
         kernel="$lab/artifacts/xnu-dsu"
-        ramdisk="$lab/private/apple/24B156/test/dsu-stage.apfs"
+        ramdisk="$lab/private/apple/24B156/test/$mode-stage.apfs"
         grep -aFq 'rcoralsys' "$kernel"
         grep -aFq '/dev/rcoralsys' "$ramdisk"
         flags+=(-DCORAL_DSU)
+        if [[ $mode == dsu-startup ]]; then
+            grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
+            grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"
+            python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h"
+            flags+=(-DCORAL_RAM_STARTUP)
+        fi
     fi
     profile=${mode#v}
     if [[ $mode == vtrace || $mode == qstartup ]]; then profile=startup; fi
@@ -100,7 +106,7 @@ elif [[ $mode != probe ]]; then
     entry=(loader/bridge.c loader/payload.c loader/adt.c loader/embed.S)
     flags+=(-I"$boot/src" -I"$out")
     case $mode in
-        ufs|dsu)
+        ufs|dsu|dsu-startup)
             flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8 -DCORAL_UFS)
             entry+=(loader/ufshc.c) ;;
         virt) flags+=(-DCORAL_VIRT) ;;

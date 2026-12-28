@@ -55,12 +55,19 @@ case "$mode" in
             flags+=(-DCORAL_SPARSE "-DCORAL_HOLD=$hold")
             sources+=(user/surface.c)
         fi ;;
-    boot|startup|vtrace)
+    boot|startup|vtrace|dsu-startup)
         flags+=(-DCORAL_FULL_DISK)
-        if [[ $mode == startup || $mode == vtrace ]]; then
+        if [[ $mode != boot ]]; then
             if [[ $mode == vtrace ]]; then flags+=(-DCORAL_VM_TRACE); fi
             [[ $build == 24B156 && $cpus == 8 ]] || { echo "Startup requires 24B156 and eight CPUs" >&2; exit 2; }
-            flags+=(-DCORAL_SPARSE -DCORAL_RAM_STARTUP -DCORAL_HOLD=6)
+            flags+=(-DCORAL_RAM_STARTUP)
+            if [[ $mode == dsu-startup ]]; then
+                # Hold only on a failed first stage. A successful launchd
+                # handoff never returns to the diagnostic display.
+                flags+=(-DCORAL_DSU -DCORAL_HOLD=25)
+            else
+                flags+=(-DCORAL_SPARSE -DCORAL_HOLD=6)
+            fi
             sources+=(user/surface.c)
             git -C "$common" diff --exit-code HEAD -- fs/apfs
             (
@@ -75,11 +82,13 @@ case "$mode" in
             python3 -B tools/var_template.py "$work/apfs-tool" "$out/system.apfs" \
                 "$fw/mounted/root" "$work/var_template.inc"
             # ios_checks verified the mounted system's ProductBuildVersion.
-            python3 - "$build" > "$work/var_version.inc" <<'PYTHON'
+            if [[ $mode != dsu-startup ]]; then
+                python3 - "$build" > "$work/var_version.inc" <<'PYTHON'
 import plistlib, sys
 version = plistlib.dumps({"LastSystemVersion": sys.argv[1]}, fmt=plistlib.FMT_BINARY)
 print(",".join(map(str, version)))
 PYTHON
+            fi
         fi
         # The stage becomes /private/preboot. Mobile services must be able
         # to traverse it to reach the libraries on the two read-only mounts.
@@ -90,7 +99,7 @@ manifest = {"UsePersonaManifestVersion": 1, "UsePersonaGenerationID": 1, "UserPe
 print(",".join(map(str, plistlib.dumps(manifest, fmt=plistlib.FMT_BINARY))))
 PYTHON
         ;;
-    *) echo "Usage: $0 [trace|mount|monitor|vmstat|vmstat-ram|boot|startup|vtrace|dsu] [24B119|24B156] [4|8]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [trace|mount|monitor|vmstat|vmstat-ram|boot|startup|vtrace|dsu|dsu-startup] [24B119|24B156] [4|8]" >&2; exit 2 ;;
 esac
 objects=()
 for src in "${sources[@]}"; do

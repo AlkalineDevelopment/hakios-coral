@@ -20,6 +20,21 @@ static void dsu_hash(const uint8_t *data,size_t bytes,uint8_t out[32])
 }
 
 static bool dsu_available;
+// The terminal display can run with the storage thread stopped. Publish
+// completed work without ever taking the disk mutex on the panic path.
+static uint64_t dsu_progress;
+uint64_t coral_dsu_progress(void);
+uint64_t coral_dsu_progress(void)
+{
+    return __atomic_load_n(&dsu_progress,__ATOMIC_ACQUIRE);
+}
+
+static void dsu_publish(void)
+{
+    uint64_t value=(uint64_t)port.report.result<<32 | port.report.verified;
+    __atomic_store_n(&dsu_progress,value,__ATOMIC_RELEASE);
+}
+
 static uint8_t dsu_window[DSU_TABLE_ROOM],dsu_sector[DSU_CHUNK];
 static struct coral_map dsu_candidate;
 
@@ -172,6 +187,7 @@ static void dsu_strategy(buf_t bp)
             off+=n;
         }
         if (saved && !coral_release(&port,saved)) err=EIO;
+        if (saved || err) dsu_publish();
         lck_mtx_unlock(&coral_storage_lock);
         if (err) { memset(dst,0,len); left=len; }
     }

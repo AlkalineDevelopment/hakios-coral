@@ -248,9 +248,12 @@ int main(int argc, char **argv)
     assert(a->topOfKernelData == CORAL_XNU_BASE+p.top && a->video.v_baseAddr == CORAL_FB &&
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
 #if CORAL_CORES > 1
-    char command[256];
+    char command[BOOT_LINE_LENGTH];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
-#ifdef CORAL_RAM_STARTUP
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=0"
+             " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
+#elif defined(CORAL_RAM_STARTUP)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"
              " exec_deny=PerfPowerServices,driverkitd coral_reset_after="
 #ifdef CORAL_QEMU_WINDOW
@@ -277,6 +280,15 @@ int main(int argc, char **argv)
     assert(materialize(base,&p,19200000,0));
     assert(!strcmp(a->commandLine,command));
     p.digitizer=false;
+#ifdef CORAL_DSU
+    assert(!p.ufs_dma);
+    p.ufs_dma=0x844f0000;
+    assert(!materialize(base,&p,19200000,0));
+    p.ufs_dma=0x800b4000;
+    assert(materialize(base,&p,19200000,0));
+    strcat(command," coral_ufs_dma=0x800b4000");
+    assert(!strcmp(a->commandLine,command));
+#endif
     p.tsens=true;
     assert(materialize(base,&p,19200000,0));
     assert(strlen(command)+sizeof(" coral_tsens=1")<=sizeof(command));

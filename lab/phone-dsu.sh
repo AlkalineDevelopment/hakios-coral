@@ -5,20 +5,26 @@ umask 077
 cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
+case "${1:-read}" in
+    read) kind=dsu ;;
+    startup) kind=dsu-startup ;;
+    *) echo "Usage: $0 [read|startup]" >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 fi
 python3 -B tests/test_storage.py -v
 python3 -B tests/test_dsu.py -v
 bash lab/ramkernel.sh dsu
-bash lab/ios-stage.sh dsu 24B156 8
-bash lab/arm64.sh dsu
-python3 -B tools/bootimg.py --kind dsu
-bash lab/verify.sh dsu
-cmp "$a/dsu/Image" "$a/dsu/Image.audited"
+bash lab/ios-stage.sh "$kind" 24B156 8
+bash lab/arm64.sh "$kind"
+python3 -B tools/bootimg.py --kind "$kind"
+bash lab/verify.sh "$kind"
+cmp "$a/$kind/Image" "$a/$kind/Image.audited"
 (
     cd "$lab"
-    shasum -a 256 artifacts/{xnu-dsu,dsu/Image.audited,dsu/coral-dsu.img} \
-        private/apple/24B156/test/dsu-stage.apfs > artifacts/dsu/verified.sha256
-    shasum -a 256 -c artifacts/dsu/verified.sha256
+    shasum -a 256 artifacts/xnu-dsu "artifacts/$kind/Image.audited" "artifacts/$kind/coral-$kind.img" \
+        "private/apple/24B156/test/$kind-stage.apfs" > "artifacts/$kind/verified.sha256"
+    shasum -a 256 -c "artifacts/$kind/verified.sha256"
 )

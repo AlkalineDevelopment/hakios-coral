@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // First process of a temporary RAM root. The optional vmstat test runs one child.
-// The full-disk VM and the timed resident-disk trial can start Apple's launchd.
+// A full-disk stage replaces itself with Apple's launchd after read checks.
 #include <init.h>
 #include "volumes.h"
 
@@ -8,8 +8,11 @@
 #error "Pick exactly one of the read test or launchd startup"
 #endif
 
-#if defined(CORAL_RAM_STARTUP) != (defined(CORAL_SPARSE) && defined(CORAL_FULL_DISK))
-#error "Sparse launchd startup requires the explicit timed startup profile"
+#if defined(CORAL_SPARSE) && defined(CORAL_DSU)
+#error "Select a single system disk"
+#endif
+#if defined(CORAL_RAM_STARTUP) != ((defined(CORAL_SPARSE) || defined(CORAL_DSU)) && defined(CORAL_FULL_DISK))
+#error "Phone launchd startup requires the writable data template"
 #endif
 #ifdef CORAL_DSU
 #define SOURCE "/dev/rcoralsys"
@@ -104,7 +107,7 @@ static void writable_var(void)
     say("CORAL STAGE writable var in RAM\n");
 }
 
-#ifdef CORAL_RAM_STARTUP
+#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_DSU)
 // This /var was created for the mounted build. There is no previous OS
 // or user data. Supply only the version, never a migration result, Setup
 // state or account preferences. The ramfs goes away at the next reset.
@@ -180,7 +183,7 @@ void start(void)
     readonly_volume("/private/preboot/Cryptexes/OS",SOURCE ",c=1");
     readonly_volume("/private/preboot/Cryptexes/App",SOURCE ",c=2");
     writable_var();
-#ifdef CORAL_RAM_STARTUP
+#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_DSU)
     fresh_var_version();
 #endif
 #ifdef CORAL_FULL_DISK

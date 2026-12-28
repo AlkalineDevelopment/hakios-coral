@@ -25,6 +25,12 @@ case "$kind" in
         cmp "$work/system_profile.h" "$lab/artifacts/$kind/system_profile.h"
         flags=(-DCORAL_PRIME -DCORAL_SYSTEM -DCORAL_CORES=8 -I"$work") ;;
     dsu) flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
+    dsu-startup)
+        work=$(mktemp -d "$lab/verify-dsu.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$work/target_profile.h"
+        cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
+        flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work") ;;
     ufs) flags=(-DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
     prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;
     smp[248]) flags=("-DCORAL_CORES=${kind#smp}") ;;

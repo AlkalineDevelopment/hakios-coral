@@ -166,6 +166,11 @@ static void check_profile(void)
         !has_arg(args,"coral_first=7")
 #ifdef CORAL_DSU
         || !has_arg(args,"coral_dsu=1")
+#ifdef CORAL_RAM_STARTUP
+        || !has_arg(args,"coral_reset_after=0") || !has_arg(args,"coral_tsens=1")
+#else
+        || !has_arg(args,"coral_reset_after=180")
+#endif
 #else
         || !has_arg(args,"apfs_sparse=4194304")
 #endif

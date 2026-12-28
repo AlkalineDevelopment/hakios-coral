@@ -226,6 +226,7 @@ if __name__ == "__main__":
             "gpt",
             "ufs",
             "dsu",
+            "dsu-startup",
             "platform",
             "banks",
             "panel",

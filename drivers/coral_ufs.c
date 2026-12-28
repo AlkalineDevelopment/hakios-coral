@@ -153,6 +153,7 @@ void coral_ufs_init(void)
     if (!port.dma || !port.regs) return;
 #if CORAL_DSU
     dsu_register();
+    dsu_publish();
 #else
     int major=cdevsw_add(-1,&coral_storage_switch);
     if (major>=0)

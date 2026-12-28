@@ -75,6 +75,10 @@ static void end(struct writer *w)
 #define EARLY_ARGS "-v debug=0x8 "
 #endif
 
+#ifdef CORAL_RAM_STARTUP
+// Use the existing phone's software composition setting for backboardd.
+#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
+#endif
 #ifdef CORAL_SYSTEM
 #if !defined(CORAL_PRIME) || CORAL_CORES != 8
 #error "The sparse system test requires the eight-core prime profile"
@@ -84,9 +88,6 @@ static void end(struct writer *w)
 #ifndef CORAL_RESIDENT
 #error "The timed iOS startup trial requires resident md0"
 #endif
-// Same software composition setting as the Cepheus 24B156 RAM profile.
-// Scope it to backboardd. The XNU boot arguments leave other jobs alone.
-#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #ifdef CORAL_VM_TRACE
 #ifndef CORAL_VIRT
 #error "A read-through disk is supported only by the QEMU HVC fixture"
@@ -109,7 +110,13 @@ static void end(struct writer *w)
 #else
 #define POLICY ""
 #endif
-#if defined(CORAL_DSU)
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+#if !defined(CORAL_UFS) || !defined(CORAL_PRIME) || CORAL_CORES != 8 || defined(CORAL_VIRT) || defined(CORAL_RESIDENT)
+#error "DSU startup requires a direct eight-core Coral UFS boot"
+#endif
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0" \
+    " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
+#elif defined(CORAL_DSU)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180"
 #elif defined(CORAL_UFS)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_reset_after=90"
@@ -309,22 +316,15 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     ba->deviceTreeLength = tree(base+p->tree, p, clock, mpidr);
     _Static_assert(sizeof(ARGS) <= BOOT_LINE_LENGTH, "command line too long");
     memcpy(ba->commandLine, ARGS, sizeof(ARGS));
-#if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+#if defined(CORAL_UFS) || (defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT))
+    char *next=ba->commandLine+sizeof(ARGS)-1;
+    static const char dma[]=" coral_ufs_dma=0x00000000";
     static const char tsens[]=" coral_tsens=1";
     static const char gauge[]=" coral_gauge=1";
     static const char digitizer[]=" coral_fts=4";
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)-3<=BOOT_LINE_LENGTH,
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)-4<=BOOT_LINE_LENGTH,
                    "command line too long");
-    if (p->tsens) memcpy(ba->commandLine+sizeof(ARGS)-1,tsens,sizeof(tsens));
-    if (p->tsens && p->gauge) memcpy(ba->commandLine+sizeof(ARGS)+sizeof(tsens)-2,gauge,sizeof(gauge));
-    if (p->tsens && p->gauge && p->digitizer)
-        memcpy(ba->commandLine+sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)-3,digitizer,sizeof(digitizer));
-#endif
 #ifdef CORAL_UFS
-    static const char dma[]=" coral_ufs_dma=0x00000000";
-    static const char temp[]=" coral_tsens=1";
-    _Static_assert(sizeof(ARGS)+sizeof(dma)+sizeof(temp)-2<=BOOT_LINE_LENGTH,"command line");
-    char *next=ba->commandLine+sizeof(ARGS)-1;
     if (p->ufs_dma) {
         if ((p->ufs_dma&16383) || p->ufs_dma<0x80000000u || p->ufs_dma>0x844ec000u) return false;
         memcpy(next,dma,sizeof(dma));
@@ -332,7 +332,17 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
         for (unsigned i=0;i<8;++i)
             *(next-1-i)="0123456789abcdef"[(p->ufs_dma>>(i*4))&15];
     }
-    if (p->tsens) memcpy(next,temp,sizeof(temp));
+#endif
+    if (p->tsens) {
+        memcpy(next,tsens,sizeof(tsens));
+#ifdef CORAL_RAM_STARTUP
+        if (p->gauge) {
+            next+=sizeof(tsens)-1;
+            memcpy(next,gauge,sizeof(gauge));
+            if (p->digitizer) memcpy(next+sizeof(gauge)-1,digitizer,sizeof(digitizer));
+        }
+#endif
+    }
 #endif
     return ba->deviceTreeLength != 0;
 }
