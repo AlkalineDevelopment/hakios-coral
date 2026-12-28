@@ -31,6 +31,15 @@ case "$kind" in
         fw="$lab/private/apple/24B156"
         python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h"
         cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
+        options=()
+        case ${CORAL_SETUP_DONE:-0} in
+            0) ;;
+            1) options+=(--setup-done) ;;
+            *) echo "CORAL_SETUP_DONE must be 0 or 1" >&2; exit 2 ;;
+        esac
+        python3 -B tools/pixel_startup.py "$fw/mounted/root" "$fw/test/$kind-stage.apfs" \
+            --audit "$lab/artifacts/xnu-dsu" "$lab/artifacts/$kind/Image" \
+            ${options[@]+"${options[@]}"}
         python3 -B tools/dsu_trust.py "$fw" "$work/coral_job_pin.h"
         clang++ -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
             -fno-sanitize-recover=all -I"$work" tests/job_cache.cpp -o "$work/job-cache"

@@ -1,0 +1,126 @@
+"""Firmware-free checks of the optional first-boot data and app list."""
+from contextlib import redirect_stdout
+from datetime import datetime
+import hashlib
+import io
+from pathlib import Path
+import plistlib
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import pixel_startup as startup
+
+
+def example():
+    rows = [{"4CharCode": key} for key in sorted(startup.UNAVAILABLE)]
+    rows.extend({"4CharCode": group + suffix, "requiresWatchDog": True}
+                for group in startup.domain_names() for suffix in "afx")
+    rows.extend({"4CharCode": f"B{i:03}", "matchName": f"Input {i % 12}"}
+                for i in range(18))
+    rows.extend({"4CharCode": f"C{i:03}", "synthSensor": True} for i in range(12))
+    return {"Sensors": rows, "Policy": {"example": 123}}
+
+
+def profile(data):
+    raw = plistlib.dumps(data)
+    with patch.object(startup, "PROFILE", hashlib.sha256(raw).hexdigest()):
+        return plistlib.loads(startup.pixel_profile(raw))
+
+
+class PixelStartup(unittest.TestCase):
+    def test_profile(self):
+        original = example()
+        result = profile(original)
+        self.assertEqual(result["Policy"], original["Policy"])
+        rows = {row["4CharCode"]: row for row in result["Sensors"]}
+        self.assertEqual(len(rows), 62)
+        self.assertEqual(list(rows), [row["4CharCode"] for row in original["Sensors"]])
+        for row in original["Sensors"]:
+            if row["4CharCode"] in startup.UNAVAILABLE:
+                self.assertEqual(rows[row["4CharCode"]], dict(row, requiresWatchDog=False))
+        for row in original["Sensors"][-30:]:
+            self.assertEqual(rows[row["4CharCode"]], row)
+        for group, name in startup.domain_names().items():
+            for suffix, prefix in zip("afx", ("Avg: ", "Avg: ", "Max: ")):
+                self.assertEqual(rows[group + suffix]["matchName"], prefix + name)
+                self.assertTrue(rows[group + suffix]["requiresWatchDog"])
+
+    def test_wrong_version_or_incomplete_profile(self):
+        with self.assertRaisesRegex(ValueError, "original"):
+            startup.pixel_profile(plistlib.dumps(example()))
+        data = example()
+        data["Sensors"].pop()
+        with self.assertRaisesRegex(ValueError, "count"):
+            profile(data)
+        data = example()
+        data["Sensors"][-13]["requiresWatchDog"] = False
+        with self.assertRaisesRegex(ValueError, "Unsupervised"):
+            profile(data)
+
+    def test_preferences(self):
+        prefs = plistlib.loads(startup.setup_preferences())
+        self.assertIsInstance(prefs.pop("SetupLastExit"), datetime)
+        self.assertEqual(prefs, dict(SetupDone=True, SetupFinishedAllSteps=True,
+                                    SetupVersion=99, ForceNoBuddy=True, SetupState="SetupUsingAssistant"))
+
+    def test_opt_in_and_app_list(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "private/var/staged_system_apps"
+            dest = root / "Applications"
+            dest.mkdir()
+            folder = root / "System/Library/ThermalMonitor"
+            folder.mkdir(parents=True)
+            raw = plistlib.dumps(example())
+            (folder / "N104AP-Info.plist").write_bytes(raw)
+            for i in range(50):
+                app = src / f"App{i}.app"
+                app.mkdir(parents=True)
+                (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": f"test.{i}"}))
+            with patch.object(startup, "PROFILE", hashlib.sha256(raw).hexdigest()), redirect_stdout(io.StringIO()):
+                profile_bytes = startup.pixel_profile(raw)
+                products = {row["matchName"] for row in plistlib.loads(profile_bytes)["Sensors"]
+                            if not row.get("synthSensor") and row["4CharCode"] not in startup.UNAVAILABLE}
+                kernel = b"".join(name.encode() + b"\0" for name in sorted(products))
+                apps = b"".join(name.encode().ljust(96, b"\0") for name in startup.aliases(root))
+                for enabled in (False, True):
+                    header = root / f"config-{enabled}.h"
+                    startup.generate(root, header, enabled)
+                    text = header.read_text()
+                    self.assertEqual(text.count('.app",'), 50)
+                    self.assertEqual("pixel_setup[]" in text, enabled)
+                    with self.assertRaises(FileExistsError):
+                        startup.generate(root, header, enabled)
+                    stage = profile_bytes + apps
+                    if enabled:
+                        stage += b"CORAL SETUP PREFERENCES PASS\0com.apple.purplebuddy.plist\0"
+                        stage += startup.setup_preferences()
+                    image = kernel + stage
+                    startup.audit(root, stage, kernel, image, enabled)
+                    with self.assertRaisesRegex(ValueError, "Setup option"):
+                        startup.audit(root, stage, kernel, image, not enabled)
+                    with self.assertRaisesRegex(ValueError, "stage and kernel"):
+                        startup.audit(root, stage, kernel, image[:-1], enabled)
+                    with self.assertRaisesRegex(ValueError, "product missing"):
+                        startup.audit(root, stage, kernel[1:], image, enabled)
+                    if enabled:
+                        altered = stage.replace(b"ForceNoBuddy", b"OtherSetting")
+                        with self.assertRaisesRegex(ValueError, "Unexpected Setup"):
+                            startup.audit(root, altered, kernel, kernel + altered, enabled)
+            (dest / "app0.app").mkdir()
+            with self.assertRaisesRegex(ValueError, "conflicting"):
+                startup.aliases(root)
+            (dest / "app0.app").rmdir()
+            app.rename(src / "last")
+            with self.assertRaisesRegex(ValueError, "50"):
+                startup.aliases(root)
+            app.symlink_to(src / "last", target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "Invalid"):
+                startup.aliases(root)
+
+
+if __name__ == "__main__":
+    unittest.main()

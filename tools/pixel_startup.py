@@ -27,13 +27,18 @@ def pixel_profile(raw):
         raise ValueError("Expected the original 24B156 thermal profile")
     board = plistlib.loads(raw)
     groups = domain_names()
-    products, removed, assigned = set(), set(), set()
+    products, absent, assigned = set(), set(), set()
     sensors = []
     for src in board["Sensors"]:
         row = src.copy()
         key = row["4CharCode"]
         if key in UNAVAILABLE:
-            removed.add(key)
+            # Keep the full product's four-character lookup table, including
+            # indices used by virtual sensors. No provider or substitute
+            # value for unconnected hardware. Tarc is already optional.
+            absent.add(key)
+            row["requiresWatchDog"] = False
+            sensors.append(row)
             continue
         if not row.get("synthSensor"):
             if key[:3] in groups:
@@ -46,9 +51,11 @@ def pixel_profile(raw):
                 raise ValueError("Unsupervised physical input")
             products.add(row["matchName"])
         sensors.append(row)
-    if (removed != UNAVAILABLE or len(assigned) != 21 or len(products) != 26
-            or len(sensors) != 51 or sum(bool(x.get("synthSensor")) for x in sensors) != 12):
+    if (absent != UNAVAILABLE or len(assigned) != 21 or len(products) != 26
+            or len(sensors) != 62 or sum(bool(x.get("synthSensor")) for x in sensors) != 12):
         raise ValueError("Unexpected Pixel sensor count")
+    if [x["4CharCode"] for x in sensors] != [x["4CharCode"] for x in board["Sensors"]]:
+        raise ValueError("Changed thermal sensor indices")
     board["Sensors"] = sensors
     return plistlib.dumps(board, fmt=plistlib.FMT_BINARY, sort_keys=False)
 
@@ -110,10 +117,44 @@ def generate(root, header, setup_done):
     print(f"Pixel thermal profile, 26 measured products, {len(apps)} app aliases, setup_done={setup_done}")
 
 
+def audit(root, stage, kernel, image, setup_done):
+    """Check the shipped bytes independently of generated C headers."""
+    if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
+        raise ValueError("Image does not contain the exact stage and kernel")
+    profile = pixel_profile((root / "System/Library/ThermalMonitor/N104AP-Info.plist").read_bytes())
+    if stage.count(profile) != 1:
+        raise ValueError("Wrong Pixel thermal profile in stage")
+    for row in plistlib.loads(profile)["Sensors"]:
+        if row.get("synthSensor") or row["4CharCode"] in UNAVAILABLE:
+            continue
+        if row["matchName"].encode() + b"\x00" not in kernel:
+            raise ValueError("Temperature product missing from kernel")
+    apps = b"".join(name.encode().ljust(96, b"\x00") for name in aliases(root))
+    if stage.count(apps) != 1:
+        raise ValueError("Wrong staged application aliases")
+    for marker in (b"CORAL SETUP PREFERENCES PASS", b"com.apple.purplebuddy.plist", b"SetupDone"):
+        if stage.count(marker) != int(setup_done):
+            raise ValueError("Wrong Setup option in stage")
+    if setup_done:
+        pos = stage.rfind(b"bplist00", 0, stage.index(b"SetupDone"))
+        expected = setup_preferences()
+        prefs = plistlib.loads(stage[pos:pos+len(expected)])
+        reference = plistlib.loads(expected)
+        reference.pop("SetupLastExit")
+        if not isinstance(prefs.pop("SetupLastExit", None), datetime.datetime) or prefs != reference:
+            raise ValueError("Unexpected Setup preferences")
+    print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("header", type=Path)
+    parser.add_argument("output_or_stage", type=Path)
     parser.add_argument("--setup-done", action="store_true")
+    parser.add_argument("--audit", type=Path, nargs=2, metavar=("KERNEL", "IMAGE"))
     args = parser.parse_args()
-    generate(args.root, args.header, args.setup_done)
+    if args.audit:
+        audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
+              args.audit[1].read_bytes(), args.setup_done)
+    else:
+        generate(args.root, args.output_or_stage, args.setup_done)
