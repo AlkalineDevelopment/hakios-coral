@@ -242,6 +242,12 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 
     begin(w, "defaults");
     u32(w, "kern.vm_compressor", 2);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+    // Our PID 1 replaces the Mi 9 initializer. Apply its capped vnode
+    // target before XNU sizes both the name cache and vnode watermarks.
+    _Static_assert(RAM_SIZE/65536 + 1024 >= 32768, "revisit vnode target for smaller RAM");
+    u32(w, "kern.maxvnodes", 32768);
+#endif
 #ifdef CORAL_VIRT
     u32(w, "serial-device", UART_HANDLE);
 #endif

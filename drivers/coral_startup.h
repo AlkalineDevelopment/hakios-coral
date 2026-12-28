@@ -89,6 +89,9 @@ static struct coral_temp_transfers coral_transfers;
 static unsigned coral_tm_exits,coral_dm_exits,coral_dm_status,coral_tm_reason;
 static uint64_t coral_tm_missing;
 static struct coral_migration_trace coral_migration;
+_Static_assert(OS_REASON_JETSAM==CORAL_JETSAM_NS,"Jetsam namespace changed");
+extern long numvnodes;
+extern int desiredvnodes;
 
 void coral_temp_delivery(unsigned channel,bool success);
 void coral_temp_delivery(unsigned channel,bool success)
@@ -145,9 +148,12 @@ void coral_process_exit(proc_t proc,int rv)
     const char *name=proc_best_name(proc);
     if (coral_bar_log && WIFSIGNALED(rv) && WTERMSIG(rv)==SIGKILL) {
         unsigned role=coral_migration_role(name);
-        if (role!=CORAL_OTHER)
+        if (role!=CORAL_OTHER) {
+            os_reason_t reason=proc->p_exit_reason;
             coral_migration_commit(&coral_migration,role,proc_uniqueid(proc),(unsigned)proc_getpid(proc),
-                proc->p_exit_reason ? proc->p_exit_reason->osr_namespace : 0);
+                reason ? reason->osr_namespace : 0,
+                reason && reason->osr_namespace==OS_REASON_JETSAM ? reason->osr_code : 0);
+        }
     }
     if (!strcmp(name,"thermalmonitord")) coral_tm_exit(proc->p_exit_reason);
     else if (coral_setup_task(name)==1) {
@@ -671,6 +677,11 @@ static void coral_live_ufs(volatile uint32_t *fb,const struct coral_tasks *tasks
     s.health.dm_exits=__atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE);
     s.health.dm_status=__atomic_load_n(&coral_dm_status,__ATOMIC_RELAXED);
     s.health.dm_kill=__atomic_load_n(&coral_migration.first[CORAL_DM],__ATOMIC_ACQUIRE);
+    if (coral_bar_log) {
+        // Independent samples for display only, including cached vnodes.
+        s.vnodes=(unsigned)__atomic_load_n(&numvnodes,__ATOMIC_RELAXED);
+        s.vnode_target=(unsigned)__atomic_load_n(&desiredvnodes,__ATOMIC_RELAXED);
+    }
     coral_read_transfers(&s.health,&coral_transfers,sec);
     coral_clock_snapshot(s.mhz);
     coral_draw_ufs_view(fb,&s);
@@ -765,7 +776,7 @@ static void coral_live_services(volatile uint32_t *fb)
         coral_pin_row(fb,false);
     for (unsigned i=0; i<CORAL_LOG_ROLES; i++) {
 #if CORAL_DSU
-        if (i!=CORAL_LOG_DAEMON) continue;
+        if (i!=CORAL_LOG_DAEMON || coral_bar_log) continue;
 #endif
         coral_log_label(line,sizeof(line),i);
         label(fb,SIDE+640*(i%2),125+85*(i/2),7,WHITE,line);

@@ -141,6 +141,12 @@ When thermalmonitord is present or has exited, `HID` counts distinct temperature
 
 The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data, the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.
 
+### Vnode capacity
+
+The physical DSU startup profile supplies a four-byte `kern.maxvnodes` value of **32,768** in the Apple device tree under `/defaults`. This is the [Mi 9 initializer's target](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/init/init.c#L2409-L2434) for Coral's memory size. The Pixel has its own PID 1. Setting the property before [BSD startup](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/dev/unix_startup.c#L171-L190) lets XNU use the target when it initializes its filesystem caches. The previous default in the linked kernel was 1,024.
+
+Trace builds show `VN` in the logd timing cell. The two numbers are the allocated vnode count, including cached entries, and the kernel's current target. The counts are sampled independently. A high count alone cannot tell how many entries are reclaimable. Verify the second number on the hardware before attributing a change to the new target.
+
 ### Watching the first frame
 
 The normal console retires when the compositor draws. For a long first start, `bash lab/phone-dsu.sh performance-trace` adds `coral_bar_log=1`. The [diagnostic](../drivers/coral_bar.h) checks the shape and margins of the known 1440 × 3040 startup bar on the Pixel's boot framebuffer. On matching frames the presenter draws five rows above the strip. It leaves the IOSurface and bar pixels untouched. The first different frame retires the readout for this boot. If the first frame is different or the geometry changes, the readout may never appear.
@@ -158,6 +164,8 @@ The existing two-second sampler supplies the text. The presenter skips a busy sa
 Trace profiles also retain the first confirmed SIGKILL of Data Migrator and its plug-in wrapper separately. The [observer](../drivers/coral_migration.h) matches a pending request to a committed exit by XNU's per-boot process identifier. It never changes the signal. A collision or a missed request leaves the sender unknown. Two optional lines fit above the startup bar. Before handoff, Data Migrator's first kill replaces the pin row unless a thermal service exit has priority.
 
 For example, `DM134 S9 N2 LD1` would identify Data Migrator PID 134, signal 9, exit namespace 2 and a request in launchd's context at PID 1. `PL` identifies a wrapper. Other sender tags are `WD` for watchdogd, `RB` for runningboardd, `BB` for backboardd, `SB` for SpringBoard, `DM` for the migrator, `K` for the kernel, `P` for another process and `UNK` for no match. Kernel-initiated actions can run in a caller's context. The tag alone cannot determine policy or intent.
+
+After run 91, a Jetsam exit (`N1`) displays the [reason code](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/kern_memorystatus.h#L272-L295) in place of the sender. Examples include vnode exhaustion (`J3`), VM page shortage (`J4`), a process memory limit (`J7`) and an idle exit (`J9`). `J255` marks a code outside the display range. The row retains the first kill per role. Later exits can have different causes.
 
 This view cannot identify individual migration plug-ins or certify success. It is intended to separate ongoing disk activity and service turnover from a bar that continues animating on its own.
 

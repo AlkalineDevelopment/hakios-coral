@@ -36,7 +36,7 @@ static uint32_t word(const uint8_t *p)
     return n;
 }
 
-struct tree_counts { unsigned groups, gestures, epochs, units, chips; };
+struct tree_counts { unsigned groups, gestures, epochs, units, chips, vnodes; };
 
 static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
                                    int cpu, unsigned depth, struct tree_counts *seen)
@@ -57,6 +57,10 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
         p+=36;
         size_t len=((size_t)n+3)&~(size_t)3;
         assert(len<=(size_t)(end-p));
+        if (!strcmp(key,"kern.maxvnodes")) {
+            assert(name && depth==1 && !strcmp(name,"defaults") && n==4 && word(p)==32768);
+            ++seen->vnodes;
+        }
         if (!strcmp(key,"home-button-type")) {
             assert(name && depth==1 && !strcmp(name,"buttons") && n==4 && word(p)==2);
             seen->gestures++;
@@ -275,6 +279,12 @@ int main(int argc, char **argv)
     const uint8_t *end=base+p.tree+a->deviceTreeLength;
     struct tree_counts seen={0};
     assert(inspect_node(base+p.tree,end,-1,0,&seen)==end && seen.groups==1);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+    assert(seen.vnodes==1);
+    puts("PASS physical DSU /defaults kern.maxvnodes = 32768");
+#else
+    assert(!seen.vnodes);
+#endif
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
     assert(seen.gestures==1 && seen.epochs==1 && seen.units==1 && seen.chips==1);
 #else

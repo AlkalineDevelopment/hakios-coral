@@ -8,6 +8,7 @@ struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
     unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
+    unsigned vnodes,vnode_target;
     bool arm_digest;
     const char *exit_text;
     struct coral_service_health health;
@@ -72,6 +73,10 @@ static void coral_service_rows(volatile uint32_t *fb,const struct coral_ufs_view
                  h->dm_status&256 ? 'S' : 'R',h->dm_status&255);
     else snprintf(b,sizeof(b),"DM %s X0",h->migrator ? pid : "--");
     coral_pair(fb,125,550,7,a,b,h->dm_status ? AMBER : CORAL_SUBTLE);
+    if (s->vnode_target) {
+        snprintf(a,sizeof(a),"VN %u/%u",s->vnodes,s->vnode_target);
+        coral_cell(fb,SIDE,210,624,7,false,CORAL_SUBTLE,a);
+    }
     if (h->tm_exits) {
         if (h->reason==CORAL_WHY_MISSING) coral_sensor_label(h->missing,a);
         else snprintf(a,sizeof(a),"TM %s",h->reason==CORAL_WHY_CHECKIN ? "MISSED CHECKIN" :

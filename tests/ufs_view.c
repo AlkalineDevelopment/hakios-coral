@@ -97,11 +97,12 @@ static void check_progress(void)
     assert(coral_migration_role("com.apple.datamigrator")==CORAL_DM);
     assert(coral_migration_role("datamigratorhelper")==CORAL_OTHER);
     coral_migration_request(&t,25,coral_migration_actor("launchd"),1);
-    coral_migration_commit(&t,CORAL_DM,25,134,2);
+    coral_migration_commit(&t,CORAL_DM,25,134,2,UINT64_MAX);
+    assert(!(t.first[CORAL_DM]>>49));
     coral_migration_request(&t,26,coral_migration_actor("watchdogd"),86);
-    coral_migration_commit(&t,CORAL_DM,26,492,20);
+    coral_migration_commit(&t,CORAL_DM,26,492,20,0);
     coral_migration_request(&t,28,coral_migration_actor("com.apple.datamigrator"),134);
-    coral_migration_commit(&t,CORAL_PL,28,177,2);
+    coral_migration_commit(&t,CORAL_PL,28,177,2,0);
     s.dm_kill=t.first[CORAL_DM];
     s.pl_kill=t.first[CORAL_PL];
     coral_bar_format(&text,&s);
@@ -114,13 +115,26 @@ static void check_progress(void)
     memset(&t,0,sizeof(t));
     coral_migration_request(&t,33,coral_migration_actor("watchdogd"),88);
     coral_migration_request(&t,49,coral_migration_actor("private name"),991);
-    coral_migration_commit(&t,CORAL_DM,33,121,20);
-    coral_migration_commit(&t,CORAL_PL,49,99999,255);
+    coral_migration_commit(&t,CORAL_DM,33,121,20,0);
+    coral_migration_commit(&t,CORAL_PL,49,99999,255,0);
     s.dm_kill=t.first[CORAL_DM];
     s.pl_kill=t.first[CORAL_PL];
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[5],"DM121 S9 N20 UNK0"));
     assert(!strcmp(text.row[6],"PL99999 S9 N255 P991"));
+    memset(&t,0,sizeof(t));
+    coral_migration_commit(&t,CORAL_DM,10,99999,1,3);
+    coral_migration_commit(&t,CORAL_DM,11,150,1,9);
+    coral_migration_commit(&t,CORAL_PL,12,177,1,9);
+    s.dm_kill=t.first[CORAL_DM];
+    s.pl_kill=t.first[CORAL_PL];
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[5],"DM99999 S9 N1 J3"));
+    assert(!strcmp(text.row[6],"PL177 S9 N1 J9"));
+    memset(&t,0,sizeof(t));
+    coral_migration_commit(&t,CORAL_DM,13,132,1,259);
+    coral_migration_label(text.row[5],CORAL_DM,t.first[CORAL_DM]);
+    assert(!strcmp(text.row[5],"DM132 S9 N1 J255"));
     s.dm_kill=s.pl_kill=0;
     s.disk|=33ULL<<32;
     coral_bar_format(&text,&s);
@@ -137,7 +151,7 @@ static void render(uint32_t *out,const struct coral_ufs_view *view)
     nboxes=0;
     fill(out,SIDE,125,WIDTH-2*SIDE,170,DARK);
     fill(out,SIDE,300,WIDTH-2*SIDE,62,DARK);
-    checked_label(out,SIDE,210,7,WHITE,"LD 60/60");
+    if (!view->vnode_target) checked_label(out,SIDE,210,7,WHITE,"LD 60/60");
     checked_label(out,SIDE+640,210,7,MINT,"FT 7/0 H15");
     if (!view->health.tm_exits && !view->health.dm_kill)
         checked_label(out,SIDE,300,7,WHITE,"P 00000010 10000000 C03C0 LF");
@@ -159,6 +173,7 @@ int main(int argc,char **argv)
     const struct coral_ufs_view sample={
         .seen=15|CORAL_APPS|CORAL_SETUP_PREFS|CORAL_CURRENT_DATA,
         .jobs=8,.setup=9,.seconds=159,.beats=11,.processes=182,.springboard=31,.backboard=65,
+        .vnodes=27519,.vnode_target=32768,
         .temperature=coral_tsens_sample(159,28,705,643),
         .battery=(80ULL<<40)|(4366ULL<<11)|318,.peak_channel=8,.heat=11,
         .clock_mode=2,.mhz={1786u<<16|1210u,2419u<<16|1709u,2842u<<16|2131u},
