@@ -1266,3 +1266,20 @@ By 336 seconds the same row read `DM -- X7 S9`. No Data Migrator process was pre
 * ARM64 Image SHA-256 `57110fc4da61e2f5d67aef1481d9116d3dd13e888a67994a3b1e8c4ced80dd29`
 * XNU SHA-256 `4142ba017a281ab1f0cecfbe9680b2c3726072ecc0402531abfb511f849e4c43`
 * Startup stage SHA-256 `2c3bc7190eb25d1cde81c596617add99dd859eb190741f0a677e42315077b03b`
+
+## 2026-12-28 · Run 91 · Mi 9 migration record
+
+Fastboot accepted the temporary [mi9-trace build](https://github.com/AlkalineDevelopment/hakios-coral/commit/5444f0b) at 04:57:42.010 UTC. Android had reported slot A, 68 partition links, DSU installed and disabled, and a 31.0 °C battery. The build kept the full read-only 24B156 UFS image, eight CPUs, active thermal control, the 31-slot queue test and watchdogd. The [previous success record](dsu.md#applications-and-setup) exists only on a new RAM-backed data volume. This synthetic test input does not represent an observed migration result.
+
+The console showed `A50 SEED UUID OK`. The queue measured 294, 187 and 145 µs per 64 KiB group at depths 1, 4 and 31. The job list passed by 22 seconds. The colder start allowed higher requests than in run 90, so elapsed times are not a controlled comparison of the two preferences.
+
+At 40 seconds the Pixel showed SpringBoard PID 31, backboardd PID 65, 79 processes and 11,126 verified groups. Data Migrator had not yet been observed. Peak clock readings were 1,786 / 2,419 / 2,842 MHz. The hottest die reading was 63.9 °C after a 66.7 °C peak and the cell read 30.5 °C. UFS reported code zero and 5.5 seconds holding the disk lock with 12% spent in verification.
+
+The [photographs](gallery.md#first-data-migrator-exit--run-91) show Data Migrator PID 123 at 101 seconds, then `DM123 S9 N1 UNK0` at 158 seconds. The committed exit reason belonged to Jetsam. XNU's `jetsam_do_kill` calls `exit_with_reason` directly, which is consistent with no matching signal request. This image did not display the Jetsam subcode.
+
+At 251 seconds the current PID was 779 after five exits. The original SpringBoard and backboardd PIDs were still present with 201 processes, 21 watchdog beats, all 26 temperature products recently read and UFS code zero. The console remained visible. Android returned after a long-key restart at 05:03:02 UTC, 320.29 seconds after the temporary boot. Slot A, all 68 partition links and the disabled DSU state were verified.
+
+* Android container SHA-256 `bf8053f35474d1fd70affd03a374e342f6c25d7226666fbe0d595b4b107f3c09`
+* ARM64 Image SHA-256 `d9ff91662d7298f4a4c7561dfae0bcc506eaad7fb84e27abdbe70f6786b12310`
+* XNU SHA-256 `efdf650451e83964ef51db1f31f2824862e31cc06782738778fb30ad2b12485c`
+* Startup stage SHA-256 `c0709c6ee16b5bbf32f42c6bb727c55e543325204058346d09c1eb02f282faca`

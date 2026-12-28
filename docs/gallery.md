@@ -329,3 +329,11 @@ Both photos show iOS 27.2.1 on the same system image, SpringBoard PID 31, backbo
 | <img src="photos/ufs-verify-89.png" width="280" alt="11,169 verified groups, 18.0 seconds holding the disk lock, 70 percent in verification"> | <img src="photos/ufs-verify-90.png" width="280" alt="UUID OK, 11,608 verified groups, 7.4 seconds holding the disk lock, 22 percent in Arm verification"> |
 
 Both samples show 79 processes, SpringBoard PID 31, backboardd PID 65 and the same CPU requests. In [run 90](hardware.md#2026-12-28--run-90--arm-verification-and-platform-uuid), the Pixel spent about **60% less time holding the disk lock per verified group**. Neither photo shows an interactive screen.
+
+## First Data Migrator exit · run 91
+
+| Pixel 4 XL · 101 seconds | Same phone · 158 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-dm-91.png" width="280" alt="The initial Data Migrator PID is 123. The new migration preference and platform UUID checks passed."> | <img src="photos/ufs-exit-91.png" width="280" alt="The first Data Migrator exit shows signal 9, namespace 1, no matched signal request."> |
+
+[Run 91](hardware.md#2026-12-28--run-91--mi-9-migration-record) tested the Mi 9 previous-success record. The amber line links the exit to PID 123. Namespace 1 means Jetsam. The detailed cause was unavailable in this build.

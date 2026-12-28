@@ -2,9 +2,11 @@
 
 ## 2026-12-28 UTC
 
+[Run 91](docs/gallery.md#first-data-migrator-exit--run-91) identified Jetsam as the source of the first Data Migrator termination with the Mi 9 migration record. The first image with this trace reported only the reason namespace. It did not determine which resource or policy triggered the exit.
+
 At 100 seconds, [runs 89 and 90](docs/gallery.md#ufs-verification--runs-89-and-90) each showed 79 processes on the Pixel. Run 90 confirmed the platform UUID and Arm digest path. [Disk lock time per verified group](docs/hardware.md#2026-12-28--run-90--arm-verification-and-platform-uuid) fell from 1.61 to 0.64 ms.
 
-Run 90 still showed diagnostics at 336 seconds. Data Migrator's exit count rose from three to seven in 28 console seconds, with SIGKILL as the latest status in both samples. The reason remains unknown. The next diagnostic should record the exit reason before a replacement process starts.
+Run 90 still showed diagnostics at 336 seconds. Data Migrator's exit count rose from three to seven in 28 console seconds, with SIGKILL as the latest status in both samples. Run 90 did not record the reason.
 
 [Run 89](docs/gallery.md#fresh-ufs-startup--run-89) returned to the iOS startup bar with active CPU control and UFS depth 31. The first frame appeared at about 186 seconds on the startup clock. The bar was still advancing after 65 minutes when the operator ended the trial. Data Migrator can animate the bar using elapsed time. The [performance comparison](docs/comparison.md#what-the-clocks-measure) separates this first frame from other ports' lock screen times.
 
