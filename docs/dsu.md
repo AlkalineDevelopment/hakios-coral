@@ -92,6 +92,8 @@ The camera shows microseconds per 64 KiB for each depth in `Q`, followed by the 
 
 The [driver](../drivers/coral_dsu_reads.h) maps each 64 KiB group into one of 64 cache lines. Groups 4 MiB apart share a line. The active request now reserves its cache hits before adding any waiting reads. The batch also preserves waiting hits regardless of slot order. Evictions required by the active request are still allowed. The [controller test](../tests/ufs_queue.c) covers both conflicts at every index with depths 4 and 31. In these deliberately conflicting cases the requests took four commands instead of six, or three instead of five. These counts do not predict the frequency of conflicts on a phone.
 
+A waiting request publishes its starting group and the length of its range, capped at eight groups. File reads in this APFS build are at most 128 KiB and span up to three groups when unaligned. The queue considers all first groups before subsequent ones and records service per group. In a host test with ten non-overlapping 128 KiB requests, the driver submitted 20 commands in one batch at depth 31 or five batches at depth 4. The original single-group hints took ten batches at either depth. The digest count stayed at 20.
+
 ### CPU clocks and cooling
 
 The loader checks the live SM8150 device tree. The [controller](../drivers/coral_clock_control.h) checks all three enabled OSM domains, their inherited states and the 55 non-boost entries reported by Android on the lab phone. Its only control write requests a row in the firmware frequency table. A readback checks every change. Other devices or tables can leave the controller in observation mode. The code never programs voltages.

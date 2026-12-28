@@ -170,7 +170,7 @@ static void dsu_strategy(buf_t bp)
     else {
         uint64_t off=sector*512;
         unsigned depth=__atomic_add_fetch(&dsu_callers,1,__ATOMIC_RELAXED);
-        unsigned joined=dsu_depth>1 && len ? dsu_join((unsigned)(off/DSU_CHUNK)) : CORAL_QMAX;
+        unsigned joined=dsu_depth>1 && len ? dsu_join(off,len) : CORAL_QMAX;
         lck_mtx_lock(&coral_storage_lock);
         dsu_leave(joined);
         uint64_t start=coral_ticks(), prior=port.doorbell_ticks;

@@ -175,9 +175,9 @@ static void test_cache_conflicts(unsigned depth,unsigned index,bool waiting_hit)
     read_span(hit,hit);
     // The first waiter misses in the exact line holding the cached hit.
     // That hit belongs to either our own span or the second waiter.
-    unsigned b=dsu_join(conflict);
+    unsigned b=dsu_join((uint64_t)conflict*DSU_CHUNK,1);
     unsigned other=waiting_hit ? hit : hit+9;
-    unsigned c=dsu_join(other);
+    unsigned c=dsu_join((uint64_t)other*DSU_CHUNK,1);
     read_span(hit-1,waiting_hit ? hit-1 : hit);
     assert(dsu_pending[b]==conflict+1 && dsu_pending[c]==((other+1)|DSU_HANDLED));
     assert(dsu_cache[index].tag==hit+1);
@@ -188,6 +188,86 @@ static void test_cache_conflicts(unsigned depth,unsigned index,bool waiting_hit)
     unsigned unique=waiting_hit ? 3 : 4;
     assert(port.report.commands==unique && port.report.verified==unique);
     assert(coral_release(&port,ORIGINAL));
+}
+
+static void test_range_hints(void)
+{
+    const uint64_t end=(uint64_t)DSU_PAGES*DSU_PAGE;
+    reset();
+    dsu_depth=31;
+    assert(dsu_join(end-1,2)==CORAL_QMAX && dsu_join(end,1)==CORAL_QMAX);
+    assert(dsu_join(0,0)==CORAL_QMAX && dsu_join(UINT64_MAX,16)==CORAL_QMAX);
+    unsigned a=dsu_join(7*DSU_CHUNK,DSU_CHUNK);
+    unsigned b=dsu_join(8*DSU_CHUNK-1,DSU_CHUNK+2);
+    unsigned c=dsu_join(end-1,1);
+    assert(dsu_hint_count(dsu_pending[a])==1 && dsu_hint_count(dsu_pending[b])==3 &&
+           dsu_hint_count(dsu_pending[c])==1);
+    read_span(11,11);
+    assert(port.report.commands==5 && rings==1);
+    assert(dsu_pending[a]&DSU_HANDLED);
+    assert((dsu_pending[b]>>24)==7 && (dsu_pending[c]>>24)==1);
+    dsu_leave(a);dsu_leave(b);dsu_leave(c);
+    read_span(7,9);
+    read_span(DSU_PAGES/DSU_GROUP-1,DSU_PAGES/DSU_GROUP-1);
+    assert(rings==1 && coral_release(&port,ORIGINAL));
+
+    // Nine 128 KiB waiters plus the caller. No overlap between their
+    // cache lines. At depth 31, issue all 20 commands in one batch.
+    for (unsigned depth=4;depth<=31;depth+=27) {
+        reset();
+        dsu_depth=depth;
+        unsigned slots[9];
+        for (unsigned i=0;i<9;i++) slots[i]=dsu_join(2*i*DSU_CHUNK,2*DSU_CHUNK);
+        read_span(18,19);
+        if (depth==4) {
+            assert(dsu_cache[0].tag==1 && dsu_cache[2].tag==3);
+            assert(!dsu_cache[1].tag && !dsu_cache[3].tag);
+        }
+        for (unsigned i=0;i<9;i++) {
+            dsu_leave(slots[i]);
+            read_span(2*i,2*i+1);
+        }
+        assert(port.report.commands==20 && port.report.verified==20);
+        assert(rings==(depth==31 ? 1u : 5u));
+        assert(coral_release(&port,ORIGINAL));
+    }
+
+    // A cached tail of a pending request beats an earlier alias, even
+    // when the first group was a miss. Leave unselected work pending.
+    reset();
+    dsu_depth=4;
+    read_span(9,9);
+    a=dsu_join(73*DSU_CHUNK,1);
+    b=dsu_join(8*DSU_CHUNK,2*DSU_CHUNK);
+    read_span(6,6);
+    assert(dsu_cache[9].tag==10 && dsu_cache[8].tag==9);
+    assert(dsu_pending[a]==74 && dsu_pending[b]>>24==3);
+    dsu_leave(b);
+    read_span(11,11);
+    assert(dsu_cache[9].tag==74 && dsu_pending[a]>>24==1);
+    dsu_leave(a);
+    assert(coral_release(&port,ORIGINAL));
+
+    reset();
+    dsu_depth=31;
+    a=dsu_join(0,128*DSU_CHUNK);
+    assert(dsu_hint_count(dsu_pending[a])==DSU_HINT_MAX);
+    read_span(12,12);
+    assert(dsu_pending[a]>>24==255 && port.report.commands==1+DSU_HINT_MAX);
+    dsu_leave(a);
+    assert(coral_release(&port,ORIGINAL));
+
+    // Reject an error in the speculative second slot before publishing
+    // either the primary group's tag or a waiter's tag.
+    reset();
+    dsu_depth=31;
+    a=dsu_join(8*DSU_CHUNK,2*DSU_CHUNK);
+    fault=DATA_ERROR;
+    port.report.result=dsu_demand(2,DSU_CHUNK);
+    assert(port.report.result==33 && !port.report.verified);
+    assert(!dsu_cache[2].tag && !dsu_cache[8].tag && !dsu_cache[9].tag);
+    dsu_leave(a);
+    assert(!coral_release(&port,ORIGINAL));
 }
 
 int main(void)
@@ -243,7 +323,7 @@ int main(void)
     assert(!dsu_queue_check());
     assert(dsu_bench_report && dsu_depth==31 && last_mask==2);
     dsu_available=true;
-    unsigned a=dsu_join(4),b=dsu_join(68),c=dsu_join(13);
+    unsigned a=dsu_join(4*DSU_CHUNK,1),b=dsu_join(68*DSU_CHUNK,1),c=dsu_join(13*DSU_CHUNK,1);
     assert(!dsu_demand(3,DSU_CHUNK+1));
     assert(last_mask==14 && dsu_cache[3].tag==4 && dsu_cache[4].tag==5 &&
            dsu_cache[13].tag==14);
@@ -256,7 +336,7 @@ int main(void)
     assert(!dsu_demand(32,DSU_CHUNK) && dsu_cache[4].tag==69 && dsu_extra_groups==3);
     assert(!dsu_demand(4,DSU_CHUNK) && !dsu_demand(33,DSU_CHUNK));
     assert(dsu_extra_groups==3 && dsu_cache[4].tag==5);
-    a=dsu_join(36);
+    a=dsu_join(36*DSU_CHUNK,1);
     assert(!dsu_demand(34,3*DSU_CHUNK) && dsu_cache[36].tag==37);
     dsu_leave(a);dsu_leave(b);dsu_leave(c);
     assert(coral_release(&port,ORIGINAL));
@@ -266,6 +346,7 @@ int main(void)
         test_cache_conflicts(31,i,false);
         test_cache_conflicts(31,i,true);
     }
-    puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub, demand batching and cached spans");
+    test_range_hints();
+    puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub, demand batching, cached spans and waiting ranges");
     return 0;
 }

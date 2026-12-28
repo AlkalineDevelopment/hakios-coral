@@ -38,20 +38,37 @@ static unsigned dsu_fill(unsigned group,struct dsu_line *line)
     return 0;
 }
 
-// A caller publishes just a logical group number while it waits for the
-// existing disk mutex. No pointer to a buffer or stack escapes the caller.
+// A waiter publishes its range as one word before taking the disk mutex.
+// Bits 0..20 hold the first group plus one. Bits 21..23 hold count minus
+// one. Bits 24..31 record each group already served. APFS file reads are
+// at most 128 KiB (three groups if unaligned). Larger requests publish
+// only the first eight groups. No caller pointer or user data is shared.
 static unsigned dsu_pending[CORAL_QMAX];
-#define DSU_HANDLED (1u<<31)
-_Static_assert(DSU_PAGES/DSU_GROUP<DSU_HANDLED,"hint flag");
+#define DSU_HINT_TAG ((1u<<21)-1)
+#define DSU_HINT_MAX 8u
+#define DSU_HANDLED (1u<<24)
+_Static_assert(DSU_PAGES/DSU_GROUP<=DSU_HINT_TAG,"hint group");
+_Static_assert(DSU_LINES==64,"one cache reservation per bit");
 static unsigned dsu_depth=1;
 static uint64_t dsu_bench_report;
 static unsigned dsu_batch_peak,dsu_extra_groups;
 
-static unsigned dsu_join(unsigned g)
+static unsigned dsu_hint_count(unsigned word)
 {
+    return 1+((word>>21)&(DSU_HINT_MAX-1));
+}
+
+static unsigned dsu_join(uint64_t off,size_t len)
+{
+    const uint64_t disk=(uint64_t)DSU_PAGES*DSU_PAGE;
+    if (!len || off>=disk || len>disk-off) return CORAL_QMAX;
+    unsigned first=(unsigned)(off/DSU_CHUNK);
+    unsigned span=(unsigned)((off+len-1)/DSU_CHUNK)-first+1;
+    if (span>DSU_HINT_MAX) span=DSU_HINT_MAX;
+    unsigned hint=(first+1)|((span-1)<<21);
     for (unsigned i=0; i<CORAL_QMAX; ++i) {
         unsigned empty=0;
-        if (__atomic_compare_exchange_n(&dsu_pending[i],&empty,g+1,false,
+        if (__atomic_compare_exchange_n(&dsu_pending[i],&empty,hint,false,
                                         __ATOMIC_RELAXED,__ATOMIC_RELAXED)) return i;
     }
     return CORAL_QMAX;
@@ -85,34 +102,43 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
     // must not decide whether one waiter's hit can be evicted by another.
     // A waiter cannot clear its slot until it acquires this mutex. New
     // waiters that join after this snapshot wait for the next batch.
-    unsigned hints[CORAL_QMAX],count=0;
-    if (n<dsu_depth) for (unsigned i=0; i<CORAL_QMAX; ++i) {
+    unsigned hints[CORAL_QMAX],span=0;
+    if (n<dsu_depth) for (unsigned i=0;i<CORAL_QMAX;++i) {
         unsigned word=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
-        unsigned tag=word&~DSU_HANDLED;
-        if (!tag) continue;
-        unsigned index=(tag-1)%DSU_LINES;
-        if (dsu_cache[index].tag==tag) {
-            mask|=1ULL<<index;
-            if (!(word&DSU_HANDLED)) __atomic_store_n(&dsu_pending[i],word|DSU_HANDLED,__ATOMIC_RELAXED);
-        } else if (!(word&DSU_HANDLED)) hints[count++]=i;
-    }
-    // Consume each hint at most once. Repeated requests 64 groups
-    // apart could otherwise continually evict and re-verify each other.
-    for (unsigned k=0; k<count && n<dsu_depth; ++k) {
-        unsigned i=hints[k];
-        unsigned tag=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
-        unsigned g=tag-1;
-        uint64_t bit=1ULL<<(g%DSU_LINES);
-        if (mask&bit) {
-            unsigned j=0;
-            while (j<n && groups[j]!=g) j++;
-            if (j==n) continue;
-        } else {
-            if (!dsu_group_range(&port,g,&range)) continue;
-            mask|=bit;
-            groups[n++]=g;
+        hints[i]=word;
+        if (!word) continue;
+        unsigned tag=word&DSU_HINT_TAG, count=dsu_hint_count(word);
+        if (count>span) span=count;
+        for (unsigned k=0;k<count;k++) {
+            unsigned index=(tag+k-1)%DSU_LINES;
+            if (dsu_cache[index].tag==tag+k) {
+                mask|=1ULL<<index;
+                hints[i]|=DSU_HANDLED<<k;
+            }
         }
-        __atomic_store_n(&dsu_pending[i],tag|DSU_HANDLED,__ATOMIC_RELAXED);
+        if (word!=hints[i]) __atomic_store_n(&dsu_pending[i],hints[i],__ATOMIC_RELAXED);
+    }
+    // Give each waiter its first group before considering second groups.
+    // A busy or fragmented line stays with the original synchronous path.
+    for (unsigned k=0;k<span && n<dsu_depth;k++) {
+        unsigned handled=DSU_HANDLED<<k;
+        for (unsigned i=0;i<CORAL_QMAX && n<dsu_depth;i++) {
+            unsigned word=hints[i];
+            if (!word || (word&handled) || k>=dsu_hint_count(word)) continue;
+            unsigned g=(word&DSU_HINT_TAG)-1+k;
+            uint64_t bit=1ULL<<(g%DSU_LINES);
+            if (mask&bit) {
+                unsigned j=0;
+                while (j<n && groups[j]!=g) j++;
+                if (j==n) continue;
+            } else {
+                if (!dsu_group_range(&port,g,&range)) continue;
+                mask|=bit;
+                groups[n++]=g;
+            }
+            hints[i]|=handled;
+            __atomic_store_n(&dsu_pending[i],hints[i],__ATOMIC_RELAXED);
+        }
     }
     if (n==1) return dsu_fill(group,first);
     unsigned rc=coral_queue_read(&port,groups,n);
