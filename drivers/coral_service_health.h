@@ -56,6 +56,17 @@ static inline void coral_read_transfers(struct coral_service_health *out,
     }
 }
 
+// Save transport evidence while the exiting PID is still known. A later
+// sample can already belong to the replacement. Keep the two counts in
+// the same word as the PID so the reader can reject a mismatched sample.
+static inline uint64_t coral_tm_delivery(const struct coral_temp_transfers *stats,
+                                          unsigned pid,unsigned now)
+{
+    struct coral_service_health h={.thermal=pid};
+    coral_read_transfers(&h,stats,now);
+    return ((uint64_t)pid<<32)|(h.recent<<8)|h.direct;
+}
+
 // Classify a bounded watchdog reason, if one was actually supplied.
 // A generic timeout and an explicit list of missing channels are distinct.
 enum { CORAL_WHY_NONE, CORAL_WHY_OTHER, CORAL_WHY_CHECKIN, CORAL_WHY_MISSING };

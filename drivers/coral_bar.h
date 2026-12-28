@@ -4,18 +4,19 @@
 #pragma once
 #include "coral_migration.h"
 #include "coral_display.h"
+#include "coral_exit_record.h"
 
 struct coral_bar_sample {
     unsigned seconds,beats,swaps,sb,bb,tm,dm,dm_exits,dm_status;
     unsigned helpers,plugins,exits,failures;
-    uint64_t disk,io,dm_kill,pl_kill;
+    uint64_t disk,io,dm_kill,pl_kill,worker;
     bool display_enabled;
     unsigned display;
 };
 
 struct coral_bar_text {
     char row[7][32]; // Keep room to detect overflow at 25 characters.
-    bool alert;
+    bool alert,worker;
 };
 
 static inline bool coral_plugin_task(const char *name)
@@ -39,10 +40,17 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
     out->alert=code || s->failures || (s->dm_exits && s->dm_status);
     coral_migration_label(out->row[5],CORAL_DM,s->dm_kill);
     coral_migration_label(out->row[6],CORAL_PL,s->pl_kill);
+    out->worker=!out->row[6][0] && (s->worker>>43);
+    if (out->worker) {
+        char worker[40];
+        coral_worker_line(worker,s->worker);
+        snprintf(out->row[6],size,"%s",worker);
+    }
     // Migration failures have priority over the optional display counters.
     if (s->display_enabled && !out->row[5][0]) coral_display_line(out->row[5],s->display);
     for (unsigned i=0;i<7;++i) if (strlen(out->row[i])>25) {
         memcpy(out->row[i],"COUNT OVERFLOW",sizeof("COUNT OVERFLOW"));
+        if (i==6) out->worker=false;
         out->alert=true;
     }
 }
@@ -72,8 +80,10 @@ static inline bool coral_bar_visible(const volatile uint32_t *fb)
 static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_text *text)
 {
     if (!coral_bar_visible(fb)) return false;
-    for (unsigned i=0;i<7;i++) if (text->row[i][0])
-        label(fb,SIDE,650+i*90,8,i==0 ? MINT : (i==5 && text->row[i][0]=='B' ? WHITE :
-            (i>=5 || (text->alert && i>=2) ? AMBER : WHITE)),text->row[i]);
+    for (unsigned i=0;i<7;i++) if (text->row[i][0]) {
+        bool trace=(i==5 && text->row[i][0]=='B') || (i==6 && text->worker);
+        bool warning=!trace && (i>=5 || (text->alert && i>=2));
+        label(fb,SIDE,650+i*90,8,i==0 ? MINT : warning ? AMBER : WHITE,text->row[i]);
+    }
     return true;
 }

@@ -14,6 +14,7 @@ static uint32_t panel[WIDTH*HEIGHT], clean[WIDTH*HEIGHT];
 struct box { unsigned x,y,end,bottom; };
 static struct box boxes[96];
 static unsigned nboxes;
+static char rows[96][72];
 static unsigned warnings;
 static unsigned arm_labels;
 static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned size,
@@ -38,6 +39,8 @@ static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned s
         struct box a=boxes[i];
         assert(a.end<=b.x || b.end<=a.x || a.bottom<=b.y || b.bottom<=a.y);
     }
+    assert(strlen(text)<sizeof(rows[0]));
+    strcpy(rows[nboxes],text);
     boxes[nboxes++]=b;
     label(fb,x,y,size,ink,text);
 }
@@ -48,57 +51,145 @@ static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned s
 #include "../drivers/coral_return_view.h"
 #undef label
 
+static bool shown(const char *text)
+{
+    for (unsigned i=0;i<nboxes;++i)
+        if (!strcmp(rows[i],text)) return true;
+    return false;
+}
+
 static void check_return(void)
 {
-    struct coral_sb_exits exits={0};
-    struct coral_return_info info={.caller=100+64*1024*1024,.used=512*1024,.text=256*1024,.panic=true};
+    struct coral_exit_history exits={0};
     char line[32];
     const char dm[]="BLS CB_DM watchdog: OSDI:private";
     const char si[]="BLS CB_DM_SI watchdog: other";
     const char unrelated[]="other\nBLS CB_DM watchdog: unrelated";
-    nboxes=0;
-    coral_return_rows(panel,&info,100,UINTPTR_MAX,&exits,0,0,0);
-    assert(nboxes==3);
-    coral_save_sb_exit(&exits,0,265,32,0,dm,sizeof(dm));
-    coral_save_sb_exit(&exits,100000,0,32,0,dm,sizeof(dm));
-    coral_save_sb_exit(&exits,31,512,32,0,dm,sizeof(dm));
-    assert(!exits.first && !exits.last);
-    coral_save_sb_exit(&exits,31,262,32,0,dm,sizeof(dm));
-    assert(exits.first==exits.last);
-    coral_sb_line(line,exits.first);
+    assert(!coral_exit_record(0,265,32,0,dm,sizeof(dm),0));
+    assert(!coral_exit_record(100000,265,32,0,dm,sizeof(dm),1));
+    assert(!coral_exit_record(31,512,32,0,dm,sizeof(dm),2));
+    coral_save_exit(&exits,coral_exit_record(31,262,32,0,dm,sizeof(dm),0));
+    assert(exits.first==exits.last && (exits.first>>42)==1);
+    coral_exit_line(line,"SB",exits.first);
     assert(!strcmp(line,"SB31 S6 N32 CB DM"));
-    coral_save_sb_exit(&exits,2875,265,20,0,dm,sizeof(dm));
-    coral_sb_line(line,exits.last);
-    assert(!strcmp(line,"SB2875 S9 N20"));
-    coral_save_sb_exit(&exits,2875,262,32,0,unrelated,sizeof(unrelated));
-    coral_sb_line(line,exits.last);
+    coral_save_exit(&exits,coral_exit_record(2875,265,20,0,dm,sizeof(dm),600));
+    coral_exit_line(line,"SB",exits.last);
+    assert(!strcmp(line,"SB2875 S9 N20") && (exits.last>>42)==601);
+    coral_exit_line(line,"SB",coral_exit_record(2875,262,32,0,unrelated,sizeof(unrelated),100));
     assert(!strcmp(line,"SB2875 S6 N32 BLS"));
-    coral_save_sb_exit(&exits,2875,262,32,0,dm,8);
-    coral_sb_line(line,exits.last);
+    coral_exit_line(line,"SB",coral_exit_record(2875,262,32,0,dm,8,100));
     assert(!strcmp(line,"SB2875 S6 N32 BLS"));
-    coral_save_sb_exit(&exits,2875,265,1,3,NULL,0);
-    coral_sb_line(line,exits.last);
+    coral_exit_line(line,"SB",coral_exit_record(2875,265,1,3,NULL,0,10));
     assert(!strcmp(line,"SB2875 S9 N1 J3"));
-    coral_save_sb_exit(&exits,2875,0,0,0,NULL,0);
-    coral_sb_line(line,exits.last);
-    assert(!strcmp(line,"SB2875 R0 N0"));
-    coral_save_sb_exit(&exits,99999,255,32,0,si,sizeof(si));
-    coral_sb_line(line,exits.last);
+    coral_exit_line(line,"TM",coral_exit_record(2875,0,0,0,NULL,0,20));
+    assert(!strcmp(line,"TM2875 R0 N0"));
+    coral_save_exit(&exits,coral_exit_record(99999,255,32,0,si,sizeof(si),CORAL_EXIT_TIME_MAX));
+    coral_exit_line(line,"SB",exits.last);
     assert(!strcmp(line,"SB99999 R255 N32 CB DM SI"));
-    coral_sb_line(line,exits.first);
+    coral_exit_line(line,"SB",exits.first);
     assert(!strcmp(line,"SB31 S6 N32 CB DM"));
+    assert(!(coral_exit_record(31,265,20,0,NULL,0,CORAL_EXIT_TIME_MAX+1)>>42));
+
+    uint64_t count=0;
+    coral_count_vote(&count,0,2000);
+    coral_count_vote(&count,1000,0);
+    coral_count_vote(&count,3000,2000);
+    assert(!count);
+    coral_count_vote(&count,2000,2000);
+    coral_count_vote(&count,650,2000);
+    assert(count==(1ULL<<32)+2);
+    count=UINT64_MAX;
+    coral_count_vote(&count,500,2000);
+    assert(count==UINT64_MAX);
+
+    struct coral_worker base={0},w={.uid=15,.cpu_ms=340,.pid=123,.seconds=61};
+    assert(!coral_worker_span(&base,w));
+    w.seconds+=160;
+    w.cpu_ms+=3409;
+    uint64_t span=coral_worker_span(&base,w);
+    char duration[40];
+    coral_worker_line(duration,span);
+    assert(!strcmp(duration,"PL123 160S CPU3.4S"));
+    ++w.uid;
+    assert(!coral_worker_span(&base,w)); // same PID on a different task
+    ++w.seconds;
+    assert(coral_worker_span(&base,w)>>43==1);
+    w.cpu_ms=10;
+    assert(!coral_worker_span(&base,w)); // counter reset
+    assert(!coral_worker_span(&base,(struct coral_worker){0}));
+    assert(!coral_worker_span(&base,w)); // no interpolation over missing samples
+
+    struct coral_end_view v={.reason="XNU RETURN"};
+    coral_end_detail(&v,NULL,NULL,0,0,0);
     nboxes=0;
-    coral_return_rows(panel,&info,100,UINTPTR_MAX,&exits,UINT32_MAX,UINT32_MAX,UINT32_MAX);
-    assert(nboxes==4);
-    coral_display_line(line,UINT32_MAX);
-    assert(!strcmp(line,"BL I255 X255 R255 D255"));
-    checked_label(panel,SIDE,1220,8,WHITE,line);
-    for (unsigned i=0;i<nboxes;++i) assert(boxes[i].y>=600 && boxes[i].bottom<1280);
-    info=(struct coral_return_info){0};
+    coral_draw_end_view(panel,&v);
+    assert(shown("XNU RETURN") && shown("SB NO EXIT SEEN") && shown("BL OFF"));
+    assert(shown("DM X0 PL TRACE OFF") && shown("SITE --") && shown("RET --"));
+
+    // Deliberately extreme field widths, multiple simultaneous reasons,
+    // the full sensor bit set and a long valid task and source name.
+    v=(struct coral_end_view){
+        .reason="PANIC WD THERMAL",.sb_first=exits.first,.sb_last=exits.last,.trace=true,
+        .missing=UINT64_MAX,.display=UINT32_MAX,.plugins=8191,.wrappers=UINT32_MAX,
+        .failures=UINT32_MAX,.swaps=UINT32_MAX,.products0=UINT64_MAX,
+        .tm_first=exits.first,.tm_last=exits.last,.dm_last=exits.last,.pl_failed=exits.last,
+        .u={.seen=UINT32_MAX,.jobs=UINT32_MAX,.seconds=UINT32_MAX,.beats=UINT32_MAX,
+            .springboard=99999,.backboard=99999,.vnodes=UINT32_MAX,.vnode_target=UINT32_MAX,
+            .temperature=coral_tsens_sample(911,28,768,-121),.battery=UINT64_MAX,.clock_mode=2,
+            .io=UINT64_MAX,.storage=UINT64_MAX,.sweep=UINT64_MAX,.batches=UINT64_MAX,
+            .products=UINT64_MAX,.health={.dm_exits=UINT32_MAX,.thermal=99999,.tm_exits=UINT32_MAX}}
+    };
+    for (unsigned i=0;i<CORAL_EXIT_SERVICES;i++) v.other[i]=(99999u<<13)|(31u<<8)|255;
+    static const char report[]="panic(cpu 0): test @long_source_file_name.cpp:12345\n"
+        "Panicked task 0x1234: 23 threads: pid 123456: LONG_PROCESS_123\n";
+    struct coral_return_info info={.caller=100+64*1024*1024,.used=512*1024,.text=sizeof(report),.panic=true};
+    coral_end_detail(&v,report,&info,100,UINTPTR_MAX,0);
     nboxes=0;
-    coral_return_rows(panel,&info,0,0,&exits,0,2,0);
-    assert(nboxes==4);
+    coral_draw_end_view(panel,&v);
+    assert(shown("RET 16777215 P 1K/512K") && shown("BL I255 X255 R255 D255"));
+    assert(shown("MASK FFFFFFFFFFFFFFFF") && shown("LONG_SOURCE_FILE_NAME.CPP 12345"));
+    assert(shown("LONG_PROCESS_123 PID 123456") && shown("CRASH RUNNINGBOARDD"));
+    assert(shown("SB99999 R255 N32 CB DM SI") && shown("PL99999 R255 N32 CB DM SI"));
     memset(panel,0,sizeof(panel));
+}
+
+// Synthetic illustration. Values in this fixture are never device evidence.
+static void render_end(void)
+{
+    static const char log[]="panic(cpu 1): userspace panic: watchdogd reported an expired service SpringBoard @coral_watchdog.h:189\n"
+        "Panicked task 0x1234: 9 threads: pid 56: watchdogd\n";
+    struct coral_return_info info={.caller=100+4*(2742025+1),.text=sizeof(log),.used=289*1024,.panic=true};
+    struct coral_end_view v={
+        .reason=coral_final_label(false,log,sizeof(log),true,NULL),.trace=true,
+        .services=65535,.swaps=3832,.wrappers=5,.failures=1,.display=3,
+        .memory=(1247ULL<<32)|224,.range=(401ULL<<32)|245,.longest=(1930ULL<<43)|(417ULL<<17)|411,
+        .tm_delivery=(1108ULL<<32)|(25<<8)|18,
+        .sb_first=coral_exit_record(31,265,20,0,NULL,0,5150),
+        .sb_last=coral_exit_record(2837,265,20,0,NULL,0,5320),
+        .tm_first=coral_exit_record(61,265,20,0,NULL,0,530),
+        .tm_last=coral_exit_record(1108,265,20,0,NULL,0,2690),
+        .pl_failed=coral_exit_record(2520,257,2,0,NULL,0,5108),
+        .vote={(1800ULL<<32)|5400,(1350ULL<<32)|5400,(2700ULL<<32)|5400},
+        .products0=0xffffffffffffULL,
+        .u={.seen=15|CORAL_SETUP_PREFS|CORAL_APPS|CORAL_HOST_UUID|CORAL_DISPLAY_CONFIGURED,
+            .setup=9,.jobs=8,.processes=174,.springboard=2887,.backboard=65,.seconds=5454,.beats=542,
+            .vnodes=18152,.vnode_target=32768,.clock_mode=2,.mhz={1306,1920,2419},
+            .battery=(2724ULL<<40)|(4374ULL<<11)|318,.temperature=coral_tsens_sample(5450,28,713,640),
+            .peak_channel=8,.heat=125,.storage=88412,.sweep=31ULL<<48,.batches=10ULL<<32,
+            .products=0x03ff03ff03ffULL,.io=(35ULL<<28)|(26ULL<<20)|916,
+            .health={.thermal=1375,.migrator=123,.tm_exits=4,.recent=26,.direct=20,.age=3,
+                     .reason=CORAL_WHY_CHECKIN}}
+    };
+    coral_end_detail(&v,log,&info,100,UINTPTR_MAX,0);
+    nboxes=0;
+    coral_draw_end_view(panel,&v);
+    assert(shown("PANIC WD SPRINGBOARD") && shown("WATCHDOGD PID 56"));
+    assert(shown("CORAL_WATCHDOG.H 189") && shown("SB31 S9 N20") && shown("5150S"));
+    assert(shown("TM61 S9 N20") && shown("TM MISSED CHECKIN") && shown("TM1108 S9 N20"));
+    assert(shown("PL2520 S1 N2") && shown("BL I3 X0 R0 D0") && shown("LOCK 91.6S"));
+    assert(shown("BELOW MAX 33% 25% 50%"));
+    assert(shown("RAMFS 224M") && shown("AVAIL 1247M") && shown("PL411 1930S CPU41.7S"));
+    assert(shown("RAM HI 245M") && shown("AV LO 401M") && shown("EXIT HID 25 T18"));
 }
 
 static void check_progress(void)
@@ -154,6 +245,13 @@ static void check_progress(void)
     nboxes=0;
     assert(coral_bar_draw(panel,&text) && nboxes==6);
     assert(!memcmp(panel+1190*WIDTH,clean+1190*WIDTH,(HEIGHT-1190)*PITCH));
+    s.worker=(71ULL<<43)|(4ULL<<17)|401;
+    coral_bar_format(&text,&s);
+    assert(text.worker && !strcmp(text.row[6],"PL401 71S CPU0.4S"));
+    memcpy(panel,clean,sizeof(panel));
+    nboxes=0;
+    assert(coral_bar_draw(panel,&text) && nboxes==7);
+    assert(!memcmp(panel+1246*WIDTH,clean+1246*WIDTH,(HEIGHT-1246)*PITCH));
     memcpy(panel,clean,sizeof(panel));
     s.dm_exits=1;
     s.dm_status=256|9;
@@ -181,6 +279,7 @@ static void check_progress(void)
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[5],"DM134 S9 N2 LD1"));
     assert(!strcmp(text.row[6],"PL177 S9 N2 DM134"));
+    assert(!text.worker);
     memcpy(panel,clean,sizeof(panel));
     nboxes=0;
     assert(coral_bar_draw(panel,&text) && nboxes==7);
@@ -242,6 +341,7 @@ int main(int argc,char **argv)
     id[8]=0x80;
     id[6]=0x40;
     assert(!coral_host_string(id,host) && !host[0]);
+    render_end();
     check_return();
     check_progress();
     const struct coral_ufs_view sample={
@@ -323,9 +423,10 @@ int main(int argc,char **argv)
     assert(!memcmp(panel+1005*WIDTH,clean+1005*WIDTH,(HEIGHT-1005)*PITCH));
     if (argc>=2) {
         if (argc==2) render(panel,&sample);
+        else if (argc==3 && !strcmp(argv[2],"end")) render_end();
         else assert(argc==3 && !strcmp(argv[2],"warning"));
         FILE *out=fopen(argv[1],"wb");
         assert(out && fwrite(panel,1,sizeof(panel),out)==sizeof(panel) && !fclose(out));
     }
-    puts("PASS live UFS layout, margins, glyphs, error fields and refresh with shorter values");
+    puts("PASS live UFS and terminal layouts, margins, glyphs, error fields and refresh with shorter values");
 }

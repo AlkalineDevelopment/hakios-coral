@@ -221,6 +221,10 @@ static void test_service_health(void)
     coral_track_transfer(&stats,CORAL_TEMP_COUNT,61,126,false);
     coral_read_transfers(&h,&stats,129);
     assert(h.recent==26 && h.direct==25 && h.age==29 && h.errors==1);
+    uint64_t delivery=coral_tm_delivery(&stats,61,129);
+    assert(delivery==((61ULL<<32)|(26<<8)|25));
+    assert(coral_tm_delivery(&stats,211,129)==((211ULL<<32)|(26<<8)));
+    assert(coral_tm_delivery(&stats,61,130)==(61ULL<<32));
     h.thermal=211;
     coral_read_transfers(&h,&stats,129);
     assert(h.recent==26 && !h.direct);
