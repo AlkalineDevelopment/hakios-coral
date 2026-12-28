@@ -31,7 +31,14 @@ bool prepare_request(struct trd *tr, struct ucd *uc, unsigned step, uintptr_t cm
         p[15] = (uint8_t)bytes;
         p[16] = step == 1 ? 0x25 : 0x28;
         if (step >= 2) {
-            p[21] = (uint8_t)(step-1);
+            uint32_t lba=step-1;
+#if defined(CORAL_UFS_DRIVER) && CORAL_UFS_DRIVER
+            if (step>=4) lba=CORAL_UFS_LAST-(step-4);
+#endif
+            p[18]=(uint8_t)(lba>>24);
+            p[19]=(uint8_t)(lba>>16);
+            p[20]=(uint8_t)(lba>>8);
+            p[21]=(uint8_t)lba;
             p[24] = 1;
         }
     }
@@ -51,7 +58,15 @@ bool permitted(const volatile struct trd *tr, const volatile struct ucd *uc,
         uc->data_hi || uc->reserved || uc->last_byte != (step >= 2 ? 4095u : step ? 7u : 0) ||
         p[0] != 1 || p[1] != (step ? 0x40 : 0) || p[2] || p[3] != step+1) return false;
     for (unsigned i=4; i<512; i++)
-        if (i != 14 && i != 15 && i != 16 && i != 21 && i != 24 && p[i]) return false;
+        if (i != 14 && i != 15 && i != 16 && (i < 18 || i > 21) && i != 24 && p[i]) return false;
+    uint32_t media=(uint32_t)p[18]<<24 | (uint32_t)p[19]<<16 | (uint32_t)p[20]<<8 | p[21];
+#if defined(CORAL_UFS_DRIVER) && CORAL_UFS_DRIVER
+    if (step>=4)
+        return p[14]==16 && !p[15] && p[16]==0x28 && p[24]==1 &&
+               media>=CORAL_UFS_LAST-4 && media<=CORAL_UFS_LAST &&
+               CORAL_UFS_LAST-media==step-4;
+#endif
+    if (media>5) return false;
     if (!step) return !p[14] && !p[15] && !p[16] && !p[21] && !p[24];
     if (step == 1) return !p[14] && p[15]==8 && p[16]==0x25 && !p[21] && !p[24];
     return p[14]==16 && !p[15] && p[16]==0x28 && p[21]==step-1 && p[21] <= 5 && p[24]==1;

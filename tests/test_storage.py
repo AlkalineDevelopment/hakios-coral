@@ -51,9 +51,20 @@ class StorageTests(unittest.TestCase):
         disk.header_crc(h)
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "port"
-            subprocess.run([*FLAGS, "-Iloader", "loader/request.c", "loader/gpt.c",
+            flags = [*FLAGS, "-Iloader", "-Idrivers", "-DCORAL_UFS_DRIVER=1"]
+            subprocess.run([*flags, "loader/request.c", "tests/requests.c", "-o", exe],
+                           cwd=ROOT, check=True)
+            subprocess.run([exe], check=True)
+            subprocess.run([*flags, "loader/request.c", "loader/gpt.c",
                             "tests/ufs_port.c", "-o", exe], cwd=ROOT, check=True)
-            subprocess.run([exe], input=h + t[:4096], check=True)
+            for gap in (1, 2, 3, 4, 0, 5, -1, None):
+                back = bytearray(h)
+                struct.pack_into("<QQ", back, 24, last, 1)
+                struct.pack_into("<Q", back, 72, last - (4 if gap is None else gap))
+                if gap is None:
+                    back[56] ^= 1
+                disk.header_crc(back)
+                subprocess.run([exe], input=h + t[:4096] + back, check=True)
 
     def test_requests(self):
         subprocess.run([self.requests], check=True)

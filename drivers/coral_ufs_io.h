@@ -11,7 +11,7 @@ struct coral_port {
     volatile uint32_t *dma;
     uint32_t physical;
     struct coral_ufs_report report;
-    uint8_t pair[CORAL_UFS_PAIR];
+    uint8_t pair[CORAL_UFS_PAIR], backup[GPT_BLOCK];
 };
 
 // Accessors are supplied by the XNU driver or the host register model.
@@ -81,7 +81,8 @@ static uint32_t coral_xfer(struct coral_port *p,unsigned step,uint8_t *output)
     struct trd tr;
     struct ucd uc;
     p->report.step=step;
-    if (step>3 || !coral_queue_is(p,p->physical) || !coral_ready(p)) return 10;
+    if (step>8 || (step>=4 && (p->report.last!=CORAL_UFS_LAST ||
+        p->report.size!=GPT_BLOCK || p->report.matched!=15)) || !coral_queue_is(p,p->physical) || !coral_ready(p)) return 10;
     if (!prepare_request(&tr,&uc,step,cmd,data)) return 11;
     coral_dma_clear(p);
     coral_dma_out(p->dma,&tr,sizeof(tr));
@@ -130,7 +131,25 @@ static uint32_t coral_read_pair(struct coral_port *p)
     struct match_result m;
     if (!partitions(p->pair+GPT_BLOCK,GPT_BLOCK,&h,&m)) return 20;
     p->report.matched=m.matched;
-    return m.used==15 && m.matched==15 && !m.mismatched ? 0 : 21;
+    if (m.used!=15 || m.matched!=15 || m.mismatched) return 21;
+    const uint8_t *data=p->pair+GPT_BLOCK+14*GPT_ENTRY;
+    // partitions() has already bounded the 64-bit LBAs by the 32-bit disk size.
+    p->report.slots=h.count;
+    p->report.usable_last=h.last;
+    p->report.data_first=(uint32_t)data[32] | (uint32_t)data[33]<<8 |
+        (uint32_t)data[34]<<16 | (uint32_t)data[35]<<24;
+    p->report.data_last=p->report.data_first+m.data_blocks-1;
+    if ((rc=coral_xfer(p,4,p->backup))) return rc;
+    uint32_t entries=0;
+    if (!backup_entries(p->pair,p->backup,CORAL_UFS_LAST,&entries)) return 23;
+    p->report.backup_gap=CORAL_UFS_LAST-entries;
+    if ((rc=coral_xfer(p,4+p->report.backup_gap,p->backup))) return rc;
+    if (memcmp(p->pair+GPT_BLOCK,p->backup,h.count*GPT_ENTRY)) return 24;
+    static const uint8_t zero[GPT_ENTRY];
+    p->report.blank16=!memcmp(data+GPT_ENTRY,zero,GPT_ENTRY) &&
+        !memcmp(p->backup+15*GPT_ENTRY,zero,GPT_ENTRY);
+    p->report.mirrors++;
+    return 0;
 }
 
 // A failure poisons all further requests until reset. Do not touch DMA

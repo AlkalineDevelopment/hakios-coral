@@ -98,3 +98,19 @@ bool partitions(const uint8_t *entries, size_t bytes, const struct gpt_header *h
     *result = m;
     return true;
 }
+
+bool backup_entries(const uint8_t *front,const uint8_t *back,uint32_t last_lba,
+                    uint32_t *entries_lba)
+{
+    struct gpt_header h;
+    if (!entries_lba) return false;
+    *entries_lba=0;
+    if (!back || !primary(front,last_lba,&h) || h.count>GPT_BLOCK/GPT_ENTRY ||
+        memcmp(front,back,16) || le32(back+16)!=crc32(back,92,true) || le32(back+20) ||
+        le64(back+24)!=last_lba || le64(back+32)!=1 ||
+        memcmp(front+40,back+40,32) || memcmp(front+80,back+80,12)) return false;
+    uint64_t addr=le64(back+72);
+    if (addr<=h.last || addr<last_lba-GPT_PAGES || addr>=last_lba) return false;
+    *entries_lba=(uint32_t)addr;
+    return true;
+}

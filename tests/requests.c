@@ -32,8 +32,13 @@ static void requests(unsigned step)
     assert(p[2] == 0 && p[3] == step+1);
     assert(p[16] == (step == 0 ? 0 : step == 1 ? 0x25 : 0x28));
     if (step >= 2) {
+#if defined(CORAL_UFS_DRIVER) && CORAL_UFS_DRIVER
+        uint32_t lba=(uint32_t)p[18]<<24 | (uint32_t)p[19]<<16 | (uint32_t)p[20]<<8 | p[21];
+        assert(lba==(step<4 ? step-1 : 0x01dc37ffu-(step-4)) && !p[23] && p[24]==1);
+#else
         assert(p[18] == 0 && p[19] == 0 && p[20] == 0 && p[21] == step-1);
         assert(p[21] >= 1 && p[21] <= 5 && p[23] == 0 && p[24] == 1);
+#endif
     }
     for (unsigned s=0; s<=LAST_STEP+1; ++s)
         assert(permitted(&desc,&packet,s,command,data) == (s == step));
@@ -88,9 +93,9 @@ static void replies(void)
 
 int main(void)
 {
-    assert(LAST_STEP==6);
+
     for (unsigned step=0; step<=LAST_STEP; ++step) requests(step);
-    assert(!prepare_request(&desc,&packet,7,command,data));
+    assert(!prepare_request(&desc,&packet,LAST_STEP+1,command,data));
     assert(!prepare_request(&desc,&packet,UINT32_MAX,command,data));
     bad_address(0,data);
     bad_address(command,0);
@@ -103,6 +108,6 @@ int main(void)
     bad_address(UINTPTR_MAX-127,data);
     bad_address(command,UINTPTR_MAX-4095);
     replies();
-    printf("PASS 7 UFS requests, %u bit mutations, DMA addresses, response checks\n",checked);
+    printf("PASS %u UFS requests, %u bit mutations, DMA addresses, response checks\n",LAST_STEP+1,checked);
     return 0;
 }

@@ -21,3 +21,8 @@ struct match_result {
 bool primary(const uint8_t *block, uint32_t last_lba, struct gpt_header *h);
 bool partitions(const uint8_t *entries, size_t bytes, const struct gpt_header *h,
                 struct match_result *result);
+
+// Validate the secondary header against an already validated primary.
+// Only a one-block entry array inside the four reserved tail blocks is supported.
+bool backup_entries(const uint8_t *front, const uint8_t *back, uint32_t last_lba,
+                    uint32_t *entries_lba);

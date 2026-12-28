@@ -370,7 +370,7 @@ bool show_storage(const struct storage_test *test)
     bool ok=!r->result && !test->error && r->size==4096 && r->matched==15 &&
         r->last==CORAL_UFS_LAST && r->rounds==CORAL_UFS_ROUNDS &&
         r->restored==r->rounds && test->pairs==r->rounds &&
-        r->commands>=4*r->rounds && r->commands<=5*r->rounds;
+        r->mirrors==r->rounds && r->commands>=6*r->rounds && r->commands<=7*r->rounds;
     uint32_t ink=ok ? MINT : AMBER;
     fill(surface,0,0,WIDTH,HEIGHT,DARK);
     fill(surface,0,0,WIDTH,24,ink);
@@ -378,27 +378,24 @@ bool show_storage(const struct storage_test *test)
     label(surface,SIDE,235,9,MUTED,"PIXEL 4 XL   /   CORAL");
     label(surface,SIDE,390,15,WHITE,"XNU STORAGE");
     fill(surface,SIDE,585,WIDTH-2*SIDE,6,ink);
-    label(surface,SIDE,705,13,ink,ok ? "UFS READ PASS" : "UFS READ STOP");
+    label(surface,SIDE,705,13,ink,ok ? "GPT COPIES PASS" : "GPT COPIES STOP");
     label(surface,SIDE,866,8,WHITE,"LUN 0   /   READ ONLY");
     if (ok) {
-        storage_metric(1090,"BLOCK SIZE",r->size," B");
-        storage_metric(1250,"GPT MATCH",r->matched,"/15");
-        storage_metric(1410,"SAME DATA",test->pairs,"/3");
+        storage_metric(1090,"GPT SLOTS",r->slots,"");
+        storage_metric(1250,"EMPTY 16",r->blank16,"");
+        storage_metric(1410,"MATCHES",r->mirrors,"/3");
     } else {
         storage_metric(1090,"DRIVER",r->result,"");
         storage_metric(1250,"STEP",r->step,"");
         storage_metric(1410,"CLIENT",test->error,"");
     }
-    storage_metric(1570,"COMMANDS",r->commands,"");
+    storage_metric(1570,"TAIL GAP",r->backup_gap,"");
     storage_metric(1730,"RESTORED",r->restored,"/3");
     fill(surface,SIDE,1920,WIDTH-2*SIDE,5,MUTED);
-    unsigned count=coral_tsens_count(test->after);
-    storage_metric(2050,"TSENS",count,"/28");
-    storage_metric(2200,"SAMPLE",coral_tsens_seq(test->after),"");
-    int t=coral_tsens_now(test->after);
-    if (count && t>=0) storage_metric(2350,"HOTTEST",(unsigned)t," X0.1C");
-    bool live=count && coral_tsens_seq(test->before)!=coral_tsens_seq(test->after);
-    label(surface,SIDE,2570,9,live ? MINT : AMBER,live ? "TEMPERATURE LIVE" : "WAITING FOR SENSOR");
+    storage_metric(2050,"DATA START",r->data_first,"");
+    storage_metric(2200,"DATA END",r->data_last,"");
+    storage_metric(2350,"LAST USABLE",r->usable_last,"");
+    label(surface,SIDE,2570,9,MINT,"UNITS  4096 BYTES");
     label(surface,SIDE,2730,8,MUTED,"XNU 12377.121.6");
     return swap_display();
 }

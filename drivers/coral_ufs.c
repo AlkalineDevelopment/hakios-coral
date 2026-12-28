@@ -118,6 +118,7 @@ static int coral_read(dev_t dev,struct uio *uio,__unused int flags)
     if (coral_ufs_read(&port))
         err=uiomove((caddr_t)port.pair,sizeof(port.pair),uio);
     memset(port.pair,0,sizeof(port.pair));
+    memset(port.backup,0,sizeof(port.backup));
     lck_mtx_unlock(&coral_storage_lock);
     return err;
 }

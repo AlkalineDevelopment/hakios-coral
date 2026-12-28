@@ -7,11 +7,12 @@
 #include "../drivers/coral_ufs_io.h"
 
 enum fault { NONE, ATTENTION, CAPACITY, BAD_SIZE, HEADER, TABLE, UPIU, SHORT,
-    STUCK, OVERRUN, LOST, STALE, RESTORE, CORRUPT };
+    STUCK, OVERRUN, LOST, STALE, RESTORE, MIRROR, COPY, CORRUPT };
 static enum fault fail;
 static uint32_t regs[64], writes, calls, stops, starts, lists;
 static _Alignas(16384) uint32_t arena[4096];
-static uint8_t image[8192];
+static uint8_t image[8192], secondary[4096];
+static unsigned gap;
 static uint64_t timebase;
 static struct coral_port port;
 #define ORIGINAL 0x9a004000u
@@ -51,8 +52,9 @@ static void coral_ring_slot_zero(struct coral_port *p)
     coral_dma_in(&tr,p->dma,sizeof(tr));
     coral_dma_in(&uc,p->dma+256,sizeof(uc));
     unsigned step=(unsigned)uc.command[3]-1;
-    assert(step<4 && permitted(&tr,&uc,step,WORK+1024,WORK+4096));
-    assert(step==(fail==ATTENTION && calls==0 ? 0 : (calls-(fail==ATTENTION))%4));
+    assert(step<=8 && permitted(&tr,&uc,step,WORK+1024,WORK+4096));
+    unsigned phase=fail==ATTENTION && calls==0 ? 0 : (calls-(fail==ATTENTION))%6;
+    assert(step==(phase==5 ? 4+gap : phase));
     assert(!uc.command[2] && uc.command[16]==(step==0 ? 0 : step==1 ? 0x25 : 0x28));
     for (unsigned i=8;i<256;i++) assert(!arena[i]);
     ++calls;
@@ -73,6 +75,9 @@ static void coral_ring_slot_zero(struct coral_port *p)
         if (fail==CAPACITY) bytes[3]=0;
         if (fail==BAD_SIZE) bytes[6]=4;
         coral_dma_out(arena+1024,bytes,sizeof(bytes));
+    } else if (step>=4) {
+        coral_dma_out(arena+1024,step==4 ? secondary : image+4096,4096);
+        if ((fail==MIRROR && step==4) || (fail==COPY && step!=4)) arena[1024]^=1;
     } else if (step>=2) {
         coral_dma_out(arena+1024,image+4096*(step-2),4096);
         if ((fail==HEADER && step==2) || (fail==TABLE && step==3)) arena[1024]^=1;
@@ -99,13 +104,23 @@ static void reset(enum fault fault)
 int main(void)
 {
     assert(fread(image,1,sizeof(image),stdin)==sizeof(image));
+    assert(fread(secondary,1,sizeof(secondary),stdin)==sizeof(secondary));
+    gap=CORAL_UFS_LAST-(secondary[72] | (uint32_t)secondary[73]<<8 |
+        (uint32_t)secondary[74]<<16 | (uint32_t)secondary[75]<<24);
+    if (gap<1 || gap>4 || secondary[56]!=image[56]) {
+        reset(NONE);
+        assert(!coral_ufs_read(&port) && port.report.result==23 && calls==5);
+        assert(port.report.restored==1);
+        return 0;
+    }
     for (int f=NONE;f<=ATTENTION;f++) {
         reset(f);
         for (unsigned i=1;i<=3;i++) {
             assert(coral_ufs_read(&port));
             assert(!memcmp(port.pair,image,sizeof(image)));
             assert(port.report.rounds==i && port.report.restored==i);
-            assert(calls==4*i+(f==ATTENTION) && port.report.commands==calls);
+            assert(port.report.mirrors==i && port.report.backup_gap==gap && port.report.blank16);
+            assert(calls==6*i+(f==ATTENTION) && port.report.commands==calls);
             assert(R(HC_LIST)==ORIGINAL && starts==2*i && stops==starts && lists==starts);
             for (unsigned j=0;j<4096;++j) assert(!arena[j]);
         }
