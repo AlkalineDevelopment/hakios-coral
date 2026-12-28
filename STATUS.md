@@ -2,7 +2,9 @@
 
 ## 2026-12-28 UTC
 
-[Run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) confirmed the new vnode target on the physical Pixel. At 21 watchdog beats the phone had allocated 10,968 vnodes. The original Data Migrator process was still active with zero exits, compared with five exits in run 91. Both samples still showed the startup console.
+In [run 93](docs/gallery.md#live-migration-counters--run-93) the Pixel showed the iOS startup bar by 89 seconds. The same XNU binary as run 92 ran with Setup Complete and no saved data version or previous migration result. The display now shows migration wrapper activity and service exits above the bar.
+
+[Run 92](docs/gallery.md#vnode-capacity--runs-91-and-92) confirmed the new vnode target on the physical Pixel. At 21 watchdog beats the phone had allocated 10,968 vnodes. The original Data Migrator process was still active with zero exits, compared with five exits in run 91. Android reported a watchdog reset after about 56 minutes. No startup bar was observed.
 
 [Run 91](docs/gallery.md#first-data-migrator-exit--run-91) identified Jetsam as the source of the first Data Migrator termination with the Mi 9 migration record. The first image with this trace reported only the reason namespace. It did not determine which resource or policy triggered the exit.
 

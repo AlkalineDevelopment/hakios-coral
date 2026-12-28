@@ -345,3 +345,11 @@ Both samples show 79 processes, SpringBoard PID 31, backboardd PID 65 and the sa
 | <img src="photos/ufs-vnodes-91.png" width="280" alt="Data Migrator PID 779 after five exits at 21 watchdog beats."> | <img src="photos/ufs-vnodes-92.png" width="280" alt="The original Data Migrator PID 124 with zero exits and 10,968 vnodes allocated at 21 watchdog beats."> |
 
 Both boots used the same 24B156 system and migration preferences. At 21 watchdog beats, [run 92](hardware.md#2026-12-28--run-92--vnode-capacity-on-the-pixel) still had the original Data Migrator process. The new `VN` line shows that XNU accepted the [32,768 vnode target](dsu.md#vnode-capacity). Both screens show the same CPU requests and UFS code zero.
+
+## Live migration counters · run 93
+
+| Pixel 4 XL · 46 seconds | Same phone · 89 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-start-93.png" width="270" alt="The Pixel shows the 32,768 vnode target, Setup preferences, UUID, CPU peaks and depth 31."> | <img src="photos/ufs-bar-93.png" width="300" alt="The iOS startup bar with live frame and migration counters. Data Migrator PID 124 and one plug-in wrapper are active."> |
+
+[Run 93](hardware.md#2026-12-28--run-93--fresh-data-with-32768-vnodes) kept the kernel from run 92 and Setup Complete. With both migration records omitted on fresh data, the startup bar returned. The [readout](dsu.md#watching-the-first-frame) shows 18 presentations, five watchdog beats and zero reported UFS errors. The bar can advance with elapsed time, so its length does not measure completed migration work.

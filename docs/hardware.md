@@ -1307,7 +1307,30 @@ At 99 seconds the Pixel showed 140 processes, six watchdog beats, `VN 4362/32768
 
 At [21 watchdog beats](gallery.md#vnode-capacity--runs-91-and-92) both trials had the same three CPU requests and 26 recent temperature readings. Run 91 showed PID 779 after five Data Migrator exits at 251 seconds. Run 92 showed the original PID 124 with zero exits at 253 seconds. The vnode count was 10,968, with 229 processes, 51,565 verified groups and UFS code zero. Both photos still show the diagnostic console. Run 91 had no Jetsam subcode, so the reason for that run's first kill cannot be recovered from this comparison.
 
+At 740 seconds the watchdog had stopped thermalmonitord PID 61 and the current PID was 583. The missing-sensor line began with `TG0B TH0A TH0F TH0X TH1A+`. The live HID counters also showed 26 recently delivered products. Those counters track copies and cannot show which readings the service accepted.
+
+At 1,574 seconds the Pixel showed 32,768 allocated vnodes and Data Migrator PID 124 with zero exits. Thermalmonitord was on PID 849 after two exits. The 153 watchdog beats and UFS code zero showed continued kernel activity. At the last console check, about 51 minutes after fastboot, the original SpringBoard and backboardd PIDs were still visible. No bar or lock screen was observed.
+
+Android returned about 56 minutes after the temporary boot. Both Android boot-reason fields reported `watchdog`. The camera did not catch the final reset, so its precise trigger is unknown. Slot A and the disabled DSU state were verified.
+
 * Android container SHA-256 `beea4304752b4fbcccf6aa0d48f138270abc157c70ca86a76d7c384b25c11b3b`
 * ARM64 Image SHA-256 `b65f95a346b50b7681e85cc1a7fd67736a320844e5f99fba1c440ba677a9cb88`
 * XNU SHA-256 `6ded096be84da8166083dca240c998521368e82e68d9d81a193ad816a60bca31`
 * Startup stage SHA-256 `8ade209543e67e02d7fafde84b72416864cf15bf70f31f6778b9f6e8dea7d475`
+
+## 2026-12-28 · Run 93 · Fresh data with 32,768 vnodes
+
+Fastboot accepted the temporary [performance-trace profile](https://github.com/AlkalineDevelopment/hakios-coral/blob/d0ca3aa1755c539fbc9d94b2ad5b0f7ba44abd4f/lab/phone-dsu.sh) at 12:45:51.774 UTC. The battery was at 100% and 24.9 °C in Android. Slot A, all 68 partition links and DSU installed and disabled were verified before leaving Android.
+
+The XNU binary matched run 92 byte for byte. Both boots used the same read-only 24B156 UFS image, eight cores, active thermal control, queue sweep, platform UUID, 32,768 vnode target, Setup preferences and bar diagnostics. The new startup stage omitted both `LastSystemVersion` and `DMLastMigrationResults` from the fresh data volume. The host audit checked the embedded stage, all 236,000 UFS groups and the serialized device tree. No elapsed-time restart was scheduled.
+
+At 46 seconds the Pixel displayed `A50 PREFS UUID OK`, 1,822 of 32,768 vnodes, all 15 file checks and the job-list check. SpringBoard PID 31 and backboardd PID 65 were present. The CPU groups reached 1,786 / 2,419 / 2,842 MHz. The UFS test measured 294, 194 and 146 µs per 64 KiB group at depths 1, 4 and 31. The controller selected depth 31 and reported code zero after 16,012 verified groups. The peak live batch was 11 groups.
+
+[The bar photograph](gallery.md#live-migration-counters--run-93) at 12:47:41 UTC shows the 89-second console sample and presentation count 18. The bar was visible by this sample. Its exact first frame time is unknown. SpringBoard PID 31, backboardd PID 65, thermalmonitord PID 61 and Data Migrator PID 124 were present. One migration wrapper was active, with no recorded wrapper exits or failures. UFS reported 36,928 verified groups and code zero.
+
+[Run 89](#2026-12-28--run-89--fresh-ufs-startup-with-clock-control) reached a similar bar near 186 seconds with the same Setup and migration preference choices. Run 93 started with a cooler battery and also had the later kernel optimizations. The timings cannot isolate the effect of any one change.
+
+* Android container SHA-256 `bd97f987ddaeb800e165225ae4e49a163b573ac257204c459d3f2e8a9d33851d`
+* ARM64 Image SHA-256 `e658802d946b651eafcb82c7c0d72f86ade20e9780b17b7c91244048c0583f47`
+* XNU SHA-256 `6ded096be84da8166083dca240c998521368e82e68d9d81a193ad816a60bca31`
+* Startup stage SHA-256 `28450006a85b830b57ca8c8388f81638499524ef0aec2e225876867cb5c89df5`
