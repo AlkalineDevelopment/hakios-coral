@@ -41,6 +41,8 @@ static unsigned dsu_fill(unsigned group,struct dsu_line *line)
 // A caller publishes just a logical group number while it waits for the
 // existing disk mutex. No pointer to a buffer or stack escapes the caller.
 static unsigned dsu_pending[CORAL_QMAX];
+#define DSU_HANDLED (1u<<31)
+_Static_assert(DSU_PAGES/DSU_GROUP<DSU_HANDLED,"hint flag");
 static unsigned dsu_depth=1;
 static uint64_t dsu_bench_report;
 static unsigned dsu_batch_peak,dsu_extra_groups;
@@ -70,21 +72,37 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
     if (dsu_depth<2 || !dsu_group_range(&port,group,&range)) return dsu_fill(group,first);
     groups[n++]=group;
     uint64_t mask=1ULL<<(group%DSU_LINES);
-    for (unsigned i=0; i<CORAL_QMAX && n<dsu_depth; ++i) {
-        unsigned tag=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
-        if (!tag) continue;
-        unsigned g=tag-1;
-        uint64_t bit=1ULL<<(g%DSU_LINES);
-        if ((mask&bit) || dsu_cache[g%DSU_LINES].tag==tag || !dsu_group_range(&port,g,&range)) continue;
-        mask|=bit;
-        groups[n++]=g;
-    }
+    // Serve the caller's own span first.
     for (unsigned j=1; j<CORAL_QMAX && n<dsu_depth && (size_t)j*DSU_CHUNK<remaining; ++j) {
         unsigned g=group+j;
         uint64_t bit=1ULL<<(g%DSU_LINES);
         if ((mask&bit) || dsu_cache[g%DSU_LINES].tag==g+1 || !dsu_group_range(&port,g,&range)) continue;
         mask|=bit;
         groups[n++]=g;
+    }
+    // Waiters cannot leave until they acquire this mutex. Consume each
+    // hint at most once. Otherwise two requests 64 groups apart can
+    // continually evict and re-verify each other before either gets in.
+    for (unsigned i=0; i<CORAL_QMAX && n<dsu_depth; ++i) {
+        unsigned word=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
+        unsigned tag=word&~DSU_HANDLED;
+        if (!tag) continue;
+        unsigned g=tag-1;
+        uint64_t bit=1ULL<<(g%DSU_LINES);
+        if (dsu_cache[g%DSU_LINES].tag==tag) {
+            mask|=bit;
+        } else {
+            if ((word&DSU_HANDLED) || !dsu_group_range(&port,g,&range)) continue;
+            if (mask&bit) {
+                unsigned j=0;
+                while (j<n && groups[j]!=g) j++;
+                if (j==n) continue;
+            } else {
+                mask|=bit;
+                groups[n++]=g;
+            }
+        }
+        if (!(word&DSU_HANDLED)) __atomic_store_n(&dsu_pending[i],word|DSU_HANDLED,__ATOMIC_RELAXED);
     }
     if (n==1) return dsu_fill(group,first);
     unsigned rc=coral_queue_read(&port,groups,n);

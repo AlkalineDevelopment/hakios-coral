@@ -213,6 +213,16 @@ int main(void)
     assert(last_mask==14 && dsu_cache[3].tag==4 && dsu_cache[4].tag==5 &&
            dsu_cache[13].tag==14);
     assert(dsu_batch_peak==3 && dsu_extra_groups==2);
+    // Pending 4 and 68 alias the same cache line. Repeated unrelated
+    // callers must not trigger alternating reads while they wait.
+    for (unsigned i=20;i<32;i++) assert(!dsu_demand(i,DSU_CHUNK));
+    assert(dsu_extra_groups==2 && dsu_cache[4].tag==5);
+    dsu_leave(a);
+    assert(!dsu_demand(32,DSU_CHUNK) && dsu_cache[4].tag==69 && dsu_extra_groups==3);
+    assert(!dsu_demand(4,DSU_CHUNK) && !dsu_demand(33,DSU_CHUNK));
+    assert(dsu_extra_groups==3 && dsu_cache[4].tag==5);
+    a=dsu_join(36);
+    assert(!dsu_demand(34,3*DSU_CHUNK) && dsu_cache[36].tag==37);
     dsu_leave(a);dsu_leave(b);dsu_leave(c);
     assert(coral_release(&port,ORIGINAL));
     puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub and demand batching");
