@@ -65,6 +65,12 @@ case "$kind" in
                 options+=(--display-library "$lib") ;;
             *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
         esac
+        case ${CORAL_POWERLOG_OFF:-0} in
+            0) ;;
+            1) [[ ${CORAL_DISPLAY:-0} == 1 ]] || exit 2
+               options+=(--powerlog-off) ;;
+            *) exit 2 ;;
+        esac
         python3 -B tools/pixel_startup.py "$fw/mounted/root" "$fw/test/$kind-stage.apfs" \
             --audit "$lab/artifacts/xnu-dsu" "$lab/artifacts/$kind/Image" \
             ${options[@]+"${options[@]}"}

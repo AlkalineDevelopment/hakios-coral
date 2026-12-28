@@ -14,7 +14,7 @@ struct coral_bar_sample {
     struct coral_cache_sample cache;
     uint64_t memory;
     bool display_enabled;
-    unsigned display;
+    unsigned display,seen;
 };
 
 enum { CORAL_BAR_ROWS=14 };
@@ -74,7 +74,11 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
     // Migration failures have priority over the optional display counters.
     if (s->display_enabled && !out->row[5][0]) coral_display_line(out->row[5],s->display);
     out->extended=s->cache.lookups!=0;
-    if (out->extended) coral_bar_cache(out,s);
+    if (out->extended) {
+        coral_bar_cache(out,s);
+        snprintf(out->row[3],size,"PL %u X%u BAD %u PPS%u/%u",s->plugins,s->exits,s->failures,
+                 !!(s->seen&CORAL_POWERLOG_WRITTEN),!!(s->seen&CORAL_POWERLOG_ATTEMPT));
+    }
     for (unsigned i=0;i<(out->extended ? CORAL_BAR_ROWS : 7);++i) if (strlen(out->row[i])>25) {
         memcpy(out->row[i],"COUNT OVERFLOW",sizeof("COUNT OVERFLOW"));
         if (i==6) out->worker=false;

@@ -192,6 +192,7 @@ static void render_end(void)
     assert(shown("RAMFS 224M") && shown("AVAIL 1247M") && shown("PL411 1930S CPU41.7S"));
     assert(shown("RAM HI 245M") && shown("AV LO 401M") && shown("EXIT HID 25 T18"));
     assert(shown("U78000 R10346 H8 M2048"));
+    assert(shown("PPS0/0"));
 }
 
 static void check_progress(void)
@@ -319,11 +320,13 @@ static void check_progress(void)
         .fills={25100,24700,24600,24200,23900,23500,23100,22200}
     };
     s.memory=(1478ULL<<32)|221;
+    s.seen=CORAL_POWERLOG_WRITTEN|CORAL_POWERLOG_ATTEMPT;
     s.disk=30336;
     s.display_enabled=true;
     s.worker=(90ULL<<43)|(235ULL<<17)|621;
     coral_bar_format(&text,&s);
     assert(!text.alert && text.extended && text.worker);
+    assert(strstr(text.row[3]," PPS1/1"));
     assert(!strcmp(text.row[7],"N277781 D25328 U22000"));
     assert(!strcmp(text.row[8],"8W4 25100 24700 24600"));
     assert(!strcmp(text.row[9],"8W64 24200 23900 23500"));

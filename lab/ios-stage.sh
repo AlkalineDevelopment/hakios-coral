@@ -94,6 +94,12 @@ case "$mode" in
                        flags+=(-DCORAL_MIGRATION_SEED) ;;
                     *) exit 2 ;;
                 esac
+                case ${CORAL_POWERLOG_OFF:-0} in
+                    0) ;;
+                    1) [[ ${CORAL_DISPLAY:-0} == 1 ]] || exit 2
+                       flags+=(-DCORAL_POWERLOG_OFF); options+=(--powerlog-off) ;;
+                    *) exit 2 ;;
+                esac
                 python3 -B tools/pixel_startup.py "$fw/mounted/root" "$work/pixel_startup.inc" \
                     ${options[@]+"${options[@]}"}
             else

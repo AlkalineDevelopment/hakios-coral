@@ -305,7 +305,7 @@ int main(int argc, char **argv)
              " coral_qtest=0"
 #endif
 #ifdef CORAL_BAR_LOG
-             " coral_bar_log=1"
+             " coral_bar_log=1 exec_log=PerfPowerServices"
 #endif
              " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_RAM_STARTUP)

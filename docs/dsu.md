@@ -62,6 +62,14 @@ The local 24B156 SpringBoard framework directly links BacklightServicesHost. Its
 
 On the startup bar and final report, `BL I1 X0 R2 D2` would mean one installation, zero rejected interfaces, two requests and two returned completion calls. Each counter saturates at 255 and spans SpringBoard restarts. Migration kill details take priority on the bar. A zero count can mean a lost observation. The counters cannot prove that the lock screen appeared or confirm the [hypothesis from run 93](comparison.md#springboard-and-display-mode-completion).
 
+### PowerLog comparison
+
+`bash lab/phone-dsu.sh powerlog-trace` builds the same fresh profile as `display-trace` with one launchd preference. The [Mi 9 builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/darwin/userland/root26-darwin.sh#L319-L325) removes PerfPowerServices to avoid waiting for a synchronous PowerLog reply from an unavailable service. Coral already rejects execution of that program. The original 24B156 job still advertises three endpoints.
+
+The [host check](../tools/pixel_startup.py) validates the label, executable, endpoints, policy and stage bytes. Before launchd, the [first process](../user/pixel_startup.h) creates and reads back a root-owned `/private/var/db/com.apple.xpc.launchd/disabled.plist` containing only `com.apple.PerfPowerServices = true`. This is on the new RAM mount. The original signed job cache, other services, installed DSU and all watchdog deadlines are unchanged. The next normal boot discards the preference.
+
+On trace builds, `PPS1/0` means the file passed readback and the observer has seen no execution attempt. A second digit of 1 means it saw an attempt before the execution refusal. Neither digit describes an actual client call. Silence cannot prove endpoint removal. Use `display-trace` for a control with the same tracing and no override.
+
 ### Platform UUID
 
 After run 89 the direct startup [loader](../loader/adt.c) supplies two inputs to XNU's platform expert. `chip-id` is a local SM8150 tag, 0x8150. `unique-chip-id` is an independent eight-byte random value created once in `$CORAL_LAB/private/coral.unit`. Keep this file private with the generated headers and images. Reuse the same lab directory to retain the identifier. The generator never reads a phone serial, copies an Apple identifier or borrows bytes from the kernel's random seed.

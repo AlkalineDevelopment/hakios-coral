@@ -124,7 +124,7 @@ static void end(struct writer *w)
 #if !defined(CORAL_QUEUE_TEST) || !defined(CORAL_ACTIVE_CLOCKS)
 #error "The progress log requires the performance profile"
 #endif
-#define CORAL_BAR_ARGS " coral_bar_log=1"
+#define CORAL_BAR_ARGS " coral_bar_log=1 exec_log=PerfPowerServices"
 #else
 #define CORAL_BAR_ARGS ""
 #endif

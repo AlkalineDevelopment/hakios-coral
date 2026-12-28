@@ -1052,6 +1052,7 @@ static void coral_refresh(struct coral_tasks tasks)
             __atomic_store_n(&coral_worker_longest,span,__ATOMIC_RELEASE);
         struct coral_bar_sample sample={
             .worker=span,
+            .seen=seen,
             .memory=(available<<32)|(unsigned)ram,
             .seconds=sec,.beats=coral_watchdog_beats(),.swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED),
             .sb=tasks.springboard,.bb=tasks.backboard,.tm=tasks.thermal,.dm=tasks.migrator,

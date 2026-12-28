@@ -86,7 +86,11 @@ static void coral_end_cause(volatile uint32_t *fb,const struct coral_end_view *v
     snprintf(a,sizeof(a),"BOOT %05X J%u",s->seen,s->jobs);
     coral_pair(fb,56,692,7,a,b,CORAL_SUBTLE);
     coral_service_label(v->services,a);
-    coral_end_line(fb,126,7,CORAL_SUBTLE,a);
+    if (v->trace) {
+        snprintf(b,sizeof(b),"PPS%u/%u",!!(s->seen&CORAL_POWERLOG_WRITTEN),
+                 !!(s->seen&CORAL_POWERLOG_ATTEMPT));
+        coral_pair(fb,126,942,7,a,b,s->seen&CORAL_POWERLOG_ATTEMPT ? AMBER : CORAL_SUBTLE);
+    } else coral_end_line(fb,126,7,CORAL_SUBTLE,a);
     // Keep first logged signals for ancillary services. SB and TM each
     // have a separate timed history below.
     static const unsigned slots[]={0,2,3,4};

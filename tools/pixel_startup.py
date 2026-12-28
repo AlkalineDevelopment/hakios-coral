@@ -13,6 +13,10 @@ DOMAINS = Path(__file__).resolve().parents[1] / "drivers/coral_domains.h"
 # The ten unavailable iPhone sources from run 81 plus optional Tarc.
 # No synthetic events, stale values or watchdog substitutions for these.
 UNAVAILABLE = frozenset("TG0V mic2 Prs0 TP1A TP2C TP3R TP4H TP5d TP0Z TN0n Tarc".split())
+POWERLOG = "com.apple.PerfPowerServices"
+POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
+POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
+                                "com.apple.powerlog_mover"))
 
 
 def domain_names():
@@ -98,17 +102,59 @@ def array(name, data):
     return "\n".join(text) + "\n};\n"
 
 
-def generate(root, header, setup_done):
+def powerlog_preferences(root):
+    """Fixed, one-job comparison on a new RAM volume. No changes to the cache."""
+    target = root / POWERLOG_PATH.lstrip("/")
+    if (not target.parent.is_dir() or target.parent.is_symlink() or
+            target.exists() or target.is_symlink()):
+        raise ValueError("Expected an empty launchd override location")
+    library = root / "System/Library"
+    jobs = plistlib.loads((library / "xpc/launchd.plist").read_bytes())["LaunchDaemons"]
+    path = f"/System/Library/LaunchDaemons/{POWERLOG}.plist"
+    job = jobs.get(path, {})
+    policy = plistlib.loads((library / "LaunchDaemons/com.apple.jetsamproperties.N104.plist").read_bytes())
+    entry = policy["Version4"]["Daemon"]["Override"][POWERLOG]
+    owners = {k for k, v in jobs.items() if v.get("Label") == POWERLOG or
+              POWERLOG_ENDPOINTS.intersection(v.get("MachServices", {}))}
+    if (owners != {path} or job.get("Label") != POWERLOG or
+            job.get("ProgramArguments") != ["/usr/libexec/PerfPowerServices"] or
+            job.get("KeepAlive") is not True or job.get("Disabled", False) is not False or
+            job.get("DisableAllowed", True) is not True or entry.get("DisableAllowed", True) is not True or
+            set(job.get("MachServices", {})) != POWERLOG_ENDPOINTS or
+            any(v is not True for v in job["MachServices"].values())):
+        raise ValueError("Unexpected PowerLog job or policy")
+    return plistlib.dumps({POWERLOG: True}, fmt=plistlib.FMT_BINARY)
+
+
+def check_powerlog(root, stage, image, enabled):
+    marker = b"CORAL POWERLOG PREFERENCES PASS"
+    target = POWERLOG_PATH.encode()
+    if any(stage.count(k) != int(enabled) for k in (target + b"\0", b"disabled.plist", marker,
+                                                    POWERLOG.encode())):
+        raise ValueError("Unexpected PowerLog preference markers")
+    if enabled:
+        parent = target.rsplit(b"/", 1)[0]
+        if (stage.count(parent + b"\0") != 1 or stage.count(powerlog_preferences(root)) != 1 or
+                b"exec_log=PerfPowerServices exec_deny=PerfPowerServices,driverkitd " not in image):
+            raise ValueError("PowerLog override or execution trace mismatch")
+
+
+def generate(root, header, setup_done, powerlog_off=False):
     folder = root / "System/Library/ThermalMonitor"
     config = folder / "N104AP-Info.plist"
     if config.is_symlink() or list(folder.iterdir()) != [config]:
         raise ValueError("Unexpected thermal bundle")
     profile = pixel_profile(config.read_bytes())
     apps = aliases(root)
+    if powerlog_off and not setup_done:
+        raise ValueError("PowerLog comparison requires Setup preferences")
+    override = powerlog_preferences(root) if powerlog_off else None
     with header.open("x") as f:
         f.write(array("pixel_thermal", profile))
         if setup_done:
             f.write(array("pixel_setup", setup_preferences()))
+        if override:
+            f.write(array("pixel_powerlog", override))
         # No pointers or linker fixups in the freestanding first process.
         f.write("static const char pixel_apps[][96]={\n")
         for name in apps:
@@ -159,7 +205,7 @@ def check_display(stage, kernel, library):
 
 
 def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False,
-          display_library=None):
+          display_library=None, powerlog_off=False):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
@@ -167,6 +213,9 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
     if display_library is not None and (not setup_done or current or migration_seed):
         raise ValueError("Display profile requires fresh data with Setup preferences")
     check_display(stage, kernel, display_library)
+    if powerlog_off and display_library is None:
+        raise ValueError("PowerLog comparison requires the display trace")
+    check_powerlog(root, stage, image, powerlog_off)
     for marker in (b"CORAL HOST UUID PASS", b"CORAL HOST UUID UNAVAILABLE"):
         if stage.count(marker) != 1:
             raise ValueError("Missing Pixel host UUID probe")
@@ -199,7 +248,8 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
         if last.replace(tzinfo=datetime.timezone.utc).timestamp() > epoch:
             raise ValueError("Setup date exceeds boot calendar")
     print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, "
-          f"current_var={current}, migration_seed={migration_seed}, display={display_library is not None}")
+          f"current_var={current}, migration_seed={migration_seed}, display={display_library is not None}, "
+          f"powerlog_off={powerlog_off}")
 
 
 if __name__ == "__main__":
@@ -207,6 +257,7 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("output_or_stage", type=Path)
     parser.add_argument("--setup-done", action="store_true")
+    parser.add_argument("--powerlog-off", action="store_true", help="compare a RAM-only PowerLog override")
     parser.add_argument("--current-var", action="store_true", help="require the fresh build marker during audit")
     parser.add_argument("--migration-seed", action="store_true", help="require a synthetic Mi 9 result during audit")
     parser.add_argument("--display-library", type=Path, help="audit the signed component read from the stage")
@@ -216,8 +267,8 @@ if __name__ == "__main__":
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
               args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime),
               args.current_var, args.migration_seed,
-              args.display_library.read_bytes() if args.display_library else None)
+              args.display_library.read_bytes() if args.display_library else None, args.powerlog_off)
     else:
         if args.current_var or args.migration_seed or args.display_library:
             parser.error("volume checks require --audit")
-        generate(args.root, args.output_or_stage, args.setup_done)
+        generate(args.root, args.output_or_stage, args.setup_done, args.powerlog_off)

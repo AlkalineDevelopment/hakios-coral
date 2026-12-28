@@ -73,4 +73,14 @@ static void pixel_preferences(void)
                pixel_setup,sizeof(pixel_setup),0600,501);
     say("CORAL SETUP PREFERENCES PASS\n");
 #endif
+#ifdef CORAL_POWERLOG_OFF
+#if !defined(CORAL_DISPLAY) || !defined(CORAL_SETUP_DONE) || defined(CORAL_CURRENT_VAR) || defined(CORAL_MIGRATION_SEED)
+#error "PowerLog comparison requires fresh display trace"
+#endif
+    // The restore already supplies this parent on the fresh RAM mount.
+    // Confirm creation only. launchd decides whether to apply the override.
+    fresh_file("/private/var/db/com.apple.xpc.launchd/disabled.plist",
+               pixel_powerlog,sizeof(pixel_powerlog),0644,0);
+    say("CORAL POWERLOG PREFERENCES PASS\n");
+#endif
 }

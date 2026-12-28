@@ -171,6 +171,11 @@ static void test_iohid_temperature(void)
     assert(coral_boot_event_for("CORAL APP ALIASES 50 PASS")==CORAL_APPS);
     assert(!coral_boot_event_for("CORAL APP ALIASES 49 PASS"));
     assert(coral_boot_event_for("CORAL SETUP PREFERENCES PASS")==CORAL_SETUP_PREFS);
+    assert(coral_boot_event_for("CORAL POWERLOG PREFERENCES PASS")==CORAL_POWERLOG_WRITTEN);
+    assert(coral_boot_event_for("exec: PerfPowerServices started from /usr/libexec/PerfPowerServices")
+           ==CORAL_POWERLOG_ATTEMPT);
+    assert(coral_boot_event_for("exec: PerfPowerServices refused (boot-arg exec_deny)")==CORAL_POWERLOG_ATTEMPT);
+    assert(!coral_boot_event_for("exec: PerfPowerServicesExtended started from /usr/libexec/PerfPowerServicesExtended"));
     assert(coral_boot_event_for("CORAL HOST UUID PASS")==CORAL_HOST_UUID);
     assert(coral_boot_event_for("CORAL HOST UUID UNAVAILABLE")==CORAL_HOST_MISSING);
     assert(!coral_boot_event_for("CORAL HOST UUID PASS extra"));

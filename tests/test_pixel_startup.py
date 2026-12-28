@@ -32,6 +32,57 @@ def profile(data):
 
 
 class PixelStartup(unittest.TestCase):
+    def test_powerlog_override(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            label = "com.apple.PerfPowerServices"
+            path = f"/System/Library/LaunchDaemons/{label}.plist"
+            location = root / startup.POWERLOG_PATH.lstrip("/")
+            location.parent.mkdir(parents=True)
+            meta = root / "System/Library/LaunchDaemons/com.apple.jetsamproperties.N104.plist"
+            meta.parent.mkdir(parents=True)
+            cache = root / "System/Library/xpc/launchd.plist"
+            cache.parent.mkdir()
+            job = {"Label": label, "KeepAlive": True, "ProgramArguments": ["/usr/libexec/PerfPowerServices"],
+                   "MachServices": dict.fromkeys(startup.POWERLOG_ENDPOINTS, True)}
+
+            def write(other=None, policy=None, **opts):
+                jobs = {path: dict(job, **opts), **(other or {})}
+                cache.write_bytes(plistlib.dumps({"LaunchDaemons": jobs}))
+                props = {"Version4": {"Daemon": {"Override": {label: policy or {}}}}}
+                meta.write_bytes(plistlib.dumps(props))
+
+            write()
+            original = cache.read_bytes()
+            data = startup.powerlog_preferences(root)
+            self.assertEqual(plistlib.loads(data), {label: True})
+            self.assertFalse(location.exists())
+            self.assertEqual(cache.read_bytes(), original)
+            directory = b"/private/var/db/com.apple.xpc.launchd"
+            stage = (directory + b"\0" + directory + b"/disabled.plist\0" +
+                     b"CORAL POWERLOG PREFERENCES PASS\n" + data)
+            args = b" exec_log=PerfPowerServices exec_deny=PerfPowerServices,driverkitd "
+            startup.check_powerlog(root, stage, args, True)
+            startup.check_powerlog(root, b"", b"", False)
+            for bad, command, on in ((stage, args, False), (stage + data, args, True),
+                                     (stage, b"", True), (b"", args, True),
+                                     (stage.replace(data, plistlib.dumps({label: False})), args, True),
+                                     (stage.replace(data, plistlib.dumps({label: True,
+                                             "com.apple.watchdogd": True})), args, True)):
+                with self.assertRaises(ValueError):
+                    startup.check_powerlog(root, bad, command, on)
+            for options in (dict(Disabled=True), dict(KeepAlive=False), dict(DisableAllowed=False),
+                            dict(MachServices={}), dict(Label="com.apple.PerfPowerServicesExtended"),
+                            dict(other={"/other": job}), dict(policy={"DisableAllowed": False})):
+                write(**options)
+                with self.assertRaises(ValueError):
+                    startup.powerlog_preferences(root)
+            write()
+            location.write_bytes(b"old")
+            with self.assertRaises(ValueError):
+                startup.powerlog_preferences(root)
+            self.assertEqual(location.read_bytes(), b"old")
+
     def test_display_scope(self):
         name = b"/private/preboot/libcoral-display.dylib"
         library = (bytes.fromhex("cffaedfe 0c000001 02000080 06000000") + name +
