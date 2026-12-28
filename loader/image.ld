@@ -11,6 +11,9 @@ SECTIONS {
     bss_end = .;
     . += 64K;
     stack_top = .;
+    /* Keep stack_top and bss_end within ADR range. The DSU driver
+       initializes its own aligned scratch before any DMA submission. */
+    .ufs_pool (NOLOAD) : { *(.ufs_pool) }
     . = ALIGN(4096);
     .payload : { KEEP(*(.payload)) }
     image_end = .;

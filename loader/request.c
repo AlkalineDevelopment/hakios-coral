@@ -72,15 +72,15 @@ bool permitted(const volatile struct trd *tr, const volatile struct ucd *uc,
     return p[14]==16 && !p[15] && p[16]==0x28 && p[21]==step-1 && p[21] <= 5 && p[24]==1;
 }
 
-uint32_t completion(const struct trd *tr, const struct ucd *uc, unsigned step)
+static uint32_t tagged_result(const struct trd *tr,const struct ucd *uc,unsigned tag,bool ready)
 {
     if (tr->status & 255) return 0x100 + (tr->status & 255);
     const uint8_t *p = uc->response;
-    if (step > LAST_STEP || p[0] != 0x21 || p[2] || p[3] != step+1 || p[6] > 1) return 15;
+    if (p[0] != 0x21 || p[2] || p[3] != tag || p[6] > 1) return 15;
     // Some targets report both a failed UPIU and a SCSI CHECK CONDITION.
     // Only the initial readiness check may retry on a valid UNIT ATTENTION.
     unsigned segment = p[10]*256u + p[11], sense = p[32]*256u + p[33];
-    if (!step && p[7] == 2 && sense >= 3 && segment == sense+2 && segment <= 480) {
+    if (ready && p[7] == 2 && sense >= 3 && segment == sense+2 && segment <= 480) {
         unsigned format = p[34] & 0x7f;
         if (((format == 0x70 || format == 0x71) && (p[36] & 15) == 6) ||
             ((format == 0x72 || format == 0x73) && (p[35] & 15) == 6))
@@ -91,3 +91,17 @@ uint32_t completion(const struct trd *tr, const struct ucd *uc, unsigned step)
     if ((p[1] & 0x60) || p[12] || p[13] || p[14] || p[15]) return 16;
     return 0;
 }
+
+uint32_t completion(const struct trd *tr, const struct ucd *uc, unsigned step)
+{
+    if (step>LAST_STEP) return 15;
+    return tagged_result(tr,uc,step+1,step==0);
+}
+
+#if defined(CORAL_DSU) && CORAL_DSU
+uint32_t coral_slot_completion(const struct trd *tr,const struct ucd *uc,unsigned slot)
+{
+    if (!slot || slot>31) return 15;
+    return tagged_result(tr,uc,slot,false);
+}
+#endif

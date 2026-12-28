@@ -83,6 +83,18 @@ class MapTests(unittest.TestCase):
         ):
             self.assertEqual(self.profile(edit, mode="tsens"), (0, 0, 0, 0), edit)
 
+    def test_osm_only_on_coral_clock_layout(self):
+        self.assertEqual(self.profile(mode="osm"), (1,))
+        for edit in (
+            "-tx /soc/qcom,cpucc reg 18321000 1400 18323000 1400 18325800 1400 18327000 1400",
+            "-tx /soc/qcom,cpucc reg 18321000 1400 18323000 100 18325800 1400 18327800 1400",
+            "-ts /soc/qcom,cpucc reg-names osm_l3_base osm_perfcl_base osm_pwrcl_base osm_perfpcl_base",
+            "-ts /soc/qcom,cpucc compatible qcom,cpufreq-epss",
+            "-ts /soc/qcom,cpucc status disabled",
+            "-r /soc/qcom,cpucc",
+        ):
+            self.assertEqual(self.profile(edit, mode="osm"), (0,), edit)
+
     def test_gauge_only_on_reviewed_bus(self):
         bus = "/soc/i2c@89c000"
         part = f"{bus}/max1720x@36"

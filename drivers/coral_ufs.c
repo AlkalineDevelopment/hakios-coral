@@ -87,6 +87,16 @@ static void coral_ring_slot_zero(struct coral_port *p)
     coral_fence();
 }
 
+#if CORAL_DSU
+#include "coral_dsu_queue.h"
+static void coral_ring_reads(struct coral_port *p,uint32_t mask)
+{
+    coral_fence();
+    p->regs[HC_DB/4]=mask;
+    coral_fence();
+}
+#endif
+
 static int coral_ufs_status SYSCTL_HANDLER_ARGS
 {
 #pragma unused(oidp,arg1,arg2)
@@ -157,7 +167,9 @@ void coral_ufs_init(void)
 #if CORAL_DSU
     // Metadata and read data live in ordinary RAM. Map this private pool
     // exactly once as Normal NC. The UFS controller remains Device memory.
-    _Static_assert(CORAL_POOL==5u*16384,"exact mapping size");
+    _Static_assert(CORAL_POOL==132u*16384,"exact mapping size");
+    uint32_t span=0;
+    if (!PE_parse_boot_argn("coral_qpool",&span,sizeof(span)) || span!=CORAL_POOL) return;
     if (hakios_normal_nc_lo || hakios_normal_nc_hi || PAGE_SIZE!=16384) return;
     hakios_normal_nc_lo=address;
     hakios_normal_nc_hi=address+CORAL_POOL;

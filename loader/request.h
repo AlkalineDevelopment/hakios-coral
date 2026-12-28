@@ -28,3 +28,6 @@ bool permitted(const volatile struct trd *tr, const volatile struct ucd *uc,
                unsigned step, uintptr_t cmd, uintptr_t data);
 #define UNIT_ATTENTION 0x306u
 uint32_t completion(const struct trd *tr, const struct ucd *uc, unsigned step);
+#if defined(CORAL_DSU) && CORAL_DSU
+uint32_t coral_slot_completion(const struct trd *tr,const struct ucd *uc,unsigned slot);
+#endif

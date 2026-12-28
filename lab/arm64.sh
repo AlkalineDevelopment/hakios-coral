@@ -59,6 +59,7 @@ elif [[ $mode != probe ]]; then
         kernel="$lab/artifacts/xnu-dsu"
         ramdisk="$lab/private/apple/24B156/test/$mode-stage.apfs"
         grep -aFq 'rcoralsys' "$kernel"
+        grep -aFq 'coral_qpool' "$kernel"
         grep -aFq '/dev/rcoralsys' "$ramdisk"
         flags+=(-DCORAL_DSU)
         if [[ $mode == dsu-startup ]]; then

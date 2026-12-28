@@ -6,14 +6,16 @@
 #if defined(CORAL_VIRT) || defined(CORAL_SYSTEM) || !defined(CORAL_PRIME)
 #error "UFS diagnostic requires the native eight-core bootstrap"
 #endif
-// Leave an entire aligned 16 KiB page in the original Image below XNU
-// RAM. Rounding also works if the firmware loads at only 4 KiB alignment.
+// Reserve aligned scratch inside the original Image below XNU RAM.
+// Rounding also works if the firmware loads at only 4 KiB alignment.
 #ifdef CORAL_DSU
-#define CORAL_DMA_POOL 81920u
+#define CORAL_DMA_POOL CORAL_DSU_POOL
+#define CORAL_DMA_ATTR __attribute__((section(".ufs_pool"),aligned(4096)))
 #else
 #define CORAL_DMA_POOL 16384u
+#define CORAL_DMA_ATTR __attribute__((aligned(4096)))
 #endif
-static uint8_t ufs_page[CORAL_DMA_POOL+16384] __attribute__((aligned(4096)));
+static uint8_t ufs_page[CORAL_DMA_POOL+16384] CORAL_DMA_ATTR;
 #endif
 #if CORAL_CORES > 1
 #include "affinity.h"
@@ -81,6 +83,9 @@ void coral_main(const void *tree)
     p.tsens=valid && coral_tsens_allowed(&r,READ(midr_el1));
     p.gauge=p.tsens && r.gauge;
     p.digitizer=p.gauge && r.touch && r.buttons;
+#if defined(CORAL_DSU)
+    p.osm=p.gauge && r.osm && r.timer && r.cpus;
+#endif
 #endif
 #ifdef CORAL_UFS
     if (valid) p.tsens=coral_tsens_allowed(&r,READ(midr_el1));

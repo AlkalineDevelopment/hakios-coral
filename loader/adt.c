@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Convert the verified Coral FDT facts into XNU's little-endian boot interface.
 #include "bridge.h"
+#include "ufs_regs.h"
 #include <string.h>
 
 #define str_len strlen
@@ -114,7 +115,7 @@ static void end(struct writer *w)
 #if !defined(CORAL_UFS) || !defined(CORAL_PRIME) || CORAL_CORES != 8 || defined(CORAL_VIRT) || defined(CORAL_RESIDENT)
 #error "DSU startup requires a direct eight-core Coral UFS boot"
 #endif
-#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" \
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1 coral_qtest=1" \
     " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
 #elif defined(CORAL_DSU)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180"
@@ -326,15 +327,26 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     memcpy(ba->commandLine, ARGS, sizeof(ARGS));
 #if defined(CORAL_UFS) || (defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT))
     char *next=ba->commandLine+sizeof(ARGS)-1;
+#ifdef CORAL_DSU
+    _Static_assert(CORAL_DSU_POOL==0x210000u,"DMA pool ABI");
+    static const char dma[]=" coral_qpool=0x210000 coral_ufs_dma=0x00000000";
+#else
     static const char dma[]=" coral_ufs_dma=0x00000000";
+#endif
     static const char tsens[]=" coral_tsens=1";
     static const char gauge[]=" coral_gauge=1";
     static const char digitizer[]=" coral_fts=4";
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)-4<=BOOT_LINE_LENGTH,
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(" coral_osm=1")-5<=BOOT_LINE_LENGTH,
                    "command line too long");
 #ifdef CORAL_UFS
     if (p->ufs_dma) {
-        if ((p->ufs_dma&16383) || p->ufs_dma<0x80000000u || p->ufs_dma>0x844ec000u) return false;
+        if ((p->ufs_dma&16383) || p->ufs_dma<0x80000000u || p->ufs_dma>0x84500000u-
+#ifdef CORAL_DSU
+            CORAL_DSU_POOL
+#else
+            16384u
+#endif
+            ) return false;
         memcpy(next,dma,sizeof(dma));
         next+=sizeof(dma)-1;
         for (unsigned i=0;i<8;++i)
@@ -347,7 +359,14 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
         if (p->gauge) {
             next+=sizeof(tsens)-1;
             memcpy(next,gauge,sizeof(gauge));
-            if (p->digitizer) memcpy(next+sizeof(gauge)-1,digitizer,sizeof(digitizer));
+            next+=sizeof(gauge)-1;
+            if (p->digitizer) {
+                memcpy(next,digitizer,sizeof(digitizer));
+                next+=sizeof(digitizer)-1;
+            }
+#ifdef CORAL_DSU
+            if (p->osm && p->ufs_dma) memcpy(next," coral_osm=1",sizeof(" coral_osm=1"));
+#endif
         }
 #endif
     }

@@ -5,6 +5,7 @@
 #include <sys/buf.h>
 #include <sys/disk.h>
 #include "coral_index.h"
+#include "coral_io_stats.h"
 
 #define DSU_BYTES ((uint64_t)DSU_PAGES*DSU_PAGE)
 #define DSU_CHUNK (DSU_GROUP*DSU_PAGE)
@@ -23,6 +24,15 @@ static bool dsu_available;
 // The terminal display can run with the storage thread stopped. Publish
 // completed work without ever taking the disk mutex on the panic path.
 static uint64_t dsu_progress;
+static uint64_t dsu_timing;
+static struct coral_io_stats dsu_stats;
+static uint32_t dsu_callers;
+uint64_t coral_dsu_timing(void);
+uint64_t coral_dsu_timing(void)
+{
+    return __atomic_load_n(&dsu_timing,__ATOMIC_ACQUIRE);
+}
+
 uint64_t coral_dsu_progress(void);
 uint64_t coral_dsu_progress(void)
 {
@@ -87,34 +97,18 @@ static unsigned dsu_find(void)
     return 0;
 }
 
-// A small direct-mapped cache keeps nearby APFS reads together. Never
-// publish a byte to a caller until the entire group matches the Mac.
-#define DSU_LINES 64u
-static struct dsu_line { unsigned tag; uint8_t bytes[DSU_CHUNK]; } dsu_cache[DSU_LINES];
+#include "coral_dsu_reads.h"
 
-static unsigned dsu_fill(unsigned group,struct dsu_line *line)
+static uint64_t dsu_batch_report;
+uint64_t coral_dsu_sweep(void);
+uint64_t coral_dsu_sweep(void)
 {
-    if (group>=DSU_PAGES/DSU_GROUP) return 30;
-    line->tag=0;
-    for (unsigned i=0;i<DSU_GROUP;) {
-        uint32_t page=0;
-        unsigned n=dsu_run(&port.map,group*DSU_GROUP+i,DSU_GROUP-i,&page);
-        if (!n || page>=DSU_DATA_PAGES || n>DSU_DATA_PAGES-page) return 31;
-        struct dsu_location r={port.report.data_first+page,n};
-        if (r.lba<port.report.data_first || r.lba+n-1>port.report.data_last) return 32;
-        unsigned rc=coral_transfer(&port,2,line->bytes+i*DSU_PAGE,&r);
-        if (rc) return rc;
-        i+=n;
-    }
-    uint8_t hash[32];
-    dsu_hash(line->bytes,DSU_CHUNK,hash);
-    if (memcmp(hash,coral_hashes[group],32)) {
-        memset(line->bytes,0,DSU_CHUNK);
-        return 33;
-    }
-    ++port.report.verified;
-    line->tag=group+1;
-    return 0;
+    return __atomic_load_n(&dsu_bench_report,__ATOMIC_ACQUIRE);
+}
+uint64_t coral_dsu_batches(void);
+uint64_t coral_dsu_batches(void)
+{
+    return __atomic_load_n(&dsu_batch_report,__ATOMIC_ACQUIRE);
 }
 
 static bool dsu_prepare_disk(void)
@@ -132,6 +126,12 @@ static bool dsu_prepare_disk(void)
         struct dsu_line *line=&dsu_cache[g%DSU_LINES];
         rc=dsu_fill(g,line);
         if (!rc && i<3 && memcmp(line->bytes+32,"NXSB",4)) rc=34;
+    }
+    uint32_t test=0;
+    if (!rc && PE_parse_boot_argn("coral_qtest",&test,sizeof(test)) && test==1) {
+        rc=dsu_queue_check();
+        memset(dsu_sector,0,sizeof(dsu_sector));
+        memset(dsu_cache,0,sizeof(dsu_cache));
     }
     port.report.result=rc;
     return coral_release(&port,saved);
@@ -169,7 +169,14 @@ static void dsu_strategy(buf_t bp)
              len>DSU_BYTES-sector*512) err=EINVAL;
     else {
         uint64_t off=sector*512;
+        unsigned depth=__atomic_add_fetch(&dsu_callers,1,__ATOMIC_RELAXED);
+        unsigned joined=dsu_depth>1 && len ? dsu_join((unsigned)(off/DSU_CHUNK)) : CORAL_QMAX;
         lck_mtx_lock(&coral_storage_lock);
+        dsu_leave(joined);
+        uint64_t start=coral_ticks(), prior=port.doorbell_ticks;
+        dsu_stats.requests++;
+        if (depth>1) dsu_stats.overlapped++;
+        if (depth>dsu_stats.peak) dsu_stats.peak=depth;
         uint32_t saved=0;
         if (port.report.result) err=EIO;
         while (left && !err) {
@@ -177,7 +184,7 @@ static void dsu_strategy(buf_t bp)
             struct dsu_line *line=&dsu_cache[g%DSU_LINES];
             if (line->tag!=g+1) {
                 if (!saved && !coral_acquire(&port,&saved)) { err=EIO; break; }
-                port.report.result=dsu_fill(g,line);
+                port.report.result=dsu_demand(g,left+at);
                 if (port.report.result) { err=EIO; break; }
             }
             size_t n=DSU_CHUNK-at;
@@ -188,6 +195,11 @@ static void dsu_strategy(buf_t bp)
         }
         if (saved && !coral_release(&port,saved)) err=EIO;
         if (saved || err) dsu_publish();
+        dsu_stats.wait+=port.doorbell_ticks-prior;
+        dsu_stats.busy+=coral_ticks()-start;
+        __atomic_store_n(&dsu_batch_report,((uint64_t)dsu_batch_peak<<32)|dsu_extra_groups,__ATOMIC_RELEASE);
+        __atomic_store_n(&dsu_timing,coral_io_encode(&dsu_stats),__ATOMIC_RELEASE);
+        __atomic_sub_fetch(&dsu_callers,1,__ATOMIC_RELAXED);
         lck_mtx_unlock(&coral_storage_lock);
         if (err) { memset(dst,0,len); left=len; }
     }

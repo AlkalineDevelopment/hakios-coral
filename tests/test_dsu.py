@@ -79,6 +79,18 @@ def fixture(case):
 
 
 class DsuTest(unittest.TestCase):
+    def test_parallel_read_model(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "queue"
+            cmd = ["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-std=c11", "-g",
+                   "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                   "-Idrivers", "-Iloader", "-DCORAL_UFS_DRIVER=1", "-DCORAL_DSU=1",
+                   "loader/request.c", "loader/gpt.c", "tests/ufs_queue.c", "-o", exe]
+            if sys.platform != "darwin":
+                cmd.append("-lcrypto")
+            subprocess.run(cmd, cwd=ROOT, check=True)
+            subprocess.run([exe], check=True)
+
     def test_read_only_mapping_and_commands(self):
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "test"

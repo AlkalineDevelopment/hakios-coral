@@ -37,7 +37,7 @@ struct nodes {
     int memory, psci, chosen, cpus, rm, soc;
     int timer, intc, ufs, pinctrl, spi, spmi, keys, route, mdp;
     int panel, mode, mode90, splash, dump, primary, selected;
-    int gcc, locator, rsc, l14, l17, tsens0, tsens1, se7;
+    int gcc, locator, rsc, l14, l17, tsens0, tsens1, se7, osm;
 };
 
 static int child_of(const void *tree, int parent, const char *unit)
@@ -80,6 +80,7 @@ static bool locate(const void *fdt, struct nodes *n)
         } else {
             FIND(route,"qcom,msm-pcm-routing")
             FIND(timer,"timer")
+            FIND(osm,"qcom,cpucc")
             FIND(tsens0,"tsens@c222000")
             FIND(tsens1,"tsens@c223000")
             FIND(intc,"interrupt-controller@17a00000")
@@ -462,6 +463,20 @@ static bool gauge_nodes(const void *fdt, const struct nodes *n)
            WORDS(bus,"clocks",clock,0x5f,clock,0x79,clock,0x7a);
 }
 
+// The clock survey reads only OSM status on this exact SM8150 layout.
+// Supporting a different layout must not be inferred from the CPU model.
+static bool osm_node(const void *fdt, int node)
+{
+    static const char names[]="osm_l3_base\0osm_pwrcl_base\0osm_perfcl_base\0osm_perfpcl_base";
+    if (node<0 || !is(fdt,node,"compatible","qcom,clk-cpu-osm") ||
+        !WORDS(node,"reg",0x18321000,0x1400,0x18323000,0x1400,
+                           0x18325800,0x1400,0x18327800,0x1400)) return false;
+    int len;
+    const char *reg=fdt_getprop(fdt,node,"reg-names",&len);
+    return reg && len==(int)sizeof(names) && !memcmp(reg,names,sizeof(names)) &&
+        (!fdt_getprop(fdt,node,"status",NULL) || on(fdt,node));
+}
+
 static bool tsens_node(const void *fdt, int node, uint32_t srot, uint32_t tm)
 {
     static const char names[]="tsens_srot_physical\0tsens_tm_physical";
@@ -495,6 +510,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.tsens = tsens_node(fdt,n.tsens0,0x0c222000,0x0c263000) &&
               tsens_node(fdt,n.tsens1,0x0c223000,0x0c265000);
     r.gauge = gauge_nodes(fdt,&n);
+    r.osm = osm_node(fdt,n.osm);
     r.storage = storage_node(fdt,&n);
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);

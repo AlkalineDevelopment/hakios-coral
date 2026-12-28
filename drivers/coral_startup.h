@@ -78,8 +78,34 @@ static uint64_t coral_healthy_at,coral_sensor_limit;
 extern void psci_system_reset(void);
 
 #if CORAL_DSU
+#include "coral_osm.h"
+static const volatile uint32_t *coral_osm_base;
+static struct coral_osm_sample coral_osm_samples[CORAL_OSM_GROUPS];
+static uint32_t coral_osm_mhz[CORAL_OSM_GROUPS];
 static uint64_t coral_sensor_start;
 static thread_call_t coral_monitor;
+
+// Read one counter per CPU group. No changes to OSM or the CPU clocks.
+// A request is a table selection, not evidence of the achieved rate.
+static void coral_sample_clocks(void)
+{
+    if (!coral_osm_base) return;
+    for (unsigned i=0;i<CORAL_OSM_GROUPS;++i) {
+        const volatile uint32_t *base=coral_osm_group(coral_osm_base,i);
+        unsigned target=coral_osm_requested(base);
+        if (!target) {
+            coral_osm_samples[i].when=0;
+            __atomic_store_n(&coral_osm_mhz[i],0,__ATOMIC_RELEASE);
+            continue;
+        }
+        uint32_t cycles=base[CORAL_OSM_CYCLES/4];
+        uint64_t ns=0;
+        absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
+        coral_osm_rate(&coral_osm_samples[i],cycles,ns);
+        __atomic_store_n(&coral_osm_mhz[i],target|(coral_osm_samples[i].peak<<16),__ATOMIC_RELEASE);
+    }
+}
+
 // Independent of the console and of user space. A dead sampling thread
 // or incomplete set of inputs must not leave a phone running unattended.
 static void coral_sensor_check(__unused thread_call_param_t a,__unused thread_call_param_t b)
@@ -426,7 +452,36 @@ static void coral_number(volatile uint32_t *fb, unsigned y, const char *key,
 
 #if CORAL_DSU
 uint64_t coral_dsu_progress(void);
+uint64_t coral_dsu_timing(void);
+uint64_t coral_dsu_sweep(void);
+uint64_t coral_dsu_batches(void);
 unsigned coral_job_state(void);
+
+static void coral_performance_rows(volatile uint32_t *fb)
+{
+    char text[36];
+    uint64_t io=coral_dsu_timing(), q=coral_dsu_sweep(), b=coral_dsu_batches();
+    if (coral_osm_base) {
+        unsigned mhz[3];
+        for (unsigned i=0;i<3;++i)
+            mhz[i]=__atomic_load_n(&coral_osm_mhz[i],__ATOMIC_ACQUIRE);
+        snprintf(text,sizeof(text),"REQ %u %u %u C%u",mhz[0]&65535,mhz[1]&65535,mhz[2]&65535,(unsigned)(io>>44));
+        fill(fb,SIDE,2570,WIDTH-2*SIDE,66,DARK);
+        label(fb,SIDE,2570,8,MINT,text);
+        snprintf(text,sizeof(text),"PEAK %u %u %u O%u",mhz[0]>>16,mhz[1]>>16,mhz[2]>>16,(unsigned)(io>>36)&255);
+        fill(fb,SIDE,2820,WIDTH-2*SIDE,66,DARK);
+        label(fb,SIDE,2820,8,MINT,text);
+    }
+    unsigned t=(unsigned)io&0xfffff;
+    snprintf(text,sizeof(text),"IO %u.%u W%u V%u N%u",t/10,t%10,(unsigned)(io>>20)&255,(unsigned)(io>>28)&255,
+             (unsigned)b>999999 ? 999999 : (unsigned)b);
+    fill(fb,SIDE,2890,WIDTH-2*SIDE,66,DARK);
+    label(fb,SIDE,2890,8,WHITE,text);
+    snprintf(text,sizeof(text),"Q %u/%u/%u D%u M%u",(unsigned)q&65535,(unsigned)(q>>16)&65535,
+             (unsigned)(q>>32)&65535,(unsigned)(q>>48),(unsigned)(b>>32));
+    fill(fb,SIDE,2960,WIDTH-2*SIDE,65,DARK);
+    label(fb,SIDE,2960,7,WHITE,text);
+}
 #endif
 
 static void coral_storage_row(volatile uint32_t *fb,unsigned misses)
@@ -666,6 +721,7 @@ static void coral_refresh(struct coral_tasks tasks)
         fill(fb,SIDE,2740,WIDTH-2*SIDE,80,DARK);
         label(fb,SIDE,2740,9,WHITE,states);
         if (seen&CORAL_CURRENT_DATA) label(fb,SIDE+680,2740,9,MINT,"VAR 24B156");
+        coral_performance_rows(fb);
 #endif
         if (last_exit[0]) {
             fill(fb,SIDE,395,WIDTH-2*SIDE,90,DARK);
@@ -736,6 +792,9 @@ static void coral_sensors(void *arg, wait_result_t result)
     bool battery=false;
     while (!coral_trial_finished()) {
         coral_sample_temperature();
+#if CORAL_DSU
+        coral_sample_clocks();
+#endif
         if (battery) {
             coral_sample_gauge();
             if (coral_guarded && coral_gauge_enabled &&
@@ -774,6 +833,10 @@ static void coral_sensors_init(void)
         clock_interval_to_absolutetime_interval(6,NSEC_PER_SEC,&coral_sensor_limit);
         coral_guarded=true;
         coral_sensor_check(NULL,NULL);
+        uint32_t survey=0;
+        if (PE_parse_boot_argn("coral_osm",&survey,sizeof(survey)) && survey==1)
+            coral_osm_base=(const volatile uint32_t *)ml_io_map_with_prot(
+                CORAL_OSM_FIRST,CORAL_OSM_SPAN,VM_PROT_READ);
     }
 #endif
     thread_t thread;

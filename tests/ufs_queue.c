@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: MIT
+// Host register model: only LUN 0 READ(10) against an in-memory DSU.
+#include <assert.h>
+#include <string.h>
+#include <stdio.h>
+#include "../drivers/coral_dsu_queue.h"
+#include "../drivers/coral_io_stats.h"
+#ifdef __APPLE__
+#include <CommonCrypto/CommonDigest.h>
+#else
+#include <openssl/sha.h>
+#endif
+
+#define DSU_CHUNK (DSU_GROUP*DSU_PAGE)
+#define ORIGINAL 0x93000000u
+#define WORK 0x80094000u
+#define DATA 2482176u
+#define START 4000u
+static uint8_t coral_hashes[DSU_PAGES/DSU_GROUP][32],dsu_sector[DSU_CHUNK];
+static struct coral_port port;
+static bool dsu_available;
+static struct coral_io_stats dsu_stats;
+static void dsu_hash(const uint8_t *b,size_t n,uint8_t out[32])
+{
+#ifdef __APPLE__
+    CC_SHA256(b,(CC_LONG)n,out);
+#else
+    SHA256(b,n,out);
+#endif
+}
+#include "../drivers/coral_dsu_reads.h"
+
+enum fault { GOOD,BAD_CDB,BAD_PRDT,BAD_RESPONSE,FOREIGN,STUCK,GUARD,WRONG_TAG,
+             SHORT_READ,BAD_STATUS,DATA_ERROR,LOST,ERROR_CODE,WRONG_LUN };
+static enum fault fault;
+static _Alignas(16384) uint32_t dma[CORAL_POOL/4];
+static uint32_t regs[64], rings, last_mask;
+static uint64_t ticks;
+#define R(r) regs[(r)/4]
+
+static void model_data(void *dst,unsigned group)
+{
+    memset(dst,(int)(group%251),DSU_CHUNK);
+    memcpy(dst,&group,sizeof(group));
+}
+
+static void finish_slot(unsigned slot)
+{
+    unsigned i=slot ? slot-1 : 0;
+    unsigned base=i*CORAL_QSTRIDE, tag=slot ? slot : 3;
+    struct trd tr;
+    struct ucd uc;
+    coral_dma_in(&tr,dma+8*slot,sizeof(tr));
+    coral_dma_in(&uc,dma+(base+1024)/4,sizeof(uc));
+    uint32_t lba=coral_capacity_word(uc.command+18);
+    assert(lba>=DATA+START && (lba-DATA-START)%16==0);
+    unsigned g=(lba-DATA-START)/16;
+    struct dsu_location r={lba,16};
+    assert(g<DSU_PAGES/16 && dsu_slot_permitted(&tr,&uc,r,WORK+base+1024,WORK+base+4096,tag));
+    assert(uc.command[16]==0x28 && !uc.command[2] && uc.command[24]==16);
+    uint8_t *data=(uint8_t *)dma+base+4096;
+    model_data(data,g);
+    dsu_hash(data,DSU_CHUNK,coral_hashes[g]);
+    tr.status=0;
+    uc.response[0]=0x21;
+    uc.response[3]=(uint8_t)tag;
+    if (slot==2) {
+        if (fault==WRONG_TAG) uc.response[3]=1;
+        if (fault==WRONG_LUN) uc.response[2]=1;
+        if (fault==GUARD) data[DSU_CHUNK]^=1;
+        if (fault==SHORT_READ) uc.response[15]=1;
+        if (fault==BAD_STATUS) uc.response[7]=0x28;
+        if (fault==DATA_ERROR) data[59]^=1;
+        if (fault==ERROR_CODE) tr.status=9;
+    }
+    coral_dma_out(dma+slot*8,&tr,sizeof(tr));
+    coral_dma_out(dma+(base+1024)/4,&uc,sizeof(uc));
+}
+
+static uint32_t coral_reg(struct coral_port *p,unsigned off)
+{
+    assert(p==&port && off<sizeof(regs) && off%4==0);
+    if (off==HC_DB && R(HC_DB) && fault!=STUCK && fault!=FOREIGN) {
+        unsigned n=31u-(unsigned)__builtin_clz(R(HC_DB));
+        finish_slot(n); // intentionally finish the last command first
+        R(HC_DB)&=~(1u<<n);
+    }
+    return R(off);
+}
+
+static void coral_ring_reads(struct coral_port *p,uint32_t mask)
+{
+    assert(p==&port && mask && !(mask&1) && R(HC_RUN)==1 && R(HC_LIST)==WORK);
+    assert(!R(HC_DB) && !R(HC_TM_DB));
+    ++rings;
+    last_mask=mask;
+    R(HC_DB)=mask;
+    if (fault==LOST) R(HC_LIST)=ORIGINAL;
+    if (fault==FOREIGN) R(HC_DB)|=1;
+    ticks+=40000;
+}
+
+static void coral_fence(void)
+{
+    if (dma[8]!=0x15000000) return;
+    if (fault==BAD_CDB) dma[256+4]=0x2a;
+    if (fault==BAD_PRDT) dma[256+256]^=4;
+    if (fault==BAD_RESPONSE) dma[256+128]^=1;
+}
+static uint64_t coral_ticks(void) {return ticks+=fault==STUCK ? 10000000 : 100;}
+static void coral_ring_slot_zero(struct coral_port *p)
+{
+    assert(p==&port && R(HC_LIST)==WORK && !R(HC_DB));
+    ++rings;
+    R(HC_DB)=1;
+    ticks+=40000;
+}
+static void coral_run_queue(struct coral_port *p,uint32_t run)
+{
+    assert(p==&port && !R(HC_DB) && !R(HC_TM_DB) && run!=R(HC_RUN));
+    R(HC_RUN)=run;
+}
+static void coral_queue_address(struct coral_port *p,uint32_t addr)
+{
+    assert(p==&port && !R(HC_RUN) && !R(HC_DB) && (addr==WORK || addr==ORIGINAL));
+    R(HC_LIST)=addr;
+}
+
+static void reset(void)
+{
+    memset(regs,0,sizeof(regs));
+    memset(&port,0,sizeof(port));
+    memset(dma,0x43,sizeof(dma));
+    memset(dsu_cache,0,sizeof(dsu_cache));
+    memset(dsu_pending,0,sizeof(dsu_pending));
+    ticks=0;
+    rings=0;
+    fault=GOOD;
+    port.dma=dma;
+    port.physical=WORK;
+    port.regs=regs;
+    port.report.data_first=DATA;
+    port.report.data_last=31209466;
+    port.report.matched=15;
+    port.report.mirrors=1;
+    port.report.extents=port.map.n=1;
+    port.map.runs[0]=(struct coral_extent){0,START,DSU_PAGES};
+    R(HC_HCE)=R(HC_RUN)=1;
+    R(HC_HCS)=0x10f;
+    R(HC_LIST)=ORIGINAL;
+    R(HC_CAP)=0x1587031f;
+    R(HC_VER)=0x300;
+    uint32_t saved=0;
+    assert(coral_acquire(&port,&saved) && saved==ORIGINAL);
+    for (unsigned i=0;i<CORAL_POOL/4;++i) assert(!dma[i]);
+}
+
+int main(void)
+{
+    (void)dsu_geometry;
+    (void)dsu_parse_table;
+    (void)coral_ufs_read;
+    unsigned g[CORAL_QMAX];
+    for (unsigned i=0;i<CORAL_QMAX;++i) g[i]=80+i*7;
+    reset();
+    assert(coral_queue_read(&port,g,0) && coral_queue_read(&port,g,32));
+    assert(coral_queue_read(&port,NULL,3));
+    unsigned save=g[1];
+    g[1]=g[0];
+    assert(coral_queue_read(&port,g,2) && !rings);
+    g[1]=DSU_PAGES/DSU_GROUP;
+    assert(coral_queue_read(&port,g,2) && !rings);
+    g[1]=save;
+    port.map.runs[0].count=16*g[1]+4;
+    assert(coral_queue_read(&port,g,2) && !rings);
+    port.map.runs[0].count=DSU_PAGES;
+    for (unsigned n=1;n<=CORAL_QMAX;++n) {
+        assert(!coral_queue_read(&port,g,n));
+        assert(last_mask==(uint32_t)((1ULL<<(n+1))-2));
+        for (unsigned i=0;i<n;++i) {
+            model_data(dsu_sector,g[i]);
+            assert(!memcmp(dsu_sector,coral_batch_data(&port,i),DSU_CHUNK));
+        }
+    }
+    assert(coral_release(&port,ORIGINAL));
+    for (unsigned i=0;i<CORAL_POOL/4;++i) assert(!dma[i]);
+    // A clean reacquisition must not clear the buffer a second time.
+    dma[1024]=0xdeadbeef;
+    dma[CORAL_POOL/4-1]=0x4567;
+    uint32_t saved=0;
+    assert(coral_acquire(&port,&saved) && dma[1024]==0xdeadbeef);
+    assert(!coral_queue_read(&port,g,1) && coral_release(&port,saved));
+    assert(!dma[1024] && dma[CORAL_POOL/4-1]==0x4567);
+    for (int f=BAD_CDB;f<=WRONG_LUN;++f) {
+        reset();
+        fault=(enum fault)f;
+        dsu_depth=31;
+        unsigned rc=dsu_demand(2,DSU_CHUNK*4);
+        assert(rc && (rings==0)==(f<=BAD_RESPONSE));
+        if (f==DATA_ERROR) assert(rc==33);
+        for (unsigned i=0;i<DSU_LINES;++i) assert(!dsu_cache[i].tag);
+        port.report.result=rc;
+        assert(!coral_release(&port,ORIGINAL));
+        if (f==STUCK || f==FOREIGN) assert(R(HC_LIST)==WORK && R(HC_DB));
+        assert(!coral_acquire(&port,&saved));
+    }
+    reset();
+    assert(!dsu_queue_check());
+    assert(dsu_bench_report && dsu_depth==31 && last_mask==2);
+    dsu_available=true;
+    unsigned a=dsu_join(4),b=dsu_join(68),c=dsu_join(13);
+    assert(!dsu_demand(3,DSU_CHUNK+1));
+    assert(last_mask==14 && dsu_cache[3].tag==4 && dsu_cache[4].tag==5 &&
+           dsu_cache[13].tag==14);
+    assert(dsu_batch_peak==3 && dsu_extra_groups==2);
+    dsu_leave(a);dsu_leave(b);dsu_leave(c);
+    assert(coral_release(&port,ORIGINAL));
+    puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub and demand batching");
+    return 0;
+}

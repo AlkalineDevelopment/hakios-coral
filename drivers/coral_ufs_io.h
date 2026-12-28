@@ -7,7 +7,7 @@
 #include "request.h"
 #if CORAL_DSU
 #include "coral_dsu_request.h"
-#define CORAL_POOL 81920u
+#define CORAL_POOL CORAL_DSU_POOL
 #else
 #define CORAL_POOL 16384u
 #endif
@@ -20,6 +20,9 @@ struct coral_port {
     uint8_t pair[CORAL_UFS_PAIR], backup[GPT_BLOCK];
 #if CORAL_DSU
     uint32_t metadata;
+    uint64_t doorbell_ticks;
+    unsigned used;
+    bool initialized;
     struct coral_map map;
 #endif
 };
@@ -63,7 +66,15 @@ static bool coral_queue_change(struct coral_port *p,uint32_t addr)
 // Only aligned volatile words are used for the queue and descriptors.
 static void coral_dma_clear(struct coral_port *p)
 {
-    for (unsigned i=0;i<CORAL_POOL/4;i++) p->dma[i]=0;
+    unsigned bytes=CORAL_POOL;
+#if CORAL_DSU
+    // First ownership starts clean. On return, clear the complete
+    // touched span once. No command may extend past that span.
+    if (p->initialized) bytes=p->used;
+    p->initialized=true;
+    p->used=0;
+#endif
+    for (unsigned i=0;i<bytes/4;i++) p->dma[i]=0;
     coral_fence();
 }
 
@@ -114,6 +125,9 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
         if (!prepare_request(&tr,&uc,step,cmd,data)) return 11;
         coral_dma_clear(p);
     }
+#if CORAL_DSU
+    if (p->used<(sentinel+1)*4) p->used=(sentinel+1)*4;
+#endif
     coral_dma_out(p->dma,&tr,sizeof(tr));
     coral_dma_out(p->dma+256,&uc,sizeof(uc));
     p->dma[256+sizeof(uc)/4]=guard;
@@ -136,6 +150,9 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
     while (coral_reg(p,HC_DB)&1)
         if (coral_ticks()-start>=19200000u) return 13;
     coral_fence();
+#if CORAL_DSU
+    if (range) p->doorbell_ticks+=coral_ticks()-start;
+#endif
     if (!coral_queue_is(p,p->physical) || p->dma[256+sizeof(uc)/4]!=guard ||
         p->dma[sentinel]!=guard) return 14;
     coral_dma_in(&tr,p->dma,sizeof(tr));

@@ -28,20 +28,26 @@ static inline bool dsu_prepare(struct trd *tr,struct ucd *uc,struct dsu_location
     return true;
 }
 
-static inline bool dsu_permitted(const struct trd *tr,const struct ucd *uc,struct dsu_location r,
-                                 uintptr_t cmd,uintptr_t data)
+static inline bool dsu_slot_permitted(const struct trd *tr,const struct ucd *uc,struct dsu_location r,
+                                      uintptr_t cmd,uintptr_t data,unsigned tag)
 {
-    if (!dsu_valid(r) || data>UINT32_MAX-r.count*DSU_PAGE || !cmd || cmd>UINT32_MAX-sizeof(*uc) ||
+    if (!tag || tag>31 || !dsu_valid(r) || data>UINT32_MAX-r.count*DSU_PAGE || !cmd || cmd>UINT32_MAX-sizeof(*uc) ||
         !data || (data&4095) || (cmd&127) ||
         !(cmd+sizeof(*uc)<=data || data+r.count*DSU_PAGE<=cmd)) return false;
     const uint8_t *p=uc->command;
     if (tr->control!=0x15000000 || tr->reserved || tr->status!=15 || tr->reserved2 ||
         tr->ucd_lo!=cmd || tr->ucd_hi || tr->response!=0x00800080 || tr->prdt!=0x01000001 ||
         uc->data_lo!=data || uc->data_hi || uc->reserved || uc->last_byte!=r.count*4096-1 ||
-        p[0]!=1 || p[1]!=0x40 || p[2] || p[3]!=3 || p[16]!=0x28 || p[24]!=r.count) return false;
+        p[0]!=1 || p[1]!=0x40 || p[2] || p[3]!=tag || p[16]!=0x28 || p[24]!=r.count) return false;
     uint32_t address=(uint32_t)p[18]<<24 | (uint32_t)p[19]<<16 | (uint32_t)p[20]<<8 | p[21];
     if (address!=r.lba || (p[13]*65536u+p[14]*256u)!=4096*r.count) return false;
     for (unsigned i=4;i<512;i++)
         if (i!=13 && i!=14 && i!=16 && (i<18 || i>21) && i!=24 && p[i]) return false;
     return true;
+}
+
+static inline bool dsu_permitted(const struct trd *tr,const struct ucd *uc,struct dsu_location r,
+                                 uintptr_t cmd,uintptr_t data)
+{
+    return dsu_slot_permitted(tr,uc,r,cmd,data,3);
 }

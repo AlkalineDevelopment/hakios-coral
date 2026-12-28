@@ -275,7 +275,7 @@ int main(int argc, char **argv)
     char command[BOOT_LINE_LENGTH];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
-             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=0 coral_guard=1"
+             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=0 coral_guard=1 coral_qtest=1"
              " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_RAM_STARTUP)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"
@@ -299,7 +299,7 @@ int main(int argc, char **argv)
 #endif
     assert(!strcmp(a->commandLine,command));
 #if defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
-    assert(!p.tsens && !p.gauge && !p.digitizer);
+    assert(!p.tsens && !p.gauge && !p.digitizer && !p.osm);
     p.digitizer=true;
     assert(materialize(base,&p,19200000,0));
     assert(!strcmp(a->commandLine,command));
@@ -308,9 +308,13 @@ int main(int argc, char **argv)
     assert(!p.ufs_dma);
     p.ufs_dma=0x844f0000;
     assert(!materialize(base,&p,19200000,0));
+    p.ufs_dma=0x842f4000;
+    assert(!materialize(base,&p,19200000,0));
+    p.ufs_dma=0x842f0000;
+    assert(materialize(base,&p,19200000,0));
     p.ufs_dma=0x800b4000;
     assert(materialize(base,&p,19200000,0));
-    strcat(command," coral_ufs_dma=0x800b4000");
+    strcat(command," coral_qpool=0x210000 coral_ufs_dma=0x800b4000");
     assert(!strcmp(a->commandLine,command));
 #endif
     p.tsens=true;
@@ -328,6 +332,15 @@ int main(int argc, char **argv)
     assert(strlen(command)+sizeof(" coral_fts=4")<=sizeof(command));
     strcat(command," coral_fts=4");
     assert(!strcmp(a->commandLine,command));
+#ifdef CORAL_DSU
+    p.osm=true;
+    assert(materialize(base,&p,19200000,0));
+    strcat(command," coral_osm=1");
+    assert(!strcmp(a->commandLine,command));
+    p.ufs_dma=0;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strstr(a->commandLine,"coral_osm="));
+#endif
 #elif defined(CORAL_UFS)
     assert(!p.ufs_dma && !p.tsens);
     p.tsens=true;

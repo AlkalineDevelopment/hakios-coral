@@ -10,6 +10,46 @@
 #include "../drivers/coral_hid_temp.h"
 #include "../drivers/coral_tsens.h"
 #include "../drivers/coral_thermal_guard.h"
+#include "../drivers/coral_osm.h"
+#include "../drivers/coral_io_stats.h"
+
+static void test_boot_measurements(void)
+{
+    static uint32_t regs[CORAL_OSM_SPAN/4];
+    assert(!coral_osm_group(NULL,0) && !coral_osm_group(regs,3));
+    assert(CORAL_OSM_FIRST==0x18323000u);
+    assert(coral_osm_group(regs,1)==regs+0x2800/4);
+    assert(coral_osm_group(regs,2)==regs+0x4800/4);
+    uint32_t *base=regs+0x4800/4;
+    assert(!coral_osm_requested(base));
+    base[0]=UINT32_MAX;
+    assert(!coral_osm_requested(base));
+    base[0]=1;
+    assert(coral_osm_requested(base)==300);
+    base[0x920/4]=39;
+    base[(0x110+39*32)/4]=0x40000000u|148;
+    assert(coral_osm_requested(base)==2842);
+    base[(0x110+39*32)/4]=0x40000000u|37;
+    assert(coral_osm_requested(base)==710);
+    base[0x920/4]=40;
+    assert(!coral_osm_requested(base));
+    struct coral_osm_sample s={0};
+    unsigned c=UINT32_MAX-4000;
+    assert(!coral_osm_rate(&s,c,1));
+    c+=2841600000u;
+    assert(coral_osm_rate(&s,c,1000000001)==2842 && s.peak==2842);
+    c+=300000000u;
+    assert(coral_osm_rate(&s,c,2000000001)==300 && s.peak==2842);
+    assert(!coral_osm_rate(&s,c+4,4000000001ULL));
+    assert(!coral_osm_rate(&s,c+6,4000000000ULL));
+    assert(!coral_osm_rate(&s,c+7,4000000002ULL));
+    struct coral_io_stats io={.busy=19200000,.wait=9600000,.verify=1920000,
+                              .requests=10,.overlapped=7,.peak=4};
+    uint64_t n=coral_io_encode(&io);
+    assert((n&0xfffff)==10 && ((n>>20)&255)==50 && ((n>>28)&255)==10 &&
+           ((n>>36)&255)==70 && n>>44==4);
+    assert(!coral_io_pct(1,0) && !coral_io_pct(2,1));
+}
 
 static void test_iohid_temperature(void)
 {
@@ -221,6 +261,7 @@ static void test_exit_lines(void)
 
 int main(void)
 {
+    test_boot_measurements();
     unsigned logs[CORAL_LOG_ROLES]={0};
     coral_log_sample(logs,"backboardd",true,false,2);
     coral_log_sample(logs,"logd",false,true,3);
