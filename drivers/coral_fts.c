@@ -299,9 +299,11 @@ static unsigned scan_contacts(void)
     }
     // Use the active-low IRQ line as a hint. The periodic fallback reads
     // also keep a missed edge from leaving a contact down indefinitely.
-    uint64_t end;
-    clock_interval_to_deadline(sender ? 420 : 130,NSEC_PER_SEC,&end);
-    for (unsigned tick=0; tick<(sender ? 53000u : 17000u) && mach_absolute_time()<end; ++tick) {
+    // Keep the open touch test bounded. A registered iOS digitizer
+    // follows shutdown and bus errors, not a particular test duration.
+    uint64_t end=0;
+    if (!sender) clock_interval_to_deadline(130,NSEC_PER_SEC,&end);
+    for (unsigned tick=0; sender || (tick<17000u && mach_absolute_time()<end); ++tick) {
         if (sender && coral_trial_finished()) return 0;
         uint32_t irq=read32(ft.gpio,PIN_IRQ*4096+4);
         if (irq==0xffffffff) return 81;

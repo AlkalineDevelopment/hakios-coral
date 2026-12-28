@@ -85,6 +85,12 @@ if [[ $mode == usb-disk || $mode == usb-startup ]]; then
     cmp "$work/expected.gz" "$dest/initrd.gz"
     cp "$second" "$second.audited"
 fi
+# Host and package checks above always run. Booting the two synthetic
+# Linux fixtures is a separate, explicit experiment.
+if [[ ${CORAL_RELAY_VM:-0} != 1 ]]; then
+    shasum -a 256 "$dest/Image.audited"
+    exit 0
+fi
 limit="timeout"
 if command -v gtimeout >/dev/null; then limit="gtimeout"; fi
 emulate() {

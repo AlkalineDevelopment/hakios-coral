@@ -3,6 +3,7 @@
 // Included once from bsd/dev/board/drivers.c.
 #pragma once
 #include <sys/param.h>
+#include <sys/sysctl.h>
 #include <sys/systm.h>
 #include <sys/proc_internal.h>
 #include <kern/thread.h>
@@ -21,6 +22,7 @@
 #undef HAKIOS_MMIO_SYNC
 #include "coral_gauge.h"
 #include "coral_hid_temp.h"
+#include "coral_tsens.h"
 
 #define WIDTH 1440u
 #define HEIGHT 3040u
@@ -64,15 +66,15 @@ static unsigned coral_attempt_times[2];
 static unsigned coral_log_seen;
 static vm_offset_t coral_tm[2];
 static uint64_t coral_temperature;
+static bool coral_sensor_thread;
 static struct coral_gauge_bus coral_gauge;
 static bool coral_gauge_enabled;
 static uint64_t coral_battery;
 
 bool coral_digitizer_allowed(void)
 {
-    return !CONFIG_VIRTIO_BLK && CONFIG_SPARSE_IMAGE && coral_tm[0] && coral_tm[1] &&
-        coral_gauge.gcc && coral_gauge.south && coral_gauge.se7 &&
-        __atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE);
+    return !CONFIG_VIRTIO_BLK && coral_sensor_thread && coral_tm[0] && coral_tm[1] &&
+        coral_gauge.gcc && coral_gauge.south && coral_gauge.se7;
 }
 
 void coral_startup_line(const char *line);
@@ -160,7 +162,9 @@ static void coral_sample_temperature(void)
     // One writer. The panic path only loads the last completed sample.
     static int32_t peak=TH_NONE;
     if (hot>peak) peak=hot;
-    uint64_t v=(uint64_t)count<<32 | (uint64_t)(uint16_t)peak<<16 | (uint16_t)hot;
+    // Upper 16 bits are a sample sequence, independent of the console.
+    static uint16_t sequence;
+    uint64_t v=coral_tsens_sample(++sequence,(uint16_t)count,(int16_t)peak,(int16_t)hot);
     __atomic_store_n(&coral_temperature,v,__ATOMIC_RELEASE);
     for (unsigned ch=0; ch<CORAL_CELL_TEMP; ++ch) {
         int temp=0;
@@ -178,10 +182,10 @@ static void coral_temperature_row(volatile uint32_t *fb)
 {
     if (!coral_tm[0] || !coral_tm[1]) return;
     uint64_t v=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE);
-    unsigned count=(unsigned)(v>>32);
+    unsigned count=coral_tsens_count(v);
     char line[40];
     if (count) snprintf(line,sizeof(line),"TSENS %u NOW %d MAX %d",
-                        count,(int)(int16_t)v,(int)(int16_t)(v>>16));
+                        count,coral_tsens_now(v),coral_tsens_peak(v));
     else snprintf(line,sizeof(line),"TSENS NO SAMPLE");
     fill(fb,SIDE,52,WIDTH-2*SIDE,60,DARK);
     label(fb,SIDE,55,7,count ? WHITE : AMBER,line);
@@ -528,8 +532,6 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
 
 static void coral_refresh(struct coral_tasks tasks)
 {
-    coral_sample_temperature();
-    coral_sample_gauge();
     uint64_t ns;
     absolutetime_to_nanoseconds(mach_absolute_time()-coral_view_start,&ns);
     unsigned sec=(unsigned)(ns/NSEC_PER_SEC);
@@ -627,28 +629,63 @@ static void coral_view(void *arg, wait_result_t result)
     thread_terminate(current_thread());
 }
 
+// A read returns the last completed sample and never initiates bus I/O.
+static int coral_tsens_status SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    uint64_t v=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE);
+    return SYSCTL_OUT(req,&v,sizeof(v));
+}
+SYSCTL_DECL(_kern_hakios);
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_tsens, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
+    NULL,0,coral_tsens_status,"S,uint64_t","Coral TSENS sample, valid count, peak and latest");
+
+static void coral_sensors(void *arg, wait_result_t result)
+{
+#pragma unused(arg,result)
+    // One owner for temperature publication. Keep the original two-second
+    // battery polling interval even when the display stops refreshing.
+    bool battery=false;
+    while (!coral_trial_finished()) {
+        coral_sample_temperature();
+        if (battery) coral_sample_gauge();
+        battery=!battery;
+        delay_for_interval(1,NSEC_PER_SEC);
+    }
+    thread_terminate(current_thread());
+}
+
+static void coral_sensors_init(void)
+{
+    uint32_t tsens=0, gauge=0;
+    if (CONFIG_VIRTIO_BLK || !PE_parse_boot_argn("coral_tsens",&tsens,sizeof(tsens)) ||
+        tsens!=1) return;
+    // Only the physical loader may supply these flags after inspecting
+    // the CPU and live FDT. No dependency on storage, UI or a reset time.
+    coral_tm[0]=ml_io_map_with_prot(0x0c263000,0x100,VM_PROT_READ);
+    coral_tm[1]=ml_io_map_with_prot(0x0c265000,0x100,VM_PROT_READ);
+    if (!coral_tm[0] || !coral_tm[1]) return;
+    if (PE_parse_boot_argn("coral_gauge",&gauge,sizeof(gauge)) && gauge==1) {
+        coral_gauge.gcc=ml_io_map(0x100000,0x53000);
+        coral_gauge.south=ml_io_map(0x03d00000,0x64000);
+        coral_gauge.se7=ml_io_map(0x89c000,0x4000);
+        coral_gauge_enabled=coral_gauge.gcc && coral_gauge.south && coral_gauge.se7;
+    }
+    thread_t thread;
+    if (kernel_thread_start(coral_sensors,NULL,&thread)==KERN_SUCCESS) {
+        thread_deallocate(thread);
+        coral_sensor_thread=true;
+    }
+}
+
 static void coral_startup_init(void)
 {
     uint32_t seconds=0;
     const struct hakios_board *board=hakios_board();
-    if (!CONFIG_SPARSE_IMAGE || !board || strcmp(board->name,"coral") ||
-        strcmp(board->soc,"sm8150") ||
-        !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
+    if (!board || strcmp(board->name,"coral") || strcmp(board->soc,"sm8150")) return;
+    coral_sensors_init();
+    if (!CONFIG_SPARSE_IMAGE || !PE_parse_boot_argn("coral_reset_after",&seconds,sizeof(seconds)) ||
         (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds && (seconds<30 || (seconds>240 && seconds!=420))))) return;
-    uint32_t tsens=0;
-    if (!CONFIG_VIRTIO_BLK && seconds==420 &&
-        PE_parse_boot_argn("coral_tsens",&tsens,sizeof(tsens)) && tsens==1) {
-        coral_tm[0]=ml_io_map_with_prot(0x0c263000,0x100,VM_PROT_READ);
-        coral_tm[1]=ml_io_map_with_prot(0x0c265000,0x100,VM_PROT_READ);
-        uint32_t gauge=0;
-        if (coral_tm[0] && coral_tm[1] &&
-            PE_parse_boot_argn("coral_gauge",&gauge,sizeof(gauge)) && gauge==1) {
-            coral_gauge.gcc=ml_io_map(0x100000,0x53000);
-            coral_gauge.south=ml_io_map(0x03d00000,0x64000);
-            coral_gauge.se7=ml_io_map(0x89c000,0x4000);
-            coral_gauge_enabled=true;
-        }
-    }
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);
     thread_t thread;

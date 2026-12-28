@@ -189,7 +189,7 @@ IOReturn IOHIDEventServiceUserClient::externalMethod(uint32_t selector,
     return kIOReturnSuccess;
 }
 
-// Only the startup thread registers sources. Once visible, a source stays
+// Only the sensor thread registers sources. Once visible, a source stays
 // attached for this boot. Bad samples immediately invalidate its data.
 extern "C" void coral_temp_publish(unsigned ch,bool valid,int celsius100)
 {

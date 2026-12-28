@@ -8,9 +8,16 @@
 #include "../drivers/coral_boot_log.h"
 #include "../drivers/coral_heartbeat.h"
 #include "../drivers/coral_hid_temp.h"
+#include "../drivers/coral_tsens.h"
 
 static void test_iohid_temperature(void)
 {
+    uint64_t sample=coral_tsens_sample(65535,28,735,-35);
+    assert(coral_tsens_count(sample)==28 && coral_tsens_seq(sample)==65535);
+    assert(coral_tsens_peak(sample)==735 && coral_tsens_now(sample)==-35);
+    sample=coral_tsens_sample(0,0,735,-2730);
+    assert(!coral_tsens_count(sample) && !coral_tsens_seq(sample));
+    assert(coral_tsens_peak(sample)==735 && coral_tsens_now(sample)==-2730);
     int32_t tm[16];
     for (int i=0; i<16; ++i) tm[i]=100+i*10;
     int value;

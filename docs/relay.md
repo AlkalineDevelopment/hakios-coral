@@ -34,7 +34,7 @@ Each build replaces the private files under `$CORAL_LAB/artifacts/relay`. The ke
 
 The [Linux display diagnostic](../relay/panel.c) checks the live Coral panel and the reserved firmware buffer before drawing. No Linux display driver claims the two MDP ports. The relay keeps the firmware display clocks, supplies and bus bandwidth until handoff. Without the bandwidth request the screen stopped updating around late initialization.
 
-The Cortex-A76 VM executes the audited Linux Image twice. A test init checks USB framing over a socket pair, verifies a known SHA-256 digest, rejects a one-byte change and passes the FDT to a small arm64 test through kexec. The production init must reject the virtual board before it can open USB. The VM does not emulate the physical cable or Qualcomm display bus. Check the original second-stage image separately with the [phone fixture](userspace.md#run-the-phone-profile-in-two-emulators). Only a live run demonstrates the entire path.
+The default relay build checks the package and its contents on the host. Only an explicit `CORAL_RELAY_VM=1 bash lab/relay.sh check` runs the two Cortex-A76 Linux fixtures. A test init checks USB framing over a socket pair, verifies a known SHA-256 digest, rejects a one-byte change and passes the FDT to a small arm64 test through kexec. The production init must reject the virtual board before it can open USB. The VM does not emulate the physical cable or Qualcomm display bus. Only a live run demonstrates the entire path.
 
 Logs, user-supplied restore data, compiled images and camera originals stay in the private lab. The gallery contains cropped phone photographs and QEMU frames.
 
@@ -153,7 +153,8 @@ The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 g
 
 | Profile | First check-in deadline | Interval after a heartbeat | Independent reset |
 | --- | ---: | ---: | ---: |
-| Pixel and its A76 fixture | 420 s | 45 s | 420 s |
+| Pixel legacy relay startup | 420 s | 45 s | 420 s |
+| Serial and Pixel startup fixtures | 3,600 s | 45 s | Off |
 | Full read-through A76 guest | 1,800 s | 300 s | 5,400 s |
 
 In run 60 the slower A76 fixture had reached cache delivery at the original 180-second first check-in deadline. It panicked before the extended 240-second trial could reach its timer. From run 61 onward the first deadline matches the duration of the phone test. Run 62 reached the four-minute reset with both service IDs. The current seven-minute trial keeps the 45-second interval after the first heartbeat. Once the independent reset starts, the software watchdog stops expecting check-ins during the six-second report. A report from the daemon about an expired service still triggers a panic.
@@ -170,7 +171,11 @@ Before the first swap, a title like `BB 65 SIG 9 NS 20` reports a signalled exit
 
 The [loader](../loader/layout.c) verifies both TSENS nodes against Google's [SM8150 device tree](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150.dtsi#3515). A physical boot CPU with the Qualcomm part number observed on Coral is also required. The QEMU fixture copies the phone's device tree, so the tree by itself cannot distinguish the two. The loader adds `coral_tsens=1` only when those checks pass in the native startup profile.
 
-The [startup console](../drivers/coral_startup.h) maps the measurement windows read-only. It samples 16 inputs on the first controller and 12 on the second. The [status register](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#299) contains a validity bit and a signed reading in tenths of a degree Celsius. The upstream decoder rejects invalid and implausible readings. `TSENS` gives the number of valid inputs. `NOW` and `MAX` give the hottest reading in the last sample and the highest reading observed so far. The panic handler uses a stored sample. It never touches the hardware.
+A dedicated [sensor thread](../drivers/coral_startup.h) maps the measurement windows read-only and polls once per second. It runs independently of the console, the disk type and the restart timer. The optional battery gauge runs every other sample. The read-only `kern.hakios.coral_tsens` value contains four 16-bit fields from high to low, the sample sequence, valid count, peak and latest maximum. Temperatures are signed tenths of a degree. Sequence numbers wrap. A count of zero means there is no current reading.
+
+The [Mi 9 sampler](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/drivers/board/thermal.c) also supports a one-second observation mode. Its [job builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/userland/userland/mkjobs.py#L218-L220) filters thermalmonitord and watchdog jobs by default. Coral keeps the existing iOS jobs. Reading SoC temperatures alone does not supply all the sensors expected by the iPhone profile.
+
+The sampler reads 16 inputs on the first controller and 12 on the second. The [status register](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#299) contains a validity bit and a signed reading in tenths of a degree Celsius. The upstream decoder rejects invalid and implausible readings. `TSENS` gives the number of valid inputs. `NOW` and `MAX` give the hottest reading in the last sample and the highest reading observed so far. The panic handler uses a stored sample. It never touches the hardware.
 
 These readings describe the SoC. Battery temperature comes from a separate gauge. This diagnostic does not set clock rates, modify trip points or publish substitute readings to thermalmonitord.
 
