@@ -2,6 +2,8 @@
 
 ## 2026-12-28 UTC
 
+[Run 83](docs/gallery.md#supervised-ufs-startup--run-83) continued displaying the iOS startup bar beyond ten minutes on the Pixel 4 XL with the watchdog active. The [Setup preference](docs/dsu.md#applications-and-setup) was present and 50 application paths were readable. [Run 82](docs/hardware.md#2026-12-28--run-82--pixel-thermal-inputs-and-setup-preferences) confirmed successful reads of all 26 temperature products before a thermal service abort. We have yet to verify a lock screen, Home screen or manual gesture in iOS.
+
 [Run 81](docs/gallery.md#springboard-and-backboardd-from-ufs--run-81) verified the original job list on the phone and confirmed cache delivery, Apple launchd early boot and both UI processes on the full [UFS system image](docs/dsu.md). The phone then displayed the iOS startup bar. The [369-second sample](docs/hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) showed 439 presentations and no UFS error. The watchdog reported an expired thermal service and 31 missing sensor names. Android returned to slot A automatically. A working home screen and touch interaction in iOS remain unverified.
 
 [Run 79](docs/gallery.md#ios-volumes-on-ufs--run-79) mounted the three iOS 27.2.1 volumes from an [Android-managed image](docs/dsu.md) on the Pixel's internal storage. XNU verified the data it read and the diagnostic matched all 15 reference files. Stock Android returned on slot A with DSU disabled after 70.68 seconds. The full system image stays on the phone between boots.

@@ -1096,6 +1096,19 @@ The final display showed PANIC PROCESS EXIT, task PID 24, 2,622 verified groups,
 * XNU SHA-256 `2a81297d04c58cee28724299af2fd4ca5e081d69d60ae699f97fb51aa3619007`
 * Startup stage SHA-256 `53e95fb915186371c9cacb6f7ca838ebfeef68d46096d892833a67b526d1ef70`
 
+## 2026-12-28 · Run 83 · Supervised startup past ten minutes
+
+Fastboot accepted the temporary image at 02:00:22.664 UTC. The [new first stage](https://github.com/AlkalineDevelopment/hakios-coral/commit/5f7aa37) kept the 62 sensor positions in their original order, preserving all 12 calculated entries and all 39 measured rows under supervision. Ten unmatched physical inputs became optional alongside the original optional Tarc. The kernel and the 14.4 GiB system image were identical to run 82. The [manual Home gesture property](touch.md#touch-during-ios-startup) was added after this build.
+
+At 46 seconds the phone showed cache delivery, job verification and `APPS 50 PREFS SET`. At 96 seconds both UI processes were visible. At 186 seconds the phone reported 108 processes, 31,963 verified groups, UFS code 0 and four watchdog beats. The [photo](gallery.md#supervised-ufs-startup--run-83) shows `HY 03FF/03FF/0000` before the first completed read of that group. The battery gauge reported 30.4 °C and 4,365 mV at sample 93. The hottest of 28 on-chip probes was 50.4 °C.
+
+The diagnostic still showed the original UI process IDs at 190 seconds and gave way to the startup bar by 02:03:53 UTC. In three photographs around 02:04:04, 02:06:56 and 02:10:35 UTC, the bright segment measured 3, 13 and 15 camera columns above 240 grayscale. The bar remained on screen more than ten minutes after the bootloader completed the transfer. That exceeds the two prior failure times and the historical 420-second timer. This observation alone cannot show the service's later check-ins, completed migration or a usable lock screen.
+
+* Android container SHA-256 `1e40ad47c439163c1efd49e20c60e5e2fd02290848be719c74875248e19cf10e`
+* ARM64 Image SHA-256 `4e31262080ecf1992d96e3662eea57b56611d9778f417960141ee1e113efafa2`
+* XNU SHA-256 `04134661f05d7c5d851398d1bb25a2872182979e6a3e30abba89286d525c2a6b`
+* Startup stage SHA-256 `14350065d6335938ed6af4fbbe4e842c2d183967efde3b2837fd799374107c4a`
+
 ## 2026-12-28 · Run 82 · Pixel thermal inputs and Setup preferences
 
 [The combined build](https://github.com/AlkalineDevelopment/hakios-coral/commit/d8437d7) added a [Pixel temperature profile and independent guard](dsu.md#pixel-temperature-inputs), a normal non-cacheable UFS DMA window, read-only access to the staged applications, two [compatibility changes](comparison.md#changes-relevant-to-the-pixel) and the opt-in Setup preferences. Fastboot accepted it at 01:52:09.371 UTC.

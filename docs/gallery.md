@@ -287,3 +287,11 @@ The images show the same milestone on different builds. The A76 guest used the [
 [Run 81](hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) reached Apple's early boot completion message using the [full UFS system image](dsu.md). The original startup job list passed the [on-device checks](dsu.md#job-list-verification). At 104 seconds the diagnostic counted 79 processes, 7,334 verified 64 KiB reads, 28 SoC temperature inputs and 52 battery samples. The diagnostic on the left yielded the screen to the iOS compositor about four minutes into startup. Both photos show the same run, rotated 180° and cropped to the phone. The blue strip below the bar is a reflection of the Mac.
 
 The operator observed slow movement. Two photos show the bright edge advancing by about four camera pixels over 102 seconds. The last report counted 439 presentations before the thermal service watchdog ended the run. Android returned to slot A automatically.
+
+## Supervised UFS startup · run 83
+
+| Pixel 4 XL · 186 seconds | Same phone · over ten minutes after transfer |
+| :---: | :---: |
+| <img src="photos/ufs-sensors-83.png" width="280" alt="Pixel 4 XL shows 50 application paths, Setup preferences read back, four watchdog beats and a verified launchd job list"> | <img src="photos/ufs-bar-83.png" width="280" alt="iOS 27.2.1 startup bar still displayed after ten minutes, with a short bright segment at the left edge"> |
+
+[Run 83](hardware.md#2026-12-28--run-83--supervised-startup-past-ten-minutes) kept the iOS watchdog active and preserved the [thermal profile's sensor order](dsu.md#pixel-temperature-inputs). Earlier boots ended at 339 and 369 seconds. This time the leading edge kept advancing beyond both points. The first process had read back the optional Setup preferences. No touch was generated. The photos are rotated 180° and cropped to the same phone. The blue strip is a reflection.

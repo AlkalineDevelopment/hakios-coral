@@ -6,7 +6,7 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 [Run 77](docs/gallery.md#native-xnu-reads-ufs--run-77) established the [native read path](docs/storage.md#native-xnu-reads--run-77) and showed all 28 SoC temperature inputs updating independently of the startup timer.
 
-[The last report](docs/hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) showed 439 presentations with the original UI process IDs and zero disk errors. The thermal service missed a watchdog check-in and reported 31 missing sensor names. The phone returned to stock Android automatically. **An interactive home screen remains unverified.**
+[Run 83](docs/gallery.md#supervised-ufs-startup--run-83) kept the startup bar moving past ten minutes with watchdogd active. Earlier trials stopped at the thermal watchdog. The Pixel now [publishes 26 temperature products](docs/dsu.md#pixel-temperature-inputs) and reads back an optional Setup preference on a fresh data volume. **An interactive lock or home screen remains unverified.**
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
@@ -16,7 +16,7 @@ XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlie
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 
-**Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
+**Earlier two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
 
 **In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. The [earlier comparison](docs/gallery.md#ios-startup-bar--run-59) shows the first 1440 × 3040 frame from a separate run with a packed RAM disk.
 
@@ -43,6 +43,8 @@ The Pixel's [ST FTM5 touchscreen](docs/touch.md) and [all three hardware buttons
 ## Build the board into HakiOS
 
 Use a Mac with full Xcode, an iPhoneOS SDK and Homebrew. Keep downloaded sources, build products and private logs outside this checkout.
+
+The current phone workflow is [direct UFS startup](docs/dsu.md#supervised-startup). Run `bash lab/phone-dsu.sh setup-done` after preparing the private inputs to build and verify the temporary package locally. This leaves the phone untouched. The older smoke test below is optional for this workflow.
 
 ```sh
 brew install gawk llvm lld python@3.12 xz autoconf automake qemu dtc lz4 zstd openssl@3
