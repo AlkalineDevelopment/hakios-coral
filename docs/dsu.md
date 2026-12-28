@@ -31,3 +31,19 @@ The script reuses the kernel worktree, replaces its current outputs and checks t
 4. The [first process](../user/stage.c) mounts `/dev/rcoralsys` read-only, switches root to System and mounts both Cryptexes. The [volume checks](../user/volumes.c) cover all three mount flags, the kernel profile, eight CPUs and the size and CRC of 15 files. In the diagnostic the process draws the result and requests a restart after 25 seconds. The 180-second fallback is limited to this diagnostic.
 
 The [hardware log](hardware.md#2026-12-28--run-79--ios-volumes-on-ufs) distinguishes the transfer checks from the on-demand reads. The entire source and upload were hashed. The phone did not read back every installed block in run 79. This experiment provides no persistent writable iOS data volume.
+
+## Supervised startup
+
+`bash lab/phone-dsu.sh startup` builds and audits the temporary `artifacts/dsu-startup/coral-dsu-startup.img` locally. It uses the same disk, kernel configuration and 15 file checks. The 4 MiB stage prepares a volatile writable `/var` from the restore template, mounts the Cryptexes, then replaces itself with Apple's unmodified `/sbin/launchd`. It leaves the new data volume without a previous OS version. Files created there do not survive a restart.
+
+For this profile `coral_reset_after=0` schedules no elapsed-time reset. A kernel panic or return can display a diagnostic and request a PSCI reboot. The service watchdog still checks for heartbeats. A blocked kernel can require a manual restart. The short mount test retains its own display interval. No touch or temperature source depends on a 420-second deadline.
+
+The console reports `UFS CODE` and the count of successful 64 KiB cache fills. The count includes repeat reads. `JOBS CHECK` reports verification separately from launchd cache delivery. The console retires when the first compositor frame takes over.
+
+### Job list verification
+
+The [host check](../tools/dsu_trust.py) reads the N104AP StaticTrustCache from the local 24B156 IPSW. It requires agreement between the build identities, the manifest SHA-384 and a pinned SHA-256 for the cache. It confirms the job list's CodeDirectory hash in entry 416, and checks the detached signature and every job list page. The generated header contains two digests and stays outside the repository.
+
+The [single-entry service](../drivers/coral_cache_service.h) implements a read-only query for a privileged client with the trust-cache entitlement. It matches the requested CDHash, opens the two fixed regular files on the same read-only root mount without following symlinks and verifies the complete envelope, CodeDirectory and all 619 pages, including the final partial page. No other hash is accepted. This is a build-specific trust decision for the port. It provides neither a general signing service nor Apple's device trust chain.
+
+A value of 1 means the service registered. Steps 5 through 7 check the paths, the read-only mount, file sizes and page digests. Only a successful check shows PASS. The host [verifier test](../tests/job_cache.cpp) checks the original inputs, short reads, invalid queries, altered signatures and a change in each page.

@@ -1082,3 +1082,35 @@ At 01:16:41.858 UTC, 70.68 seconds after fastboot accepted the container, Androi
 * ARM64 Image SHA-256 `731db1bf66dfcf393f4e970b86de50c3cc6745e7d2abe4b61bf592e4e3dc253f`
 * XNU SHA-256 `c86788534d05a06469e4ce4e1a18fa1ff010d45f40f0c176f6387abbfa27b986`
 * Diagnostic stage SHA-256 `f565f4d630775f848b8f9c95f1e33d2f14e6ce7c9ccf85b117dc567cb356e054`
+
+## 2026-12-28 · Run 80 · First launchd from UFS
+
+[The supervised startup profile](https://github.com/AlkalineDevelopment/hakios-coral/commit/460068b) kept the Android-managed image from run 79. The temporary 64 MiB package supplied an eight-core XNU kernel and the 4 MiB first stage. It retained the data template and created an empty writable RAM volume for iOS service data. No previous OS version was seeded. The loader requested no fixed reboot time. XNU kept the service watchdog, sensor thread and a reset on panic or return.
+
+Fastboot accepted the image at 01:22:42.811 UTC. At 14 seconds the phone showed all 15 file checks, the Darwin Bootstrapper banner, three processes, 1,818 verified 64 KiB reads and UFS code 0. All 28 TSENS inputs were valid. The gauge stopped at pin configuration 7. Neither cache delivery nor early boot was seen.
+
+The final display showed PANIC PROCESS EXIT, task PID 24, 2,622 verified groups, UFS code 0, zero presentations and zero watchdog beats. The last sample was at 50 seconds. Instruction index 5,286,834 in the matching kernel resolves to the call to panic_with_options in proc_prepareexit.cold.2 + 0x78. The report did not name the process. Android completed startup on slot A after 113.85 seconds with the same 68 mappings and DSU disabled.
+
+* Android container SHA-256 `20076ba65ef03fcbef1e00d4656db7826343b91007b0a5870c6e56bc99189ef4`
+* ARM64 Image SHA-256 `4b6d2e3fd6cbf74569083c0f59e932dfdb7c67a19b98d03da1e6f9b43877a8b5`
+* XNU SHA-256 `2a81297d04c58cee28724299af2fd4ca5e081d69d60ae699f97fb51aa3619007`
+* Startup stage SHA-256 `53e95fb915186371c9cacb6f7ca838ebfeef68d46096d892833a67b526d1ef70`
+
+## 2026-12-28 · Run 81 · Verified job list and UI processes
+
+[This kernel](https://github.com/AlkalineDevelopment/hakios-coral/commit/e10a42c) added the [single-entry job list verifier](dsu.md#job-list-verification) and preserved the bootloader's pull-up setting on the [battery bus](relay.md#pixel-battery-gauge). The first stage and Android-managed image were unchanged from run 80. The bootloader accepted the temporary image at 01:31:18.697 UTC.
+
+At 52 seconds the live display showed JOBS CHECK PASS and cache delivery. At 70 seconds the phone showed early boot complete. The [104-second photo](gallery.md#springboard-and-backboardd-from-ufs--run-81) shows SpringBoard PID 31, backboardd PID 65, 79 processes, 7,334 verified groups and UFS code 0. All 28 SoC probes were valid. The hottest measurement was 45.7 °C with a peak of 47.3 °C. The battery gauge reported sample 52 at 28.7 °C and 4,365 mV.
+
+The 231-second screen still showed the original process IDs, 119 processes, six watchdog check-ins, 33,413 verified groups and UFS code 0. The [first photographed startup bar](gallery.md#springboard-and-backboardd-from-ufs--run-81) replaced the console between 01:35:26 and 01:35:38 UTC. The blue band in the photo is a reflection. A startup bar does not establish that a user can interact with SpringBoard.
+
+Two camera samples 102 seconds apart confirm motion. In the rotated images the bar spans about 228 pixels. At a grayscale threshold above 240, the bright leading segment grew from three columns to seven. The operator independently saw it advance. This comparison cannot predict a completion time.
+
+The final report read **PANIC WD THERMAL** with a 369-second sample, 439 presentations, 20 watchdog heartbeats and the same two UI process IDs. UFS code was 0 after 46,164 verified groups. All 12 published temperature channels had been opened and read. The missing-input mask `80001F8FC01FF7FE` still named 31 sensors, matching run 72. The latest battery sample was 29.9 °C at 4,363 mV. The peak SoC reading was 51.5 °C. The report identifies an expired thermalmonitord check-in. It does not indicate a temperature trip. The data migrator appeared in the last sample. Setup and PreBoard were absent from all two-second samples.
+
+Stock Android returned automatically at 01:38:37.121 UTC after 438.42 seconds, on slot A with the same 68 mappings. DSU remained installed and disabled. The 420-second timed profile was not used. This run did not reach a home screen.
+
+* Android container SHA-256 `fb200a1aee02c6be669ffd00d15437b4e835811d870a0fcb913a6f5f3decba92`
+* ARM64 Image SHA-256 `fe8f106673ecf181c48eebedabb7f40d51880cfadf82493c8e58573335c92ee7`
+* XNU SHA-256 `7832746535226e3432d1716d2f46c271f72e99875581b7df137d650d5c1e00e6`
+* Startup stage SHA-256 `53e95fb915186371c9cacb6f7ca838ebfeef68d46096d892833a67b526d1ef70`

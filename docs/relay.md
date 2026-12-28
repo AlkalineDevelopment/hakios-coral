@@ -153,6 +153,7 @@ The 24B156 job for `watchdogd` names the `IOWatchdog` provider. An earlier A76 g
 
 | Profile | First check-in deadline | Interval after a heartbeat | Independent reset |
 | --- | ---: | ---: | ---: |
+| [Pixel UFS startup](dsu.md#supervised-startup) | 3,600 s | 45 s | Off |
 | Pixel legacy relay startup | 420 s | 45 s | 420 s |
 | Serial and Pixel startup fixtures | 3,600 s | 45 s | Off |
 | Full read-through A76 guest | 1,800 s | 300 s | 5,400 s |
@@ -182,6 +183,8 @@ These readings describe the SoC. Battery temperature comes from a separate gauge
 If watchdogd supplies a missing-sensor list, the bottom row shows up to five recognized names in capitals. A plus sign means more names or an unrecognized token. `MISS-` means the field was empty. A blank row means no field was captured. The parser keeps a bitset and discards the message. The name of the expired service still comes from the first failure. A separate `TM` page number above the grid records the first missing read in thermalmonitord's direct context.
 
 ### Pixel battery gauge
+
+The [direct UFS startup](dsu.md#supervised-startup) can inherit pin setting 7 on the gauge bus. In Google's [SM8150 pin map](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/pinctrl/qcom/pinctrl-sm8150.c#1736), GPIO98 and GPIO99 select QUP7 with function 1 at bit 2. [Pull-up](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/pinctrl/qcom/pinctrl-msm.c#282) contributes the low two bits. The driver preserves the inherited mux and bias, requires both lines high and checks the clock, FIFO and sequencer state. The tests reject the other 1,020 settings outside the four reviewed values.
 
 The relay can leave the SE7 clock enabled. In that case XNU checks the branch state without writing to the clock vote register. If XNU requests the clock, it releases only its own vote. The sampler declines to use an engine with an active command, queued bytes or enabled GSI events.
 

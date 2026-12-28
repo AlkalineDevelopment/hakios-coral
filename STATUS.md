@@ -2,7 +2,9 @@
 
 ## 2026-12-28 UTC
 
-[Run 79](docs/gallery.md#ios-volumes-on-ufs--run-79) mounted the three iOS 27.2.1 volumes from an [Android-managed image](docs/dsu.md) on the Pixel's internal storage. XNU verified the data it read and the diagnostic matched all 15 reference files. Stock Android returned on slot A with DSU disabled after 70.68 seconds. The full system image stays on the phone between boots. Apple launchd from UFS and an interactive SpringBoard remain unverified.
+[Run 81](docs/gallery.md#springboard-and-backboardd-from-ufs--run-81) verified the original job list on the phone and confirmed cache delivery, Apple launchd early boot and both UI processes on the full [UFS system image](docs/dsu.md). The phone then displayed the iOS startup bar. The [369-second sample](docs/hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) showed 439 presentations and no UFS error. The watchdog reported an expired thermal service and 31 missing sensor names. Android returned to slot A automatically. A working home screen and touch interaction in iOS remain unverified.
+
+[Run 79](docs/gallery.md#ios-volumes-on-ufs--run-79) mounted the three iOS 27.2.1 volumes from an [Android-managed image](docs/dsu.md) on the Pixel's internal storage. XNU verified the data it read and the diagnostic matched all 15 reference files. Stock Android returned on slot A with DSU disabled after 70.68 seconds. The full system image stays on the phone between boots.
 
 [Runs 77 and 78](docs/storage.md#native-xnu-reads--run-77) verified repeated reads of both partition tables in XNU. All 28 SoC temperature readings updated independently of the startup timer in run 77. The original GPT has 15 occupied slots and no free entry.
 

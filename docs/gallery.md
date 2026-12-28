@@ -277,3 +277,13 @@ The images show the same milestone on different builds. The A76 guest used the [
 <img src="photos/dsu-79.png" width="320" alt="Pixel 4 XL displaying APFS READ PASS for iOS 27.2.1, three read-only mounts, 15 matching files and zero errors">
 
 [Run 79](hardware.md#2026-12-28--run-79--ios-volumes-on-ufs) is the first time XNU read all three iOS volumes from this Pixel's internal storage. The [Android-managed disk](dsu.md) occupied a single extent. XNU checked 173 groups of 64 KiB during the test. Our diagnostic drew this screen before Apple launchd. The horizontal strip is a reflection. We rotated the photo 180° and cropped it to the phone.
+
+## SpringBoard and backboardd from UFS · run 81
+
+| Verified early boot · 104 seconds | First iOS startup bar · same Pixel boot |
+| :---: | :---: |
+| <img src="photos/ufs-launchd-81.png" width="280" alt="Pixel 4 XL at 104 seconds with job list verified, early boot complete, SpringBoard PID 31, backboardd PID 65, UFS code 0 and live battery readings"> | <img src="photos/ufs-bar-81.png" width="280" alt="Pixel 4 XL startup bar on black after the iOS compositor took the screen from the diagnostic"> |
+
+[Run 81](hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) reached Apple's early boot completion message using the [full UFS system image](dsu.md). The original startup job list passed the [on-device checks](dsu.md#job-list-verification). At 104 seconds the diagnostic counted 79 processes, 7,334 verified 64 KiB reads, 28 SoC temperature inputs and 52 battery samples. The diagnostic on the left yielded the screen to the iOS compositor about four minutes into startup. Both photos show the same run, rotated 180° and cropped to the phone. The blue strip below the bar is a reflection of the Mac.
+
+The operator observed slow movement. Two photos show the bright edge advancing by about four camera pixels over 102 seconds. The last report counted 439 presentations before the thermal service watchdog ended the run. Android returned to slot A automatically.

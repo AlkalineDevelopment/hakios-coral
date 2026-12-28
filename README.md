@@ -2,25 +2,23 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
 
-**The Pixel now reads iOS 27.2.1 directly from UFS.** In [run 79](docs/gallery.md#ios-volumes-on-ufs--run-79), XNU mounted System and both Cryptexes read-only and matched all 15 reference files. Android stores the full 14.4 GiB image inside `userdata` through [Dynamic System Updates](docs/dsu.md). The phone returned to stock Android on slot A with DSU disabled. The partition table stayed intact. This test stopped before Apple's launchd.
+**The Pixel displayed the iOS startup bar from internal storage.** In [run 81](docs/gallery.md#springboard-and-backboardd-from-ufs--run-81), XNU verified the original launchd job list, Apple launchd completed early boot and the phone reported SpringBoard PID 31 and backboardd PID 65 at 104 seconds. The [direct boot](docs/dsu.md) uses the full 14.4 GiB image inside Android-managed storage. [Run 79](docs/gallery.md#ios-volumes-on-ufs--run-79) verified all three APFS mounts. Android stays the default and DSU stays disabled.
 
 [Run 77](docs/gallery.md#native-xnu-reads-ufs--run-77) established the [native read path](docs/storage.md#native-xnu-reads--run-77) and showed all 28 SoC temperature inputs updating independently of the startup timer.
 
-**The Pixel 4 XL displayed the iOS startup bar from RAM** in [run 59](docs/gallery.md#ios-startup-bar--run-59). SpringBoard and backboardd kept their original process IDs through 317 seconds in [run 64](docs/hardware.md#2026-12-27--run-64--setup-resources-and-synchronous-composition). **An interactive home screen remains unverified.**
-
-The earlier [RAM startup test](docs/hardware.md#2026-12-27--run-76--leave-the-touchscreen-bus-to-xnu) started the Pixel's FTM5 touchscreen alongside Apple's launchd. XNU starts scanning and an iOS client opens the [touch event queue](docs/touch.md#touchscreen-ownership-during-the-relay). The RAM volume includes [11 service directories](docs/relay.md#fresh-data-volume-template) missing from the restore. The [thermal watchdog](docs/hardware.md#2026-12-27--run-72--gpu-and-neural-processor-temperatures) previously reported 31 missing inputs after an iOS client read 12 real temperature channels.
+[The last report](docs/hardware.md#2026-12-28--run-81--verified-job-list-and-ui-processes) showed 439 presentations with the original UI process IDs and zero disk errors. The thermal service missed a watchdog check-in and reported 31 missing sensor names. The phone returned to stock Android automatically. **An interactive home screen remains unverified.**
 
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
-| QEMU · Cortex-A76 · run 54 disk | Pixel 4 XL · [run 59](docs/gallery.md#ios-startup-bar--run-59) |
+| Pixel 4 XL · UFS startup checks | Pixel 4 XL · iOS startup bar |
 | :---: | :---: |
-| <img src="docs/startup-bar-qemu.png" height="430" alt="Startup bar in the Cortex-A76 guest at the first backboardd swap"> | <img src="docs/photos/startup-bar-59.png" height="430" alt="Pixel 4 XL showing the iOS startup bar on black"> |
+| <img src="docs/photos/ufs-launchd-81.png" height="430" alt="Verified job cache and running UI services on the Pixel"> | <img src="docs/photos/ufs-bar-81.png" height="430" alt="Startup bar on the same physical Pixel 4 XL during run 81"> |
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 
 **Two-stage RAM boot.** The Pixel bootloader reports a 256 MiB download limit. A temporary [Linux loader](docs/relay.md) received a 347 MiB disk over USB and handed it to XNU for the [run 48 utility test](docs/gallery.md#ram-disk-above-the-bootloader-limit--run-48). In [run 49](docs/hardware.md#2026-12-27--run-49--timed-startup), the Pixel verified a **1.56 GiB startup disk**, displayed a scrolling console and returned to Android on slot A.
 
-**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. The image above shows the first 1440 × 3040 frame from a separate run with a packed RAM disk.
+**In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. The [earlier comparison](docs/gallery.md#ios-startup-bar--run-59) shows the first 1440 × 3040 frame from a separate run with a packed RAM disk.
 
 See [user space](docs/userspace.md) for the different boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 
