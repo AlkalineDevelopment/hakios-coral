@@ -1056,3 +1056,29 @@ At 00:51:39.125 UTC Android had completed startup on the same phone, build TP1A.
 * ARM64 Image SHA-256 `4a39784178324dfe46ef9dfcc975435c06942db7357feea8efaddc42571f9b98`
 * XNU SHA-256 `e72661e7d27184b9f6751e1023e2faa13a9ea0ce4345f7752eea500d1f1ac6f3`
 * Diagnostic root SHA-256 `5def0b54e27112ae83e24d5344f7a238dce7cb31e2d328c99e13839c299af365`
+
+## 2026-12-28 · Run 78 · Both GPT copies
+
+The [updated UFS diagnostic](https://github.com/AlkalineDevelopment/hakios-coral/commit/dd29964) read both GPT headers and the declared entries from LUN 0. All three comparisons passed and the firmware queue was restored three times. The lab phone uses 4096-byte blocks. The backup array starts four blocks before the backup header. All 15 declared slots are occupied. The bytes after entry 15 are not uniformly zero. They do not form another declared slot.
+
+The phone reported `userdata` at LBAs 2,482,176 through 31,209,466 inclusive, ending exactly at the last usable block. No partition was resized. Fastboot accepted the temporary boot at 00:57:25.228 UTC. Android returned on slot A after 79.94 seconds with the same 68 by-name mappings.
+
+* Android container SHA-256 `d179f0b4070005434ebd07a39a2d81b83dffbd0404817a9262efcdf479bc1f90`
+* ARM64 Image SHA-256 `708090796481eb3f87c004b2e0c64b275c0576ea2171f5460149665527082827`
+* XNU SHA-256 `f8e3e5fc18a407ce7fc29f0b592eb3d6e1e0fcc5ff764dcfc2a9bd1bea1f7fd4`
+* Diagnostic root SHA-256 `8aefc17f1485c2aee5c93ea0022a407bafb1c7ffe760c771b2dbce43e65be06c`
+
+## 2026-12-28 · Run 79 · iOS volumes on UFS
+
+Stock Android 13 staged the full 15,466,496,000-byte [iOS 27.2.1 disk](dsu.md) through the DSU installer. The source matched the private restore receipt. The transfer matched its SHA-256 on the phone. Android logged an invalid AVB footer on the APFS file and reported installation complete. DSU stayed disabled. Neither Android slot nor the partition layout was changed.
+
+The [direct boot](https://github.com/AlkalineDevelopment/hakios-coral/commit/068b359) used eight CPUs, XNU 12377.121.6, a 4 MiB diagnostic stage and a 64 MiB fastboot container. The local suite passed 87 tests. Fastboot accepted the container at 01:15:31.175 UTC. The [phone photo](gallery.md#ios-volumes-on-ufs--run-79) shows UFS code 0, three geometry candidates, one selected extent, 173 verified reads of 64 KiB and 438 commands in total. The verified count includes cache fills and can include repeated groups.
+
+The diagnostic switched root to System, mounted both Cryptexes and checked the read-only flags on all three APFS mounts. All 15 files matched their reference lengths and CRCs, covering 9,160,110 bytes. This was a sample. The driver validates each group on demand. The open PID 1 stopped at stage 7 with error 0 and requested restart after the 25-second display interval. No iOS service or UI was tested.
+
+At 01:16:41.858 UTC, 70.68 seconds after fastboot accepted the container, Android had completed startup on the same phone, build TP1A.221005.002.B2, slot A. The same 68 by-name mappings were present and DSU reported installed and disabled.
+
+* Android container SHA-256 `1a49111aca97af8a8d90277575d5457d14144f3b2d6792c846a37e921af093e5`
+* ARM64 Image SHA-256 `731db1bf66dfcf393f4e970b86de50c3cc6745e7d2abe4b61bf592e4e3dc253f`
+* XNU SHA-256 `c86788534d05a06469e4ce4e1a18fa1ff010d45f40f0c176f6387abbfa27b986`
+* Diagnostic stage SHA-256 `f565f4d630775f848b8f9c95f1e33d2f14e6ce7c9ccf85b117dc567cb356e054`

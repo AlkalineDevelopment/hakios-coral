@@ -2,7 +2,9 @@
 
 ## 2026-12-28 UTC
 
-[Run 77](docs/gallery.md#native-xnu-reads-ufs--run-77) verified repeated reads of the primary partition table inside XNU on the Pixel 4 XL. [The new driver](docs/storage.md#native-xnu-reads--run-77) is read-only and limited to two metadata blocks. All 28 SoC temperature readings updated independently of the iOS startup console. Android returned automatically on slot A in 81.88 seconds. A storage-backed iOS volume and an interactive SpringBoard remain unverified.
+[Run 79](docs/gallery.md#ios-volumes-on-ufs--run-79) mounted the three iOS 27.2.1 volumes from an [Android-managed image](docs/dsu.md) on the Pixel's internal storage. XNU verified the data it read and the diagnostic matched all 15 reference files. Stock Android returned on slot A with DSU disabled after 70.68 seconds. The full system image stays on the phone between boots. Apple launchd from UFS and an interactive SpringBoard remain unverified.
+
+[Runs 77 and 78](docs/storage.md#native-xnu-reads--run-77) verified repeated reads of both partition tables in XNU. All 28 SoC temperature readings updated independently of the startup timer in run 77. The original GPT has 15 occupied slots and no free entry.
 
 ## 2026-12-27 UTC
 

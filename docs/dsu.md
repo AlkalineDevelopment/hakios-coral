@@ -1,0 +1,33 @@
+# iOS system image on Pixel 4 XL UFS
+
+[Run 79](gallery.md#ios-volumes-on-ufs--run-79) mounted the full System, OS Cryptex and App Cryptex on the physical Pixel 4 XL. XNU reads the image in place. The small boot package carries the kernel, its verification index and a 4 MiB first stage. No Linux relay, packed selection of system blocks or emulator is involved.
+
+## What Android manages
+
+This experiment uses [Android Dynamic System Updates](https://source.android.com/docs/core/ota/dynamic-system-updates) for **storage only**. Android supports DSU for Android system images. Using that allocation for APFS follows the [HakiOS approach](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/arch/arm64/boot/src/dsu_place.c) and is experimental. The stock bootloader has no APFS boot target.
+
+* On the unlocked 128 GB lab phone running TP1A.221005.002.B2, the existing `userdata` partition contains an Android-managed `system_gsi` allocation of 15,466,496,000 bytes. The installer also created 2 GiB of DSU user space. XNU does not use that space.
+* The lab started with no DSU installation. The [Android 13 installer](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-13.0.0_r31/packages/DynamicSystemInstallationService/) received a privately generated gzip file through its verification activity. The source digest matched the local 24B156 receipt and the upload digest matched on Android. The requested system size was the exact uncompressed length. Automatic activation was off.
+* Android reported an invalid AVB footer because this disk contains APFS. The stock installer on this development phone completed staging. No operating system validation setting was changed. Devices that reject the file are unsupported.
+* Before and after the temporary XNU boot, `adb -d shell gsi_tool status` reported **installed** and **disabled**. Keep it disabled. Do not choose **Restart** in the DSU notification. That asks Android to start the image as Android. **Discard** removes the backing allocation. The temporary 9.83 GiB transfer copy was removed after verifying the first mount and normal Android return.
+
+The phone booted Android normally on slot A. No slot change was requested. A new Android installation, factory reset or DSU removal can invalidate the allocation. Never cache physical addresses between boots. The [measured GPT](hardware.md#2026-12-28--run-78--both-gpt-copies) has no unoccupied entry. This path does not require a partition resize.
+
+## Local build and checks
+
+Use the [direct build prerequisites](direct.md) and the private [24B156 inputs](userspace.md). Keep restore files, digests, generated code, binaries and device logs outside the repository. From this checkout run the following host-only build.
+
+```sh
+bash lab/phone-dsu.sh
+```
+
+The script reuses the kernel worktree, replaces its current outputs and checks the packaged Image against the original. The diagnostic container is `$CORAL_LAB/artifacts/dsu/coral-dsu.img`. Its checksums are in `artifacts/dsu/verified.sha256`, relative to the lab root. The build never contacts a phone or installs a DSU. Use only a supervised temporary boot of a matching device and disk. Never flash the container. A stalled phone can require a manual power restart.
+
+## How XNU finds and checks the image
+
+1. The direct loader validates the board, CPU, timer, memory map and idle UFS controller. The [XNU driver](../drivers/coral_ufs.c) owns an aligned 80 KiB DMA area. It [checks both GPT copies](storage.md#native-xnu-reads--run-77), including the expected geometry and 15 entries on LUN 0.
+2. The [disk adapter](../drivers/coral_dsu_disk.h) reads the 16 MiB metadata partition for Android logical partition tables. It checks geometry, header and table digests and rejects conflicting usable maps. The [parser](../drivers/coral_dsu.h) requires read-only `system_gsi`, a single backing device of the measured size and non-overlapping aligned linear extents within `userdata`. The image must cover exactly 3,776,000 pages. There is no raw partition interface.
+3. The [host index](../tools/dsu_index.py) records a SHA-256 digest for each of 236,000 groups of 64 KiB. Before exposing the disk, XNU verifies each container's first group and the last group of the file. Every subsequent cache fill must match its digest before a kernel caller receives data. A failed check stops further disk reads. The 64-line cache consumes 4 MiB. The media command set is limited to readiness, capacity and reads.
+4. The [first process](../user/stage.c) mounts `/dev/rcoralsys` read-only, switches root to System and mounts both Cryptexes. The [volume checks](../user/volumes.c) cover all three mount flags, the kernel profile, eight CPUs and the size and CRC of 15 files. In the diagnostic the process draws the result and requests a restart after 25 seconds. The 180-second fallback is limited to this diagnostic.
+
+The [hardware log](hardware.md#2026-12-28--run-79--ios-volumes-on-ufs) distinguishes the transfer checks from the on-demand reads. The entire source and upload were hashed. The phone did not read back every installed block in run 79. This experiment provides no persistent writable iOS data volume.

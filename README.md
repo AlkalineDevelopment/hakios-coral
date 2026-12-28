@@ -2,7 +2,9 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
 
-**XNU now reads the Pixel’s UFS partition table.** In [run 77](docs/gallery.md#native-xnu-reads-ufs--run-77), the [read-only driver](docs/storage.md#native-xnu-reads--run-77) returned identical data three times, matched all 15 entries and restored the firmware queue after each read. All 28 SoC temperature inputs were live. This diagnostic does not mount the iOS system volume.
+**The Pixel now reads iOS 27.2.1 directly from UFS.** In [run 79](docs/gallery.md#ios-volumes-on-ufs--run-79), XNU mounted System and both Cryptexes read-only and matched all 15 reference files. Android stores the full 14.4 GiB image inside `userdata` through [Dynamic System Updates](docs/dsu.md). The phone returned to stock Android on slot A with DSU disabled. The partition table stayed intact. This test stopped before Apple's launchd.
+
+[Run 77](docs/gallery.md#native-xnu-reads-ufs--run-77) established the [native read path](docs/storage.md#native-xnu-reads--run-77) and showed all 28 SoC temperature inputs updating independently of the startup timer.
 
 **The Pixel 4 XL displayed the iOS startup bar from RAM** in [run 59](docs/gallery.md#ios-startup-bar--run-59). SpringBoard and backboardd kept their original process IDs through 317 seconds in [run 64](docs/hardware.md#2026-12-27--run-64--setup-resources-and-synchronous-composition). **An interactive home screen remains unverified.**
 
@@ -20,7 +22,7 @@ XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlie
 
 **In the Cortex-A76 VM**, iOS 27.2.1 reached the Apple startup logo with a full disk. The image above shows the first 1440 × 3040 frame from a separate run with a packed RAM disk.
 
-See [user space](docs/userspace.md) for the two boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
+See [user space](docs/userspace.md) for the different boot paths and the [gallery](docs/gallery.md) for screenshots and phone photographs.
 
 ## All eight CPUs
 

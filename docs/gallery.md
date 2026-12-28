@@ -271,3 +271,9 @@ The images show the same milestone on different builds. The A76 guest used the [
 <img src="photos/ufs-xnu-77.png" width="320" alt="Pixel 4 XL displaying UFS READ PASS with 15 matching partitions, three identical reads, three queue restorations and 28 live temperature inputs">
 
 [Run 77](hardware.md#2026-12-28--run-77--native-xnu-reads-the-pixel-partition-table) moved the [partition table read](storage.md#native-xnu-reads--run-77) into XNU. The phone read the same 8192 bytes three times and restored the firmware queue after each read. The hottest sensor measured 35.2 °C at sample 8. An open diagnostic drew this screen. The horizontal strip is a reflection. We rotated the camera image 180° and cropped it to the phone.
+
+## iOS volumes on UFS · run 79
+
+<img src="photos/dsu-79.png" width="320" alt="Pixel 4 XL displaying APFS READ PASS for iOS 27.2.1, three read-only mounts, 15 matching files and zero errors">
+
+[Run 79](hardware.md#2026-12-28--run-79--ios-volumes-on-ufs) is the first time XNU read all three iOS volumes from this Pixel's internal storage. The [Android-managed disk](dsu.md) occupied a single extent. XNU checked 173 groups of 64 KiB during the test. Our diagnostic drew this screen before Apple launchd. The horizontal strip is a reflection. We rotated the photo 180° and cropped it to the phone.
