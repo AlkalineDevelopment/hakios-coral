@@ -39,9 +39,8 @@ def containers(source):
     return starts, size // BLOCK
 
 
-def trace_blocks(lines, starts, total):
-    """Recognize the system disk by reads of all three superblocks, never a host pointer."""
-    devices = {}
+def trace_requests(lines, total):
+    """Validate read-only events and retain request ordering and repetition."""
     for line in lines:
         match = READ.fullmatch(line.strip())
         if not match:
@@ -51,6 +50,13 @@ def trace_blocks(lines, starts, total):
         end = start + int(count)
         if start >= end or end > total * SECTORS or end - start > 65536:
             raise ValueError("Invalid sector range")
+        yield dev, start, end
+
+
+def trace_blocks(lines, starts, total):
+    """Recognize the system disk by reads of all three superblocks, never a host pointer."""
+    devices = {}
+    for dev, start, end in trace_requests(lines, total):
         devices.setdefault(dev, set()).update(
             range(start // SECTORS, (end + SECTORS - 1) // SECTORS)
         )

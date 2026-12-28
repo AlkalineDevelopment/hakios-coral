@@ -330,6 +330,26 @@ static void test_range_hints(void)
     assert(!coral_release(&port,ORIGINAL));
 }
 
+// A power-of-two stride can thrash a direct map even with only 64
+// distinct groups. No concurrent callers here, so depth cannot help.
+static void test_alias_stride(void)
+{
+    const unsigned depths[]={1,4,CORAL_QMAX};
+    for (unsigned i=0;i<3;i++) for (unsigned stride=63;stride<=65;stride++) {
+        reset();
+        dsu_depth=depths[i];
+        for (unsigned group=0;group<32;group++) for (unsigned rep=0;rep<4;rep++) {
+            read_span(group,group);
+            read_span(group+stride,group+stride);
+        }
+        unsigned expected=stride==64 ? 256 : 64;
+        assert(port.report.commands==expected && port.report.verified==expected);
+        printf("serial depth %u stride %u commands %u fills %u\n",dsu_depth,stride,
+               port.report.commands,port.report.verified);
+        assert(coral_release(&port,ORIGINAL));
+    }
+}
+
 int main(void)
 {
     (void)dsu_geometry;
@@ -382,6 +402,7 @@ int main(void)
     }
     reset();
     assert(!dsu_queue_check());
+    assert(port.report.commands==8*CORAL_QMAX && port.report.verified==2*CORAL_QMAX);
     assert(dsu_bench_report && dsu_depth==31 && last_mask==2);
     dsu_available=true;
     dsu_digest.enabled=true;
@@ -409,6 +430,7 @@ int main(void)
         test_cache_conflicts(31,i,true);
     }
     test_range_hints();
+    test_alias_stride();
     puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub, demand batching, cached spans and waiting ranges");
     return 0;
 }
