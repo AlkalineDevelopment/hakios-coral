@@ -133,11 +133,40 @@ def check_volume_version(stage, current, migration_seed=False):
         raise ValueError("Unexpected fresh volume version or migration result")
 
 
-def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False):
+def check_display(stage, kernel, library):
+    """The optional display component has exactly one consumer in the stage."""
+    name = b"/private/preboot/libcoral-display.dylib"
+    profile = name + b" SpringBoard\0"
+    log = b"kern.hakios.coral_display\0"
+    markers = (profile, b"CORAL DISPLAY PROFILE PASS", b"kern.exec_inject\0", log)
+    if library is None:
+        if name in stage or any(m in stage for m in markers):
+            raise ValueError("Unexpected display component")
+        return
+    if any(stage.count(m) != 1 for m in markers) or stage.count(name + b" ") != 1:
+        raise ValueError("Expected a SpringBoard-only display profile")
+    # Mach-O 64, arm64e, MH_DYLIB. Check the code retrieved from APFS,
+    # independent of the compiler output and the signed job list.
+    if not library.startswith(bytes.fromhex("cffaedfe 0c000001 02000080 06000000")):
+        raise ValueError("Expected an arm64e display library")
+    required = (name + b"\0", log, b"BLSHOSDisplayInterface\0",
+                b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:\0",
+                b"didCompleteTransitionToDisplayMode:withError:\0")
+    if (stage.count(library) != 1 or any(m not in library for m in required)
+            or b"SBBacklightIdleTimer" in library or b"hw.backlight.power" in library
+            or b"coral_display\0" not in kernel or b"CORAL DISPLAY PROFILE PASS" not in kernel):
+        raise ValueError("Display library or observer mismatch")
+
+
+def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False,
+          display_library=None):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
     check_volume_version(stage, current, migration_seed)
+    if display_library is not None and (not setup_done or current or migration_seed):
+        raise ValueError("Display profile requires fresh data with Setup preferences")
+    check_display(stage, kernel, display_library)
     for marker in (b"CORAL HOST UUID PASS", b"CORAL HOST UUID UNAVAILABLE"):
         if stage.count(marker) != 1:
             raise ValueError("Missing Pixel host UUID probe")
@@ -170,7 +199,7 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
         if last.replace(tzinfo=datetime.timezone.utc).timestamp() > epoch:
             raise ValueError("Setup date exceeds boot calendar")
     print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, "
-          f"current_var={current}, migration_seed={migration_seed}")
+          f"current_var={current}, migration_seed={migration_seed}, display={display_library is not None}")
 
 
 if __name__ == "__main__":
@@ -180,13 +209,15 @@ if __name__ == "__main__":
     parser.add_argument("--setup-done", action="store_true")
     parser.add_argument("--current-var", action="store_true", help="require the fresh build marker during audit")
     parser.add_argument("--migration-seed", action="store_true", help="require a synthetic Mi 9 result during audit")
+    parser.add_argument("--display-library", type=Path, help="audit the signed component read from the stage")
     parser.add_argument("--audit", type=Path, nargs=2, metavar=("KERNEL", "IMAGE"))
     args = parser.parse_args()
     if args.audit:
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
               args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime),
-              args.current_var, args.migration_seed)
+              args.current_var, args.migration_seed,
+              args.display_library.read_bytes() if args.display_library else None)
     else:
-        if args.current_var or args.migration_seed:
+        if args.current_var or args.migration_seed or args.display_library:
             parser.error("volume checks require --audit")
         generate(args.root, args.output_or_stage, args.setup_done)

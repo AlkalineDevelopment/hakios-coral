@@ -86,6 +86,7 @@ extern void psci_system_reset(void);
 #include "coral_bar.h"
 #include "coral_return_view.h"
 static bool coral_bar_log;
+static unsigned coral_display_events;
 static struct coral_sb_exits coral_sb;
 _Static_assert(OS_REASON_BACKLIGHTSERVICES==CORAL_SB_BACKLIGHT,"Backlight namespace changed");
 _Static_assert(OS_REASON_JETSAM==CORAL_SB_JETSAM,"Jetsam namespace changed");
@@ -877,6 +878,11 @@ static void coral_summary(volatile uint32_t *fb, bool expanded, const struct cor
             __atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE),
             __atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
             __atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED));
+        if (__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE)&CORAL_DISPLAY_CONFIGURED) {
+            char row[32];
+            coral_display_line(row,__atomic_load_n(&coral_display_events,__ATOMIC_ACQUIRE));
+            label(fb,SIDE,1220,8,WHITE,row);
+        }
     } else {
         unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
         static const char *const keys[]={"OS FILES","LAUNCHD","CACHE SENT","EARLY BOOT"};
@@ -949,6 +955,8 @@ static void coral_refresh(struct coral_tasks tasks)
             .dm_status=__atomic_load_n(&coral_dm_status,__ATOMIC_RELAXED),
             .dm_kill=__atomic_load_n(&coral_migration.first[CORAL_DM],__ATOMIC_ACQUIRE),
             .pl_kill=__atomic_load_n(&coral_migration.first[CORAL_PL],__ATOMIC_ACQUIRE),
+            .display_enabled=(seen&CORAL_DISPLAY_CONFIGURED)!=0,
+            .display=__atomic_load_n(&coral_display_events,__ATOMIC_ACQUIRE),
             .plugins=tasks.plugins,.helpers=tasks.helpers,
             .exits=__atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
             .failures=__atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED),
@@ -1030,6 +1038,24 @@ static int coral_tsens_status SYSCTL_HANDLER_ARGS
     return SYSCTL_OUT(req,&v,sizeof(v));
 }
 SYSCTL_DECL(_kern_hakios);
+#if CORAL_DSU
+// Observation only. The display never depends on delivery of an event.
+static int coral_display_event_write SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    unsigned event;
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_bar_log ||
+        !(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE)&CORAL_DISPLAY_CONFIGURED) ||
+        !req->p || strcmp(proc_best_name(req->p),"SpringBoard")) return EPERM;
+    if (!req->newptr || req->newlen!=sizeof(event) || req->oldptr) return EINVAL;
+    int error=SYSCTL_IN(req,&event,sizeof(event));
+    if (error) return error;
+    return coral_display_record(&coral_display_events,event) ? 0 : EINVAL;
+}
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_display,
+    CTLTYPE_INT | CTLFLAG_WR | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    NULL,0,coral_display_event_write,"I","Coral display completion observation");
+#endif
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_tsens, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
     NULL,0,coral_tsens_status,"S,uint64_t","Coral TSENS sample, valid count, peak and latest");
 

@@ -32,6 +32,28 @@ def profile(data):
 
 
 class PixelStartup(unittest.TestCase):
+    def test_display_scope(self):
+        name = b"/private/preboot/libcoral-display.dylib"
+        library = (bytes.fromhex("cffaedfe 0c000001 02000080 06000000") + name +
+                   b"\0kern.hakios.coral_display\0BLSHOSDisplayInterface\0"
+                   b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:\0"
+                   b"didCompleteTransitionToDisplayMode:withError:\0")
+        kernel = b"coral_display\0CORAL DISPLAY PROFILE PASS"
+        config = name + b" SpringBoard\0kern.exec_inject\0CORAL DISPLAY PROFILE PASS"
+        startup.check_display(b"ordinary", kernel, None)
+        startup.check_display(config + library, kernel, library)
+        for altered in (config, config.replace(b"SpringBoard", b"SpringBoard backboardd"),
+                        config + library * 2, config + library + name + b" another-job"):
+            with self.assertRaises(ValueError):
+                startup.check_display(altered, kernel, library)
+        for altered in (library[1:], library + b"hw.backlight.power", library + b"SBBacklightIdleTimer"):
+            with self.assertRaises(ValueError):
+                startup.check_display(config + altered, kernel, altered)
+        with self.assertRaises(ValueError):
+            startup.check_display(config + library, b"", library)
+        with self.assertRaises(ValueError):
+            startup.check_display(config + library, kernel, None)
+
     def test_profile(self):
         original = example()
         result = profile(original)

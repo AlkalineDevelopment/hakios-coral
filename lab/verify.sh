@@ -55,6 +55,16 @@ case "$kind" in
                options+=(--migration-seed) ;;
             *) exit 2 ;;
         esac
+        case ${CORAL_DISPLAY:-0} in
+            0) ;;
+            1)
+                [[ ${CORAL_BAR_LOG:-0} == 1 && ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_QUEUE_TEST:-0} == 1 ]]
+                lib="$work/libcoral-display.dylib"
+                python3 -B "$common/tools/apfs/apfs.py" cat "$fw/test/$kind-stage.apfs" /libcoral-display.dylib > "$lib"
+                codesign --verify --strict "$lib"
+                options+=(--display-library "$lib") ;;
+            *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
+        esac
         python3 -B tools/pixel_startup.py "$fw/mounted/root" "$fw/test/$kind-stage.apfs" \
             --audit "$lab/artifacts/xnu-dsu" "$lab/artifacts/$kind/Image" \
             ${options[@]+"${options[@]}"}

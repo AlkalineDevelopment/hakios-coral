@@ -189,6 +189,39 @@ static void fresh_var_version(void)
 #endif
 
 #ifdef CORAL_FULL_DISK
+#ifdef CORAL_DISPLAY
+#if !defined(CORAL_DSU) || !defined(CORAL_SETUP_DONE) || defined(CORAL_CURRENT_VAR)
+#error "Display profile requires fresh Pixel data"
+#endif
+// One HakiOS component on the read-only first stage. Never replace an
+// existing profile. The component is for SpringBoard alone.
+static void display_profile(void)
+{
+#define DISPLAY_LIB "/private/preboot/libcoral-display.dylib"
+    static const char key[]="kern.exec_inject";
+    // Keep the readback comparison bytewise. A vectorized comparison
+    // can embed a second partial profile in the audited stage.
+    static const volatile char profile[]=DISPLAY_LIB " SpringBoard";
+    char value[sizeof(profile)];
+    size_t n=sizeof(value);
+    long fd=syscall6(SYS_open,(long)DISPLAY_LIB,0,0,0,0,0);
+    if (fd<0) stop("display library",fd);
+    long err=syscall6(SYS_close,fd,0,0,0,0,0);
+    if (err) stop("close display library",err);
+    err=syscall6(SYS_sysctlbyname,(long)key,sizeof(key)-1,(long)value,(long)&n,0,0);
+    if (err || n!=1 || value[0]) stop("display profile in use",err ? err : -16);
+    err=syscall6(SYS_sysctlbyname,(long)key,sizeof(key)-1,0,0,(long)profile,sizeof(profile)-1);
+    if (err) stop("set display profile",err);
+    n=sizeof(value);
+    err=syscall6(SYS_sysctlbyname,(long)key,sizeof(key)-1,(long)value,(long)&n,0,0);
+    if (err || n!=sizeof(profile)) stop("read display profile",err ? err : -5);
+    for (size_t i=0;i<n;++i)
+        if (value[i]!=profile[i]) stop("compare display profile",-5);
+    say("CORAL DISPLAY PROFILE PASS\n");
+#undef DISPLAY_LIB
+}
+#endif
+
 // System and SystemOS are mounted separately. Supply the two trampoline
 // libraries in the path used by libobjc and libffi, without editing either.
 static void cryptex_links(void)
@@ -261,6 +294,9 @@ void start(void)
     say("CORAL STAGE OS cache readable\n");
     check_volumes();
 #ifdef CORAL_FULL_DISK
+#ifdef CORAL_DISPLAY
+    display_profile();
+#endif
     char *argv[]={"/sbin/launchd",NULL};
     char *env[]={"PATH=/usr/bin:/bin:/usr/sbin:/sbin",NULL};
     say("CORAL STAGE exec /sbin/launchd\n");

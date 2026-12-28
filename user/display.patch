@@ -1,0 +1,118 @@
+--- a/inject_backlight.c
++++ b/inject_backlight.c
+@@ -41,4 +41,6 @@
+ #include <sys/sysctl.h>
+ #include <unistd.h>
++#include <errno.h>
++#include "coral_display.h"
+
+ typedef void (*transition_fn)(id, SEL, long long, double, id);
+@@ -50,7 +52,9 @@
+
+ static transition_fn original_transition;
++#ifndef CORAL_DISPLAY_COMPONENT
+ static mode_name_fn mode_name;
+ static bool trace;
+ static timeout_fn original_timeout;
++#endif
+ static SEL complete_sel;
+
+@@ -90,4 +94,5 @@
+ }
+
++#ifndef CORAL_DISPLAY_COMPONENT
+ /* the kernel's backlight: 0 dark, 1 lit, 2 dimmed (nothing happens where the kernel has none) */
+ static void
+@@ -119,4 +124,5 @@
+ }
+
++#endif
+ static bool mode_is_32;                 /* the methods take the mode as a 32-bit integer (their type says i or I) */
+ static volatile long transitions;       /* how many have begun: a ramp's end acts only if no other began since */
+@@ -137,4 +143,5 @@
+ {
+ 	((complete_fn)objc_msgSend)(interface, complete_sel, mode, nil);
++	coral_display_notify(CORAL_BL_DONE);
+ 	CFRelease((CFTypeRef)interface);
+ }
+@@ -157,5 +164,4 @@
+ transition(id self, SEL selector, long long mode, double duration, id curve_changed)
+ {
+-	int power;
+ 	long mine;
+
+@@ -163,9 +169,14 @@
+ 		mode = (int)mode;               /* (the upper half of the register is not the method's to read) */
+ 	}
+-	power = power_for(mode);
++	coral_display_notify(CORAL_BL_REQUEST);
++#ifndef CORAL_DISPLAY_COMPONENT
++	int power = power_for(mode);
++#endif
+ 	mine = __atomic_add_fetch(&transitions, 1, __ATOMIC_SEQ_CST);
++#ifndef CORAL_DISPLAY_COMPONENT
+ 	if (power > 0) {
+ 		set_power(power);               /* lit or dimmed from the start of the ramp */
+ 	}
++#endif
+ 	original_transition(self, selector, mode, duration, curve_changed);
+ 	/* (the object kept until its transition has been told complete: a block of C does not keep it) */
+@@ -186,5 +197,7 @@
+ 		pending.number = mine;
+ 	});
+-	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(duration * 1e9)),
++	/* Use a zero delay for a non-time sentinel, without changing the original request. */
++	int64_t delay = duration > 0 && duration < (double)INT64_MAX / 1e9 ? (int64_t)(duration * 1e9) : 0;
++	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay),
+ 	    dispatch_get_main_queue(), ^{
+ 		if (pending.number != mine) {
+@@ -195,11 +208,14 @@
+ 		 * an "on" would leave the panel dark with Darwin believing it lit)
+ 		 */
++#ifndef CORAL_DISPLAY_COMPONENT
+ 		if (power == 0 && __atomic_load_n(&transitions, __ATOMIC_SEQ_CST) == mine) {
+ 			set_power(0);
+ 		}
++#endif
+ 		complete_pending();
+ 	});
+ }
+
++#ifndef CORAL_DISPLAY_COMPONENT
+ /* Darwin's function that names a display mode, by the names it has had */
+ static void
+@@ -254,4 +270,5 @@
+ }
+
++#endif
+ __attribute__((constructor)) static void
+ backlight_init(void)
+@@ -263,15 +280,20 @@
+ 	char types[32] = "?", done_types[32] = "?", line[256];
+
++#ifndef CORAL_DISPLAY_COMPONENT
+ 	idle_timer_init();
+ 	mode_name_init();
++#endif
+ 	complete_sel = sel_registerName("didCompleteTransitionToDisplayMode:withError:");
+ 	done = interface ? class_getInstanceMethod(interface, complete_sel) : NULL;
+ 	if (m == NULL || done == NULL) {
++		coral_display_notify(CORAL_BL_REJECTED);
+ 		say("hakios: SpringBoard: no BLSHOSDisplayInterface display mode methods; backlight left alone\n");
+ 		return;
+ 	}
+ 	if (!types_of(m, types, sizeof(types)) || !types_of(done, done_types, sizeof(done_types)) ||
+-	    strcmp(types + 4, "d@?") != 0 || strncmp(types, "v@:", 3) != 0 || !is_integer(types[3]) ||
+-	    strlen(done_types) != 5 || strncmp(done_types, "v@:", 3) != 0 || !is_integer(done_types[3]) || done_types[4] != '@') {
++	    strlen(types) != 7 || strcmp(types + 4, "d@?") != 0 || strncmp(types, "v@:", 3) != 0 || !is_integer(types[3]) ||
++	    strlen(done_types) != 5 || strncmp(done_types, "v@:", 3) != 0 || !is_integer(done_types[3]) || done_types[4] != '@' ||
++	    ((types[3] == 'i' || types[3] == 'I') != (done_types[3] == 'i' || done_types[3] == 'I'))) {
++		coral_display_notify(CORAL_BL_REJECTED);
+ 		snprintf(line, sizeof(line), "hakios: SpringBoard: display mode methods are %s / %s; backlight left alone\n",
+ 		    types, done_types);
+@@ -282,4 +304,5 @@
+ 	original_transition = (transition_fn)method_getImplementation(m);
+ 	method_setImplementation(m, (IMP)transition);
++	coral_display_notify(CORAL_BL_INSTALLED);
+ 	snprintf(line, sizeof(line), "hakios: SpringBoard: display mode changes complete after their ramp (%s)\n", types);
+ 	say(line);

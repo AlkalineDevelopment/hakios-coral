@@ -52,6 +52,16 @@ For a separate comparison, `bash lab/phone-dsu.sh setup-current` also records `L
 
 Only `bash lab/phone-dsu.sh mi9-trace` adds the [Mi 9 migration result](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/userland/root26-darwin.sh#L318-L335). On the new RAM volume, both build fields say `24B156` and the previous result has `success` set to true. This is a synthetic comparison. No migration ran to create that record, so apps can still lack first-run data. `A50 SEED UUID OK` confirms the file readback and host UUID probe. It cannot establish whether iOS consumed the preference.
 
+### Display completion on the Pixel
+
+`bash lab/phone-dsu.sh display-trace` builds the fresh `performance-trace` profile with one extra component. This uses the 24B156 UFS image, Setup preferences, no previous migration record, 32,768 vnodes, queued reads, active thermal control and the normal service watchdog. The build runs on macOS with Xcode. It does not contact the phone.
+
+The [Mi 9 builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/userland/root26-darwin.sh#L422-L427) gives SpringBoard a completion callback for panel transitions. Our [build](../lab/display.sh) applies a [small adaptation](../user/display.patch) to the same source in an isolated directory. The component forwards each request and completes it on the main queue after the requested ramp. A newer ramp finishes its predecessor once. Unsupported method signatures leave the methods alone. Coral omits the day-long idle extension and all panel power writes. It does not simulate a swipe.
+
+The local 24B156 SpringBoard framework directly links BacklightServicesHost. Its two methods use the 64-bit mode signatures `v@:qd@?` and `v@:q@`. The [host test](../tests/display.m) exercises this pair, the 32-bit variant, an invalid signature, overlapping and reentrant requests and the unchanged idle timer. The phone stage carries one locally signed arm64e library on the read-only preboot volume. PID 1 checks the file, requires an empty HakiOS component list and verifies the SpringBoard-only registration before starting launchd. The original system volumes and launchd list stay intact.
+
+On the startup bar and final report, `BL I1 X0 R2 D2` would mean one installation, zero rejected interfaces, two requests and two returned completion calls. Each counter saturates at 255 and spans SpringBoard restarts. Migration kill details take priority on the bar. A zero count can mean a lost observation. The counters cannot prove that the lock screen appeared or confirm the [hypothesis from run 93](comparison.md#springboard-and-display-mode-completion).
+
 ### Platform UUID
 
 After run 89 the direct startup [loader](../loader/adt.c) supplies two inputs to XNU's platform expert. `chip-id` is a local SM8150 tag, 0x8150. `unique-chip-id` is an independent eight-byte random value created once in `$CORAL_LAB/private/coral.unit`. Keep this file private with the generated headers and images. Reuse the same lab directory to retain the identifier. The generator never reads a phone serial, copies an Apple identifier or borrows bytes from the kernel's random seed.

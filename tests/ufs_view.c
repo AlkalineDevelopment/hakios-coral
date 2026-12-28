@@ -90,6 +90,9 @@ static void check_return(void)
     nboxes=0;
     coral_return_rows(panel,&info,100,UINTPTR_MAX,&exits,UINT32_MAX,UINT32_MAX,UINT32_MAX);
     assert(nboxes==4);
+    coral_display_line(line,UINT32_MAX);
+    assert(!strcmp(line,"BL I255 X255 R255 D255"));
+    checked_label(panel,SIDE,1220,8,WHITE,line);
     for (unsigned i=0;i<nboxes;++i) assert(boxes[i].y>=600 && boxes[i].bottom<1280);
     info=(struct coral_return_info){0};
     nboxes=0;
@@ -133,6 +136,25 @@ static void check_progress(void)
     assert(!memcmp(panel,clean,650*PITCH));
     assert(!memcmp(panel+1066*WIDTH,clean+1066*WIDTH,(HEIGHT-1066)*PITCH));
     for (unsigned i=0;i<nboxes;i++) assert(boxes[i].y>=650 && boxes[i].bottom<=1066);
+    assert(coral_boot_event_for("CORAL DISPLAY PROFILE PASS")==CORAL_DISPLAY_CONFIGURED);
+    assert(!coral_boot_event_for("CORAL DISPLAY PROFILE PASS?"));
+    s.display_enabled=true;
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[5],"BL I0 X0 R0 D0"));
+    assert(!coral_display_record(&s.display,UINT32_MAX));
+    assert(!coral_display_record(&s.display,CORAL_BL_COUNT));
+    assert(coral_display_record(&s.display,CORAL_BL_INSTALLED));
+    for (unsigned i=0;i<260;++i) assert(coral_display_record(&s.display,CORAL_BL_REQUEST));
+    assert(coral_display_record(&s.display,CORAL_BL_DONE));
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[5],"BL I1 X0 R255 D1"));
+    // Each presentation starts from a fresh compositor surface, never
+    // the previous frame with the trace overlaid.
+    memcpy(panel,clean,sizeof(panel));
+    nboxes=0;
+    assert(coral_bar_draw(panel,&text) && nboxes==6);
+    assert(!memcmp(panel+1190*WIDTH,clean+1190*WIDTH,(HEIGHT-1190)*PITCH));
+    memcpy(panel,clean,sizeof(panel));
     s.dm_exits=1;
     s.dm_status=256|9;
     coral_bar_format(&text,&s);

@@ -25,6 +25,18 @@ if [[ $(uname -s) == Darwin ]]; then
 fi
 q="$common/tools/qemu-init"
 flags=(-Wall -Wextra -Werror -I"$q" -I"$common/include" -I"$work")
+case ${CORAL_DISPLAY:-0} in
+    0) ;;
+    1)
+        [[ $mode == dsu-startup && $build == 24B156 && $cpus == 8 &&
+           ${CORAL_SETUP_DONE:-0} == 1 && ${CORAL_BAR_LOG:-0} == 1 &&
+           ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_QUEUE_TEST:-0} == 1 &&
+           ${CORAL_CURRENT_VAR:-0} == 0 && ${CORAL_MIGRATION_SEED:-0} == 0 ]] ||
+            { echo "Display completion requires the fresh 24B156 phone trace" >&2; exit 2; }
+        bash lab/display.sh "$work"
+        flags+=(-DCORAL_DISPLAY) ;;
+    *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
+esac
 sources=(user/stage.c user/volumes.c "$q/text.c")
 if [[ $mode == vmstat || $mode == vmstat-ram ]]; then
     flags+=(-DCORAL_VMSTAT)
@@ -145,4 +157,8 @@ if [[ $mode == monitor ]]; then
 fi
 python3 "$common/tools/apfs/mkapfs.py" -o "$work/stage.apfs" Root="$work/root"
 [[ $(wc -c < "$work/stage.apfs") -eq 4194304 ]]
+if [[ ${CORAL_DISPLAY:-0} == 1 ]]; then
+    python3 -B "$common/tools/apfs/apfs.py" cat "$work/stage.apfs" /libcoral-display.dylib |
+        cmp - "$work/root/libcoral-display.dylib"
+fi
 mv "$work/stage.apfs" "$out/$mode-stage.apfs"

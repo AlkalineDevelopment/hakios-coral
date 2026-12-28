@@ -114,7 +114,7 @@ enum coral_boot_event {
     CORAL_LOGD = 512u, CORAL_WATCHDOGD = 1024u,
     CORAL_APPS = 2048u, CORAL_SETUP_PREFS = 4096u, CORAL_CURRENT_DATA = 8192u,
     CORAL_HOST_UUID = 16384u, CORAL_HOST_MISSING = 32768u,
-    CORAL_MIGRATION_SEEDED = 65536u,
+    CORAL_MIGRATION_SEEDED = 65536u, CORAL_DISPLAY_CONFIGURED = 131072u,
 };
 
 static inline const char *coral_shutdown_label(unsigned seen)
@@ -456,6 +456,7 @@ static inline bool coral_line_has(const char *line, const char *word)
 
 static inline unsigned coral_boot_event_for(const char *line)
 {
+    if (!strcmp(line,"CORAL DISPLAY PROFILE PASS")) return CORAL_DISPLAY_CONFIGURED;
     if (!strcmp(line,"CORAL APP ALIASES 50 PASS")) return CORAL_APPS;
     if (!strcmp(line,"CORAL SETUP PREFERENCES PASS")) return CORAL_SETUP_PREFS;
     if (!strcmp(line,"CORAL STAGE fresh var version ready")) return CORAL_CURRENT_DATA;
