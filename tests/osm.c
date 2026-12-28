@@ -22,19 +22,35 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
         assert(n==i+1 && coral_clock_vote(&s,regs,g,n) && *request==n);
     }
     assert(coral_clock_level(&s,320,290,true)==count-1);
-    assert(coral_clock_level(&s,559,330,true)==count-1);
-    assert(coral_clock_level(&s,560,330,true)==count-2);
+    assert(coral_clock_level(&s,649,330,true)==count-1);
+    assert(coral_clock_level(&s,650,330,true)==count-2);
     assert(coral_clock_level(&s,490,350,true)==count-2);
-    assert(coral_clock_level(&s,620,300,true)==0);
+    const unsigned half_khz[]={844800,1171200,1401600};
+    assert(coral_rates[g][s.half]==half_khz[g]);
+    assert(coral_clock_level(&s,719,300,true)==count-2);
+    assert(coral_clock_level(&s,720,300,true)==s.half);
+    assert(coral_clock_level(&s,759,300,true)==s.half);
+    assert(coral_clock_level(&s,760,300,true)==0);
+    assert(coral_clock_level(&s,720,370,true)==0);
+    for (unsigned i=0;i<count;i++) {
+        struct coral_steps t=s;
+        t.level=i;
+        assert(coral_clock_level(&t,720,300,true)==(i<s.half ? i : s.half));
+        assert(coral_clock_level(&t,650,300,true)==(i>s.half ? i-1 : i));
+        assert(coral_clock_level(&t,600,300,true)==(i+1<count ? i+1 : i));
+        assert(coral_clock_level(&t,601,300,true)==i);
+        assert(coral_clock_level(&t,760,300,true)==0);
+        assert(coral_clock_level(&t,600,300,false)==0);
+    }
     assert(coral_clock_level(&s,450,370,true)==0);
     assert(coral_clock_level(&s,TH_NONE,310,true)==0);
     assert(coral_clock_level(&s,420,300,false)==0);
     assert(!coral_clock_vote(&s,regs,g,count));
     assert(coral_clock_vote(&s,regs,g,count-2));
-    assert(coral_clock_level(&s,520,300,true)==count-2);
+    assert(coral_clock_level(&s,620,300,true)==count-2);
     assert(coral_clock_level(&s,480,340,true)==count-2);
     assert(coral_clock_vote(&s,regs,g,0) && !*request);
-    assert(!coral_clock_level(&s,600,300,true));
+    assert(!coral_clock_level(&s,650,300,true));
     *request=inherited;
     assert(memcmp(regs,copy,sizeof(regs))==0);
     assert(coral_steps_init(&s,regs,g));

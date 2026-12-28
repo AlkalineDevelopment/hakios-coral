@@ -10,7 +10,7 @@
 struct coral_steps {
     uint32_t raw[CORAL_OSM_ROWS];
     uint8_t row[CORAL_OSM_ROWS];
-    unsigned count, level;
+    unsigned count, level, half;
 };
 
 // Stock coral TP1A.221005.002.B2 scaling_available_frequencies in kHz.
@@ -40,8 +40,13 @@ static inline bool coral_steps_init(struct coral_steps *s,const volatile uint32_
         uint32_t raw=base[(CORAL_OSM_LUT+r*CORAL_OSM_STRIDE)/4];
         unsigned khz=coral_osm_khz(raw);
         if (!khz || khz<prior) return false;
-        if (khz==prior)
-            return s->count>1 && !coral_rates[g][s->count] && s->level<s->count && s->row[0]==0;
+        if (khz==prior) {
+            if (s->count<2 || coral_rates[g][s->count] || s->level>=s->count || s->row[0]) return false;
+            unsigned limit=coral_rates[g][s->count-1]/2;
+            s->half=0;
+            while (s->half+1<s->count && coral_rates[g][s->half+1]<=limit) ++s->half;
+            return s->half>0;
+        }
         prior=khz;
         if (((raw>>16)&7)==1) continue;
         if (khz!=coral_rates[g][s->count]) return false;
@@ -54,16 +59,23 @@ static inline bool coral_steps_init(struct coral_steps *s,const volatile uint32_
 
 // HakiOS thermal_core.h supplies the same one-row hysteresis as thermal=2.
 // Use the more restrictive of the two measurements. The independent hard
-// stop remains 70 C die / 40 C cell. All inputs here are tenths of a degree.
+// stop is 80 C die / 40 C cell. All inputs here are tenths of a degree.
 static inline unsigned coral_clock_level(const struct coral_steps *s,int hot,int cell,bool fresh)
 {
-    static const struct th_policy die={.clear=510,.trip=560,.critical=620};
+    static const struct th_policy die={.clear=600,.trip=650,.critical=760};
     static const struct th_policy battery={.clear=330,.trip=350,.critical=370};
     if (!fresh || hot<0 || cell<0 || !s->count || s->level>=s->count) return 0;
     unsigned top=s->count-1, step=top-s->level;
-    unsigned a=th_next_step(step,top,hot,&die);
-    unsigned b=th_next_step(step,top,cell,&battery);
-    return th_row(top,0,a>b ? a : b);
+    unsigned a=th_row(top,0,th_next_step(step,top,hot,&die));
+    unsigned b=th_row(top,0,th_next_step(step,top,cell,&battery));
+    // Step down toward half speed from 65 C, cap immediately at 72 C.
+    // Never accelerate a slower domain when hot. Battery limits and
+    // the minimum-speed fallback at 76 C can always request less.
+    if (hot>=die.trip && hot<die.critical) {
+        unsigned cap=s->level<s->half ? s->level : s->half;
+        if (hot>=720 || a<cap) a=cap;
+    }
+    return a<b ? a : b;
 }
 
 // Recheck the hardware and both states before voting. A changed owner or

@@ -62,7 +62,7 @@ The [profile generator](../tools/pixel_startup.py) accepts only the pinned 24B15
 
 `HX` covers the first 16 products and `HY` the other ten. Each row shows published, opened and successfully read bit masks. A full row indicates at least one read from each source. It does not prove that a particular client remains healthy.
 
-A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at 70 °C on the die, outside the 0 °C to below 40 °C battery interval, or after six seconds without a complete sample. Watchdogd remains active. These are conservative limits for supervised experiments. They provide no calibrated chassis temperatures or production cooling policy. A stalled kernel can also stall the guard.
+A [separate kernel guard](../drivers/coral_thermal_guard.h) requires a current sample from every SoC channel and the battery before proceeding. It requests a restart at a hottest sensor reading of 80 °C with active clock control or 70 °C otherwise, outside the 0 °C to below 40 °C battery interval, or after six seconds without a complete sample. Watchdogd remains active. These are conservative limits for supervised experiments. They provide no calibrated chassis temperatures or production cooling policy. A stalled kernel can also stall the guard.
 
 ### Job list verification
 
@@ -97,9 +97,14 @@ Each second the [HakiOS thermal policy](https://github.com/oosexgang/hakios-xnu-
 
 | Action | Hottest SoC input | Battery |
 | --- | ---: | ---: |
-| Allow one step up | ≤ 51 °C | ≤ 33 °C |
-| Request one step down | ≥ 56 °C | ≥ 35 °C |
-| Request minimum | ≥ 62 °C | ≥ 37 °C |
-| Independent restart | ≥ 70 °C | ≥ 40 °C or below 0 °C |
+| Allow one step up | ≤ 60 °C | ≤ 33 °C |
+| Request one step down | ≥ 65 °C, down to the half-speed cap | ≥ 35 °C |
+| Cap at half speed immediately | ≥ 72 °C | — |
+| Request minimum | ≥ 76 °C | ≥ 37 °C |
+| Independent restart | ≥ 80 °C | ≥ 40 °C or below 0 °C |
 
-`REQ` and `PEAK` list MHz for CPUs 0–3, 4–6 and 7 in that order. The peaks come from independent cycle counters measured over roughly one second, including idle time. They can come from different samples. `T` counts intervals with a reduction, including incomplete input. `E0`, `E1` or `E2` indicates a rejected table. A missing sample can force the lowest request before the independent restart guard expires. This is a supervised experiment. It does not assume that Android's hardware thermal policy survived a reboot.
+`REQ` and `PEAK` list MHz for CPUs 0–3, 4–6 and 7 in that order. The peaks come from independent cycle counters measured over roughly one second, including idle time. They can come from different samples. Run 87 used a 56 °C first step and one reduction count, `T`. Subsequent builds separate reductions due to temperature (`H`) and invalid or stale input (`F`). `E0`, `E1` or `E2` indicates a rejected table. A missing sample can force the lowest request before the independent restart guard expires. This is a supervised experiment. It does not assume that Android's hardware thermal policy survived a reboot.
+
+The half-speed caps are 844.8, 1,171.2 and 1,401.6 MHz. Each is the highest permitted row at or below half that group’s rated maximum. A hot domain already below the cap stays below it. Battery and missing-input limits still take priority.
+
+`MAX` identifies the hottest reading since boot across 28 internal sensors. `A` and `B` identify TSENS0 and TSENS1, followed by the channel number in the [SM8150 thermal map](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/qcom/sm8150-thermal.dtsi#101). `BAT` comes from the separate fuel gauge. Neither measures the skin. Following [Google’s three-read sequence](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#299), the sampler gives a missing channel two further chances before declaring the sample incomplete. Coral requires a valid status bit on every accepted reading.

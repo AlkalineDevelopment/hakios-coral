@@ -117,7 +117,8 @@ static void test_iohid_temperature(void)
     }
     assert(!coral_domain_celsius100(raw,raw+16,CORAL_TEMP_COUNT,&value));
     assert(!coral_domain_celsius100(raw,raw+16,CORAL_DOMAIN_FIRST-1,&value));
-    assert(!coral_die_trip(699) && coral_die_trip(700));
+    assert(!coral_die_trip(699,false) && coral_die_trip(700,false));
+    assert(!coral_die_trip(799,true) && coral_die_trip(800,true));
     assert(coral_cell_trip(-1) && !coral_cell_trip(0));
     assert(!coral_cell_trip(3999) && coral_cell_trip(4000));
     assert(coral_sample_current(100,105,6) && !coral_sample_current(100,106,6));

@@ -82,7 +82,7 @@ extern void psci_system_reset(void);
 static const volatile uint32_t *coral_osm_base;
 static volatile uint32_t *coral_clock_domains[CORAL_OSM_GROUPS];
 static struct coral_steps coral_clock_steps[CORAL_OSM_GROUPS];
-static unsigned coral_clock_mode,coral_reductions;
+static unsigned coral_clock_mode,coral_reductions,coral_input_drops,coral_peak_channel;
 static struct coral_osm_sample coral_osm_samples[CORAL_OSM_GROUPS];
 static uint32_t coral_osm_mhz[CORAL_OSM_GROUPS];
 void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS]);
@@ -116,7 +116,7 @@ static void coral_regulate(void)
             return;
         }
     }
-    if (reduced) __atomic_add_fetch(&coral_reductions,1,__ATOMIC_RELAXED);
+    if (reduced) __atomic_add_fetch(fresh ? &coral_reductions : &coral_input_drops,1,__ATOMIC_RELAXED);
 }
 
 // Read one counter per CPU group, separately from any request changes.
@@ -231,26 +231,46 @@ static void coral_sample_temperature(void)
     if (!coral_tm[0] || !coral_tm[1]) return;
     int32_t hot=TH_NONE;
     int32_t tm0[16],tm1[12];
-    unsigned count=0;
-    for (unsigned c=0; c<2; c++) {
-        for (unsigned i=0; i<(c ? 12u : 16u); i++) {
+    bool active=false;
+#if CORAL_DSU
+    active=coral_clock_mode==2;
+#endif
+    unsigned count=0,which=0;
+    // Google's tsens2xxx.c takes up to three readings. Revisit only
+    // missing inputs after a short pause. Require a real VALID bit even
+    // if consecutive invalid samples happen to have identical values.
+    for (unsigned pass=0;pass<3 && count<28;++pass) {
+        if (pass) delay_for_interval(1,NSEC_PER_MSEC);
+        for (unsigned ch=0;ch<28;++ch) {
+            unsigned c=ch/16,i=ch%16;
+            int32_t *t=c ? &tm1[i] : &tm0[i];
+            if (pass && *t!=TH_NONE) continue;
             const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[c]+0xa0+4*i);
-            int32_t t=th_tsens_tenths(*reg);
-            if (c==0) tm0[i]=t;
-            else tm1[i]=t;
-            if (t==TH_NONE) continue;
+            uint32_t raw=*reg;
+            *t=raw==UINT32_MAX ? TH_NONE : th_tsens_tenths(raw);
+            if (*t==TH_NONE) continue;
             count++;
-            if (t>hot) hot=t;
+            if (*t>hot) {
+                hot=*t;
+                which=ch;
+                if (coral_guarded && coral_die_trip(hot,active)) psci_system_reset();
+            }
         }
     }
     // One writer. The panic path only loads the last completed sample.
     static int32_t peak=TH_NONE;
-    if (hot>peak) peak=hot;
+    if (hot>peak) {
+        peak=hot;
+#if CORAL_DSU
+        __atomic_store_n(&coral_peak_channel,which,__ATOMIC_RELEASE);
+#else
+        (void)which;
+#endif
+    }
     // Upper 16 bits are a sample sequence, independent of the console.
     static uint16_t sequence;
     uint64_t v=coral_tsens_sample(++sequence,(uint16_t)count,(int16_t)peak,(int16_t)hot);
     __atomic_store_n(&coral_temperature,v,__ATOMIC_RELEASE);
-    if (coral_guarded && coral_die_trip(hot)) psci_system_reset();
     for (unsigned ch=0; ch<CORAL_CELL_TEMP; ++ch) {
         int temp=0;
         bool valid=coral_cluster_celsius100(tm0,ch,&temp);
@@ -278,15 +298,19 @@ static void coral_temperature_row(volatile uint32_t *fb)
                         count,coral_tsens_now(v),coral_tsens_peak(v));
     else snprintf(line,sizeof(line),"TSENS NO SAMPLE");
 #if CORAL_DSU
-    if (count && coral_clock_mode>=2) {
+    if (count && coral_clock_mode==2 && coral_tsens_now(v)>=0) {
         unsigned drops=__atomic_load_n(&coral_reductions,__ATOMIC_RELAXED);
-        snprintf(line,sizeof(line),"TS%u NOW %d MAX %d %c%u",count,
-            coral_tsens_now(v),coral_tsens_peak(v),coral_clock_mode==2?'T':'E',
-            coral_clock_mode==2 ? drops : coral_clock_mode-10);
-    }
+        unsigned faults=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED);
+        unsigned src=__atomic_load_n(&coral_peak_channel,__ATOMIC_ACQUIRE);
+        unsigned now=coral_tsens_now(v),peak=coral_tsens_peak(v);
+        snprintf(line,sizeof(line),"TS%u %u.%uC MAX%u.%u %c%u H%u F%u",count,now/10,now%10,
+            peak/10,peak%10,src<16?'A':'B',src%16,drops,faults);
+    } else if (count && coral_clock_mode>=10)
+        snprintf(line,sizeof(line),"TS%u NOW %d MAX %d E%u",count,
+            coral_tsens_now(v),coral_tsens_peak(v),coral_clock_mode-10);
 #endif
     fill(fb,SIDE,52,WIDTH-2*SIDE,60,DARK);
-    label(fb,SIDE,55,7,count ? WHITE : AMBER,line);
+    label(fb,SIDE,55,strlen(line)>29 ? 6 : 7,count ? WHITE : AMBER,line);
 }
 
 // The sampler is the sole owner of SE7. All motion on the bus ends
@@ -320,6 +344,10 @@ static void coral_gauge_row(volatile uint32_t *fb, unsigned y)
     char line[40];
     if (code) snprintf(line,sizeof(line),"BAT ERR %u D %u N %u",code,
                        (unsigned)(record>>24)&65535,samples);
+#if CORAL_DSU
+    else if (coral_guarded) snprintf(line,sizeof(line),"BAT %u.%uC MV %u N %u",
+        (unsigned)(record&2047)/10,(unsigned)(record&2047)%10,(unsigned)(record>>11)&8191,samples);
+#endif
     else snprintf(line,sizeof(line),"BAT %d MV %u N %u",(int)((record&2047)^1024)-1024,
                   (unsigned)(record>>11)&8191,samples);
     fill(fb,SIDE,y,WIDTH-2*SIDE,75,DARK);
