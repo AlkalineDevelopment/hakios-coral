@@ -50,6 +50,8 @@ Use `bash lab/phone-dsu.sh setup-done` to request a first boot with Setup marked
 
 For a separate comparison, `bash lab/phone-dsu.sh setup-current` also records `LastSystemVersion` on the new, blank data volume. The value comes from the verified build, 24B156. The first process creates the files exclusively and reads them back. The audit rejects a prefilled `DMLastMigrationResults`. A fresh template can still need first-run initialization. Never apply this test to existing data.
 
+Only `bash lab/phone-dsu.sh mi9-trace` adds the [Mi 9 migration result](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/darwin/userland/root26-darwin.sh#L318-L335). On the new RAM volume, both build fields say `24B156` and the previous result has `success` set to true. This is a synthetic comparison. No migration ran to create that record, so apps can still lack first-run data. `A50 SEED UUID OK` confirms the file readback and host UUID probe. It cannot establish whether iOS consumed the preference.
+
 ### Platform UUID
 
 After run 89 the direct startup [loader](../loader/adt.c) supplies two inputs to XNU's platform expert. `chip-id` is a local SM8150 tag, 0x8150. `unique-chip-id` is an independent eight-byte random value created once in `$CORAL_LAB/private/coral.unit`. Keep this file private with the generated headers and images. Reuse the same lab directory to retain the identifier. The generator never reads a phone serial, copies an Apple identifier or borrows bytes from the kernel's random seed.
@@ -91,6 +93,7 @@ A value of 1 means the service registered. Steps 5 through 7 check the paths, th
 | `performance-fresh` | Active thermal control | Compare depths |
 | `performance-trace` | Same as `performance-fresh`, with optional [bar diagnostics](#watching-the-first-frame) | Compare depths |
 | `current-trace` | Same as `performance`, with the version seed and bar diagnostics | Compare depths |
+| `mi9-trace` | Same as `current-trace`, with an explicit previous success record | Compare depths |
 
 ### Queued UFS reads
 
@@ -151,6 +154,10 @@ The existing two-second sampler supplies the text. The presenter skips a busy sa
 | `DM` | DataMigrator PID, cumulative exits, latest return or signal and active helper count |
 | `PL` | Active migration wrapper processes, exits and abnormal or nonzero exits. A wrapper may host more than one operation. |
 | `UFS` | Verified 64 KiB fills, controller result and seconds holding the disk lock |
+
+Trace profiles also retain the first confirmed SIGKILL of Data Migrator and its plug-in wrapper separately. The [observer](../drivers/coral_migration.h) matches a pending request to a committed exit by XNU's per-boot process identifier. It never changes the signal. A collision or a missed request leaves the sender unknown. Two optional lines fit above the startup bar. Before handoff, Data Migrator's first kill replaces the pin row unless a thermal service exit has priority.
+
+For example, `DM134 S9 N2 LD1` would identify Data Migrator PID 134, signal 9, exit namespace 2 and a request in launchd's context at PID 1. `PL` identifies a wrapper. Other sender tags are `WD` for watchdogd, `RB` for runningboardd, `BB` for backboardd, `SB` for SpringBoard, `DM` for the migrator, `K` for the kernel, `P` for another process and `UNK` for no match. Kernel-initiated actions can run in a caller's context. The tag alone cannot determine policy or intent.
 
 This view cannot identify individual migration plug-ins or certify success. It is intended to separate ongoing disk activity and service turnover from a bar that continues animating on its own.
 
