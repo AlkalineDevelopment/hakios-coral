@@ -1207,3 +1207,18 @@ At [159 seconds](gallery.md#active-thermal-control--run-88) the console showed 1
 At 754 seconds the phone showed `TM 61 SIG 9 NS 20`. XNU namespace 20 means watchdog. The first recorded thermalmonitord process had been killed. There were 71 watchdog beats and 89,143 verified UFS groups. All 28 chip probes were valid, the hottest read 62.8 °C and the cell read 33.9 °C. The display latched the first exit, so this sample cannot tell us whether the job relaunched, which inputs it received or why it missed a check-in.
 
 At 1,329 seconds both original UI PIDs were still present. The console showed 128 beats and 128,225 verified groups with UFS code 0. No iOS frame had replaced the console. The operator restarted the phone and Android returned at 03:30:20 UTC on slot A with the same 68 partition links.
+
+## 2026-12-28 · Run 89 · Fresh UFS startup with clock control
+
+The [performance-fresh build](https://github.com/AlkalineDevelopment/hakios-coral/commit/8d8f086) used the same 24B156 system image, eight cores, active OSM control, hardware guard, UFS queue test and Setup preferences as run 88. It omitted the `LastSystemVersion` files. The audit found no saved migration result. The new [service display](dsu.md#reading-the-live-log) adds two current PIDs, counts exits and tracks recent temperature copies.
+
+The temporary boot was accepted at 03:31:50.507 UTC. The battery read 34.2 °C under Android. UFS selected depth 31 after measuring 298, 197 and 146 microseconds per 64 KiB group at depths 1, 4 and 31. At 100 seconds both UI processes were present. The requests were still at the inherited 1,632 / 710 / 826 MHz. The battery read 33.5 °C, above the 33 °C threshold for increases.
+
+At 169 seconds the phone showed 103 processes, SpringBoard PID 31, backboardd PID 65, thermalmonitord PID 61 and DataMigrator PID 146. Neither monitored job had exited. The battery read 33.0 °C. Requests and measured peaks reached 1,786 / 1,805 / 1,920 MHz. UFS had verified 30,336 groups with code 0. There were three watchdog beats. The temperature interface had recorded no completed copy and no failed copy at this sample.
+
+The bar replaced the console between 03:35:10 and 03:35:14 UTC, about 186 seconds on the startup clock. The version marker is a candidate explanation for the difference from run 88. Initial temperatures and the timing of the clock increases also differed. The console retires at the first frame, so the last displayed measurements cannot establish subsequent thermal service health.
+
+* Android container SHA-256 `a6f5c458a943da32f99e62d2f85a1b5969b4bd6ac86f95f877a21efc4979d11e`
+* ARM64 Image SHA-256 `ebafb985e29383cbb09bc5e98db589075c9a2cbd3aa861eaf90d27ba6faa6308`
+* XNU SHA-256 `51ffc4dff43dc735a7c29a7c8a4d17d5124733b7a71760f520d8a912d0d05acd`
+* Startup stage SHA-256 `0a3af3c680fcd1626c639e1089abca2166e6b01973491d25ae12b24cfed95aa7`
