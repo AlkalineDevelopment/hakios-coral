@@ -36,7 +36,7 @@ case "$kind" in
         "$work/osm"
         fw="$lab/private/apple/24B156"
         python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h" \
-            --stage "$fw/test/$kind-stage.apfs"
+            --stage "$fw/test/$kind-stage.apfs" --unit "$lab/private/coral.unit"
         cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
         options=()
         case ${CORAL_SETUP_DONE:-0} in

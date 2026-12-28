@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../loader/pixels.h"
+#include "../user/coral_host.h"
 #include "../drivers/coral_boot_log.h"
 #include "../drivers/coral_tsens.h"
 #include "../drivers/coral_hid_temp.h"
@@ -116,6 +117,15 @@ static void render(uint32_t *out,const struct coral_ufs_view *view)
 
 int main(int argc,char **argv)
 {
+    uint8_t id[16]={0,1,2,3,4,5,0x56,7,0x88,9,0xaa,0xbb,0xcc,0xdd,0xee,0xff};
+    char host[37];
+    assert(coral_host_string(id,host));
+    assert(!strcmp(host,"00010203-0405-5607-8809-AABBCCDDEEFF"));
+    id[8]=0xc0;
+    assert(!coral_host_string(id,host) && !host[0]);
+    id[8]=0x80;
+    id[6]=0x40;
+    assert(!coral_host_string(id,host) && !host[0]);
     check_progress();
     const struct coral_ufs_view sample={
         .seen=15|CORAL_APPS|CORAL_SETUP_PREFS|CORAL_CURRENT_DATA,
@@ -128,6 +138,10 @@ int main(int argc,char **argv)
         .sweep=(31ULL<<48)|(146ULL<<32)|(188ULL<<16)|295
     };
     struct coral_ufs_view error=sample;
+    error.seen|=CORAL_HOST_UUID;
+    render(panel,&error);
+    error.seen=sample.seen|CORAL_HOST_MISSING;
+    render(panel,&error);
     error.seen|=CORAL_BACKBOARD;
     error.battery=UINT64_MAX;
     error.sweep=UINT64_MAX;

@@ -80,6 +80,12 @@ The [Mi 9 RAM recipe](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blo
 
 The S9 instructions now cover the same 24B156 restore as Coral. An exact comparison needs the same start and finish events and the same initial state. Coral reached the first bar on fresh data. Setting a version string on an empty volume in run 88 did not replicate an initialized volume. The screen alone cannot identify which later operation is slow.
 
+### Host-specific preferences
+
+Two older ports report a similar long wait. [Sweet on iOS 16.7](https://github.com/dipa-studio/ios-sweet/blob/45263bee51df4a0f55cdf9c649af886399488ddb/NOTES.md#L75-L83) recorded about an hour of progress. [Trogdor on iPadOS](https://github.com/chiba233/Trogdor-ipadOS/blob/dc4041a8c0d3f411eb39ae9a38971764322c4bbd/docs/hardware-tests.md#L1204-L1215) continued presenting frames for 3,372 seconds while a migration wrapper remained alive. Both tested the version stored for the mobile account. These reports suggest what to measure on 24B156. They cannot identify a blocked process on Coral.
+
+The [Mi 9 loader](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/arch/arm64/boot/src/run.c#L454-L466) supplies the two `/chosen` fields that XNU uses to generate a platform UUID. Coral omitted both through run 89. In the pinned XNU tree, `IOPlatformExpertDevice::generatePlatformUUID` requires both fields on Arm. `IOBSDGetPlatformUUID` waits for the published resource, with no deadline when the caller passes a zero timeout. The [direct probe](dsu.md#platform-uuid) uses a bounded wait. No device-specific identifier is recorded here.
+
 ### Where the I/O cost is
 
 The [Mi 9](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/drivers/board/ufshc.c#L885-L932) and [Pixel 4a](https://github.com/lopro104/hakios_kernel_google_sunfish/blob/0e73d7357bdd64425047edfca075fca7ec0e24f3/drivers/board/ufshc.c#L885-L932) drivers overlap UFS transfers. [Coral](dsu.md#queued-ufs-reads) already tests up to 31 slots, then batches actual demand. Run 89 selected depth 31 and reached ten reads together during startup by 169 seconds. The hardware wait accounted for 16% of the time inside the disk lock. Digest verification accounted for 68%. This led to a [separate Arm provider check](dsu.md#checking-ufs-data-on-arm). The startup clock, service PIDs, UFS timings and later screen changes are distinct measurements.

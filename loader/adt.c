@@ -210,6 +210,10 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     prop(w, "random-seed", p->seed, SEED_SIZE);
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
     u64(w, "boot-epoch", CORAL_STAGE_EPOCH);
+    // XNU derives IOPlatformUUID from this pair. Use a stable lab value
+    // and an SM8150 tag, without copying a serial or consuming seed bytes.
+    u64(w, "unique-chip-id", CORAL_LAB_UNIT);
+    u32(w, "chip-id", 0x8150);
 #endif
     u64(w, "dram-base", CORAL_XNU_BASE);
     u64(w, "dram-size", CORAL_XNU_BYTES);

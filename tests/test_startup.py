@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from startup_vm import FRAME, check_log, check_view
 from pixel_vm import MINT
-from target_profile import profile, stage_epoch
+from target_profile import lab_unit, profile, stage_epoch
 from ios_sparse import neighbors
 
 
@@ -85,6 +85,31 @@ class Startup(unittest.TestCase):
         self.assertNotIn("serial", header)
         self.assertNotIn(",".join(map(str, b"test-only")), header)
 
+    def test_stable_private_platform_input(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "unit"
+            with self.assertRaises(FileNotFoundError):
+                lab_unit(path)
+            created = lab_unit(path, create=True)
+            self.assertRegex(created, r"^#define CORAL_LAB_UNIT 0x[0-9a-f]{16}ULL\n$")
+            self.assertEqual(lab_unit(path), created)
+            self.assertEqual(lab_unit(path, create=True), created)
+            path.write_bytes(bytes(range(8)))
+            self.assertIn("0x0706050403020100ULL", lab_unit(path))
+            link = Path(td) / "link"
+            link.symlink_to(path)
+            with self.assertRaises(OSError):
+                lab_unit(link, create=True)
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                lab_unit(path)
+            path.chmod(0o600)
+            for bad in (b"", bytes(7), bytes(8), b"\xff"*8, bytes(9)):
+                path.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    lab_unit(path, create=True)
+                self.assertEqual(path.read_bytes(), bad)
+
     def test_direct_stage_calendar(self):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td) / "stage"
@@ -95,6 +120,23 @@ class Startup(unittest.TestCase):
                 f.truncate(4 << 20)
             os.utime(src, (1700000000, 1700000000))
             self.assertEqual(stage_epoch(src), "#define CORAL_STAGE_EPOCH 1700000000ULL\n")
+            # The first direct build can replace an existing profile before
+            # a lab unit has been provisioned. Verification only reads it.
+            identity, header, unit = (Path(td) / name for name in ("identity", "header", "unit"))
+            identity.write_bytes(target_blob())
+            header.write_text("previous profile")
+            script = Path(__file__).resolve().parents[1] / "tools/target_profile.py"
+            args = [sys.executable, "-B", script, identity, header, "--stage", src, "--unit", unit]
+            subprocess.run([*args, "--create-unit"], check=True)
+            generated = header.read_text()
+            self.assertIn(lab_unit(unit), generated)
+            subprocess.run(args, check=True)
+            self.assertEqual(header.read_text(), generated)
+            data = unit.read_bytes()
+            args[4] = unit
+            clash = subprocess.run(args, capture_output=True)
+            self.assertIn(b"output aliases input", clash.stderr)
+            self.assertEqual(data, unit.read_bytes())
             link = src.with_name("link")
             link.symlink_to(src)
             with self.assertRaises(ValueError):

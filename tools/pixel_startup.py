@@ -132,6 +132,12 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False):
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
     check_volume_version(stage, current)
+    for marker in (b"CORAL HOST UUID PASS", b"CORAL HOST UUID UNAVAILABLE"):
+        if stage.count(marker) != 1:
+            raise ValueError("Missing Pixel host UUID probe")
+    if (stage.count(b"/ByHost/com.apple.migration.") != int(current)
+            or b"com.apple.migration..plist" in stage):
+        raise ValueError("Incorrect host preference path")
     profile = pixel_profile((root / "System/Library/ThermalMonitor/N104AP-Info.plist").read_bytes())
     if stage.count(profile) != 1:
         raise ValueError("Wrong Pixel thermal profile in stage")

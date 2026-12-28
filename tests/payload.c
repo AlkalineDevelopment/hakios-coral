@@ -36,7 +36,7 @@ static uint32_t word(const uint8_t *p)
     return n;
 }
 
-struct tree_counts { unsigned groups, gestures, epochs; };
+struct tree_counts { unsigned groups, gestures, epochs, units, chips; };
 
 static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
                                    int cpu, unsigned depth, struct tree_counts *seen)
@@ -70,6 +70,20 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
 #endif
             seen->epochs++;
         }
+        if (!strcmp(key,"unique-chip-id")) {
+            assert(name && depth==1 && !strcmp(name,"chosen") && n==8);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+            uint64_t unit;
+            memcpy(&unit,p,sizeof(unit));
+            assert(unit && unit!=UINT64_MAX && unit==CORAL_LAB_UNIT);
+#endif
+            ++seen->units;
+        }
+        if (!strcmp(key,"chip-id")) {
+            assert(name && depth==1 && !strcmp(name,"chosen") && n==4 && word(p)==0x8150);
+            ++seen->chips;
+        }
+        assert(strcmp(key,"serial-number") && strcmp(key,"mlb-serial-number"));
         assert(strcmp(key,"opposed-power-vol-buttons"));
         if (!strcmp(key,"name") || (cpu>=0 && !strcmp(key,"state"))) {
             assert(n && p[n-1]==0 && strlen((const char *)p)+1==n);
@@ -87,7 +101,6 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
             if (!strcmp(key,"target-type")) { assert(n==5 && !memcmp(p,"N104",5)); properties|=1; }
             if (!strcmp(key,"model")) { assert(n==11 && !memcmp(p,"iPhone12,1",11)); properties|=2; }
             if (!strcmp(key,"platform-name")) { assert(n==7 && !memcmp(p,"sm8150",7)); properties|=4; }
-            assert(strcmp(key,"serial-number") && strcmp(key,"mlb-serial-number"));
         } else if (name && depth==1 && !strcmp(name,"product")) {
             if (!strcmp(key,"unique-model")) { assert(n==7 && !memcmp(p,"N104AP",7)); properties|=1; }
             if (!strcmp(key,"sub-product-type")) { assert(n==11 && !memcmp(p,"iPhone12,1",11)); properties|=2; }
@@ -263,9 +276,9 @@ int main(int argc, char **argv)
     struct tree_counts seen={0};
     assert(inspect_node(base+p.tree,end,-1,0,&seen)==end && seen.groups==1);
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
-    assert(seen.gestures==1 && seen.epochs==1);
+    assert(seen.gestures==1 && seen.epochs==1 && seen.units==1 && seen.chips==1);
 #else
-    assert(!seen.gestures && !seen.epochs);
+    assert(!seen.gestures && !seen.epochs && !seen.units && !seen.chips);
 #endif
     puts("PASS bounded ADT walk, Aff1 CPU addresses, states, clusters and timebase");
     assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == CORAL_XNU_BASE && a->memSizeActual == RAM_SIZE);

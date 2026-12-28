@@ -109,6 +109,18 @@ static void writable_var(void)
 
 #if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
 #include "pixel_startup.h"
+#include "coral_host.h"
+static char coral_host[37];
+
+static void check_host(void)
+{
+    // gethostuuid(2). A zero timeout would wait indefinitely for IOKit.
+    const int64_t timeout[2]={0,100000000};
+    uint8_t id[16]={0};
+    long err=syscall6(142,(long)id,(long)timeout,0,0,0,0);
+    say(!err && coral_host_string(id,coral_host) ?
+        "CORAL HOST UUID PASS\n" : "CORAL HOST UUID UNAVAILABLE\n");
+}
 #endif
 
 #if defined(CORAL_RAM_STARTUP) && (!defined(CORAL_DSU) || defined(CORAL_CURRENT_VAR))
@@ -133,20 +145,39 @@ static void version_file(const char *path, unsigned owner)
 #endif
 }
 
+#ifdef CORAL_DSU
+static void host_version(const char *prefix,unsigned owner)
+{
+    if (!coral_host[0]) return;
+    char path[160];
+    size_t n=append(path,0,sizeof(path),prefix);
+    n=append(path,n,sizeof(path),"/ByHost/com.apple.migration.");
+    n=append(path,n,sizeof(path),coral_host);
+    n=append(path,n,sizeof(path),".plist");
+    if (n==sizeof(path)-1) stop("host preference path",-22);
+    version_file(path,owner);
+}
+#endif
+
 static void fresh_var_version(void)
 {
-    // Both cfprefsd domains are used. A fresh device can have an empty
-    // host identifier, hence the two adjacent dots in the ByHost path.
+    // Keep the plain domains. Use the host from XNU on the direct phone
+    // path. The old resident profile retains its original empty host.
 #define ROOT_PREFS "/private/var/root/Library/Preferences"
 #define MOBILE_PREFS "/private/var/mobile/Library/Preferences"
     directory(ROOT_PREFS "/ByHost",0700,0,0);
     directory(MOBILE_PREFS "/ByHost",0700,501,501);
     version_file(ROOT_PREFS "/com.apple.migration.plist",0);
+    version_file(MOBILE_PREFS "/com.apple.migration.plist",501);
+#ifdef CORAL_DSU
+    host_version(ROOT_PREFS,0);
+    host_version(MOBILE_PREFS,501);
+#else
     version_file(ROOT_PREFS "/ByHost/com.apple.migration..plist",0);
     version_file(ROOT_PREFS "/ByHost/com.apple.migration.plist",0);
-    version_file(MOBILE_PREFS "/com.apple.migration.plist",501);
     version_file(MOBILE_PREFS "/ByHost/com.apple.migration..plist",501);
     version_file(MOBILE_PREFS "/ByHost/com.apple.migration.plist",501);
+#endif
     version_file(MOBILE_PREFS "/com.apple.DataMigration.plist",501);
 #undef ROOT_PREFS
 #undef MOBILE_PREFS
@@ -195,6 +226,7 @@ void start(void)
     readonly_volume("/private/preboot/Cryptexes/App",SOURCE ",c=2");
     writable_var();
 #if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
+    check_host();
     pixel_preferences();
 #endif
 #if defined(CORAL_RAM_STARTUP) && (!defined(CORAL_DSU) || defined(CORAL_CURRENT_VAR))

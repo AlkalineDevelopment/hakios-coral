@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Select the restore's userspace target names without importing its hardware tree."""
 import argparse
+import os
+import stat
 import struct
 import time
 from pathlib import Path
@@ -59,14 +61,42 @@ def stage_epoch(stage):
     return f"#define CORAL_STAGE_EPOCH {when}ULL\n"
 
 
+def lab_unit(path, create=False):
+    """Stable local input to XNU's platform UUID. Independent of boot entropy."""
+    if create:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "wb") as f:
+                f.write(os.urandom(8))
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        info = os.fstat(f.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_size != 8 or info.st_nlink != 1
+                or info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise ValueError("Expected one private eight-byte Coral lab unit file")
+        data = f.read(9)
+    if len(data) != 8 or data in (bytes(8), b"\xff" * 8):
+        raise ValueError("Invalid Coral lab unit")
+    return f"#define CORAL_LAB_UNIT 0x{int.from_bytes(data, 'little'):016x}ULL\n"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("identity", type=Path)
     parser.add_argument("header", type=Path)
     parser.add_argument("--stage", type=Path)
+    parser.add_argument("--unit", type=Path)
+    parser.add_argument("--create-unit", action="store_true")
     args = parser.parse_args()
-    for src in (args.identity, args.stage):
+    if bool(args.unit) != bool(args.stage) or (args.create_unit and not args.unit):
+        parser.error("direct Pixel startup requires both --stage and --unit")
+    for src in (args.identity, args.stage, args.unit):
         if src and (src.resolve() == args.header.resolve() or
-                    (args.header.exists() and src.samefile(args.header))):
+                    (src.exists() and args.header.exists() and src.samefile(args.header))):
             parser.error("output aliases input")
-    args.header.write_text(profile(args.identity.read_bytes()) + (stage_epoch(args.stage) if args.stage else ""))
+    content = profile(args.identity.read_bytes())
+    if args.stage:
+        content += stage_epoch(args.stage) + lab_unit(args.unit, args.create_unit)
+    args.header.write_text(content)

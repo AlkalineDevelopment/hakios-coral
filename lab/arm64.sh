@@ -83,7 +83,7 @@ elif [[ $mode != probe ]]; then
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"
             grep -aFq 'CORAL APP ALIASES 50 PASS' "$ramdisk"
             python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h" \
-                --stage "$ramdisk"
+                --stage "$ramdisk" --unit "$lab/private/coral.unit" --create-unit
             flags+=(-DCORAL_RAM_STARTUP)
         fi
     fi

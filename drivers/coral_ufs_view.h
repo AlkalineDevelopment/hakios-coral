@@ -105,6 +105,10 @@ static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view 
     if (warning && *warning) coral_cell(fb,SIDE,949,CORAL_TEXT_WIDTH,8,false,AMBER,warning);
     else {
         const char *prefs=(s->seen&CORAL_SETUP_PREFS) ? "APPS 50 PREFS SET" : "APPS 50";
+        if (s->seen&CORAL_HOST_UUID)
+            prefs=(s->seen&CORAL_SETUP_PREFS) ? "A50 PREFS UUID OK" : "APPS 50 UUID OK";
+        if (s->seen&CORAL_HOST_MISSING)
+            prefs=(s->seen&CORAL_SETUP_PREFS) ? "A50 PREFS UUID --" : "APPS 50 UUID --";
         coral_cell(fb,SIDE,949,730,7,false,CORAL_SUBTLE,(s->seen&CORAL_APPS) ? prefs : "");
         coral_cell(fb,SIDE+740,949,480,7,true,CORAL_SUBTLE,b);
     }

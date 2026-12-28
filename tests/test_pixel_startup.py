@@ -107,13 +107,16 @@ class PixelStartup(unittest.TestCase):
                     self.assertEqual("pixel_setup[]" in text, enabled)
                     with self.assertRaises(FileExistsError):
                         startup.generate(root, header, enabled)
-                    stage = profile_bytes + apps
+                    stage = profile_bytes + apps + b"CORAL HOST UUID PASS\0CORAL HOST UUID UNAVAILABLE\0"
                     if enabled:
                         stage += b"CORAL SETUP PREFERENCES PASS\0com.apple.purplebuddy.plist\0"
                         stage += startup.setup_preferences()
                     image = kernel + stage
                     epoch = int(time.time())
                     startup.audit(root, stage, kernel, image, enabled, epoch)
+                    for wrong in (stage.replace(b"UUID PASS", b"UUID GONE"), stage+b"/ByHost/com.apple.migration."):
+                        with self.assertRaisesRegex(ValueError, "host"):
+                            startup.audit(root, wrong, kernel, kernel + wrong, enabled, epoch)
                     with self.assertRaisesRegex(ValueError, "Setup option"):
                         startup.audit(root, stage, kernel, image, not enabled, epoch)
                     with self.assertRaisesRegex(ValueError, "stage and kernel"):
