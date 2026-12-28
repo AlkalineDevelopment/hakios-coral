@@ -1,0 +1,23 @@
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -36,2 +36,3 @@
+ extern void hakios_rtc_init(void);              /* bsd/dev/board/rtc.c */
++extern void coral_ufs_init(void);
+ extern void coral_fts_init(void);               /* bsd/dev/board/coral_fts.c */
+@@ -84,2 +85,3 @@
+ 	coral_startup_init();
++	coral_ufs_init();
+ 	if (CONFIG_QCOM_SCMI_PERF) {
+diff --git a/kernel/patches/0001-build.patch b/kernel/patches/0001-build.patch
+--- a/kernel/patches/0001-build.patch
++++ b/kernel/patches/0001-build.patch
+@@ -84,3 +84,3 @@
+ +++ b/bsd/conf/files
+-@@ -108,6 +108,62 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
++@@ -108,6 +108,63 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
+  bsd/dev/unix_startup.c			standard
+@@ -102,2 +102,3 @@
+ +bsd/dev/board/coral_fts.c	standard
+++bsd/dev/board/coral_ufs.c	standard
+ +bsd/dev/board/ft5x06.c	standard

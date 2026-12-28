@@ -37,6 +37,7 @@ struct plan {
     unsigned count;
     uint64_t entry, rd, rd_span, tree, args, top;
     bool tsens, gauge, digitizer;
+    uint32_t ufs_dma;
 };
 
 bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out);

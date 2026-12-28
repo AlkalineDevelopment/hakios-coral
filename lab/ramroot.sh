@@ -15,13 +15,15 @@ work=$(mktemp -d "$lab/root.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/root/"{sbin,dev,etc,mnt,tmp}
 q="$common/tools/qemu-init"
+output=coral-root.img
 objects=("$work/init.o" "$work/surface.o")
 flags=(-Wall -Wextra -Werror)
 sources=(user/{init,child,surface}.c "$q/text.c")
 case ${1:-standard} in
     standard) ;;
+    ufs) flags+=(-DCORAL_UFS); output=coral-ufs-root.img ;;
     load) sources+=(user/load.c); objects+=("$work/load.o"); flags+=(-DCORAL_LOAD) ;;
-    *) echo "Usage: $0 [standard|load]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [standard|load|ufs]" >&2; exit 2 ;;
 esac
 for src in "${sources[@]}"; do
     clang "${flags[@]}" -target arm64-apple-ios16.5 -O2 -ffreestanding -fno-builtin -fno-stack-protector \
@@ -38,5 +40,5 @@ executable() {
 executable launchd "${objects[@]}"
 executable coral-check "$work/child.o"
 python3 "$common/tools/apfs/mkapfs.py" -o "$work/ram.img" Root="$work/root"
-mv "$work/ram.img" "$lab/artifacts/coral-root.img"
-shasum -a 256 "$lab/artifacts/coral-root.img"
+mv "$work/ram.img" "$lab/artifacts/$output"
+shasum -a 256 "$lab/artifacts/$output"

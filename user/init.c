@@ -20,6 +20,41 @@ static bool read_value(const char *name, void *p, size_t room)
            got > 0 && got <= room;
 }
 
+#ifdef CORAL_UFS
+#include "ufs.h"
+
+// Only the two GPT blocks leave the driver. No partition is opened.
+// Compare each byte in memory and display aggregate results only.
+static void check_storage(void)
+{
+    static uint8_t first[CORAL_UFS_PAIR], next[CORAL_UFS_PAIR];
+    struct storage_test test={0};
+    const char *temp="kern.hakios.coral_tsens";
+    read_value(temp,&test.before,sizeof(test.before));
+    for (unsigned i=0;i<CORAL_UFS_ROUNDS;++i) {
+        if (i) sleep_us(2000000);
+        long fd=syscall6(SYS_open,(long)CORAL_UFS_NODE,0,0,0,0,0);
+        if (fd<0) { test.error=1000+(unsigned)-fd; break; }
+        uint8_t *bytes=i ? next : first;
+        long n=syscall6(SYS_read,fd,(long)bytes,CORAL_UFS_PAIR,0,0,0);
+        long closed=syscall6(SYS_close,fd,0,0,0,0,0);
+        if (n<0) { test.error=2000+(unsigned)-n; break; }
+        if (closed || n!=CORAL_UFS_PAIR) { test.error=3; break; }
+        for (unsigned j=0;j<8;j++) if (bytes[j]!="EFI PART"[j]) test.error=4;
+        if (i) for (unsigned j=0;j<CORAL_UFS_PAIR;j++)
+            if (next[j]!=first[j]) test.error=5;
+        if (test.error) break;
+        test.pairs++;
+    }
+    if (!read_value("kern.hakios.coral_ufs",&test.kernel,sizeof(test.kernel))) test.error=6;
+    for (unsigned tick=0;tick<16;++tick) {
+        if (!read_value(temp,&test.after,sizeof(test.after))) test.after=0;
+        if (!show_storage(&test)) break;
+        sleep_us(2000000);
+    }
+}
+#endif
+
 static bool verify_string(const char *name, const char *expected)
 {
     char out[64];
@@ -208,6 +243,10 @@ void start(void)
         say("CORAL RAM TEST FAILED\n");
     }
 
+#ifdef CORAL_UFS
+    if (display && target==8 && first==7 && physical==255) check_storage();
+    goto restart;
+#endif
     // XNU's existing PSCI restart interface. It has no connection to a boot slot.
     int64_t deadline = now_us() + 45000000;
     sleep_us(5000000);
@@ -222,6 +261,9 @@ void start(void)
         watch_keys(state, deadline);
     int64_t left = deadline - now_us();
     if (left > 0 && left <= 75000000) sleep_us(left);
+#ifdef CORAL_UFS
+restart:
+#endif
     say("CORAL RESET REQUEST\n");
     const char *name = "kern.hakios.restart_phone";
     int request = 1;

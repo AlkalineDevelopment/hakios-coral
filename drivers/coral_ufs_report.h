@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <stdint.h>
+
+#define CORAL_UFS_NODE "/dev/rcoral-gpt"
+#define CORAL_UFS_LAST 0x01dc37ffu
+#define CORAL_UFS_PAIR 8192u
+#define CORAL_UFS_ROUNDS 3u
+
+// Public counters only. Never include partition GUIDs or physical addresses.
+struct coral_ufs_report {
+    uint32_t result, step, commands, restored;
+    uint32_t last, size, matched, rounds;
+};

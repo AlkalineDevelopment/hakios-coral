@@ -43,6 +43,18 @@ class StorageTests(unittest.TestCase):
                 cwd=ROOT,
             )
 
+    def test_coral_port(self):
+        h, t = disk.build("short")
+        last = 0x01DC37FF
+        struct.pack_into("<Q", h, 32, last)
+        struct.pack_into("<Q", h, 48, last - 5)
+        disk.header_crc(h)
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "port"
+            subprocess.run([*FLAGS, "-Iloader", "loader/request.c", "loader/gpt.c",
+                            "tests/ufs_port.c", "-o", exe], cwd=ROOT, check=True)
+            subprocess.run([exe], input=h + t[:4096], check=True)
+
     def test_requests(self):
         subprocess.run([self.requests], check=True)
 

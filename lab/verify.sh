@@ -24,6 +24,7 @@ case "$kind" in
         python3 -B tools/coral_profile.py "$common" native "$work/system_profile.h"
         cmp "$work/system_profile.h" "$lab/artifacts/$kind/system_profile.h"
         flags=(-DCORAL_PRIME -DCORAL_SYSTEM -DCORAL_CORES=8 -I"$work") ;;
+    ufs) flags=(-DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
     prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;
     smp[248]) flags=("-DCORAL_CORES=${kind#smp}") ;;
     buttons) flags=(-DCORAL_BUTTONS) ;;

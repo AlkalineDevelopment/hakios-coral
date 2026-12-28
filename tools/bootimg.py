@@ -224,6 +224,7 @@ if __name__ == "__main__":
             "touch",
             "registers",
             "gpt",
+            "ufs",
             "platform",
             "banks",
             "panel",

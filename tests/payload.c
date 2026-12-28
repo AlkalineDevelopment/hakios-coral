@@ -261,6 +261,8 @@ int main(int argc, char **argv)
              " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_SYSTEM)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
+#elif defined(CORAL_UFS)
+             CORAL_CORES," coral_first=7 coral_reset_after=90");
 #elif defined(CORAL_PRIME)
              CORAL_CORES," coral_first=7");
 #else
@@ -287,6 +289,21 @@ int main(int argc, char **argv)
     assert(materialize(base,&p,19200000,0));
     assert(strlen(command)+sizeof(" coral_fts=4")<=sizeof(command));
     strcat(command," coral_fts=4");
+    assert(!strcmp(a->commandLine,command));
+#elif defined(CORAL_UFS)
+    assert(!p.ufs_dma && !p.tsens);
+    p.tsens=true;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strstr(a->commandLine,"coral_ufs_dma="));
+    assert(strstr(a->commandLine," coral_tsens=1"));
+    const uint32_t invalid[]={0x7fffc000,0x80000001,0x84500000,0xc0000000};
+    for (unsigned i=0;i<sizeof(invalid)/sizeof(invalid[0]);++i) {
+        p.ufs_dma=invalid[i];
+        assert(!materialize(base,&p,19200000,0));
+    }
+    p.ufs_dma=0x800b4000;
+    assert(materialize(base,&p,19200000,0));
+    strcat(command," coral_ufs_dma=0x800b4000 coral_tsens=1");
     assert(!strcmp(a->commandLine,command));
 #endif
 #elif CORAL_FTS == 3

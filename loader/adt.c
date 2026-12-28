@@ -109,7 +109,9 @@ static void end(struct writer *w)
 #else
 #define POLICY ""
 #endif
-#if CORAL_FTS == 3
+#if defined(CORAL_UFS)
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_reset_after=90"
+#elif CORAL_FTS == 3
 #define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 coral_fts=3 buttons=1 buttons_steps=5"
 #elif CORAL_FTS == 2
 #define ARGS EARLY_ARGS "cpus=1 console_screen=1 rd=md0 coral_fts=2"
@@ -315,6 +317,20 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
     if (p->tsens && p->gauge) memcpy(ba->commandLine+sizeof(ARGS)+sizeof(tsens)-2,gauge,sizeof(gauge));
     if (p->tsens && p->gauge && p->digitizer)
         memcpy(ba->commandLine+sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)-3,digitizer,sizeof(digitizer));
+#endif
+#ifdef CORAL_UFS
+    static const char dma[]=" coral_ufs_dma=0x00000000";
+    static const char temp[]=" coral_tsens=1";
+    _Static_assert(sizeof(ARGS)+sizeof(dma)+sizeof(temp)-2<=BOOT_LINE_LENGTH,"command line");
+    char *next=ba->commandLine+sizeof(ARGS)-1;
+    if (p->ufs_dma) {
+        if ((p->ufs_dma&16383) || p->ufs_dma<0x80000000u || p->ufs_dma>0x844fc000u) return false;
+        memcpy(next,dma,sizeof(dma));
+        next+=sizeof(dma)-1;
+        for (unsigned i=0;i<8;++i)
+            *(next-1-i)="0123456789abcdef"[(p->ufs_dma>>(i*4))&15];
+    }
+    if (p->tsens) memcpy(next,temp,sizeof(temp));
 #endif
     return ba->deviceTreeLength != 0;
 }

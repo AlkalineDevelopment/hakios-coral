@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+// Synchronous LUN 0 reads on an already initialized Coral controller.
+// The caller owns the port and one 16 KiB uncached page for this boot.
+#pragma once
+#include "coral_ufs_report.h"
+#include "ufs_regs.h"
+#include "request.h"
+
+struct coral_port {
+    volatile uint32_t *regs;
+    volatile uint32_t *dma;
+    uint32_t physical;
+    struct coral_ufs_report report;
+    uint8_t pair[CORAL_UFS_PAIR];
+};
+
+// Accessors are supplied by the XNU driver or the host register model.
+static uint32_t coral_reg(struct coral_port *,unsigned);
+static void coral_fence(void);
+static uint64_t coral_ticks(void);
+static void coral_run_queue(struct coral_port *,uint32_t);
+static void coral_queue_address(struct coral_port *,uint32_t);
+static void coral_ring_slot_zero(struct coral_port *);
+
+static bool coral_silent(struct coral_port *p)
+{
+    return !coral_reg(p,HC_DB) && !coral_reg(p,HC_TM_DB);
+}
+
+static bool coral_ready(struct coral_port *p)
+{
+    return coral_reg(p,HC_HCE)==1 && (coral_reg(p,HC_HCS)&15)==15 &&
+        !coral_reg(p,HC_TM_RUN) && coral_silent(p);
+}
+
+static bool coral_queue_is(struct coral_port *p, uint32_t addr)
+{
+    return coral_reg(p,HC_RUN)==1 && coral_reg(p,HC_LIST)==addr &&
+        !coral_reg(p,HC_LIST_HI) && coral_silent(p);
+}
+
+static bool coral_queue_change(struct coral_port *p,uint32_t addr)
+{
+    if (!coral_ready(p)) return false;
+    coral_run_queue(p,0);
+    if (coral_reg(p,HC_RUN) || !coral_silent(p)) return false;
+    coral_queue_address(p,addr);
+    if (coral_reg(p,HC_LIST)!=addr || coral_reg(p,HC_LIST_HI) || !coral_silent(p)) return false;
+    coral_run_queue(p,1);
+    return coral_queue_is(p,addr);
+}
+
+// The low page is outside XNU RAM and mapped as device memory. Only
+// aligned volatile words cross this boundary. No vector copies to MMIO.
+static void coral_dma_clear(struct coral_port *p)
+{
+    for (unsigned i=0;i<16384/4;i++) p->dma[i]=0;
+    coral_fence();
+}
+
+static void coral_dma_out(volatile uint32_t *to,const void *from,unsigned bytes)
+{
+    for (unsigned i=0;i<bytes;i+=4) {
+        uint32_t v;
+        __builtin_memcpy(&v,(const uint8_t *)from+i,4);
+        to[i/4]=v;
+    }
+}
+
+static void coral_dma_in(void *to,const volatile uint32_t *from,unsigned bytes)
+{
+    for (unsigned i=0;i<bytes;i+=4) {
+        uint32_t v=from[i/4];
+        __builtin_memcpy((uint8_t *)to+i,&v,4);
+    }
+}
+
+static uint32_t coral_xfer(struct coral_port *p,unsigned step,uint8_t *output)
+{
+    const uint32_t cmd=p->physical+1024, data=p->physical+4096, guard=0x30baf14a;
+    struct trd tr;
+    struct ucd uc;
+    p->report.step=step;
+    if (step>3 || !coral_queue_is(p,p->physical) || !coral_ready(p)) return 10;
+    if (!prepare_request(&tr,&uc,step,cmd,data)) return 11;
+    coral_dma_clear(p);
+    coral_dma_out(p->dma,&tr,sizeof(tr));
+    coral_dma_out(p->dma+256,&uc,sizeof(uc));
+    p->dma[256+sizeof(uc)/4]=guard;
+    p->dma[2048]=guard;
+    coral_fence();
+    coral_dma_in(&tr,p->dma,sizeof(tr));
+    coral_dma_in(&uc,p->dma+256,sizeof(uc));
+    if (!permitted(&tr,&uc,step,cmd,data) || !coral_ready(p) ||
+        !coral_queue_is(p,p->physical)) return 12;
+
+    uint64_t start=coral_ticks();
+    coral_ring_slot_zero(p);
+    p->report.commands++;
+    while (coral_reg(p,HC_DB)&1)
+        if (coral_ticks()-start>=19200000u) return 13;
+    coral_fence();
+    if (!coral_queue_is(p,p->physical) || p->dma[256+sizeof(uc)/4]!=guard ||
+        p->dma[2048]!=guard) return 14;
+    coral_dma_in(&tr,p->dma,sizeof(tr));
+    coral_dma_in(&uc,p->dma+256,sizeof(uc));
+    uint32_t rc=completion(&tr,&uc,step);
+    if (!rc && step) coral_dma_in(output,p->dma+1024,step==1 ? 8 : GPT_BLOCK);
+    return rc;
+}
+
+static uint32_t coral_capacity_word(const uint8_t *b)
+{
+    return (uint32_t)b[0]<<24 | (uint32_t)b[1]<<16 | (uint32_t)b[2]<<8 | b[3];
+}
+
+static uint32_t coral_read_pair(struct coral_port *p)
+{
+    uint8_t capacity[8];
+    uint32_t rc=coral_xfer(p,0,NULL);
+    if (rc==UNIT_ATTENTION) rc=coral_xfer(p,0,NULL);
+    if (rc || (rc=coral_xfer(p,1,capacity))) return rc;
+    p->report.last=coral_capacity_word(capacity);
+    p->report.size=coral_capacity_word(capacity+4);
+    if (p->report.last!=CORAL_UFS_LAST || p->report.size!=GPT_BLOCK) return 17;
+    if ((rc=coral_xfer(p,2,p->pair))) return rc;
+    struct gpt_header h;
+    if (!primary(p->pair,CORAL_UFS_LAST,&h) || h.count>GPT_BLOCK/GPT_ENTRY) return 18;
+    if ((rc=coral_xfer(p,3,p->pair+GPT_BLOCK))) return rc;
+    struct match_result m;
+    if (!partitions(p->pair+GPT_BLOCK,GPT_BLOCK,&h,&m)) return 20;
+    p->report.matched=m.matched;
+    return m.used==15 && m.matched==15 && !m.mismatched ? 0 : 21;
+}
+
+// A failure poisons all further requests until reset. Do not touch DMA
+// space or change the list on timeout, a busy doorbell or lost ownership.
+static bool coral_ufs_read(struct coral_port *p)
+{
+    struct coral_ufs_report *r=&p->report;
+    if (r->result || r->rounds>=CORAL_UFS_ROUNDS) return false;
+    r->result=1;
+    r->matched=0;
+    if (!p->regs || !p->dma || p->physical<0x80000000u || p->physical>0x844fc000u ||
+        (p->physical&16383) || coral_reg(p,HC_CAP)!=0x1587031f ||
+        coral_reg(p,HC_VER)!=0x300 || !coral_ready(p)) return false;
+    uint32_t original=coral_reg(p,HC_LIST);
+    if (!original || (original&1023) || (original>=p->physical && original-p->physical<16384) ||
+        !coral_queue_is(p,original) || !coral_ready(p)) return false;
+    coral_dma_clear(p);
+    r->result=2;
+    if (coral_queue_change(p,p->physical)) r->result=coral_read_pair(p);
+    if (r->result!=13 && coral_queue_is(p,p->physical) && coral_ready(p) &&
+        coral_queue_change(p,original)) {
+        ++r->restored;
+        coral_dma_clear(p);
+    } else if (!r->result) r->result=22;
+    if (r->result) return false;
+    ++r->rounds;
+    return true;
+}

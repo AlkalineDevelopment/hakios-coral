@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include "bridge.h"
+#ifdef CORAL_UFS
+#include "ufshc.h"
+#include <string.h>
+#if defined(CORAL_VIRT) || defined(CORAL_SYSTEM) || !defined(CORAL_PRIME)
+#error "UFS diagnostic requires the native eight-core bootstrap"
+#endif
+// Leave an entire aligned 16 KiB page in the original Image below XNU
+// RAM. Rounding also works if the firmware loads at only 4 KiB alignment.
+static uint8_t ufs_page[32768] __attribute__((aligned(4096)));
+#endif
 #if CORAL_CORES > 1
 #include "affinity.h"
 #ifndef CORAL_VIRT
@@ -66,6 +76,22 @@ void coral_main(const void *tree)
     p.tsens=valid && coral_tsens_allowed(&r,READ(midr_el1));
     p.gauge=p.tsens && r.gauge;
     p.digitizer=p.gauge && r.touch && r.buttons;
+#endif
+#ifdef CORAL_UFS
+    if (valid) p.tsens=coral_tsens_allowed(&r,READ(midr_el1));
+    if (valid && r.storage && (READ(midr_el1)&0xff00fff0u)==0x51008050u) {
+        uintptr_t dma=((uintptr_t)ufs_page+16383)&~(uintptr_t)16383;
+        struct ufs_regs first,second;
+        snapshot(&first);
+        uint64_t start=ticks();
+        while (ticks()-start<freq/100) __asm__ volatile("yield");
+        snapshot(&second);
+        if (dma>=image && dma+16384<=payload && !memcmp(&first,&second,sizeof(first)) &&
+            idle(&first) && first.cap==0x1587031f && first.ver==0x300 &&
+            first.run==1 && !first.task_run && !first.high &&
+            ((uint64_t)first.base+1024<=image || first.base>=end))
+            p.ufs_dma=(uint32_t)dma;
+    }
 #endif
     if (!valid || !materialize((uint8_t *)CORAL_XNU_BASE, &p, freq, 0)) {
 #ifdef CORAL_RESIDENT
