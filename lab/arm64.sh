@@ -63,7 +63,9 @@ elif [[ $mode != probe ]]; then
         flags+=(-DCORAL_DSU)
         if [[ $mode == dsu-startup ]]; then
             grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
+            grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"
+            grep -aFq 'CORAL APP ALIASES 50 PASS' "$ramdisk"
             python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h"
             flags+=(-DCORAL_RAM_STARTUP)
         fi

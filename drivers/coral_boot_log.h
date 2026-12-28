@@ -94,6 +94,7 @@ enum coral_boot_event {
     CORAL_SHUTDOWN = 16u, CORAL_JOB_EXIT = 32u, CORAL_RUNNINGBOARD = 64u,
     CORAL_BACKBOARD = 128u, CORAL_SPRINGBOARD = 256u,
     CORAL_LOGD = 512u, CORAL_WATCHDOGD = 1024u,
+    CORAL_APPS = 2048u, CORAL_SETUP_PREFS = 4096u,
 };
 
 static inline const char *coral_shutdown_label(unsigned seen)
@@ -423,6 +424,8 @@ static inline bool coral_line_has(const char *line, const char *word)
 
 static inline unsigned coral_boot_event_for(const char *line)
 {
+    if (!strcmp(line,"CORAL APP ALIASES 50 PASS")) return CORAL_APPS;
+    if (!strcmp(line,"CORAL SETUP PREFERENCES PASS")) return CORAL_SETUP_PREFS;
     if (!strcmp(line,"CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110"))
         return CORAL_MOUNTS;
     if (!strcmp(line,"Cache sent to launchd successfully")) return CORAL_CACHE;

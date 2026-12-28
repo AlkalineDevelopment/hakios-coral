@@ -7,6 +7,7 @@
 #include <sys/systm.h>
 #include <sys/proc_internal.h>
 #include <kern/thread.h>
+#include <kern/thread_call.h>
 #include <kern/clock.h>
 #include <kern/locks.h>
 #include <kern/sched_prim.h>
@@ -24,6 +25,7 @@
 #include "coral_hid_temp.h"
 #include "coral_tsens.h"
 #include "coral_ufs_profile.h"
+#include "coral_thermal_guard.h"
 
 #define WIDTH 1440u
 #define HEIGHT 3040u
@@ -38,7 +40,7 @@ unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
 bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent);
 void coral_temp_publish(unsigned channel, bool valid, int celsius100);
-uint64_t coral_temp_activity(void);
+uint64_t coral_temp_activity(unsigned bank);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
 static LCK_MTX_DECLARE(coral_view_lock,&coral_view_group);
 static LCK_MTX_DECLARE(coral_geni_lock,&coral_view_group);
@@ -71,6 +73,24 @@ static bool coral_sensor_thread;
 static struct coral_gauge_bus coral_gauge;
 static bool coral_gauge_enabled;
 static uint64_t coral_battery;
+static bool coral_guarded;
+static uint64_t coral_healthy_at,coral_sensor_start,coral_sensor_limit;
+static thread_call_t coral_monitor;
+extern void psci_system_reset(void);
+
+// Independent of the console and of user space. A dead sampling thread
+// or incomplete set of inputs must not leave a phone running unattended.
+static void coral_sensor_check(__unused thread_call_param_t a,__unused thread_call_param_t b)
+{
+    uint64_t last=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
+    if (!coral_sample_current(last ? last : coral_sensor_start,mach_absolute_time(),coral_sensor_limit)) {
+        psci_system_reset();
+        return;
+    }
+    uint64_t deadline;
+    clock_interval_to_deadline(1,NSEC_PER_SEC,&deadline);
+    thread_call_enter_delayed(coral_monitor,deadline);
+}
 
 bool coral_digitizer_allowed(void)
 {
@@ -167,14 +187,20 @@ static void coral_sample_temperature(void)
     static uint16_t sequence;
     uint64_t v=coral_tsens_sample(++sequence,(uint16_t)count,(int16_t)peak,(int16_t)hot);
     __atomic_store_n(&coral_temperature,v,__ATOMIC_RELEASE);
+    if (coral_guarded && coral_die_trip(hot)) psci_system_reset();
     for (unsigned ch=0; ch<CORAL_CELL_TEMP; ++ch) {
         int temp=0;
         bool valid=coral_cluster_celsius100(tm0,ch,&temp);
         coral_temp_publish(ch,valid,temp);
     }
-    for (unsigned ch=CORAL_GPU0_AVG; ch<CORAL_TEMP_COUNT; ++ch) {
+    for (unsigned ch=CORAL_GPU0_AVG; ch<CORAL_DOMAIN_FIRST; ++ch) {
         int temp=0;
         bool valid=coral_accel_celsius100(tm0,tm1,ch,&temp);
+        coral_temp_publish(ch,valid,temp);
+    }
+    if (coral_guarded) for (unsigned ch=CORAL_DOMAIN_FIRST; ch<CORAL_TEMP_COUNT; ++ch) {
+        int temp=0;
+        bool valid=coral_domain_celsius100(tm0,tm1,ch,&temp);
         coral_temp_publish(ch,valid,temp);
     }
 }
@@ -202,6 +228,7 @@ static void coral_sample_gauge(void)
     coral_vote_lock();
     unsigned code=coral_gauge_poll(&coral_gauge,&sample);
     coral_vote_unlock();
+    if (coral_guarded && !code && coral_cell_trip(sample.centigrade100)) psci_system_reset();
     bool published=coral_gauge_publish(code==FG_OK,sample.centigrade100,
                                        sample.mv,sample.percent);
     if (!code && !published) code=FG_RESTORE+1;
@@ -411,6 +438,17 @@ static void coral_storage_row(volatile uint32_t *fb,unsigned misses)
     unsigned jobs=coral_job_state();
     if (jobs==8) coral_row(fb,2300,"JOBS CHECK","PASS",MINT);
     else coral_number(fb,2300,"JOBS CHECK",jobs,true,jobs>1 ? AMBER : MUTED);
+    if (coral_guarded) {
+        char row[18];
+        coral_temp_label(row,coral_temp_activity(1));
+        row[1]='Y';
+        fill(fb,SIDE,2420,WIDTH-2*SIDE,74,DARK);
+        label(fb,SIDE,2420,9,MINT,row);
+        unsigned seen=__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE);
+        fill(fb,SIDE,2490,WIDTH-2*SIDE,70,DARK);
+        if (seen&CORAL_APPS)
+            label(fb,SIDE,2490,8,MINT,(seen&CORAL_SETUP_PREFS) ? "APPS 50 PREFS SET" : "APPS 50");
+    }
 #else
     coral_number(fb,2020,"APFS MISSES",misses,true,misses ? AMBER : MINT);
 #endif
@@ -496,7 +534,7 @@ static void coral_summary(volatile uint32_t *fb, bool expanded)
     } else if (!expanded) label(fb,SIDE,395,11,MINT,"XNU END REPORT");
     coral_pin_row(fb,true);
     fill(fb,SIDE,550,WIDTH-2*SIDE,5,MUTED);
-    uint64_t activity=coral_temp_activity();
+    uint64_t activity=coral_temp_activity(0);
     unsigned fts=coral_fts_progress();
     unsigned role=0;
     for (unsigned i=0; i<CORAL_EXIT_SERVICES; i++) {
@@ -671,6 +709,16 @@ SYSCTL_DECL(_kern_hakios);
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_tsens, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED,
     NULL,0,coral_tsens_status,"S,uint64_t","Coral TSENS sample, valid count, peak and latest");
 
+static int coral_guard_status SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    uint64_t last=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
+    uint32_t ok=coral_guarded && coral_sample_current(last,mach_absolute_time(),coral_sensor_limit);
+    return SYSCTL_OUT(req,&ok,sizeof(ok));
+}
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_guard, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+    NULL,0,coral_guard_status,"I","Live Coral thermal guard");
+
 static void coral_sensors(void *arg, wait_result_t result)
 {
 #pragma unused(arg,result)
@@ -679,7 +727,12 @@ static void coral_sensors(void *arg, wait_result_t result)
     bool battery=false;
     while (!coral_trial_finished()) {
         coral_sample_temperature();
-        if (battery) coral_sample_gauge();
+        if (battery) {
+            coral_sample_gauge();
+            if (coral_guarded && coral_gauge_enabled &&
+                coral_tsens_count(__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE))==28)
+                __atomic_store_n(&coral_healthy_at,mach_absolute_time(),__ATOMIC_RELEASE);
+        }
         battery=!battery;
         delay_for_interval(1,NSEC_PER_SEC);
     }
@@ -702,6 +755,18 @@ static void coral_sensors_init(void)
         coral_gauge.se7=ml_io_map(0x89c000,0x4000);
         coral_gauge_enabled=coral_gauge.gcc && coral_gauge.south && coral_gauge.se7;
     }
+#if CORAL_DSU
+    uint32_t guard=0;
+    if (PE_parse_boot_argn("coral_guard",&guard,sizeof(guard)) && guard==1) {
+        if (!coral_gauge_enabled) return;
+        coral_monitor=thread_call_allocate(coral_sensor_check,NULL);
+        if (!coral_monitor) return;
+        coral_sensor_start=mach_absolute_time();
+        clock_interval_to_absolutetime_interval(6,NSEC_PER_SEC,&coral_sensor_limit);
+        coral_guarded=true;
+        coral_sensor_check(NULL,NULL);
+    }
+#endif
     thread_t thread;
     if (kernel_thread_start(coral_sensors,NULL,&thread)==KERN_SUCCESS) {
         thread_deallocate(thread);

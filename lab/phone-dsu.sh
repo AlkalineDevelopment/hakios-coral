@@ -5,10 +5,12 @@ umask 077
 cd "$(dirname "$0")/.."
 lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
+export CORAL_SETUP_DONE=0
 case "${1:-read}" in
     read) kind=dsu ;;
     startup) kind=dsu-startup ;;
-    *) echo "Usage: $0 [read|startup]" >&2; exit 2 ;;
+    setup-done) kind=dsu-startup; CORAL_SETUP_DONE=1 ;;
+    *) echo "Usage: $0 [read|startup|setup-done]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then

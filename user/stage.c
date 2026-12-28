@@ -168,6 +168,10 @@ static void cryptex_links(void)
 }
 #endif
 
+#if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
+#include "pixel_startup.h"
+#endif
+
 void start(void)
 {
     long fd=syscall6(SYS_open,(long)"/dev/console",0x20002,0,0,0,0);
@@ -175,6 +179,9 @@ void start(void)
     if (syscall6(SYS_getpid,0,0,0,0,0,0)!=1) stop("not PID 1",-1);
     say("CORAL STAGE PID 1\n");
     readonly_volume("/flash",SOURCE);
+#if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
+    staged_apps(1);
+#endif
     const char *ctl="kern.hakios_switch_root", *change="/flash private/preboot";
     long err=syscall6(SYS_sysctlbyname,(long)ctl,(long)length(ctl),0,0,
                       (long)change,(long)length(change));
@@ -183,6 +190,9 @@ void start(void)
     readonly_volume("/private/preboot/Cryptexes/OS",SOURCE ",c=1");
     readonly_volume("/private/preboot/Cryptexes/App",SOURCE ",c=2");
     writable_var();
+#if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
+    pixel_preferences();
+#endif
 #if defined(CORAL_RAM_STARTUP) && !defined(CORAL_DSU)
     fresh_var_version();
 #endif

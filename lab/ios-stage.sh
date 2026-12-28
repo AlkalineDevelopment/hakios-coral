@@ -65,6 +65,14 @@ case "$mode" in
                 # Hold only on a failed first stage. A successful launchd
                 # handoff never returns to the diagnostic display.
                 flags+=(-DCORAL_DSU -DCORAL_HOLD=25)
+                options=()
+                case ${CORAL_SETUP_DONE:-0} in
+                    0) ;;
+                    1) flags+=(-DCORAL_SETUP_DONE); options+=(--setup-done) ;;
+                    *) echo "CORAL_SETUP_DONE must be 0 or 1" >&2; exit 2 ;;
+                esac
+                python3 -B tools/pixel_startup.py "$fw/mounted/root" "$work/pixel_startup.inc" \
+                    ${options[@]+"${options[@]}"}
             else
                 flags+=(-DCORAL_SPARSE -DCORAL_HOLD=6)
             fi

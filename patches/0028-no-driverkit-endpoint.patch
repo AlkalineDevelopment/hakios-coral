@@ -1,0 +1,24 @@
+diff --git a/kernel/patches/0004-mach.patch b/kernel/patches/0004-mach.patch
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -45,5 +45,19 @@
+  	int notused;
+  	if (PE_parse_boot_argn("-restore", &notused, sizeof(notused))) {
+-@@ -15715,7 +15725,11 @@ OSKext::foreachKextInBacktrace(
++@@ -10400,7 +10410,13 @@ OSKext::handleRequest(
++ 	    predicate->isEqualTo(kKextRequestPredicateAuxKCBundleAvailable) ||
++ 	    predicate->isEqualTo(kKextRequestPredicateDaemonReady)) {
++ 		if (!iokitDaemonAvailable()) {
+++#if defined(ARM64_BOARD_CONFIG_BCM2837)
+++			/* HakiOS intentionally has no DriverKit daemon endpoint. Refuse the request. */
+++			result = kOSKextReturnDisabled;
+++			goto finish;
+++#else
++ 			panic("Received unexpected request in environment where " kIOKitDaemonName " is unavailable");
+++#endif
++ 		}
++ 		if (hostPriv == HOST_PRIV_NULL) {
++ 			OSKextLog(/* kext */ NULL,
++@@ -15715,7 +15731,11 @@ OSKext::foreachKextInBacktrace(
+  		IOLockLock(sKextSummariesLock);
+  	}

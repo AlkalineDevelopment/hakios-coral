@@ -114,7 +114,7 @@ static void end(struct writer *w)
 #if !defined(CORAL_UFS) || !defined(CORAL_PRIME) || CORAL_CORES != 8 || defined(CORAL_VIRT) || defined(CORAL_RESIDENT)
 #error "DSU startup requires a direct eight-core Coral UFS boot"
 #endif
-#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0" \
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" \
     " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
 #elif defined(CORAL_DSU)
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=180"

@@ -168,6 +168,7 @@ static void check_profile(void)
         || !has_arg(args,"coral_dsu=1")
 #ifdef CORAL_RAM_STARTUP
         || !has_arg(args,"coral_reset_after=0") || !has_arg(args,"coral_tsens=1")
+        || !has_arg(args,"coral_guard=1") || !has_arg(args,"coral_gauge=1")
 #else
         || !has_arg(args,"coral_reset_after=180")
 #endif
@@ -182,6 +183,12 @@ static void check_profile(void)
 #ifdef CORAL_VM_TRACE
     if (!has_arg(args,"coral_reset_after=5400") || !has_arg(args,"serial=3") ||
         !has_arg(args,"virtio_blk=1")) finish_volumes(3,6);
+#elif defined(CORAL_DSU)
+    // Require an independent guard and a complete set of fresh readings.
+    for (unsigned i=0;!feature("kern.hakios.coral_guard");i++) {
+        if (i>=30) finish_volumes(3,7);
+        sleep_us(100000);
+    }
 #else
     if (!has_arg(args,"coral_reset_after=420") && !has_arg(args,"coral_reset_after=0"))
         finish_volumes(3,6);

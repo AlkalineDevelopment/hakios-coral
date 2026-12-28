@@ -9,6 +9,7 @@
 #include "../drivers/coral_heartbeat.h"
 #include "../drivers/coral_hid_temp.h"
 #include "../drivers/coral_tsens.h"
+#include "../drivers/coral_thermal_guard.h"
 
 static void test_iohid_temperature(void)
 {
@@ -52,16 +53,51 @@ static void test_iohid_temperature(void)
     assert(!coral_accel_celsius100(tm,tm1,CORAL_CELL_TEMP,&value));
     assert(!coral_accel_celsius100(NULL,tm1,CORAL_NPU_MAX,&value));
     assert(!coral_accel_celsius100(tm,tm1,CORAL_GPU1_AVG,NULL));
-    uint64_t a=0;
-    for (unsigned i=0; i<CORAL_TEMP_COUNT; ++i) {
-        a|=coral_temp_bit(i,CORAL_TEMP_PUBLISHED);
-        if (i!=CORAL_GPU1_AVG) a|=coral_temp_bit(i,CORAL_TEMP_OPENED);
+    // Reference mapping is independent from the product macros.
+    static const uint32_t domains[]={0x10001,0x60,0xfffffff,0xffff,0xfff0000,0x880,0x4400};
+    int32_t raw[28];
+    for (unsigned i=0;i<28;i++) raw[i]=(int)i*21-155;
+    for (unsigned i=0;i<7;++i) {
+        int sum=0,n=0,max=-400;
+        for (unsigned j=0;j<28;++j) if (domains[i]&(1u<<j)) {
+            sum+=raw[j]; n++;
+            if (raw[j]>max) max=raw[j];
+        }
+        unsigned first=CORAL_DOMAIN_FIRST+2*i;
+        assert(coral_domain_celsius100(raw,raw+16,first,&value) && value==sum*10/n);
+        assert(coral_domain_celsius100(raw,raw+16,first+1,&value) && value==max*10);
+        for (unsigned j=0;j<28;j++) {
+            int saved=raw[j];
+            raw[j]=-2730;
+            bool valid=!(domains[i]&(1u<<j));
+            assert(coral_domain_celsius100(raw,raw+16,first,&value)==valid);
+            assert(coral_domain_celsius100(raw,raw+16,first+1,&value)==valid);
+            raw[j]=saved;
+        }
     }
-    a|=coral_temp_bit(CORAL_NPU_MAX,CORAL_TEMP_COPIED);
+    assert(!coral_domain_celsius100(raw,raw+16,CORAL_TEMP_COUNT,&value));
+    assert(!coral_domain_celsius100(raw,raw+16,CORAL_DOMAIN_FIRST-1,&value));
+    assert(!coral_die_trip(699) && coral_die_trip(700));
+    assert(coral_cell_trip(-1) && !coral_cell_trip(0));
+    assert(!coral_cell_trip(3999) && coral_cell_trip(4000));
+    assert(coral_sample_current(100,105,6) && !coral_sample_current(100,106,6));
+    assert(!coral_sample_current(100,99,6) && !coral_sample_current(0,0,6));
+    assert(!coral_sample_current(1,1,0));
+    assert(coral_boot_event_for("CORAL APP ALIASES 50 PASS")==CORAL_APPS);
+    assert(!coral_boot_event_for("CORAL APP ALIASES 49 PASS"));
+    assert(coral_boot_event_for("CORAL SETUP PREFERENCES PASS")==CORAL_SETUP_PREFS);
+    uint64_t masks[2]={0};
+    for (unsigned i=0; i<CORAL_TEMP_COUNT; ++i) {
+        masks[i/16]|=coral_temp_bit(i,CORAL_TEMP_PUBLISHED);
+        if (i!=CORAL_GPU1_AVG) masks[i/16]|=coral_temp_bit(i,CORAL_TEMP_OPENED);
+    }
+    masks[0]|=coral_temp_bit(CORAL_NPU_MAX,CORAL_TEMP_COPIED);
     assert(!coral_temp_bit(CORAL_TEMP_COUNT,0) && !coral_temp_bit(1,64));
     char hx[18];
-    coral_temp_label(hx,a);
-    assert(!strcmp(hx,"HX 0FFF/0DFF/0800"));
+    coral_temp_label(hx,masks[0]);
+    assert(!strcmp(hx,"HX FFFF/FDFF/0800"));
+    coral_temp_label(hx,masks[1]);
+    assert(!strcmp(hx,"HX 03FF/03FF/0000"));
     struct coral_temp_event e;
     memset(&e,0xff,sizeof(e));
     assert(coral_temp_encode(&e,2325,11,100,104,5));

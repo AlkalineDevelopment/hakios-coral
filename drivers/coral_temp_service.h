@@ -16,7 +16,7 @@
 #include "coral_hid_temp.h"
 
 extern "C" void coral_temp_publish(unsigned channel, bool valid, int celsius100);
-extern "C" uint64_t coral_temp_activity(void);
+extern "C" uint64_t coral_temp_activity(unsigned bank);
 
 namespace CoralTemp {
 static const char *const products[]={
@@ -24,22 +24,26 @@ static const char *const products[]={
     "Avg: pACC Temp Sensor1", "Max: pACC Temp Sensor1",
     "Avg: eACC Temp Sensor0", "Max: eACC Temp Sensor0", "TG0B",
     "Avg: GPU MTR Temp Sensor2", "Max: GPU MTR Temp Sensor2",
-    "Avg: GPU MTR Temp Sensor3", "Avg: ANE MTR Temp Sensor0", "Max: ANE MTR Temp Sensor0"
+    "Avg: GPU MTR Temp Sensor3", "Avg: ANE MTR Temp Sensor0", "Max: ANE MTR Temp Sensor0",
+#define DOMAIN_PRODUCTS(key,name,bits) "Avg: " name, "Max: " name,
+    CORAL_DOMAINS(DOMAIN_PRODUCTS)
+#undef DOMAIN_PRODUCTS
 };
-static_assert(sizeof(products)/sizeof(products[0])==CORAL_TEMP_COUNT && CORAL_TEMP_COUNT<=16,
+static_assert(sizeof(products)/sizeof(products[0])==CORAL_TEMP_COUNT && CORAL_TEMP_COUNT<=32,
               "temperature products and activity masks must cover every channel");
 static IOLock *lock;
 static uint64_t lifetime;
-static uint64_t activity;
+static uint64_t activity[2];
 static void mark(unsigned channel,unsigned shift)
 {
-    __atomic_fetch_or(&activity,coral_temp_bit(channel,shift),__ATOMIC_RELEASE);
+    if (channel<CORAL_TEMP_COUNT)
+        __atomic_fetch_or(&activity[channel/16],coral_temp_bit(channel,shift),__ATOMIC_RELEASE);
 }
 }
 
-extern "C" uint64_t coral_temp_activity(void)
+extern "C" uint64_t coral_temp_activity(unsigned bank)
 {
-    return __atomic_load_n(&CoralTemp::activity,__ATOMIC_ACQUIRE);
+    return bank<2 ? __atomic_load_n(&CoralTemp::activity[bank],__ATOMIC_ACQUIRE) : 0;
 }
 
 class IOHIDEventService : public IOService {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Synchronous LUN 0 reads on an already initialized Coral controller.
-// The caller owns the port and one 16 KiB uncached page for this boot.
+// The caller owns the port and its uncached loader pages for this boot.
 #pragma once
 #include "coral_ufs_report.h"
 #include "ufs_regs.h"
@@ -60,8 +60,7 @@ static bool coral_queue_change(struct coral_port *p,uint32_t addr)
     return coral_queue_is(p,addr);
 }
 
-// The low page is outside XNU RAM and mapped as device memory. Only
-// aligned volatile words cross this boundary. No vector copies to MMIO.
+// Only aligned volatile words are used for the queue and descriptors.
 static void coral_dma_clear(struct coral_port *p)
 {
     for (unsigned i=0;i<CORAL_POOL/4;i++) p->dma[i]=0;
@@ -142,7 +141,15 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
     coral_dma_in(&tr,p->dma,sizeof(tr));
     coral_dma_in(&uc,p->dma+256,sizeof(uc));
     uint32_t rc=completion(&tr,&uc,step);
-    if (!rc && step) coral_dma_in(output,p->dma+1024,bytes);
+    if (!rc && step) {
+#if CORAL_DSU
+        // Ordinary non-cacheable data after DMA completion and dsb sy.
+        // The exact request length never crosses the trailing canary.
+        if (range) memcpy(output,(const void *)(p->dma+1024),bytes);
+        else
+#endif
+        coral_dma_in(output,p->dma+1024,bytes);
+    }
     return rc;
 }
 

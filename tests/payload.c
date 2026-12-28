@@ -251,7 +251,7 @@ int main(int argc, char **argv)
     char command[BOOT_LINE_LENGTH];
     snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
-             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=0"
+             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=0 coral_guard=1"
              " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_RAM_STARTUP)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"

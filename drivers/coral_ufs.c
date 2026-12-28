@@ -22,6 +22,12 @@ void coral_ufs_init(void);
 #include "kernel.h"
 #include "board.h"
 #include "kconfig.h"
+#if CORAL_DSU
+#include <arm/pmap_public.h>
+// HakiOS's explicit non-cacheable RAM window outside the XNU aperture.
+// The physical loader owns the whole aligned range through reset.
+extern pmap_paddr_t hakios_normal_nc_lo, hakios_normal_nc_hi;
+#endif
 #if CONFIG_QCOM_UFS || CONFIG_VIRTIO_BLK || CONFIG_SPARSE_IMAGE
 #error "Coral direct UFS diagnostic requires exclusive controller ownership"
 #endif
@@ -145,10 +151,20 @@ void coral_ufs_init(void)
         !PE_parse_boot_argn("coral_ufs_dma",&address,sizeof(address)) ||
         address<0x80000000u || address>0x84500000u-CORAL_POOL || (address&16383)) return;
 
-    // A page inside the loader's BSS below the XNU aperture, never a
+    // A region inside the loader's BSS below the XNU aperture, never a
     // physical address supplied by userspace or a firmware queue page.
     port.physical=address;
+#if CORAL_DSU
+    // Metadata and read data live in ordinary RAM. Map this private pool
+    // exactly once as Normal NC. The UFS controller remains Device memory.
+    _Static_assert(CORAL_POOL==5u*16384,"exact mapping size");
+    if (hakios_normal_nc_lo || hakios_normal_nc_hi || PAGE_SIZE!=16384) return;
+    hakios_normal_nc_lo=address;
+    hakios_normal_nc_hi=address+CORAL_POOL;
+    port.dma=(volatile uint32_t *)ml_io_map_wcomb(address,CORAL_POOL);
+#else
     port.dma=(volatile uint32_t *)ml_io_map(address,CORAL_POOL);
+#endif
     port.regs=(volatile uint32_t *)ml_io_map(0x01d84000,0x2500);
     if (!port.dma || !port.regs) return;
 #if CORAL_DSU

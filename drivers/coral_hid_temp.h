@@ -4,12 +4,14 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include "coral_domains.h"
 
 enum {
     CORAL_PERF_AVG, CORAL_PERF_MAX, CORAL_PRIME_AVG, CORAL_PRIME_MAX,
     CORAL_EFF_AVG, CORAL_EFF_MAX, CORAL_CELL_TEMP,
     CORAL_GPU0_AVG, CORAL_GPU_MAX, CORAL_GPU1_AVG,
-    CORAL_NPU_AVG, CORAL_NPU_MAX, CORAL_TEMP_COUNT
+    CORAL_NPU_AVG, CORAL_NPU_MAX, CORAL_DOMAIN_FIRST,
+    CORAL_TEMP_COUNT=CORAL_DOMAIN_FIRST+14
 };
 
 // Three independent masks, one bit per channel. Preserve the original
@@ -19,7 +21,33 @@ static inline uint64_t coral_temp_bit(unsigned channel, unsigned shift)
 {
     if (channel>=CORAL_TEMP_COUNT || (shift!=CORAL_TEMP_PUBLISHED &&
         shift!=CORAL_TEMP_OPENED && shift!=CORAL_TEMP_COPIED)) return 0;
-    return 1ULL<<(channel+shift);
+    return 1ULL<<((channel%16)+shift);
+}
+
+// Combine only measurements from the same poll. A single missing value
+// invalidates the group. Each mask has a mean and a maximum product.
+static inline bool coral_domain_celsius100(const int32_t tm0[16],const int32_t tm1[12],
+                                           unsigned ch,int *out)
+{
+#define DOMAIN_BITS(key,name,bits) bits,
+    static const uint32_t masks[]={CORAL_DOMAINS(DOMAIN_BITS)};
+#undef DOMAIN_BITS
+    if (!tm0 || !tm1 || !out || ch<CORAL_DOMAIN_FIRST || ch>=CORAL_TEMP_COUNT) return false;
+    unsigned index=ch-CORAL_DOMAIN_FIRST;
+    if (index/2>=sizeof(masks)/sizeof(masks[0])) return false;
+    uint32_t bits=masks[index/2];
+    int peak=-400, total=0, count=0;
+    for (unsigned i=0;i<28;i++) {
+        if (!(bits&(1u<<i))) continue;
+        int t=i<16 ? tm0[i] : tm1[i-16];
+        if (t < -400 || t>1500) return false;
+        if (t>peak) peak=t;
+        total+=t;
+        ++count;
+    }
+    if (!count) return false;
+    *out=(index&1) ? peak*10 : total*10/count;
+    return true;
 }
 
 // The physical panel has no lowercase hex glyphs. Seventeen characters

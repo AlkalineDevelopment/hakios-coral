@@ -1,0 +1,167 @@
+diff --git a/fs/ramfs/ramfs.c b/fs/ramfs/ramfs.c
+--- a/fs/ramfs/ramfs.c
++++ b/fs/ramfs/ramfs.c
+@@ -2609,47 +2609,86 @@
+ }
+
+-static int
+-ramfs_getxattr(struct vnop_getxattr_args *ap)
+-{
+-	struct ramfs_node *node = RAMFS_NODE(ap->a_vp);
++/*
++ * A single value, or the list of NUL-terminated names (name == NULL).
++ * VFS reads the parent's filesec here before creating a child. Z_NOWAIT can
++ * fail even with room to spare, and always fails for large allocations.
++ * Wait outside the mount lock, then look up and measure again. Only the
++ * locked pass that fills the buffer decides what the caller receives.
++ */
++static int
++ramfs_read_xattrs(struct ramfs_node *node, const char *name, uio_t uio, size_t *sizep)
++{
+ 	struct ramfs_mount *rm = node->rn_mount;
+ 	struct ramfs_xattr *xa;
+-	void *copy = NULL;
+-	size_t size = 0;
++	char *copy = NULL;
++	size_t capacity = 0, size = 0;
+ 	int error = 0;
+
+ 	lck_mtx_lock(&rm->rm_lock);
+-	xa = ramfs_xattr_find(node, ap->a_name);
+-	if (xa == NULL) {
+-		error = ENOATTR;
+-	} else {
+-		size = xa->rx_size;
+-		if (ap->a_uio != NULL) {
+-			if ((size_t)uio_resid(ap->a_uio) < size) {
+-				error = ERANGE;
+-			} else if (size != 0) {
+-				/* copied out after the lock is dropped: the attribute may be replaced meanwhile */
+-				copy = kalloc_data(size, Z_NOWAIT);
+-				if (copy == NULL) {
+-					error = ENOMEM;
+-				} else {
+-					memcpy(copy, xa->rx_data, size);
+-				}
+-			}
+-		}
++	for (;;) {
++		if (name != NULL) {
++			xa = ramfs_xattr_find(node, name);
++			if (xa == NULL) {
++				error = ENOATTR;
++				break;
++			}
++			size = xa->rx_size;
++		} else {
++			size = 0;
++			TAILQ_FOREACH(xa, &node->rn_xattrs, rx_link) {
++				size += xa->rx_namelen + 1;
++			}
++		}
++		if (uio == NULL || size == 0) {
++			break;
++		}
++		if ((size_t)uio_resid(uio) < size) {
++			error = ERANGE;
++			break;
++		}
++		if (size > capacity) {
++			lck_mtx_unlock(&rm->rm_lock);
++			if (copy != NULL) {
++				kfree_data(copy, capacity);
++			}
++			/* Geometric growth bounds retries if a writer keeps adding bytes. */
++			capacity = MAX(size, MIN(2 * capacity, (size_t)uio_resid(uio)));
++			copy = kalloc_data(capacity, Z_WAITOK);
++			if (copy == NULL) {
++				return ENOMEM;
++			}
++			lck_mtx_lock(&rm->rm_lock);
++			continue;
++		}
++		if (name != NULL) {
++			memcpy(copy, xa->rx_data, size);
++		} else {
++			size_t at = 0;
++
++			TAILQ_FOREACH(xa, &node->rn_xattrs, rx_link) {
++				memcpy(copy + at, xa->rx_name, xa->rx_namelen + 1);
++				at += xa->rx_namelen + 1;
++			}
++		}
++		break;
+ 	}
+ 	lck_mtx_unlock(&rm->rm_lock);
+
+-	if (!error) {
+-		if (ap->a_uio == NULL) {
+-			*ap->a_size = size;
+-		} else if (copy != NULL) {
+-			error = uiomove(copy, (int)size, ap->a_uio);
+-		}
+-	}
+ 	if (copy != NULL) {
+-		kfree_data(copy, size);
++		if (!error && size != 0) {
++			error = uiomove(copy, (int)size, uio);
++		}
++		kfree_data(copy, capacity);
++	}
++	if (!error && sizep != NULL) {
++		*sizep = size;  /* may have shrunk since VFS measured the filesec */
+ 	}
+ 	return error;
++}
++
++static int
++ramfs_getxattr(struct vnop_getxattr_args *ap)
++{
++	return ramfs_read_xattrs(RAMFS_NODE(ap->a_vp), ap->a_name, ap->a_uio, ap->a_size);
+ }
+
+@@ -2753,43 +2792,7 @@
+ }
+
+-/* The names, each with its terminator, one after another. */
+ static int
+ ramfs_listxattr(struct vnop_listxattr_args *ap)
+ {
+-	struct ramfs_node *node = RAMFS_NODE(ap->a_vp);
+-	struct ramfs_mount *rm = node->rn_mount;
+-	struct ramfs_xattr *xa;
+-	char *copy = NULL;
+-	size_t total = 0, at = 0;
+-	int error = 0;
+-
+-	lck_mtx_lock(&rm->rm_lock);
+-	TAILQ_FOREACH(xa, &node->rn_xattrs, rx_link) {
+-		total += xa->rx_namelen + 1;
+-	}
+-	if (ap->a_uio != NULL && total != 0) {
+-		if ((size_t)uio_resid(ap->a_uio) < total) {
+-			error = ERANGE;
+-		} else if ((copy = kalloc_data(total, Z_NOWAIT)) == NULL) {
+-			error = ENOMEM;
+-		} else {
+-			TAILQ_FOREACH(xa, &node->rn_xattrs, rx_link) {
+-				memcpy(copy + at, xa->rx_name, xa->rx_namelen + 1);
+-				at += xa->rx_namelen + 1;
+-			}
+-		}
+-	}
+-	lck_mtx_unlock(&rm->rm_lock);
+-
+-	if (!error) {
+-		if (ap->a_uio == NULL) {
+-			*ap->a_size = total;
+-		} else if (copy != NULL) {
+-			error = uiomove(copy, (int)total, ap->a_uio);
+-		}
+-	}
+-	if (copy != NULL) {
+-		kfree_data(copy, total);
+-	}
+-	return error;
++	return ramfs_read_xattrs(RAMFS_NODE(ap->a_vp), NULL, ap->a_uio, ap->a_size);
+ }
