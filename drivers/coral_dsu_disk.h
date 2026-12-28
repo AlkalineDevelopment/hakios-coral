@@ -109,11 +109,17 @@ static unsigned dsu_find(void)
 }
 
 #include "coral_dsu_reads.h"
+#ifdef CORAL_NATIVE
+#include "coral_dsu_reserve.h"
+#endif
 
 void coral_dsu_cache(struct coral_cache_sample *sample);
 void coral_dsu_cache(struct coral_cache_sample *sample)
 {
     coral_cache_snapshot(&dsu_probe,sample);
+#ifdef CORAL_NATIVE
+    sample->capacity=__atomic_load_n(&dsu_capacity,__ATOMIC_ACQUIRE);
+#endif
 }
 
 static uint64_t dsu_batch_report;
@@ -283,5 +289,15 @@ static void dsu_register(void)
     // Begin after all identity checks, reference reads and the depth sweep.
     uint32_t trace=0;
     port.measure=PE_parse_boot_argn("coral_bar_log",&trace,sizeof(trace)) && trace==1;
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+    // Only after queue validation. No pending requests at initial registration.
+    dsu_reclaim=thread_call_allocate(dsu_low_memory,NULL);
+    if (dsu_reclaim && port.measure && dsu_digest.enabled && !dsu_alloc_slabs()) {
+        dsu_select_cache(dsu_slabs);
+        __atomic_store_n(&dsu_capacity,1024,__ATOMIC_RELEASE);
+    } else {
+        dsu_release_slabs();
+    }
+#endif
     dsu_available=true;
 }

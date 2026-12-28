@@ -9,6 +9,8 @@ struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
     unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
+    uint64_t skin;
+    unsigned fcc;
     unsigned vnodes,vnode_target;
     bool arm_digest;
     const char *exit_text;
@@ -191,7 +193,15 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
     else if (samples) snprintf(b,sizeof(b),"%u MV  N%u",(unsigned)(s->battery>>11)&8191,samples);
     else memcpy(b,"--",3);
     coral_pair(fb,1940,575,7,a,b,code ? AMBER : WHITE);
-    if (s->clock_mode==2) {
+    if (s->skin && !(s->skin>>60)) {
+        unsigned raw=(unsigned)s->skin&16383;
+        snprintf(a,sizeof(a),"SKIN %u.%02uC",raw/100,raw%100);
+        if (s->fcc>>24) snprintf(b,sizeof(b),"FCC ERR %u",s->fcc>>24);
+        else snprintf(b,sizeof(b),"FCC %u MA",(s->fcc&255)*50);
+    } else if (s->skin>>60) {
+        snprintf(a,sizeof(a),"SKIN ERR %u",(unsigned)(s->skin>>60));
+        snprintf(b,sizeof(b),"INPUT CUTS %u",s->invalid);
+    } else if (s->clock_mode==2) {
         snprintf(a,sizeof(a),"HEAT CUTS %u",s->heat);
         snprintf(b,sizeof(b),"INPUT CUTS %u",s->invalid);
     } else {
@@ -199,7 +209,8 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
         if (s->clock_mode>=10) snprintf(b,sizeof(b),"TABLE ERR %u",s->clock_mode-10);
         else snprintf(b,sizeof(b),"OFF");
     }
-    coral_pair(fb,2015,610,7,a,b,s->invalid || s->clock_mode>=10 ? AMBER : CORAL_SUBTLE);
+    coral_pair(fb,2015,610,7,a,b,s->invalid || s->clock_mode>=10 ||
+        (s->skin>>60) || (s->fcc>>24) ? AMBER : CORAL_SUBTLE);
 }
 
 static void coral_disk_rows(volatile uint32_t *fb,const struct coral_ufs_view *s)

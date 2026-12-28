@@ -13,6 +13,9 @@ struct coral_bar_sample {
     uint64_t disk,io,dm_kill,pl_kill,worker;
     struct coral_cache_sample cache;
     uint64_t memory;
+    const char *bundle;
+    uint64_t skin;
+    unsigned fcc,wait_sb,wait_tm,wait_pl,wait_dm,mount_ms,writer_ms;
     bool display_enabled;
     unsigned display,seen;
 };
@@ -47,6 +50,17 @@ static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral
     snprintf(out->row[12],size,"H%s/%s M%s/%s US",h,hh,m,mm);
     snprintf(out->row[13],size,"RAM%u A%u RD%uM",(unsigned)s->memory,
              (unsigned)(s->memory>>32),(unsigned)(c->bytes>>20));
+    if (c->capacity) {
+        unsigned t=(unsigned)s->skin&16383;
+        snprintf(out->row[7],size,"SK%u.%02u FCC%u C%uM",t/100,t%100,(s->fcc&255)*50,c->capacity);
+        if ((s->skin>>60) || (s->fcc>>24))
+            snprintf(out->row[7],size,"SK ERR%u FCC ERR%u",(unsigned)(s->skin>>60),s->fcc>>24);
+        snprintf(out->row[8],size,"BND %s",s->bundle ? s->bundle : "NO OPEN SEEN");
+        snprintf(out->row[9],size,"WAIT S%u T%u D%u P%u",
+                 s->wait_sb,s->wait_tm,s->wait_dm,s->wait_pl);
+        snprintf(out->row[10],size,"LOCK MS %u %u",s->mount_ms,s->writer_ms);
+        snprintf(out->row[11],size,"D%u G%u R%u",c->direct,f[7],c->repeats);
+    }
 }
 
 // Format on the existing two-second sampler, outside the swap path.

@@ -4,6 +4,7 @@
 #pragma once
 #include "coral_osm.h"
 #include "coral_thermal_guard.h"
+#include "coral_skin.h"
 #include "thermal_core.h"
 
 #define CORAL_OSM_DCVS 0xbcu
@@ -78,6 +79,19 @@ static inline unsigned coral_clock_level(const struct coral_steps *s,int hot,int
         if (hot>=720 || a<cap) a=cap;
     }
     return a<b ? a : b;
+}
+
+static inline unsigned coral_native_level(const struct coral_steps *s,unsigned domain,
+                                         unsigned skin,bool valid)
+{
+    if (!valid || domain>=3 || !s->count || s->count>CORAL_OSM_ROWS ||
+        s->level>=s->count) return 0;
+    unsigned cap=coral_skin_cap(skin,domain);
+    // Preserve the gradual one-row ramp on recovery and on initial boot.
+    // A new lower ceiling takes effect on this sample.
+    unsigned next=s->level+(s->level+1<s->count);
+    while (cap && next && coral_rates[domain][next]>cap) --next;
+    return next;
 }
 
 // Recheck the hardware and both states before voting. A changed owner or

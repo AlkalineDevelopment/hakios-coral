@@ -68,6 +68,11 @@ elif [[ $mode != probe ]]; then
         grep -aFq 'coral_qpool' "$kernel"
         grep -aFq '/dev/rcoralsys' "$ramdisk"
         flags+=(-DCORAL_DSU)
+        if [[ ${CORAL_NATIVE:-0} == 1 ]]; then
+            flags+=(-DCORAL_NATIVE)
+            grep -aFq 'coral_skin' "$kernel"
+            grep -aFq 'coral_fcc' "$kernel"
+        fi
         if [[ $mode == dsu-startup ]]; then
             case ${CORAL_ACTIVE_CLOCKS:-0} in
                 0) ;;

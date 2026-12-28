@@ -76,6 +76,13 @@ if [[ ${1:-ram} == dsu ]]; then
     echo '#define CORAL_DSU_SHA2 1' >> "$stage/coral_ufs_profile.h"
     python3 -B "$repo/tools/dsu_trust.py" "$lab/private/apple/24B156" "$stage/coral_job_pin.h"
     python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
+    if [[ ${CORAL_NATIVE:-0} == 1 ]]; then
+        echo '#define CORAL_NATIVE 1' >> "$stage/coral_ufs_profile.h"
+        if [[ ${CORAL_BENCH:-0} != 1 ]]; then
+            python3 -B "$repo/tools/migration_ids.py" "$lab/private/apple/24B156/mounted" \
+                "$stage/coral_migration_ids.h"
+        fi
+    fi
     if [[ ${CORAL_BENCH:-0} == 1 ]]; then
         echo '#define CORAL_BENCH 1' >> "$stage/coral_ufs_profile.h"
         python3 -B "$repo/tools/bench_trace.py" "$lab/private/apple/24B156" \

@@ -116,6 +116,10 @@ case "$kind" in
     input) flags=(-DCORAL_FTS=3) ;;
     *) exit 2 ;;
 esac
+if [[ ${CORAL_NATIVE:-0} == 1 ]]; then
+    [[ $kind == dsu || $kind == dsu-startup ]]
+    flags+=(-DCORAL_NATIVE)
+fi
 if [[ $kind == resident || $kind == startup ]]; then flags+=(-DCORAL_RESIDENT); fi
 if [[ $kind == startup ]]; then
     bash lab/zstd-reader.sh "$work"

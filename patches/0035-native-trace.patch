@@ -1,0 +1,35 @@
+--- a/fs/ramfs/ramfs.c
++++ b/fs/ramfs/ramfs.c
+@@ -54,7 +54,7 @@
+ #include <vm/vm_kern.h>
+ #include <vm/vm_kern_xnu.h>
+ #include <dev/board/coral_ufs_profile.h>
+-#ifdef CORAL_BENCH
++#if defined(CORAL_BENCH) || defined(CORAL_NATIVE)
+ #include <kern/clock.h>
+ uint64_t coral_mount_ticks, coral_writer_ticks;
+ static inline void
+--- a/fs/apfs/apfs_vnops.c
++++ b/fs/apfs/apfs_vnops.c
+@@ -23,6 +23,10 @@
+ #include <sys/xattr.h>
+ #include <os/atomic_private.h>
+ #include <vfs/vfs_support.h>
++#include <dev/board/coral_ufs_profile.h>
++#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
++extern void coral_bundle_open(vnode_t, uint64_t);
++#endif
+
+ /* How much is read out of a file at a time when copying into a uio. */
+
+@@ -1118,5 +1122,10 @@
+ 	if (ap->a_mode & (FWRITE | O_TRUNC | O_CREAT)) {
+ 		return EROFS;
+ 	}
++#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
++	if (vnode_isreg(ap->a_vp)) {
++		coral_bundle_open(ap->a_vp, APFS_VP(ap->a_vp)->an_parent);
++	}
++#endif
+ 	return 0;
+ }

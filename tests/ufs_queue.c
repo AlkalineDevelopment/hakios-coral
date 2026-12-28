@@ -375,6 +375,12 @@ static void test_cache_stats(void)
     coral_cache_use(&c,CORAL_GROUPS);
     coral_cache_snapshot(&c,&s);
     assert(s.hinted==2 && s.used==1 && s.unique==3 && s.repeats==1 && s.lookups==4);
+    struct coral_cache_probe alias={0};
+    coral_cache_fill(&alias,64,true);
+    coral_cache_use(&alias,0); // a large-cache hit sharing only the staging slot
+    assert(alias.stats.hinted==1 && !alias.stats.used);
+    coral_cache_use(&alias,64);
+    assert(alias.stats.used==1);
     assert(!s.requests[0] && !s.p95[1]);
     assert(!coral_wait_bin(0) && !coral_wait_bin(19) && coral_wait_bin(20)==1);
     assert(coral_wait_bin(38)==1 && coral_wait_bin(39)==2 && coral_wait_bin(UINT64_MAX)==23);

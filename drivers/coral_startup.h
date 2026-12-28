@@ -227,7 +227,7 @@ void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS])
 }
 static uint64_t coral_sensor_start;
 static thread_call_t coral_monitor;
-#ifdef CORAL_BENCH
+#ifdef CORAL_NATIVE
 #include "coral_skin_adc.h"
 #endif
 
@@ -246,11 +246,11 @@ static void coral_regulate(void)
     bool reduced=false;
     for (unsigned i=0;i<CORAL_OSM_GROUPS;++i) {
         struct coral_steps *s=&coral_clock_steps[i];
+#ifdef CORAL_NATIVE
+        unsigned next=coral_native_level(s,i,skin_flags,fresh && !skin_error && !fcc_error &&
+            cell>=0 && cell<CORAL_CELL_RESET && coral_tsens_now(v)>=0);
+#else
         unsigned next=coral_clock_level(s,coral_tsens_now(v),cell,fresh);
-#ifdef CORAL_BENCH
-        unsigned cap=coral_skin_cap(skin_flags,i);
-        if (skin_error) next=0;
-        while (cap && next && coral_rates[i][next]>cap) --next;
 #endif
         if (next<s->level) reduced=true;
         if (!coral_clock_vote(s,coral_clock_domains[i],i,next)) {
@@ -666,11 +666,15 @@ void coral_startup_close(void)
     lck_mtx_unlock(&coral_view_lock);
 }
 
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+#include "coral_migration_watch.h"
+#endif
 struct coral_tasks {
     unsigned springboard, backboard, total, setup, services, thermal, migrator;
 #if CORAL_DSU
     unsigned plugins,helpers;
     struct coral_worker worker;
+    unsigned wait_sb,wait_tm,wait_dm,wait_pl;
 #endif
 };
 static int coral_task(proc_t proc, void *arg)
@@ -684,6 +688,11 @@ static int coral_task(proc_t proc, void *arg)
     if (setup==1) tasks->migrator=(unsigned)proc_pid(proc);
 #if CORAL_DSU
     if (coral_bar_log) {
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+        if (setup==1) tasks->wait_dm=coral_wait_hint(proc_task(proc));
+        if (services==(1u<<5)) tasks->wait_tm=coral_wait_hint(proc_task(proc));
+        if (!strcmp(name,"SpringBoard")) tasks->wait_sb=coral_wait_hint(proc_task(proc));
+#endif
         if (coral_plugin_task(name)) {
             ++tasks->plugins;
             uint64_t uid=proc_uniqueid(proc);
@@ -692,6 +701,9 @@ static int coral_task(proc_t proc, void *arg)
                 // CPU ledger here, never while handling an exit or panic.
                 task_t task=proc_task(proc);
                 if (task) {
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+                    tasks->wait_pl=coral_wait_hint(task);
+#endif
                     uint64_t ns=0;
                     absolutetime_to_nanoseconds(get_task_cpu_time(task),&ns);
                     tasks->worker=(struct coral_worker){.uid=uid,.pid=(unsigned)proc_pid(proc),
@@ -743,6 +755,10 @@ static struct coral_ufs_view coral_ufs_snapshot(const struct coral_tasks *tasks,
         .springboard=tasks->springboard,.backboard=tasks->backboard,.processes=tasks->total,
         .temperature=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE),
         .battery=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE),
+#ifdef CORAL_NATIVE
+        .skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE),
+        .fcc=__atomic_load_n(&fcc_status,__ATOMIC_ACQUIRE),
+#endif
         .peak_channel=__atomic_load_n(&coral_peak_channel,__ATOMIC_ACQUIRE),
         .heat=__atomic_load_n(&coral_reductions,__ATOMIC_RELAXED),
         .invalid=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED),
@@ -1059,6 +1075,14 @@ static void coral_refresh(struct coral_tasks tasks)
         if ((span>>43)>(__atomic_load_n(&coral_worker_longest,__ATOMIC_RELAXED)>>43))
             __atomic_store_n(&coral_worker_longest,span,__ATOMIC_RELEASE);
         struct coral_bar_sample sample={
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+            .bundle=coral_current_plugin(tasks.worker.uid),
+            .skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE),
+            .fcc=__atomic_load_n(&fcc_status,__ATOMIC_ACQUIRE),
+            .wait_sb=tasks.wait_sb,.wait_tm=tasks.wait_tm,.wait_pl=tasks.wait_pl,.wait_dm=tasks.wait_dm,
+            .mount_ms=coral_acquisition_ms(&coral_mount_ticks),
+            .writer_ms=coral_acquisition_ms(&coral_writer_ticks),
+#endif
             .worker=span,
             .seen=seen,
             .memory=(available<<32)|(unsigned)ram,
@@ -1197,6 +1221,7 @@ void coral_bench_heat(struct coral_bench_report *r)
     r->cuts=__atomic_load_n(&coral_reductions,__ATOMIC_RELAXED);
     r->faults=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED);
     r->skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE);
+    r->fcc=__atomic_load_n(&fcc_status,__ATOMIC_ACQUIRE);
     r->guard=coral_guarded && !(b>>56) && coral_tsens_count(v)==28 &&
         coral_sample_current(last,mach_absolute_time(),coral_sensor_limit/2);
     coral_clock_snapshot(r->mhz);
@@ -1213,10 +1238,17 @@ static void coral_sensors(void *arg, wait_result_t result)
         coral_sample_temperature();
         if (battery) {
             coral_sample_gauge();
-#ifdef CORAL_BENCH
+#ifdef CORAL_NATIVE
             skin_poll();
+#ifndef CORAL_BENCH
+            extern void coral_cache_pressure(void);
+            coral_cache_pressure();
+#endif
 #endif
             if (coral_guarded && coral_gauge_enabled &&
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+                !skin_error && !fcc_error &&
+#endif
                 coral_tsens_count(__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE))==28)
                 __atomic_store_n(&coral_healthy_at,mach_absolute_time(),__ATOMIC_RELEASE);
         }
@@ -1265,9 +1297,11 @@ static void coral_sensors_init(void)
 #ifdef CORAL_BENCH
                 uint32_t bench=0;
                 if (seconds!=180 || !PE_parse_boot_argn("coral_bench",&bench,sizeof(bench)) || bench!=1) return;
-                skin_error=skin_route();
 #else
                 if (seconds) return;
+#endif
+#ifdef CORAL_NATIVE
+                skin_error=skin_route();
 #endif
             }
             volatile uint32_t *base=(volatile uint32_t *)ml_io_map_with_prot(

@@ -45,6 +45,28 @@ static inline unsigned coral_skin_cap(unsigned flags,unsigned group)
            flags&2 ? 1804800 : flags&1 ? 2131200 : 0;
 }
 
+// Normal-mode wired FCC vote. State zero contributes no vote. At the
+// fourth step Android stops charging. This port returns to Android.
+static inline unsigned coral_fcc_level(unsigned level,int mc)
+{
+    static const int onset[]={39000,41000,43000,48000};
+    static const int clear[]={38000,40000,42000,46000};
+    if (level>4 || mc<0 || mc>=48000) return 4;
+    while (level<4 && mc>=onset[level]) ++level;
+    while (level && mc<=clear[level-1]) --level;
+    return level;
+}
+
+// Google indexes thermal-mitigation by level. The charger driver rounds
+// down to whole 50 mA steps. Zero here always means leave the hardware alone.
+static inline unsigned coral_fcc_reduction(unsigned level,unsigned present)
+{
+    static const unsigned ua[]={0,1850000,925000,500000};
+    if (!level || level>=4 || !present) return 0;
+    unsigned limit=ua[level]/50000;
+    return present>limit ? limit : 0;
+}
+
 enum { SKIN_OK,SKIN_TREE,SKIN_ROUTE,SKIN_OWNER,SKIN_READ,SKIN_BUSY,SKIN_CONFIG,
        SKIN_REQUEST,SKIN_TIMEOUT,SKIN_CHANGED,SKIN_RANGE,SKIN_RESTORE };
 
@@ -74,6 +96,7 @@ static inline unsigned coral_skin_sample(const struct coral_adc_bus *bus,unsigne
     for (unsigned poll=0;poll<10;poll++) {
         bus->pause();
         if (!bus->read(8,&status,1)) return SKIN_READ;
+        if (status&0x80) return SKIN_READ;
         if ((status&3)!=1) continue;
         if (!bus->read(0x42,check,5)) return SKIN_READ;
         for (unsigned i=0;i<4;i++) if (check[i]!=config[i]) return SKIN_CHANGED;

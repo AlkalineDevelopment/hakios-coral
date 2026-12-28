@@ -41,6 +41,19 @@ static void test_skin(void)
     assert(requests==1 && polls==2 && adc[0x44]==1 && !adc[0x42] && !adc[0x45] && !adc[0x46]);
     assert(coral_skin_steps(0,39999)==0 && coral_skin_steps(0,40000)==1);
     assert(coral_skin_steps(1,39500)==1 && coral_skin_steps(1,39000)==0);
+    assert(coral_fcc_level(0,38999)==0 && coral_fcc_level(0,39000)==1);
+    assert(coral_fcc_level(1,38001)==1 && coral_fcc_level(1,38000)==0);
+    assert(coral_fcc_level(1,41000)==2 && coral_fcc_level(0,43000)==3);
+    assert(coral_fcc_level(3,42000)==2 && coral_fcc_level(2,40000)==1);
+    assert(coral_fcc_level(0,48000)==4 && coral_fcc_level(0,-1)==4);
+    for (unsigned n=0;n<256;n++) {
+        const unsigned limits[]={0,37,18,10,0};
+        for (unsigned level=0;level<=4;level++) {
+            unsigned change=coral_fcc_reduction(level,n);
+            assert(change==(n>limits[level] ? limits[level] : 0));
+            assert(!change || (change<n && level>0 && level<4));
+        }
+    }
     unsigned limits[]={2131200,1804800,1401600,1056000,1056000,825600};
     int points[]={40000,42000,44000,46000,47000,48000};
     for (unsigned i=0;i<6;i++) {
@@ -72,6 +85,14 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
     for (unsigned i=inherited;i<count-1;i++) {
         unsigned n=coral_clock_level(&s,510,330,true);
         assert(n==i+1 && coral_clock_vote(&s,regs,g,n) && *request==n);
+    }
+    assert(coral_native_level(&s,g,0,true)==count-1);
+    assert(!coral_native_level(&s,g,0,false));
+    for (unsigned i=0;i<64;i++) {
+        unsigned level=coral_native_level(&s,g,i,true);
+        unsigned cap=coral_skin_cap(i,g);
+        assert(level<count && (!cap || coral_rates[g][level]<=cap));
+        if (cap) assert(level==count-1 || coral_rates[g][level+1]>cap);
     }
     assert(coral_clock_level(&s,320,290,true)==count-1);
     assert(coral_clock_level(&s,649,330,true)==count-1);

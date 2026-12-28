@@ -55,6 +55,8 @@ int show_benchmark(void)
     label(surface,SIDE,2380,8,accent,"SDM  X100C  PEAK  RAW");
     bench_row(2490,WHITE,"SKIN",r->skin&16383,(r->skin>>14)&16383,(r->skin>>28)&65535);
     bench_row(2605,adc ? AMBER : WHITE,"ERR N CAP",adc,(r->skin>>50)&1023,(r->skin>>44)&63);
-    label(surface,SIDE,2790,8,accent,phase==6 || bench_error ? "RETURN TO ANDROID" : "READ ONLY  /  NO IOS");
+    bench_row(2715,(r->fcc>>24) ? AMBER : WHITE,"FCC MA ST E",
+              (r->fcc&255)*50,(r->fcc>>8)&7,r->fcc>>24);
+    label(surface,SIDE,2840,8,accent,phase==6 || bench_error ? "RETURN TO ANDROID" : "READ ONLY  /  NO IOS");
     return swap_display();
 }

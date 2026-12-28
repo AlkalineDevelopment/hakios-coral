@@ -7,23 +7,24 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
 export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
-export CORAL_BENCH=0
+export CORAL_BENCH=0 CORAL_NATIVE=0
 case "${1:-read}" in
     read) kind=dsu ;;
-    bench) kind=dsu; CORAL_BENCH=1 ;;
+    bench) kind=dsu; CORAL_BENCH=1; CORAL_NATIVE=1 ;;
     startup) kind=dsu-startup ;;
     setup-done) kind=dsu-startup; CORAL_SETUP_DONE=1 ;;
     setup-current) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1 ;;
     queue-test) kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_CURRENT_VAR=1; CORAL_QUEUE_TEST=1 ;;
-    powerlog-trace|display-trace|mi9-trace|current-trace|performance-trace|performance-fresh|performance|clocks)
+    native-trace|powerlog-trace|display-trace|mi9-trace|current-trace|performance-trace|performance-fresh|performance|clocks)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1
-        if [[ $1 == display-trace || $1 == powerlog-trace ]]; then CORAL_DISPLAY=1; CORAL_BAR_LOG=1; fi
-        if [[ $1 == powerlog-trace ]]; then CORAL_POWERLOG_OFF=1; fi
+        if [[ $1 == native-trace ]]; then CORAL_NATIVE=1; fi
+        if [[ $1 == powerlog-trace || $1 == native-trace ]]; then CORAL_POWERLOG_OFF=1; fi
+        if [[ $1 == display-trace || $CORAL_POWERLOG_OFF == 1 ]]; then CORAL_DISPLAY=1; CORAL_BAR_LOG=1; fi
         if [[ $1 == performance-trace || $1 == current-trace ]]; then CORAL_BAR_LOG=1; fi
         if [[ $1 == performance || $1 == clocks || $1 == current-trace ]]; then CORAL_CURRENT_VAR=1; fi
         if [[ $1 == mi9-trace ]]; then CORAL_CURRENT_VAR=1; CORAL_BAR_LOG=1; CORAL_MIGRATION_SEED=1; fi
         if [[ $1 != clocks ]]; then CORAL_QUEUE_TEST=1; fi ;;
-    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|current-trace|mi9-trace]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then

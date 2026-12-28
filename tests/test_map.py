@@ -122,6 +122,17 @@ class MapTests(unittest.TestCase):
         ):
             self.assertEqual(self.profile(edit, mode="skin"), (0,), edit)
 
+    def test_charge_limit_profile(self):
+        bms = "/soc/qcom,spmi@c440000/qcom,pm8150b@2/google,bms"
+        self.assertEqual(self.profile(mode="fcc"), (1,))
+        for edit in (
+            f"-tx {bms}/sm8150_bms,chgr@1000 reg 1100 100",
+            f"-ts {bms} compatible qcom,smb5",
+            "-tx /soc/google,charger google,thermal-mitigation 0",
+            "-tx /soc/google,battery google,chg-temp-limits 0",
+        ):
+            self.assertEqual(self.profile(edit, mode="fcc"), (0,), edit)
+
     def test_gauge_bus(self):
         base = Path(os.environ.get("HAKIOS", LAB / "hakios-dev"))
         exe = Path(self.tmp.name) / "gauge"

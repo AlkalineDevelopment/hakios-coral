@@ -7,17 +7,11 @@
 #include "coral_bench.h"
 #include "coral_bench_data.h"
 
-extern uint32_t memorystatus_available_pages;
 extern uint64_t coral_mount_ticks,coral_writer_ticks;
 extern void coral_bench_heat(struct coral_bench_report *);
 static struct coral_bench_report diagnostic;
 static uint64_t mount_begin,writer_begin,ram_begin;
-static uint8_t *bench_slabs[DSU_SLABS],bench_buffer[DSU_PAGE];
-
-static unsigned bench_available(void)
-{
-    return ((uint64_t)__atomic_load_n(&memorystatus_available_pages,__ATOMIC_RELAXED)*PAGE_SIZE)>>20;
-}
+static uint8_t bench_buffer[DSU_PAGE];
 
 static void bench_detach(void)
 {
@@ -25,21 +19,7 @@ static void bench_detach(void)
     dsu_select_cache(NULL);
     port.measure=false;
     lck_mtx_unlock(&coral_storage_lock);
-    for (unsigned i=0;i<DSU_SLABS;i++) {
-        if (bench_slabs[i]) kfree_data(bench_slabs[i],DSU_SLAB_BYTES);
-    }
-}
-
-static unsigned bench_allocate(void)
-{
-    if (bench_available()<2048) return 11;
-    for (unsigned i=0;i<DSU_SLABS;i++) {
-        if (bench_available()<1024) return 12;
-        bench_slabs[i]=kalloc_data(DSU_SLAB_BYTES,Z_WAITOK|Z_ZERO);
-        if (!bench_slabs[i]) return 13;
-    }
-    diagnostic.allocated_mib=bench_available();
-    return 0;
+    dsu_release_slabs();
 }
 
 static unsigned bench_replay(unsigned index)
@@ -50,7 +30,7 @@ static unsigned bench_replay(unsigned index)
     SHA256_Init(&digest);
     uint64_t elapsed=0;
     lck_mtx_lock(&coral_storage_lock);
-    dsu_select_cache(large ? bench_slabs : NULL);
+    dsu_select_cache(large ? dsu_slabs : NULL);
     uint64_t check=dsu_stats.verify,clear=port.clear_ticks,wait=port.doorbell_ticks;
     unsigned filled=port.report.verified;
     port.measure=true;
@@ -94,7 +74,7 @@ static unsigned bench_step(unsigned phase)
     if (!dsu_available || !diagnostic.guard || diagnostic.mode!=2) return 10;
     if (phase==1) {
         diagnostic.pages=sizeof(bench_pages)/sizeof(*bench_pages);
-        diagnostic.free_mib=bench_available();
+        diagnostic.free_mib=dsu_available_mib();
         uint64_t q=coral_dsu_sweep();
         for (unsigned i=0;i<4;i++) diagnostic.q[i]=(q>>(16*i))&65535;
         if (!diagnostic.q[3]) return 14;
@@ -108,7 +88,8 @@ static unsigned bench_step(unsigned phase)
         diagnostic.mount_us=bench_us(__atomic_load_n(&coral_mount_ticks,__ATOMIC_RELAXED)-mount_begin);
         diagnostic.writer_us=bench_us(__atomic_load_n(&coral_writer_ticks,__ATOMIC_RELAXED)-writer_begin);
         uint64_t t=coral_ticks();
-        unsigned error=bench_allocate();
+        unsigned error=dsu_alloc_slabs();
+        diagnostic.allocated_mib=dsu_available_mib();
         diagnostic.setup_ms=(unsigned)((coral_ticks()-t)/19200);
         return error;
     }

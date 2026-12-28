@@ -385,6 +385,23 @@ static bool skin_nodes(const void *fdt,int arb)
     return fdt_getprop(fdt,s,"qcom,ratiometric",&size) && size==0;
 }
 
+static bool charger_nodes(const void *fdt,const struct nodes *n)
+{
+    int chip=child_of(fdt,n->spmi,"qcom,pm8150b@2");
+    int bms=child_of(fdt,chip,"google,bms");
+    int chg=child_of(fdt,bms,"sm8150_bms,chgr@1000");
+    int config=child_of(fdt,n->soc,"google,charger");
+    int cell=child_of(fdt,n->soc,"google,battery");
+    return is(fdt,chip,"compatible","qcom,spmi-pmic") && WORDS(chip,"reg",2,0) &&
+        is(fdt,bms,"compatible","google,sm8150_bms") && is(fdt,bms,"google,psy-name","charger") &&
+        WORDS(chg,"reg",0x1000,0x100) && is(fdt,config,"compatible","google,charger") &&
+        is(fdt,config,"google,chg-power-supply","charger") &&
+        WORDS(config,"google,thermal-mitigation",3700000,1850000,925000,500000) &&
+        is(fdt,cell,"compatible","google,battery") &&
+        WORDS(cell,"google,chg-temp-limits",0,100,200,420,460,480,550) &&
+        WORDS(cell,"google,chg-cv-limits",4200000,4300000,4400000);
+}
+
 static bool touch_supply(const void *fdt, int supply, uint32_t mbox, const char *name,
                          const char *child, const char *label, uint32_t min, uint32_t max,
                          int st, const char *rail)
@@ -530,6 +547,7 @@ bool inspect(const void *fdt, size_t available, struct report *result)
     r.cpus = cpu_nodes(fdt,n.cpus);
     r.buttons = button_nodes(fdt,&n);
     r.skin=r.buttons && skin_nodes(fdt,n.spmi);
+    r.fcc=r.skin && r.gauge && charger_nodes(fdt,&n);
     r.touch = touch_nodes(fdt,&n);
     r.panel = panel_nodes(fdt,&n);
     *result = r;

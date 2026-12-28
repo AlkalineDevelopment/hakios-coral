@@ -1,0 +1,37 @@
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -666,3 +666,34 @@
+ +	edge_config_defaults[PSET_AMP_E][PSET_AMP_P] =
+ +	    (coral_spill == 1 && sched_boot_pset->pset_type == PSET_AMP_E) ? weighted_spill : no_spill;
+  #if HAS_MCORE
++diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
++--- a/osfmk/kern/task.c
+++++ b/osfmk/kern/task.c
++@@ -8151,6 +8151,27 @@
++ }
++ #endif /* __has_feature(ptrauth_calls) */
++
+++// A nonblocking sample of the first thread still on the task's list.
+++// The hint is advisory. A port receive may also be an idle event loop.
+++unsigned coral_wait_hint(task_t t);
+++unsigned coral_wait_hint(task_t t)
+++{
+++    if (!t || !task_lock_try(t)) return 99;
+++    unsigned hint=99;
+++    thread_t thread;
+++    queue_iterate(&t->threads,thread,thread_t,task_threads) {
+++        unsigned state=os_atomic_load(&thread->state,relaxed);
+++        if (!(state&TH_WAIT)) hint=0;
+++        else {
+++            unsigned v=thread_get_block_hint(thread);
+++            hint=v && v<98 ? v : 98;
+++        }
+++        break;
+++    }
+++    task_unlock(t);
+++    return hint;
+++}
+++
++ /*
++  * This routine finds a thread in a task by its unique id
++  * Returns a referenced thread or THREAD_NULL if the thread was not found

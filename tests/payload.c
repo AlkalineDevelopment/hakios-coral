@@ -374,10 +374,14 @@ int main(int argc, char **argv)
     strcat(command," coral_osm=1");
 #endif
     assert(!strcmp(a->commandLine,command));
-#ifdef CORAL_BENCH
+#ifdef CORAL_NATIVE
     p.skin=true;
     assert(materialize(base,&p,19200000,0));
     strcat(command," coral_skin=1");
+    assert(!strcmp(a->commandLine,command));
+    p.fcc=true;
+    assert(materialize(base,&p,19200000,0));
+    strcat(command," coral_fcc=1");
     assert(!strcmp(a->commandLine,command));
 #endif
     p.ufs_dma=0;

@@ -369,7 +369,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #else
     static const char osm[]=" coral_osm=1";
 #endif
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)+sizeof(" coral_skin=1")-6<=BOOT_LINE_LENGTH,
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)+sizeof(" coral_skin=1 coral_fcc=1")-6<=BOOT_LINE_LENGTH,
                    "command line too long");
 #ifdef CORAL_UFS
     if (p->ufs_dma) {
@@ -400,8 +400,12 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #ifdef CORAL_DSU
             if (p->osm && p->ufs_dma) {
                 memcpy(next,osm,sizeof(osm));
-#ifdef CORAL_BENCH
-                if (p->skin) memcpy(next+sizeof(osm)-1," coral_skin=1",sizeof(" coral_skin=1"));
+#ifdef CORAL_NATIVE
+                if (p->skin) {
+                    next+=sizeof(osm)-1;
+                    memcpy(next," coral_skin=1",sizeof(" coral_skin=1"));
+                    if (p->fcc) memcpy(next+sizeof(" coral_skin=1")-1," coral_fcc=1",sizeof(" coral_fcc=1"));
+                }
 #endif
             }
 #endif

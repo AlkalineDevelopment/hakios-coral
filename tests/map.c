@@ -17,6 +17,11 @@ int main(int argc, char **argv)
     bool ok = inspect(tree, n, &r);
     bool timer = ok && r.timer;
     bool storage = ok && r.storage;
+    if (argc==3 && !strcmp(argv[2],"fcc")) {
+        printf("%d\n",ok && r.fcc);
+        free(tree);
+        return 0;
+    }
     if (argc==3 && !strcmp(argv[2],"skin")) {
         printf("%d\n",ok && r.skin);
         free(tree);
