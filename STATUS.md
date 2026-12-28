@@ -2,7 +2,9 @@
 
 ## 2026-12-28 UTC
 
-[Run 89](docs/gallery.md#fresh-ufs-startup--run-89) returned to the iOS startup bar with active CPU control and UFS depth 31. The first frame appeared at about 186 seconds on the startup clock. The bar was still advancing near minute 45. The [performance comparison](docs/comparison.md#what-the-clocks-measure) separates this first frame from other ports' lock screen times.
+At 100 seconds, [runs 89 and 90](docs/gallery.md#ufs-verification--runs-89-and-90) each showed 79 processes on the Pixel. Run 90 confirmed the platform UUID and Arm digest path. [Disk lock time per verified group](docs/hardware.md#2026-12-28--run-90--arm-verification-and-platform-uuid) fell from 1.61 to 0.64 ms.
+
+[Run 89](docs/gallery.md#fresh-ufs-startup--run-89) returned to the iOS startup bar with active CPU control and UFS depth 31. The first frame appeared at about 186 seconds on the startup clock. The bar was still advancing after 65 minutes when the operator ended the trial. Data Migrator can animate the bar using elapsed time. The [performance comparison](docs/comparison.md#what-the-clocks-measure) separates this first frame from other ports' lock screen times.
 
 [Run 88](docs/gallery.md#active-thermal-control--run-88) showed SpringBoard and backboardd by 36 seconds. Each CPU group reached its highest ordinary Android frequency before the thermal policy reduced requests. The two phone photographs show early startup and the same services under sustained load.
 

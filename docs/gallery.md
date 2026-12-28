@@ -321,3 +321,11 @@ Both photos show iOS 27.2.1 on the same system image, SpringBoard PID 31, backbo
 | <img src="photos/ufs-fresh-89.png" width="280" alt="SpringBoard, backboardd and DataMigrator are running. The Pixel has verified 30,336 groups with UFS code zero."> | <img src="photos/ufs-bar-89.png" width="280" alt="About 86 percent of the iOS startup bar is filled on the same Pixel 4 XL."> |
 
 [Run 89](hardware.md#2026-12-28--run-89--fresh-ufs-startup-with-clock-control) combined fresh writable data with the 31-slot read queue and active clock control. The first iOS frame replaced the console at about 186 seconds. The bright edge advanced from roughly 48% to 86% between minutes 26 and 45. The blue strip below the bar is a reflection.
+
+## UFS verification · runs 89 and 90
+
+| Pixel 4 XL · run 89 at 100 seconds | Same phone · run 90 at 100 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-verify-89.png" width="280" alt="11,169 verified groups, 18.0 seconds holding the disk lock, 70 percent in verification"> | <img src="photos/ufs-verify-90.png" width="280" alt="UUID OK, 11,608 verified groups, 7.4 seconds holding the disk lock, 22 percent in Arm verification"> |
+
+Both samples show 79 processes, SpringBoard PID 31, backboardd PID 65 and the same CPU requests. In [run 90](hardware.md#2026-12-28--run-90--arm-verification-and-platform-uuid), the Pixel spent about **60% less time holding the disk lock per verified group**. Neither photo shows an interactive screen.

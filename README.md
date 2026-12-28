@@ -10,6 +10,8 @@ An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2
 
 [Run 87](docs/gallery.md#faster-startup-on-ufs--runs-86-and-87) verified 31 simultaneous UFS reads. With [active thermal control](docs/dsu.md#performance-profile), [run 88](docs/gallery.md#active-thermal-control--run-88) reached all three stock CPU frequency limits. [Run 89](docs/gallery.md#fresh-ufs-startup--run-89) combined both features on fresh data and reached the iOS startup bar at about 186 seconds. **An interactive lock or home screen remains unverified.**
 
+[Run 90](docs/gallery.md#ufs-verification--runs-89-and-90) confirmed hardware-accelerated verification and a working platform UUID on the Pixel. At the same 100-second checkpoint, time holding the disk lock per verified 64 KiB group fell from 1.61 ms to 0.64 ms.
+
 XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlier tests displayed a native 1440 × 3040 IOSurface, tracked touch and read three iOS volumes. [Reproduce the kernel and graphics tests locally](docs/direct.md).
 
 | Pixel 4 XL · UFS startup checks | Same boot · iOS startup bar |

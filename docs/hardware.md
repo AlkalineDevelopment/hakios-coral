@@ -1220,9 +1220,39 @@ The bar replaced the console between 03:35:10 and 03:35:14 UTC, about 186 second
 
 The [two photographs](gallery.md#fresh-ufs-startup--run-89) show the last full diagnostic sample and the bar nearly 45 minutes after fastboot accepted the image. In the same camera crop, the bright part of the bar measured about 110 of 231 pixels at 03:57:39 UTC, 171 at 04:08:28 and 198 at 04:16:46. These measurements track the visible edge. They cannot determine how many migration tasks finished or predict the remaining time.
 
+The bright part reached 214 pixels at 04:26:51 UTC, 219 at 04:31:55 and 223 at 04:37:21. Data Migrator in the local 24B156 restore can advance the display from elapsed time after it exceeds its work estimate. The steadily shrinking gap is consistent with that behavior. No lock screen or panic was visible before the operator restarted the phone.
+
+Android reported a long-key reboot and completed startup by 04:39:07 UTC. The slot A check passed with 68 partition links and DSU installed and disabled.
+
 At 169 seconds the disk lock had been held for 45.2 seconds, with 68% spent in digest checks and 16% waiting for transfers. The cache reservation, waiting range, Arm digest and clock counter changes came **after** this boot. No automated gestures were sent.
 
 * Android container SHA-256 `a6f5c458a943da32f99e62d2f85a1b5969b4bd6ac86f95f877a21efc4979d11e`
 * ARM64 Image SHA-256 `ebafb985e29383cbb09bc5e98db589075c9a2cbd3aa861eaf90d27ba6faa6308`
 * XNU SHA-256 `51ffc4dff43dc735a7c29a7c8a4d17d5124733b7a71760f520d8a912d0d05acd`
 * Startup stage SHA-256 `0a3af3c680fcd1626c639e1089abca2166e6b01973491d25ae12b24cfed95aa7`
+
+## 2026-12-28 · Run 90 · Arm verification and platform UUID
+
+Fastboot accepted the temporary [current-trace build](https://github.com/AlkalineDevelopment/hakios-coral/commit/8e4e3b0) at 04:39:31.580 UTC. The Pixel battery read 33.8 °C in Android. This trial kept all eight CPUs, the thermal policy, the read-only 24B156 storage and the 31-slot queue test. It seeded the current system version on fresh writable data and included the [platform UUID check](dsu.md#platform-uuid).
+
+The early console showed `UUID OK` and `SHA ARM`. The first confirms a successful bounded kernel lookup. The second requires all eight CPU capability bits and agreement between both digest providers and the expected hashes for four groups. The queue selected depth 31 after measuring 299, 188 and 146 µs per 64 KiB at depths 1, 4 and 31. The job check passed by 52 seconds.
+
+The [100-second photographs](gallery.md#ufs-verification--runs-89-and-90) each show 79 processes, both UI process IDs, UFS code 0, queue depth 31 and the same requested and peak clock rates of 1,632 / 710 / 826 MHz. Battery readings were 33.5 °C in run 89 and 33.9 °C in run 90.
+
+| At 100 seconds | Run 89 | Run 90 |
+| --- | ---: | ---: |
+| Verified 64 KiB groups | 11,169 | 11,608 |
+| Cumulative disk lock time | 18.0 s | 7.4 s |
+| Verification share of lock time | 70% | 22% |
+| Lock time per group | 1.61 ms | 0.64 ms |
+| Estimated verification per group | 1.13 ms | 0.14 ms |
+| Estimated hardware wait per group | 0.24 ms | 0.25 ms |
+
+The per-group values divide the displayed cumulative times by the fill count. The verification and wait estimates also use rounded percentages. Verification cost fell by roughly a factor of eight while hardware wait per group stayed close. The cache policy, batching and startup preferences also changed. These two samples measure storage work during startup. They cannot establish how long it takes to reach a lock screen.
+
+At 160 seconds the console showed 106 processes, three watchdog beats and DataMigrator PID 134. The maximum live batch reached 14. The driver had verified 29,849 groups without a UFS error. The disk lock time was 20.2 s with 22% in verification. The battery read 33.8 °C and all three requests remained at the inherited rates.
+
+* Android container SHA-256 `2cb9b455631431311d24acd92a7fc988f1e3445d43a37b33d8fe0da18f3012bc`
+* ARM64 Image SHA-256 `57110fc4da61e2f5d67aef1481d9116d3dd13e888a67994a3b1e8c4ced80dd29`
+* XNU SHA-256 `4142ba017a281ab1f0cecfbe9680b2c3726072ecc0402531abfb511f849e4c43`
+* Startup stage SHA-256 `2c3bc7190eb25d1cde81c596617add99dd859eb190741f0a677e42315077b03b`
