@@ -110,6 +110,12 @@ static unsigned dsu_find(void)
 
 #include "coral_dsu_reads.h"
 
+void coral_dsu_cache(struct coral_cache_sample *sample);
+void coral_dsu_cache(struct coral_cache_sample *sample)
+{
+    coral_cache_snapshot(&dsu_probe,sample);
+}
+
 static uint64_t dsu_batch_report;
 uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_sweep(void)
@@ -183,9 +189,10 @@ static void dsu_strategy(buf_t bp)
         uint64_t off=sector*512;
         unsigned depth=__atomic_add_fetch(&dsu_callers,1,__ATOMIC_RELAXED);
         unsigned joined=dsu_depth>1 && len ? dsu_join(off,len) : CORAL_QMAX;
+        uint64_t before=port.measure ? coral_ticks() : 0;
         lck_mtx_lock(&coral_storage_lock);
-        dsu_leave(joined);
         uint64_t start=coral_ticks(), prior=port.doorbell_ticks;
+        dsu_leave(joined);
         dsu_stats.requests++;
         if (depth>1) dsu_stats.overlapped++;
         if (depth>dsu_stats.peak) dsu_stats.peak=depth;
@@ -202,10 +209,13 @@ static void dsu_strategy(buf_t bp)
             size_t n=DSU_CHUNK-at;
             if (n>left) n=left;
             memcpy(dst+len-left,line->bytes+at,n);
+            if (port.measure) coral_cache_use(&dsu_probe,g);
             left-=n;
             off+=n;
         }
         if (saved && !coral_release(&port,saved)) err=EIO;
+        if (port.measure && !err)
+            coral_cache_request(&dsu_probe,saved!=0,start-before,len,port.cleared,port.clear_ticks);
         if (saved || err) dsu_publish();
         dsu_stats.wait+=port.doorbell_ticks-prior;
         dsu_stats.busy+=coral_ticks()-start;
@@ -246,5 +256,8 @@ static void dsu_register(void)
         return;
     }
     port.report.result=0;
+    // Begin after all identity checks, reference reads and the depth sweep.
+    uint32_t trace=0;
+    port.measure=PE_parse_boot_argn("coral_bar_log",&trace,sizeof(trace)) && trace==1;
     dsu_available=true;
 }

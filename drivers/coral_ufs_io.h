@@ -20,9 +20,9 @@ struct coral_port {
     uint8_t pair[CORAL_UFS_PAIR], backup[GPT_BLOCK];
 #if CORAL_DSU
     uint32_t metadata;
-    uint64_t doorbell_ticks;
+    uint64_t doorbell_ticks,clear_ticks,cleared;
     unsigned used;
-    bool initialized;
+    bool initialized,measure;
     struct coral_map map;
 #endif
 };
@@ -73,9 +73,16 @@ static void coral_dma_clear(struct coral_port *p)
     if (p->initialized) bytes=p->used;
     p->initialized=true;
     p->used=0;
+    uint64_t start=p->measure && bytes ? coral_ticks() : 0;
 #endif
     for (unsigned i=0;i<bytes/4;i++) p->dma[i]=0;
     coral_fence();
+#if CORAL_DSU
+    if (p->measure && bytes) {
+        p->clear_ticks+=coral_ticks()-start;
+        p->cleared+=bytes;
+    }
+#endif
 }
 
 static void coral_dma_out(volatile uint32_t *to,const void *from,unsigned bytes)

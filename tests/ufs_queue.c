@@ -193,6 +193,7 @@ static void reset(void)
     memset(dma,0x43,sizeof(dma));
     memset(dsu_cache,0,sizeof(dsu_cache));
     memset(dsu_pending,0,sizeof(dsu_pending));
+    memset(&dsu_probe,0,sizeof(dsu_probe));
     ticks=0;
     rings=0;
     fault=GOOD;
@@ -224,6 +225,7 @@ static void read_span(unsigned first,unsigned last)
         if (line->tag!=g+1) assert(!dsu_demand(g,(last-g)*DSU_CHUNK+1));
         model_data(dsu_sector,g);
         assert(line->tag==g+1 && !memcmp(dsu_sector,line->bytes,DSU_CHUNK));
+        if (port.measure) coral_cache_use(&dsu_probe,g);
     }
 }
 
@@ -337,6 +339,7 @@ static void test_alias_stride(void)
     const unsigned depths[]={1,4,CORAL_QMAX};
     for (unsigned i=0;i<3;i++) for (unsigned stride=63;stride<=65;stride++) {
         reset();
+        port.measure=true;
         dsu_depth=depths[i];
         for (unsigned group=0;group<32;group++) for (unsigned rep=0;rep<4;rep++) {
             read_span(group,group);
@@ -344,10 +347,53 @@ static void test_alias_stride(void)
         }
         unsigned expected=stride==64 ? 256 : 64;
         assert(port.report.commands==expected && port.report.verified==expected);
+        struct coral_cache_sample s;
+        coral_cache_snapshot(&dsu_probe,&s);
+        assert(s.lookups==256 && s.direct==expected && s.unique==64 && s.repeats==expected-64);
+        for (unsigned k=0;k<CORAL_SHADOW_SIZES;k++) assert(s.fills[k]==64);
         printf("serial depth %u stride %u commands %u fills %u\n",dsu_depth,stride,
                port.report.commands,port.report.verified);
         assert(coral_release(&port,ORIGINAL));
+        assert(port.clear_ticks && port.cleared>=DSU_CHUNK);
     }
+}
+
+static void test_cache_stats(void)
+{
+    struct coral_cache_probe c={0};
+    struct coral_cache_sample s;
+    coral_cache_fill(&c,0,true);
+    coral_cache_fill(&c,64,false); // unused hint evicted
+    coral_cache_use(&c,64);
+    coral_cache_fill(&c,0,true);
+    coral_cache_use(&c,0);
+    coral_cache_use(&c,0);
+    coral_cache_fill(&c,CORAL_GROUPS-1,false);
+    coral_cache_use(&c,CORAL_GROUPS-1);
+    coral_cache_fill(&c,CORAL_GROUPS,true);
+    coral_cache_use(&c,CORAL_GROUPS);
+    coral_cache_snapshot(&c,&s);
+    assert(s.hinted==2 && s.used==1 && s.unique==3 && s.repeats==1 && s.lookups==4);
+    assert(!s.requests[0] && !s.p95[1]);
+    assert(!coral_wait_bin(0) && !coral_wait_bin(19) && coral_wait_bin(20)==1);
+    assert(coral_wait_bin(38)==1 && coral_wait_bin(39)==2 && coral_wait_bin(UINT64_MAX)==23);
+    for (unsigned i=0;i<100;i++)
+        coral_cache_request(&c,false,i<95 ? 10 : i<99 ? 20 : 39,512,0,0);
+    coral_cache_request(&c,true,UINT64_MAX,4096,70000,51);
+    coral_cache_request(&c,true,17,0,0,0);
+    coral_cache_snapshot(&c,&s);
+    assert(s.requests[0]==100 && s.requests[1]==1 && s.p95[0]==1 && s.p99[0]==2);
+    assert(s.p99[1]==UINT32_MAX && s.bytes==55296 && s.cleared==70000 && s.clear_ticks==51);
+    // A hit moves a tag to the front. A ninth colliding tag evicts
+    // the oldest, leaving group zero available in the small model.
+    memset(&c,0,sizeof(c));
+    for (unsigned i=0;i<8;i++) coral_cache_use(&c,i*8);
+    coral_cache_use(&c,0);
+    coral_cache_use(&c,64);
+    coral_cache_use(&c,0);
+    coral_cache_use(&c,8);
+    coral_cache_snapshot(&c,&s);
+    assert(s.fills[0]==10 && s.fills[1]==9 && s.direct==10);
 }
 
 int main(void)
@@ -389,11 +435,13 @@ int main(void)
     assert(!dma[1024] && dma[CORAL_POOL/4-1]==0x4567);
     for (int f=BAD_CDB;f<=WRONG_LUN;++f) {
         reset();
+        port.measure=true;
         fault=(enum fault)f;
         dsu_depth=31;
         unsigned rc=dsu_demand(2,DSU_CHUNK*4);
         assert(rc && (rings==0)==(f<=BAD_RESPONSE));
         if (f==DATA_ERROR) assert(rc==33);
+        assert(!dsu_probe.stats.unique && !dsu_probe.stats.hinted && !dsu_probe.stats.repeats);
         for (unsigned i=0;i<DSU_LINES;++i) assert(!dsu_cache[i].tag);
         port.report.result=rc;
         assert(!coral_release(&port,ORIGINAL));
@@ -403,14 +451,19 @@ int main(void)
     reset();
     assert(!dsu_queue_check());
     assert(port.report.commands==8*CORAL_QMAX && port.report.verified==2*CORAL_QMAX);
+    assert(!dsu_probe.stats.unique && !port.cleared);
     assert(dsu_bench_report && dsu_depth==31 && last_mask==2);
     dsu_available=true;
+    port.measure=true;
     dsu_digest.enabled=true;
     unsigned a=dsu_join(4*DSU_CHUNK,1),b=dsu_join(68*DSU_CHUNK,1),c=dsu_join(13*DSU_CHUNK,1);
     assert(!dsu_demand(3,DSU_CHUNK+1));
     assert(last_mask==14 && dsu_cache[3].tag==4 && dsu_cache[4].tag==5 &&
            dsu_cache[13].tag==14);
     assert(dsu_batch_peak==3 && dsu_extra_groups==2);
+    assert(dsu_probe.stats.unique==3 && dsu_probe.stats.hinted==1 && !dsu_probe.stats.used);
+    read_span(13,13);
+    assert(dsu_probe.stats.used==1);
     // Pending 4 and 68 alias the same cache line. Repeated unrelated
     // callers must not trigger alternating reads while they wait.
     for (unsigned i=20;i<32;i++) assert(!dsu_demand(i,DSU_CHUNK));
@@ -431,6 +484,7 @@ int main(void)
     }
     test_range_hints();
     test_alias_stride();
+    test_cache_stats();
     puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub, demand batching, cached spans and waiting ranges");
     return 0;
 }

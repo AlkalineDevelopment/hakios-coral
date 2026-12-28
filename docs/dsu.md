@@ -159,7 +159,7 @@ Trace builds show `VN` in the logd timing cell. The two numbers are the allocate
 
 ### Watching the first frame
 
-The normal console retires when the compositor draws. For a long first start, `bash lab/phone-dsu.sh performance-trace` adds `coral_bar_log=1`. The [diagnostic](../drivers/coral_bar.h) checks the shape and margins of the known 1440 × 3040 startup bar on the Pixel's boot framebuffer. On matching frames the presenter draws five rows above the strip. It leaves the IOSurface and bar pixels untouched. The first different frame retires the readout for this boot. If the first frame is different or the geometry changes, the readout may never appear.
+The normal console retires when the compositor draws. For a long first start, `bash lab/phone-dsu.sh performance-trace` adds `coral_bar_log=1`. The [diagnostic](../drivers/coral_bar.h) checks the shape and margins of the known 1440 × 3040 startup bar on the Pixel's boot framebuffer. On matching frames the presenter draws above the strip. It leaves the IOSurface and bar pixels untouched. The first different frame retires the readout for this boot. If the first frame is different or the geometry changes, the readout may never appear.
 
 The existing two-second sampler supplies the text. The presenter skips a busy sample and never waits on the disk. A stationary readout can also mean no new frame arrived.
 
@@ -178,6 +178,24 @@ For example, `DM134 S9 N2 LD1` would identify Data Migrator PID 134, signal 9, e
 After run 91, a Jetsam exit (`N1`) displays the [reason code](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/kern_memorystatus.h#L272-L295) in place of the sender. Examples include vnode exhaustion (`J3`), VM page shortage (`J4`), a process memory limit (`J7`) and an idle exit (`J9`). `J255` marks a code outside the display range. The row retains the first kill per role. Later exits can have different causes.
 
 This view cannot identify individual migration plug-ins or certify success. It is intended to separate ongoing disk activity and service turnover from a bar that continues animating on its own.
+
+### Measuring cache reuse and contention
+
+After preparation, trace profiles collect a separate window of UFS statistics. The [probe](../drivers/coral_cache_probe.h) uses 160,368 bytes on the host, including a 29,500-byte bitmap for distinct fills. The real payload remains 4 MiB, direct mapped. The counters exclude the four opening groups and the sweep's 62 verified references. The original `UFS` total includes those. An accepted batch contributes fills only after every member passes verification.
+
+| Panel | Interpretation |
+| --- | --- |
+| `N D U` | Group lookups delivered to callers, simulated direct 4 MiB fills and actual unique verified groups |
+| `8W4` | Simulated fills with eight-way LRU at 4, 16 and 32 MiB |
+| `8W64` | Simulated fills at 64, 128 and 256 MiB |
+| `512 … 1G …` | Simulated fills at 512 MiB and 1 GiB |
+| `R W C` | Actual repeat fills, distinct waiter fills consumed at least once over total waiter fills, and seconds clearing DMA buffers |
+| `H…/… M…/… US` | Upper bounds for p95 and p99 time acquiring the disk mutex. H covers reads completed from cache after acquisition, M reads requiring the controller. |
+| `RAM A RD` | RAMFS file pages, available memory and cumulative bytes requested by successful readers, in MiB |
+
+The terminal UFS line retains `U`, `R` and the two p99 bounds. The wait timer starts just before locking. Each bucket rounds up to a power of two in microseconds. `K` rounds up to thousands of microseconds, `LONG` exceeds 4,194,304 µs and `--` means no samples. `POLL` is the controller-wait share inside the lock. A hit after acquisition can include a wait while another caller fetched the data.
+
+For any shadow model, estimated hit rate is `1 − fills/N`. Compare candidate fills with `D`. The models replay demand order without speculative reads, waiter reservations, DMA latency or memory pressure. The real driver can produce a different number of fills. An outstanding waiter fill can still be used later. Counters are sampled independently without taking the disk mutex, so a busy sample can straddle a request.
 
 ### Reading a return after the bar
 

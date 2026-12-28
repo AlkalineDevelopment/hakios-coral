@@ -6,9 +6,11 @@
 #include "coral_exit_record.h"
 #include "coral_display.h"
 #include "coral_ufs_view.h"
+#include "coral_cache_probe.h"
 
 struct coral_end_view {
     struct coral_ufs_view u;
+    struct coral_cache_sample cache;
     unsigned services,swaps,display,wrappers,failures,plugins;
     unsigned other[CORAL_EXIT_SERVICES];
     uint64_t sb_first,sb_last,tm_first,tm_last,dm_last,pl_failed;
@@ -233,9 +235,16 @@ static void coral_end_hardware(volatile uint32_t *fb,const struct coral_end_view
     snprintf(a,sizeof(a),"%u GROUPS",(unsigned)s->storage);
     snprintf(b,sizeof(b),"LOCK %u.%uS",t/10,t%10);
     coral_pair(fb,2772,640,8,a,b,status ? AMBER : WHITE);
-    snprintf(a,sizeof(a),"WAIT %u%%  SHA %u%%",(unsigned)(s->io>>20)&255,(unsigned)(s->io>>28)&255);
+    snprintf(a,sizeof(a),"POLL %u%%  SHA %u%%",(unsigned)(s->io>>20)&255,(unsigned)(s->io>>28)&255);
     snprintf(b,sizeof(b),"Q%u/%u",(unsigned)(s->batches>>32),s->sweep ? (unsigned)(s->sweep>>48) : 1);
     coral_pair(fb,2854,810,8,a,b,CORAL_SUBTLE);
+    if (v->cache.lookups) {
+        char hit[8],miss[8];
+        coral_wait_label(hit,v->cache.p99[0]);
+        coral_wait_label(miss,v->cache.p99[1]);
+        snprintf(a,sizeof(a),"U%u R%u H%s M%s",v->cache.unique,v->cache.repeats,hit,miss);
+        coral_end_line(fb,2936,8,WHITE,a);
+    }
 }
 
 static void coral_draw_end_view(volatile uint32_t *fb,const struct coral_end_view *v)

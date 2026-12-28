@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: APSL-2.0
 // Shared by XNU and the host controller model. Included after the DSU map.
 #pragma once
+#include "coral_cache_probe.h"
 // A small direct-mapped cache keeps nearby APFS reads together. Never
 // publish a byte to a caller until the entire group matches the Mac.
 #define DSU_LINES 64u
 static struct dsu_line { unsigned tag; uint8_t bytes[DSU_CHUNK]; } dsu_cache[DSU_LINES];
+static struct coral_cache_probe dsu_probe;
+_Static_assert(DSU_PAGES/DSU_GROUP==CORAL_GROUPS && DSU_LINES==CORAL_REAL_LINES &&
+               DSU_CHUNK==65536,"probe geometry");
 
 // Keep one timed implementation for both the single and queued paths.
 static __attribute__((noinline)) bool dsu_matches(unsigned group,struct dsu_line *line)
@@ -36,6 +40,7 @@ static unsigned dsu_fill(unsigned group,struct dsu_line *line)
     }
     ++port.report.verified;
     line->tag=group+1;
+    if (port.measure) coral_cache_fill(&dsu_probe,group,false);
     return 0;
 }
 
@@ -103,7 +108,7 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
     // must not decide whether one waiter's hit can be evicted by another.
     // A waiter cannot clear its slot until it acquires this mutex. New
     // waiters that join after this snapshot wait for the next batch.
-    unsigned hints[CORAL_QMAX],span=0;
+    unsigned hints[CORAL_QMAX],span=0,own=n;
     if (n<dsu_depth) for (unsigned i=0;i<CORAL_QMAX;++i) {
         unsigned word=__atomic_load_n(&dsu_pending[i],__ATOMIC_RELAXED);
         hints[i]=word;
@@ -155,6 +160,8 @@ static unsigned dsu_demand(unsigned group,size_t remaining)
         }
     }
     for (unsigned i=0;i<n;++i) dsu_cache[groups[i]%DSU_LINES].tag=groups[i]+1;
+    if (port.measure)
+        for (unsigned i=0;i<n;++i) coral_cache_fill(&dsu_probe,groups[i],i>=own);
     port.report.verified+=n;
     if (n>dsu_batch_peak) dsu_batch_peak=n;
     dsu_extra_groups+=n-1;

@@ -718,6 +718,7 @@ static void coral_number(volatile uint32_t *fb, unsigned y, const char *key,
 
 #if CORAL_DSU
 uint64_t coral_dsu_progress(void);
+void coral_dsu_cache(struct coral_cache_sample *sample);
 uint64_t coral_dsu_timing(void);
 uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_batches(void);
@@ -804,6 +805,7 @@ static void coral_ufs_end(volatile uint32_t *fb,bool timer,const char *reason,
         v.other[i]=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
     for (unsigned i=0;i<CORAL_OSM_GROUPS;i++)
         v.vote[i]=__atomic_load_n(&coral_clock_votes[i],__ATOMIC_ACQUIRE);
+    if (coral_bar_log) coral_dsu_cache(&v.cache);
     coral_end_detail(&v,log,info,vm_kernel_stext,vm_kernel_etext,debugger_panic_caller);
     coral_draw_end_view(fb,&v);
 }
@@ -1050,6 +1052,7 @@ static void coral_refresh(struct coral_tasks tasks)
             __atomic_store_n(&coral_worker_longest,span,__ATOMIC_RELEASE);
         struct coral_bar_sample sample={
             .worker=span,
+            .memory=(available<<32)|(unsigned)ram,
             .seconds=sec,.beats=coral_watchdog_beats(),.swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED),
             .sb=tasks.springboard,.bb=tasks.backboard,.tm=tasks.thermal,.dm=tasks.migrator,
             .dm_exits=__atomic_load_n(&coral_dm_exits,__ATOMIC_ACQUIRE),
@@ -1063,6 +1066,7 @@ static void coral_refresh(struct coral_tasks tasks)
             .failures=__atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED),
             .disk=coral_dsu_progress(),.io=coral_dsu_timing()
         };
+        coral_dsu_cache(&sample.cache);
         coral_bar_format(&progress,&sample);
     }
 #endif

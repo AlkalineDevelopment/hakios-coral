@@ -5,23 +5,48 @@
 #include "coral_migration.h"
 #include "coral_display.h"
 #include "coral_exit_record.h"
+#include "coral_cache_probe.h"
 
 struct coral_bar_sample {
     unsigned seconds,beats,swaps,sb,bb,tm,dm,dm_exits,dm_status;
     unsigned helpers,plugins,exits,failures;
     uint64_t disk,io,dm_kill,pl_kill,worker;
+    struct coral_cache_sample cache;
+    uint64_t memory;
     bool display_enabled;
     unsigned display;
 };
 
+enum { CORAL_BAR_ROWS=14 };
 struct coral_bar_text {
-    char row[7][32]; // Keep room to detect overflow at 25 characters.
-    bool alert,worker;
+    char row[CORAL_BAR_ROWS][32]; // Keep room to detect overflow at 25 characters.
+    bool alert,worker,extended;
 };
 
 static inline bool coral_plugin_task(const char *name)
 {
     return coral_migration_role(name)==CORAL_PL;
+}
+
+static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral_bar_sample *s)
+{
+    const struct coral_cache_sample *c=&s->cache;
+    const unsigned *f=c->fills;
+    unsigned size=sizeof(out->row[0]);
+    // N is the denominator for every shadow cache. D is a replay of the
+    // same demand order through a cold, direct-mapped 4 MiB control.
+    snprintf(out->row[7],size,"N%u D%u U%u",c->lookups,c->direct,c->unique);
+    snprintf(out->row[8],size,"8W4 %u %u %u",f[0],f[1],f[2]);
+    snprintf(out->row[9],size,"8W64 %u %u %u",f[3],f[4],f[5]);
+    snprintf(out->row[10],size,"512 %u 1G %u",f[6],f[7]);
+    unsigned t=(unsigned)(c->clear_ticks/1920000);
+    snprintf(out->row[11],size,"R%u W%u/%u C%u.%uS",c->repeats,c->used,c->hinted,t/10,t%10);
+    char h[8],hh[8],m[8],mm[8];
+    coral_wait_label(h,c->p95[0]); coral_wait_label(hh,c->p99[0]);
+    coral_wait_label(m,c->p95[1]); coral_wait_label(mm,c->p99[1]);
+    snprintf(out->row[12],size,"H%s/%s M%s/%s US",h,hh,m,mm);
+    snprintf(out->row[13],size,"RAM%u A%u RD%uM",(unsigned)s->memory,
+             (unsigned)(s->memory>>32),(unsigned)(c->bytes>>20));
 }
 
 // Format on the existing two-second sampler, outside the swap path.
@@ -48,7 +73,9 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
     }
     // Migration failures have priority over the optional display counters.
     if (s->display_enabled && !out->row[5][0]) coral_display_line(out->row[5],s->display);
-    for (unsigned i=0;i<7;++i) if (strlen(out->row[i])>25) {
+    out->extended=s->cache.lookups!=0;
+    if (out->extended) coral_bar_cache(out,s);
+    for (unsigned i=0;i<(out->extended ? CORAL_BAR_ROWS : 7);++i) if (strlen(out->row[i])>25) {
         memcpy(out->row[i],"COUNT OVERFLOW",sizeof("COUNT OVERFLOW"));
         if (i==6) out->worker=false;
         out->alert=true;
@@ -80,10 +107,12 @@ static inline bool coral_bar_visible(const volatile uint32_t *fb)
 static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_text *text)
 {
     if (!coral_bar_visible(fb)) return false;
-    for (unsigned i=0;i<7;i++) if (text->row[i][0]) {
+    _Static_assert(376+(CORAL_BAR_ROWS-1)*80+24+56<1560,"trace above the bar");
+    for (unsigned i=0;i<(text->extended ? CORAL_BAR_ROWS : 7);i++) if (text->row[i][0]) {
         bool trace=(i==5 && text->row[i][0]=='B') || (i==6 && text->worker);
-        bool warning=!trace && (i>=5 || (text->alert && i>=2));
-        label(fb,SIDE,650+i*90,8,i==0 ? MINT : warning ? AMBER : WHITE,text->row[i]);
+        bool warning=i<7 && !trace && (i>=5 || (text->alert && i>=2));
+        unsigned y=text->extended ? 376+i*80+(i>=7 ? 24 : 0) : 650+i*90;
+        label(fb,SIDE,y,8,(i==0 || i==7) ? MINT : warning ? AMBER : WHITE,text->row[i]);
     }
     return true;
 }

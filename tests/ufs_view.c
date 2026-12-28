@@ -163,6 +163,7 @@ static void render_end(void)
         .reason=coral_final_label(false,log,sizeof(log),true,NULL),.trace=true,
         .services=65535,.swaps=3832,.wrappers=5,.failures=1,.display=3,
         .memory=(1247ULL<<32)|224,.range=(401ULL<<32)|245,.longest=(1930ULL<<43)|(417ULL<<17)|411,
+        .cache={.lookups=850111,.unique=78000,.repeats=10346,.p99={8,2048}},
         .tm_delivery=(1108ULL<<32)|(25<<8)|18,
         .sb_first=coral_exit_record(31,265,20,0,NULL,0,5150),
         .sb_last=coral_exit_record(2837,265,20,0,NULL,0,5320),
@@ -190,6 +191,7 @@ static void render_end(void)
     assert(shown("BELOW MAX 33% 25% 50%"));
     assert(shown("RAMFS 224M") && shown("AVAIL 1247M") && shown("PL411 1930S CPU41.7S"));
     assert(shown("RAM HI 245M") && shown("AV LO 401M") && shown("EXIT HID 25 T18"));
+    assert(shown("U78000 R10346 H8 M2048"));
 }
 
 static void check_progress(void)
@@ -311,6 +313,33 @@ static void check_progress(void)
     s.disk|=33ULL<<32;
     coral_bar_format(&text,&s);
     assert(text.alert && !strcmp(text.row[4],"UFS 30336 E33 45.2S"));
+    s.cache=(struct coral_cache_sample){
+        .lookups=277781,.direct=25328,.unique=22000,.repeats=8270,.used=198,.hinted=200,
+        .bytes=1078ULL<<20,.clear_ticks=73*1920000,.p95={8,512},.p99={16,2048},
+        .fills={25100,24700,24600,24200,23900,23500,23100,22200}
+    };
+    s.memory=(1478ULL<<32)|221;
+    s.disk=30336;
+    s.display_enabled=true;
+    s.worker=(90ULL<<43)|(235ULL<<17)|621;
+    coral_bar_format(&text,&s);
+    assert(!text.alert && text.extended && text.worker);
+    assert(!strcmp(text.row[7],"N277781 D25328 U22000"));
+    assert(!strcmp(text.row[8],"8W4 25100 24700 24600"));
+    assert(!strcmp(text.row[9],"8W64 24200 23900 23500"));
+    assert(!strcmp(text.row[10],"512 23100 1G 22200"));
+    assert(!strcmp(text.row[11],"R8270 W198/200 C7.3S"));
+    assert(!strcmp(text.row[12],"H8/16 M512/2048 US"));
+    assert(!strcmp(text.row[13],"RAM221 A1478 RD1078M"));
+    memcpy(panel,clean,sizeof(panel));
+    nboxes=0;
+    assert(coral_bar_draw(panel,&text) && nboxes==CORAL_BAR_ROWS);
+    assert(!memcmp(panel+1500*WIDTH,clean+1500*WIDTH,(HEIGHT-1500)*PITCH));
+    s.cache.p95[0]=s.cache.p99[0]=0;
+    s.cache.p95[1]=16384;
+    s.cache.p99[1]=UINT32_MAX;
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[12],"H--/-- M17K/LONG US"));
     s.swaps=s.beats=s.seconds=UINT32_MAX;
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[0],"COUNT OVERFLOW"));
