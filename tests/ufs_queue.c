@@ -28,7 +28,67 @@ static void dsu_hash(const uint8_t *b,size_t n,uint8_t out[32])
     SHA256(b,n,out);
 #endif
 }
+#include "../drivers/coral_dsu_digest.h"
+static struct coral_digest_choice dsu_digest;
+static uint32_t coral_sha2_mask(void) { return 0xff; }
+#define coral_arm_digest dsu_hash
 #include "../drivers/coral_dsu_reads.h"
+
+// Inject providers only into the selection model. Check that an
+// unsupported core, incomplete join or small request stays on the
+// standard path and that neither provider can mask a failed check.
+static unsigned standard_calls,arm_calls;
+static void count_standard(const uint8_t *data,size_t bytes,uint8_t digest[32])
+{
+    standard_calls++;
+    dsu_hash(data,bytes,digest);
+}
+
+static void count_arm(const uint8_t *data,size_t bytes,uint8_t digest[32])
+{
+    arm_calls++;
+    dsu_hash(data,bytes,digest);
+}
+
+static void bad_result(const uint8_t *data,size_t bytes,uint8_t digest[32])
+{
+    dsu_hash(data,bytes,digest);
+    digest[1]^=1;
+}
+
+static void test_digest_choice(void)
+{
+    uint32_t full=0;
+    struct coral_digest_choice choice={0};
+    uint8_t expected[32];
+    for (unsigned i=0;i<8;i++) {
+        assert(coral_sha2_flag(i,1ULL<<12)==(1u<<i));
+        assert(coral_sha2_flag(i,2ULL<<12)==(1u<<i));
+        full|=coral_sha2_flag(i,(1ULL+(i%2))<<12);
+    }
+    assert(full==255 && coral_sha2_flag(8,1ULL<<12)==(1u<<31));
+    for (unsigned i=0;i<16;i++) if (i!=1 && i!=2)
+        assert(coral_sha2_flag(0,(uint64_t)i<<12)==(1u<<31));
+    dsu_hash(dsu_sector,DSU_CHUNK,expected);
+    assert(coral_group_digest(&choice,full,dsu_sector,DSU_CHUNK,expected,count_standard,count_arm));
+    choice.enabled=true;
+    for (unsigned i=0;i<8;i++)
+        assert(coral_group_digest(&choice,full^(1u<<i),dsu_sector,DSU_CHUNK,expected,count_standard,count_arm));
+    assert(coral_group_digest(&choice,full|(1u<<31),dsu_sector,DSU_CHUNK,expected,count_standard,count_arm));
+    assert(standard_calls==10 && !arm_calls && !choice.checks);
+    assert(!coral_group_digest(&choice,full,dsu_sector,DSU_CHUNK,expected,count_standard,bad_result));
+    assert(!coral_group_digest(&choice,full,dsu_sector,DSU_CHUNK,expected,bad_result,count_arm));
+    assert(!choice.checks && !arm_calls);
+    standard_calls=0;
+    for (unsigned i=0;i<CORAL_SHA2_CROSSCHECKS+1;i++)
+        assert(coral_group_digest(&choice,full,dsu_sector,DSU_CHUNK,expected,count_standard,count_arm));
+    assert(choice.checks==CORAL_SHA2_CROSSCHECKS && standard_calls==choice.checks &&
+           arm_calls==choice.checks+1);
+    assert(!coral_group_digest(&choice,full,dsu_sector,DSU_CHUNK,expected,count_standard,bad_result));
+    dsu_hash(dsu_sector,4096,expected);
+    assert(coral_group_digest(&choice,full,dsu_sector,4096,expected,count_standard,bad_result));
+    assert(standard_calls==choice.checks+1);
+}
 
 enum fault { GOOD,BAD_CDB,BAD_PRDT,BAD_RESPONSE,FOREIGN,STUCK,GUARD,WRONG_TAG,
              SHORT_READ,BAD_STATUS,DATA_ERROR,LOST,ERROR_CODE,WRONG_LUN };
@@ -275,6 +335,7 @@ int main(void)
     (void)dsu_geometry;
     (void)dsu_parse_table;
     (void)coral_ufs_read;
+    test_digest_choice();
     unsigned g[CORAL_QMAX];
     for (unsigned i=0;i<CORAL_QMAX;++i) g[i]=80+i*7;
     reset();
@@ -323,6 +384,7 @@ int main(void)
     assert(!dsu_queue_check());
     assert(dsu_bench_report && dsu_depth==31 && last_mask==2);
     dsu_available=true;
+    dsu_digest.enabled=true;
     unsigned a=dsu_join(4*DSU_CHUNK,1),b=dsu_join(68*DSU_CHUNK,1),c=dsu_join(13*DSU_CHUNK,1);
     assert(!dsu_demand(3,DSU_CHUNK+1));
     assert(last_mask==14 && dsu_cache[3].tag==4 && dsu_cache[4].tag==5 &&

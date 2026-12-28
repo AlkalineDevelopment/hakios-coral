@@ -8,6 +8,7 @@ struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
     unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
+    bool arm_digest;
     const char *exit_text;
     struct coral_service_health health;
 };
@@ -215,7 +216,7 @@ static void coral_disk_rows(volatile uint32_t *fb,const struct coral_ufs_view *s
     snprintf(b,sizeof(b),"CALLERS %u",(unsigned)(io>>44));
     coral_pair(fb,2650,720,8,a,b,WHITE);
     snprintf(a,sizeof(a),"WAIT %u%%",(unsigned)(io>>20)&255);
-    snprintf(b,sizeof(b),"HASH %u%%",(unsigned)(io>>28)&255);
+    snprintf(b,sizeof(b),"%s %u%%",s->arm_digest ? "SHA ARM" : "HASH",(unsigned)(io>>28)&255);
     coral_pair(fb,2745,610,8,a,b,WHITE);
     snprintf(b,sizeof(b),"%u%%",(unsigned)(io>>36)&255);
     coral_pair(fb,2840,925,8,"READ OVERLAP",b,WHITE);

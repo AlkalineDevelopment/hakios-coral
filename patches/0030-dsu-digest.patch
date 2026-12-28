@@ -1,0 +1,17 @@
+diff --git a/kernel/patches/0001-build.patch b/kernel/patches/0001-build.patch
+--- a/kernel/patches/0001-build.patch
++++ b/kernel/patches/0001-build.patch
+@@ -408,3 +408,13 @@
++diff --git a/osfmk/conf/Makefile.arm64 b/osfmk/conf/Makefile.arm64
++--- a/osfmk/conf/Makefile.arm64
+++++ b/osfmk/conf/Makefile.arm64
++@@ -43,2 +43,6 @@
++ lz4.o_CFLAGS_ADD += -fbuiltin -O3
+++sha256_compress_arm64.o: $(SRCROOT)/bsd/dev/board/coral_ufs_profile.h
+++ifeq ($(CORAL_DSU_SHA2),1)
+++sha256_compress_arm64.o_SFLAGS_ADD += -march=armv8.2-a+sha2 -DBUILDKERNEL=1
+++endif
++ vfp_state_test.o_CFLAGS_ADD += -mno-implicit-float
+ diff --git a/osfmk/conf/files b/osfmk/conf/files
+ --- a/osfmk/conf/files
+ +++ b/osfmk/conf/files

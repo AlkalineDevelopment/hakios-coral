@@ -586,6 +586,7 @@ uint64_t coral_dsu_progress(void);
 uint64_t coral_dsu_timing(void);
 uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_batches(void);
+bool coral_dsu_arm_digest(void);
 unsigned coral_job_state(void);
 
 #include "coral_ufs_view.h"
@@ -604,6 +605,7 @@ static void coral_live_ufs(volatile uint32_t *fb,const struct coral_tasks *tasks
         .products=coral_temp_activity(1),.clock_mode=coral_clock_mode,
         .storage=coral_dsu_progress(),.io=coral_dsu_timing(),.sweep=coral_dsu_sweep(),
         .batches=coral_dsu_batches(),.exit_text=last_exit,
+        .arm_digest=coral_dsu_arm_digest(),
         .health={.thermal=tasks->thermal,.migrator=tasks->migrator}
     };
     s.health.tm_exits=__atomic_load_n(&coral_tm_exits,__ATOMIC_ACQUIRE);

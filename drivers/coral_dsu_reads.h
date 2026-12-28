@@ -6,13 +6,14 @@
 #define DSU_LINES 64u
 static struct dsu_line { unsigned tag; uint8_t bytes[DSU_CHUNK]; } dsu_cache[DSU_LINES];
 
-static bool dsu_matches(unsigned group,struct dsu_line *line)
+// Keep one timed implementation for both the single and queued paths.
+static __attribute__((noinline)) bool dsu_matches(unsigned group,struct dsu_line *line)
 {
-    uint8_t hash[32];
     uint64_t check_start=coral_ticks();
-    dsu_hash(line->bytes,DSU_CHUNK,hash);
+    bool match=coral_group_digest(&dsu_digest,coral_sha2_mask(),line->bytes,DSU_CHUNK,
+                                  coral_hashes[group],dsu_hash,coral_arm_digest);
     if (dsu_available) dsu_stats.verify+=coral_ticks()-check_start;
-    return !memcmp(hash,coral_hashes[group],32);
+    return match;
 }
 
 static unsigned dsu_fill(unsigned group,struct dsu_line *line)

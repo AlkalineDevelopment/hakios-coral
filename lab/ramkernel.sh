@@ -73,6 +73,7 @@ if [[ ${1:-ram} == ufs || ${1:-ram} == dsu ]]; then
 fi
 if [[ ${1:-ram} == dsu ]]; then
     echo '#define CORAL_DSU 1' >> "$stage/coral_ufs_profile.h"
+    echo '#define CORAL_DSU_SHA2 1' >> "$stage/coral_ufs_profile.h"
     python3 -B "$repo/tools/dsu_trust.py" "$lab/private/apple/24B156" "$stage/coral_job_pin.h"
     python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
 else
@@ -112,7 +113,9 @@ export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 fi
-kernel/build.sh "-j$JOBS" 2>&1 | tee "$lab/logs/ram-kernel.log"
+digest=0
+if [[ ${1:-ram} == dsu ]]; then digest=1; fi
+kernel/build.sh "-j$JOBS" "CORAL_DSU_SHA2=$digest" 2>&1 | tee "$lab/logs/ram-kernel.log"
 [[ $(git -C "$XNU_SRC" rev-parse upstream) == ac9718fb1af618d5ce8678d0dc6e8a58f252216f ]]
 grep -q '\.name = "coral"' "$XNU_SRC/bsd/dev/board/board_table.h"
 cmp "$XNU_SRC/iokit/Kernel/GenericARMPE.cpp" drivers/iokit/GenericARMPE.cpp

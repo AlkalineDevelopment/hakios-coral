@@ -7,6 +7,15 @@
 #include "kconfig.h"
 
 static uint32_t coral_cpu_bits;
+#if CORAL_DSU
+#include "coral_dsu_digest.h"
+static uint32_t coral_sha2_bits;
+uint32_t coral_sha2_mask(void);
+uint32_t coral_sha2_mask(void)
+{
+    return __atomic_load_n(&coral_sha2_bits,__ATOMIC_ACQUIRE);
+}
+#endif
 #if CONFIG_SPARSE_IMAGE || CORAL_DSU
 // Read feature ID fields (Arm DDI 0487) on each logical CPU. No keys or
 // state changes. Report the ISAR1 fields only, not support for an entire ABI.
@@ -38,6 +47,13 @@ void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr)
         if (cpu==0) flags|=physical<<24;
         flags|=physical==cpu ? 1u<<27 : 1u<<28;
     }
+#if CORAL_DSU
+    // Every core can execute a synchronous read. An invalid CPU identity
+    // or unsupported instruction set makes the fallback sticky.
+    unsigned bit=(flags>>31) ? 1u<<31 :
+        coral_sha2_flag(cpu,__builtin_arm_rsr64("ID_AA64ISAR0_EL1"));
+    __atomic_fetch_or(&coral_sha2_bits,bit,__ATOMIC_RELEASE);
+#endif
     __atomic_fetch_or(&coral_cpu_bits,flags,__ATOMIC_RELEASE);
 }
 

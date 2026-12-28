@@ -14,6 +14,7 @@ struct box { unsigned x,y,end,bottom; };
 static struct box boxes[96];
 static unsigned nboxes;
 static unsigned warnings;
+static unsigned arm_labels;
 static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned size,
                           uint32_t ink,const char *text)
 {
@@ -21,6 +22,10 @@ static void checked_label(volatile uint32_t *fb,unsigned x,unsigned y,unsigned s
     if (y==949 && ink==AMBER) {
         assert(x==SIDE && size>=8);
         warnings++;
+    }
+    if (y==2745 && !strcmp(text,"SHA ARM 100%")) {
+        assert(size==8);
+        ++arm_labels;
     }
     for (const char *p=text;*p;++p) {
         unsigned ch=(unsigned char)*p;
@@ -82,6 +87,10 @@ int main(int argc,char **argv)
     fill(panel,0,0,WIDTH,HEIGHT,DARK);
     render(panel,&sample);
     render(panel,&error);
+    error.arm_digest=true;
+    error.io=100ULL<<28;
+    render(panel,&error);
+    assert(arm_labels==1);
     render(panel,&empty);
     fill(clean,0,0,WIDTH,HEIGHT,DARK);
     render(clean,&empty);

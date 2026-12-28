@@ -74,7 +74,7 @@ A value of 1 means the service registered. Steps 5 through 7 check the paths, th
 
 ## Performance profile
 
-Run `bash lab/phone-dsu.sh performance` for the combined **host build** used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). The first four options seed the data version. `performance-fresh` retains the Setup preferences and both performance features while leaving the fresh volume without a previous build number. All profiles replace the same local output. The previous slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active.
+`bash lab/phone-dsu.sh performance-fresh` builds the current phone image on the host. `performance` selects the version seed used in [run 87](gallery.md#faster-startup-on-ufs--runs-86-and-87). The first four options seed the data version. `performance-fresh` retains the Setup preferences and both performance features while leaving the fresh volume without a previous build number. All profiles replace the same local output. The previous slot-zero metadata checks, read-only mounts, digest checks, independent temperature guard and service watchdog remain active.
 
 | Option | CPU frequency | Read queue |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ Run `bash lab/phone-dsu.sh performance` for the combined **host build** used in 
 
 The [preflight](../drivers/coral_dsu_reads.h) reads two sets of 31 groups with slot zero, checks their digests and compares every byte with the [queued transfers](../drivers/coral_dsu_queue.h) at depths 1, 4 and 31. The second pass reverses the order. The driver chooses a deeper queue only for an improvement over 10%. A command or data error stops the trial. A timed-out slot and its DMA area stay quarantined until restart. The driver clears the pool on first use, then clears only the touched bytes once per handback. The [timer audit](../tools/ufs_timer.py) checks the actual linked kernel for counter reads.
 
-The camera shows microseconds per 64 KiB for each depth in `Q`, followed by the chosen depth `D` and the largest live batch `M`. These transfer times exclude the comparison and hashing. `N` counts additional groups in live batches. `C` is the maximum number of overlapping disk callers. `O` is the percentage arriving with another call outstanding. `IO` measures seconds holding the storage lock, including time preempted. `W` and `V` are the percentages of that time spent waiting for hardware and checking digests. Cache fills may include the same group more than once.
+The camera shows microseconds per 64 KiB in `Q1`, `Q4` and `Q31`. These transfer times exclude comparison and hashing. `DEPTH` is the queue limit and `MAX BATCH` is the largest live batch. `EXTRA` counts additional groups in live batches. `CALLERS` is the maximum number of overlapping disk callers. `READ OVERLAP` is the percentage arriving with another call outstanding. `IO TIME` measures seconds holding the storage lock, including time preempted. `WAIT` and `HASH` or `SHA ARM` give the shares of that time waiting for hardware and checking digests. Cache fills can include the same group more than once.
 
 The [driver](../drivers/coral_dsu_reads.h) maps each 64 KiB group into one of 64 cache lines. Groups 4 MiB apart share a line. The active request now reserves its cache hits before adding any waiting reads. The batch also preserves waiting hits regardless of slot order. Evictions required by the active request are still allowed. The [controller test](../tests/ufs_queue.c) covers both conflicts at every index with depths 4 and 31. In these deliberately conflicting cases the requests took four commands instead of six, or three instead of five. These counts do not predict the frequency of conflicts on a phone.
 
@@ -129,3 +129,13 @@ Above the title, `TM` and `DM` give the current thermalmonitord and DataMigrator
 When thermalmonitord is present or has exited, `HID` counts distinct temperature products successfully copied during the last 30 seconds. `T` counts products whose most recent caller matches the current thermalmonitord PID. An intermediary may also read products. `AGE` measures time since the most recent successful copy, and `E` counts failed copy requests. These observations measure local delivery. Only watchdogd can report the result of its service poll.
 
 The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data, the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.
+
+### Checking UFS data on Arm
+
+In run 89 at 169 seconds, verification accounted for 68% of the 45.2 seconds spent holding the disk lock. Hardware waits accounted for 16%. This identifies an early cost. It does not explain the time spent on the later progress bar.
+
+The [selector](../drivers/coral_dsu_digest.h) enables the [XNU Arm provider](../drivers/coral_dsu_sha2.h) only for full 64 KiB groups after the queue comparison succeeds and all eight cores report SHA2 capability. A missing, unsupported or invalid core keeps the original provider. Metadata checks and kernel-wide defaults are unchanged.
+
+The first four eligible groups have to match the same pinned digest with both providers. After that, `SHA ARM` replaces `HASH` on the console. Every later group still needs a full digest match before publication. A mismatch fails the read. The linked-kernel check inspects calls from both paths, timer placement, instruction support and vector saves. The [host model](../tests/ufs_queue.c) tests selection, fallback and failures.
+
+On Apple Silicon, run `bash lab/verify-digest.sh` after preparing the pinned XNU tree. The [test](../tests/dsu_digest.c) compares both providers with CommonCrypto for 960 size and alignment combinations and times synthetic groups. It removes its temporary objects on exit. These are Mac measurements. Compare the Pixel's own `IO TIME`, digest share, fill count and time to first frame at equivalent milestones.

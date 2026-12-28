@@ -6,6 +6,17 @@
 #include <sys/disk.h>
 #include "coral_index.h"
 #include "coral_io_stats.h"
+#include "coral_dsu_sha2.h"
+#include "coral_dsu_digest.h"
+
+extern uint32_t coral_sha2_mask(void);
+static struct coral_digest_choice dsu_digest;
+bool coral_dsu_arm_digest(void);
+bool coral_dsu_arm_digest(void)
+{
+    return coral_sha2_mask()==0xff &&
+        __atomic_load_n(&dsu_digest.checks,__ATOMIC_ACQUIRE)==CORAL_SHA2_CROSSCHECKS;
+}
 
 #define DSU_BYTES ((uint64_t)DSU_PAGES*DSU_PAGE)
 #define DSU_CHUNK (DSU_GROUP*DSU_PAGE)
@@ -130,6 +141,7 @@ static bool dsu_prepare_disk(void)
     uint32_t test=0;
     if (!rc && PE_parse_boot_argn("coral_qtest",&test,sizeof(test)) && test==1) {
         rc=dsu_queue_check();
+        dsu_digest.enabled=rc==0;
         memset(dsu_sector,0,sizeof(dsu_sector));
         memset(dsu_cache,0,sizeof(dsu_cache));
     }
