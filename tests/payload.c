@@ -7,6 +7,9 @@
 #include <sys/mman.h>
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
 #include <target_profile.h>
+#ifndef CORAL_NATIVE_SCREEN
+#define CORAL_IPHONE_SCREEN
+#endif
 #endif
 
 static void reject(const uint8_t *blob, size_t len)
@@ -36,7 +39,7 @@ static uint32_t word(const uint8_t *p)
     return n;
 }
 
-struct tree_counts { unsigned groups, gestures, epochs, units, chips, vnodes, wifi, bt, wlan, serial; };
+struct tree_counts { unsigned groups, gestures, epochs, units, chips, vnodes, wifi, bt, wlan, serial, screen, artwork; };
 
 static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
                                    int cpu, unsigned depth, struct tree_counts *seen)
@@ -60,6 +63,32 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
         if (!strcmp(key,"kern.maxvnodes")) {
             assert(name && depth==1 && !strcmp(name,"defaults") && n==4 && word(p)==32768);
             ++seen->vnodes;
+        }
+        // The panel stays 1440 x 3040 in boot_args. Only iOS sees this size.
+        if (!strcmp(key,"display-size")) {
+            assert(name && depth==1 && !strcmp(name,"chosen") && n==8);
+#ifdef CORAL_IPHONE_SCREEN
+            assert(word(p)==828 && word(p+4)==1792);
+#else
+            assert(word(p)==WIDTH && word(p+4)==HEIGHT);
+#endif
+            seen->screen|=1;
+        }
+        if (!strcmp(key,"display-scale")) {
+            assert(name && depth==1 && !strcmp(name,"chosen") && n==4);
+#ifdef CORAL_IPHONE_SCREEN
+            assert(word(p)==2);
+#else
+            assert(word(p)==3);
+#endif
+            seen->screen|=2;
+        }
+        if (!strncmp(key,"artwork-",8)) {
+            assert(name && depth==1 && !strcmp(name,"product"));
+            if (!strcmp(key,"artwork-scale-factor")) assert(n==4 && word(p)==2);
+            if (!strcmp(key,"artwork-device-subtype")) assert(n==4 && word(p)==1792);
+            if (!strcmp(key,"artwork-display-gamut")) assert(n==5 && !memcmp(p,"sRGB",5));
+            seen->artwork++;
         }
         if (!strcmp(key,"home-button-type")) {
             assert(name && depth==1 && !strcmp(name,"buttons") && n==4 && word(p)==2);
@@ -319,6 +348,15 @@ int main(int argc, char **argv)
     assert(seen.gestures==1 && seen.epochs==1 && seen.units==1 && seen.chips==1);
 #else
     assert(!seen.gestures && !seen.epochs && !seen.units && !seen.chips);
+#endif
+    assert(seen.screen==3);
+#ifdef CORAL_IPHONE_SCREEN
+#define ONE(name,...) +1
+    assert(seen.artwork>=2 && seen.artwork==0 OS_ARTWORK(ONE));
+#undef ONE
+    puts("PASS iPhone 11 screen 828 x 1792 at 2 with its artwork class");
+#else
+    assert(!seen.artwork);
 #endif
     puts("PASS bounded ADT walk, Aff1 CPU addresses, states, clusters and timebase");
     assert(a->deviceTreeP == KERNEL_VIRT_BASE+p.tree && a->physBase == CORAL_XNU_BASE && a->memSizeActual == RAM_SIZE);

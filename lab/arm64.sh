@@ -100,6 +100,11 @@ elif [[ $mode != probe ]]; then
             python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h" \
                 --stage "$ramdisk" --unit "$lab/private/coral.unit" --create-unit
             flags+=(-DCORAL_RAM_STARTUP)
+            case ${CORAL_SCREEN:-iphone} in
+                iphone) ;;
+                native) flags+=(-DCORAL_NATIVE_SCREEN) ;;
+                *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;;
+            esac
         fi
     fi
     profile=${mode#v}

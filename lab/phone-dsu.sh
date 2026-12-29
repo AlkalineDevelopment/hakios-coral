@@ -8,6 +8,9 @@ a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
 export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
 export CORAL_BENCH=0 CORAL_NATIVE=0 CORAL_DATA=0 CORAL_DATA_INIT=0 CORAL_WD_TRIAL=0
+# The one build switch for iOS's screen. CORAL_SCREEN=native restores 1440 x 3040 at 3.
+export CORAL_SCREEN=${CORAL_SCREEN:-iphone}
+case $CORAL_SCREEN in iphone|native) ;; *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;; esac
 case "${1:-read}" in
     data-init|data-trace|data-no-watchdog)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1

@@ -15,12 +15,18 @@ from target_profile import lab_unit, profile, stage_epoch
 from ios_sparse import neighbors
 
 
-def target_blob(target=b"N104\x00"):
+SCREEN = (828, 1792, 2)
+ARTWORK = {b"artwork-scale-factor": struct.pack("<I", 2), b"artwork-device-subtype": struct.pack("<I", 1792),
+           b"artwork-display-gamut": b"P3\0", b"artwork-device-idiom": b"phone\0"}
+
+
+def target_blob(target=b"N104\x00", screen=SCREEN, artwork=ARTWORK):
     root = [(b"target-type", target), (b"model", b"iPhone12,1\0"),
             (b"compatible", b"N104AP\0iPhone12,1\0AppleARM\0"),
             (b"serial-number", b"test-only\0")]
-    product = [(b"unique-model", b"N104AP\0"), (b"sub-product-type", b"iPhone12,1\0")]
-    data = bytes(44) + struct.pack("<4I", len(root), len(product), 0, 0)
+    product = [(b"unique-model", b"N104AP\0"), (b"sub-product-type", b"iPhone12,1\0"),
+               (b"product-name", b"test-product\0"), *artwork.items()]
+    data = b"t8030".ljust(32, b"\0") + struct.pack("<3I", *screen) + struct.pack("<4I", len(root), len(product), 0, 0)
     for key, value in root + product:
         data += struct.pack("<32sI", key, len(value)) + value + bytes(-len(value) % 4)
     return struct.pack("<4sII", b"IDNT", 1, 12 + len(data)) + data
@@ -84,6 +90,23 @@ class Startup(unittest.TestCase):
             self.assertIn(f"os_{name}[]", header)
         self.assertNotIn("serial", header)
         self.assertNotIn(",".join(map(str, b"test-only")), header)
+        self.assertNotIn(",".join(map(str, b"test-product")), header)
+
+    def test_iphone_screen(self):
+        header = profile(target_blob())
+        self.assertIn("#define OS_SCREEN {828,1792}\n#define OS_SCREEN_SCALE 2\n", header)
+        rows = dict(re.findall(r'X\("(artwork-[a-z-]+)", ([0-9,]+)\)', header))
+        self.assertEqual({k: bytes(map(int, v.split(","))) for k, v in rows.items()},
+                         {**{k.decode(): v for k, v in ARTWORK.items()}, "artwork-display-gamut": b"sRGB\0"})
+        factor, subtype = b"artwork-scale-factor", b"artwork-device-subtype"
+        for options in (dict(screen=(1440, 3040, 3)), dict(screen=(828, 1792, 3)),
+                        dict(artwork={}), dict(artwork={factor: ARTWORK[factor]}),
+                        dict(artwork={**ARTWORK, factor: struct.pack("<I", 3)}),
+                        dict(artwork={**ARTWORK, subtype: struct.pack("<I", 2436)}),
+                        dict(artwork={**ARTWORK, b"artwork-other": bytes(65)}),
+                        dict(artwork={**ARTWORK, b'artwork-"x': b"1\0"})):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                profile(target_blob(**options))
 
     def test_stable_private_platform_input(self):
         with tempfile.TemporaryDirectory() as td:

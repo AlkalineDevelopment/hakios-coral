@@ -74,8 +74,15 @@ static void result(uint32_t *pixels, unsigned child, unsigned memory, const char
 _Static_assert(WIDTH == 1440 && HEIGHT == 3040 && PITCH == 5760 && FRAME_BYTES == 17510400,
                "change the IOSurface request and viewport together");
 
-static uint32_t display, id, *surface;
+// The surface always has the panel's pixels. The display can report an
+// iPhone's screen instead, which the driver scales to the same panel.
+static uint32_t display, id, *surface, screen[2];
 static bool swap_display(void);
+
+static bool display_accepts(const uint64_t size[2])
+{
+    return (size[0] == WIDTH && size[1] == HEIGHT) || (size[0] == 828 && size[1] == 1792);
+}
 
 static bool open_surface(void)
 {
@@ -89,7 +96,9 @@ static bool open_surface(void)
     uint64_t dimensions[2] = {0, 0};
     if (!display || !surfaces ||
         connect_method(display, FB_DISPLAY_SIZE, NULL, 0, NULL, 0, dimensions, 2, NULL, 0) ||
-        dimensions[0] != WIDTH || dimensions[1] != HEIGHT) return false;
+        !display_accepts(dimensions)) return false;
+    screen[0] = (uint32_t)dimensions[0];
+    screen[1] = (uint32_t)dimensions[1];
 
     static const char desc[] =
         "<dict><key>IOSurfaceWidth</key><integer>1440</integer>"
@@ -123,13 +132,13 @@ static bool swap_display(void)
     static uint8_t request[SWAP_SIZE];
     uint64_t swap = 0;
     if (connect_method(display, FB_SWAP_BEGIN, NULL, 0, NULL, 0, &swap, 1, NULL, 0)) return false;
-    const uint32_t rect[] = {0, 0, WIDTH, HEIGHT};
+    const uint32_t rect[] = {0, 0, WIDTH, HEIGHT}, whole[] = {0, 0, screen[0], screen[1]};
     const uint32_t enable = 1, token = (uint32_t)swap;
     copy_bytes(request+0x50, &token, 4);
     copy_bytes(request+0x54, &id, 4);
     copy_bytes(request+0x64, rect, sizeof(rect));
     copy_bytes(request+0xa4, &enable, 4);
-    copy_bytes(request+0xc4, rect, sizeof(rect));
+    copy_bytes(request+0xc4, whole, sizeof(whole));
     copy_bytes(request+0x104, &enable, 4);
     return !connect_method(display, FB_SWAP_END, NULL, 0, request, sizeof(request), NULL, 0, NULL, 0);
 }
