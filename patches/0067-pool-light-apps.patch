@@ -1,17 +1,18 @@
 diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
 --- a/drivers/iokit/BoardGPU.cpp
 +++ b/drivers/iokit/BoardGPU.cpp
-@@ -50,6 +50,9 @@
+@@ -50,6 +50,10 @@
  #include "../../bsd/dev/board/coral_ufs_profile.h"
  #if CORAL_GPU
  #include "../../bsd/dev/board/coral_gpu_policy.h"
 +#if CORAL_GPU
 +#include "../../bsd/dev/board/coral_pool.h"
++#include <vm/memory_types.h>             /* VM_WIMG_WCOMB */
 +#endif
  extern "C" bool coral_gpu_held(void);
  extern "C" bool coral_gpu_hung(void);
  #endif
-@@ -715,7 +718,7 @@
+@@ -715,7 +719,7 @@
  	uint32_t                        asked;
  };
  struct gpu_spare {
@@ -20,7 +21,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
  	uint64_t                        address, size;
  	bool                            making;
  };
-@@ -729,12 +732,130 @@
+@@ -729,12 +733,127 @@
  
  extern "C" uint64_t hakios_gpu_trim_all(void);
  
@@ -36,7 +37,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
 + * goes back when the last mapping and the last holder have let go. Boot-arg gpu_pool=0: none, all from the kernel.
 + */
 +extern "C" uint64_t coral_pool_lo, coral_pool_hi;
-+extern "C" vm_offset_t ml_io_map_wcomb(vm_offset_t phys, vm_size_t size);
++extern "C" vm_offset_t ml_io_map_unmappable(vm_offset_t phys, vm_size_t size, unsigned int flags);
 +extern "C" void ml_io_unmap(vm_offset_t virt, vm_size_t size);
 +static TUNABLE(uint32_t, gGPUPool, "gpu_pool", 1);
 +static struct coral_pool gPool;
@@ -55,38 +56,35 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
 +};
 +OSDefineMetaClassAndStructors(CoralPoolMemory, IOGeneralMemoryDescriptor);
 +
-+/* Once, before the first buffer: every 2 MB block must keep what is written into it, at both ends; one that does not is left out */
++/*
++ * Once, before the first buffer: every 2 MB block must keep what is written into it, at both ends; one that does not is left
++ * out. One mapping a block, of the kind that may be removed again: the kernel panics when one of ml_io_map_wcomb() goes.
++ */
 +static void
 +poolStart(void)
 +{
++	const uint32_t last = CORAL_POOL_BLOCK / sizeof(uint64_t) - 1;
 +	uint32_t bad = 0;
 +
 +	coral_pool_lo = coral_gpu_pool[1].start;
 +	coral_pool_hi = coral_gpu_pool[0].end;
 +	__asm__ volatile ("dsb ish" ::: "memory");
-+	for (unsigned bank = 0; bank < CORAL_POOL_BANKS; bank++) {
-+		const uint64_t bytes = coral_gpu_pool[bank].end - coral_gpu_pool[bank].start;
-+		volatile uint64_t * at = (volatile uint64_t *) ml_io_map_wcomb(coral_gpu_pool[bank].start, bytes);
-+		const uint64_t block = CORAL_POOL_BLOCK / sizeof(uint64_t);
++	for (unsigned page = 0; page < CORAL_POOL_PAGES; page += CORAL_POOL_BLOCK / CORAL_POOL_PAGE) {
++		const uint64_t physical = coral_pool_address(page);
++		volatile uint64_t * at = (volatile uint64_t *) ml_io_map_unmappable(physical, CORAL_POOL_BLOCK, VM_WIMG_WCOMB);
++		bool good = false;
 +
-+		if (at == NULL) {
-+			coral_pool_mark(&gPool, coral_pool_page(coral_gpu_pool[bank].start), coral_pool_bank_pages(bank), true);
-+			bad += (uint32_t) (bytes / CORAL_POOL_BLOCK);
-+			continue;
++		if (at != NULL) {
++			at[0] = physical;
++			at[last] = ~physical;
++			__asm__ volatile ("dsb sy" ::: "memory");
++			good = at[0] == physical && at[last] == ~physical;
++			ml_io_unmap((vm_offset_t) at, CORAL_POOL_BLOCK);
 +		}
-+		for (uint64_t i = 0; i < bytes / sizeof(uint64_t); i += block) {
-+			at[i] = coral_gpu_pool[bank].start + i;
-+			at[i + block - 1] = ~(coral_gpu_pool[bank].start + i);
++		if (!good) {
++			coral_pool_mark(&gPool, page, CORAL_POOL_BLOCK / CORAL_POOL_PAGE, true);
++			bad++;
 +		}
-+		__asm__ volatile ("dsb sy" ::: "memory");
-+		for (uint64_t i = 0; i < bytes / sizeof(uint64_t); i += block) {
-+			if (at[i] != coral_gpu_pool[bank].start + i || at[i + block - 1] != ~(coral_gpu_pool[bank].start + i)) {
-+				coral_pool_mark(&gPool, coral_pool_page(coral_gpu_pool[bank].start + i * sizeof(uint64_t)),
-+				    CORAL_POOL_BLOCK / CORAL_POOL_PAGE, true);
-+				bad++;
-+			}
-+		}
-+		ml_io_unmap((vm_offset_t) at, bytes);
 +	}
 +	IOLog("HakiosGPU: %u MB below iOS's memory for buffers, %u blocks of 2 MB left out\n", CORAL_POOL_PAGES / 64 - 2 * bad, bad);
 +	gPoolReady = true;
@@ -156,7 +154,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
  		memory = IOBufferMemoryDescriptor::inTaskWithOptions(NULL, kIODirectionInOut |
  		    kIOMemoryPageable | (gGPUCached ? 0 : kIOMapWriteCombineCache), (vm_size_t) size, PAGE_SIZE);
  		if (memory != NULL && memory->prepare() != kIOReturnSuccess) {
-@@ -861,7 +982,7 @@
+@@ -861,7 +980,7 @@
  		gSpareBytes += size;
  		IOLockUnlock(gGPULock);
  
@@ -165,7 +163,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
  		uint64_t address = 0;
  		bool mapped = memory != NULL;
  
-@@ -1681,7 +1802,11 @@
+@@ -1681,7 +1800,11 @@
  	struct gpu_kept * place = NULL;
  
  	if (gGPUKeep == 0 || size < GPU_KEEP_FROM || size > GPU_KEPT_BYTES / 4 || memory == NULL ||
@@ -178,7 +176,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
  		return false;
  	}
  	for (;;) {
-@@ -1701,7 +1826,9 @@
+@@ -1701,7 +1824,9 @@
  		dropKept(oldest);
  	}
  	place->memory = memory;
@@ -189,7 +187,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
  	place->address = address;
  	place->size = size;
  	place->flags = flags;
-@@ -1715,7 +1842,7 @@
+@@ -1715,7 +1840,7 @@
  {
  	uint64_t size = round_page_64(request->size), began = mach_absolute_time();
  	struct gpu_buffer * b;
@@ -198,7 +196,7 @@ diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
  
  	if (size == 0 || size > GPU_BUFFER_MAX) {
  		return kIOReturnBadArgument;
-@@ -2488,6 +2615,10 @@
+@@ -2488,6 +2613,10 @@
  		absolutetime_to_nanoseconds(gGPUStat.making, &making);
  		IOLog("HakiosGPU: buffers: %u made in %llu us each, %u kept ones given again (%llu MB kept)\n", gGPUStat.made,
  		    gGPUStat.made ? making / NSEC_PER_USEC / gGPUStat.made : 0, gGPUStat.given_again, fKeptBytes >> 20);
