@@ -1,6 +1,8 @@
 # Adreno 640 and Metal
 
-Status: the survey (M1) and the kernel half of M2 to M4 are written, tested on a host model and linked into the `data-*` profiles. **Nothing in this document has run on the Pixel 4 XL.** Sections 1 to 5 are the design as reviewed. [The kernel driver](#the-kernel-driver) says what was built and where it differs.
+On the Pixel 4 XL, [run 109](photos/gpu-109.jpg) reported **`GPU E5 COMMAND DB`**. At [step 5](../drivers/coral_gpu_core.h#L198-L204) the driver looks up the GPU power rails in the command database and checks them against the chip’s fuse values. The photo does not distinguish a failed lookup from a failed validation. The driver stopped before enabling CX power. iOS continued in software.
+
+Sections 1 to 5 describe the original design. [The kernel driver](#the-kernel-driver) describes the implementation.
 
 iOS draws the Setup greeting, Liquid Glass and the default wallpaper through Metal. Without a Metal device those areas stay black and Core Animation draws the rest on the CPU. The Pixel's GPU is an Adreno 640 v2. Ports already drive the same part under iOS 16 on the [Pixel 4](https://github.com/NWylynko/ios-flame/tree/745c4341af86089efb0df851fa8a27fb8face624), iOS 27.2 on the [OnePlus 7 Pro](https://github.com/project-relish/relish-xnu-sm8150/tree/fe05d36b5e7c43bb2638d3c293d040f6f5f362b9) and Core Animation from 24B156 on the [Mi 9](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/tree/8205f6261fcad999bb2dd76b24e578662f9b92ca).
 

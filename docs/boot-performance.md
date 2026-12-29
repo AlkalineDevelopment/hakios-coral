@@ -1,6 +1,6 @@
 # Measuring startup on Pixel 4 XL
 
-The target is the first interactive frame on iOS 27.2.1 (24B156). Record time from fastboot acceptance, time to the first startup bar, the last active migration, the first usable frame and the terminal result separately. A bar, running processes and a registered display each answer different questions.
+[Run 109](hardware.md#2026-12-29--run-109--interactive-springboard) reached the iOS 27.2.1 Lock Screen about 50 seconds after fastboot acceptance. A manual swipe opened SpringBoard by 67 seconds. The phone reused Data with the temporary watchdog comparison. These times include the wait for a person to swipe and do not measure first-time migration.
 
 ## What accounts for the long wait?
 
@@ -152,7 +152,7 @@ The [CPU trace](dsu.md#springboard-cpu-accounting) measures the main thread inde
 | Process, percent of sampled kernel CPU | 90% software instruction path, 6% supervisor calls, 3% VM aborts, 0% other |
 | Successful software instruction returns per sampled second | About 2.406 million across SpringBoard, including 1.475 million on the main thread |
 
-The common instruction path accounts for most of the sampled kernel CPU. It emulates arm64e pointer authentication. The Data profiles now [rewrite the shared cache as it is read](dsu.md#shared-cache-without-pointer-authentication), which is untested on the Pixel. The main thread also spent about 66 seconds non-runnable. No evidence assigns all of those waits to a single service. The last stack, sample 20, was 77 seconds old. Its preferences call chain cannot explain that whole interval. The next camera frame displayed [Setup controls](photos/ufs-setup-controls-106.png).
+The common instruction path accounts for most of the sampled kernel CPU. It emulates arm64e pointer authentication. Run 109 included the [shared-cache rewrite](dsu.md#shared-cache-without-pointer-authentication) alongside storage and display changes, so its timing cannot isolate the effect of the rewrite. The main thread also spent about 66 seconds non-runnable. No evidence assigns all of those waits to a single service. The last stack, sample 20, was 77 seconds old. Its preferences call chain cannot explain that whole interval. The next camera frame displayed [Setup controls](photos/ufs-setup-controls-106.png).
 
 This run changed the watchdog profile, logging and instrumentation together. It establishes that the original process lived long enough to reach a frame under this combination. It cannot isolate the logging speedup, prove successful supervised startup or extrapolate the main-thread percentages to the earlier 44-minute registration pass.
 

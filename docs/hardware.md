@@ -1673,3 +1673,20 @@ Fastboot accepted [c10a4f6](https://github.com/AlkalineDevelopment/hakios-coral/
 The owner reported no visible response to taps or swipes. The input queue accepted at least one physical contact during startup. The console retired before the gesture attempts on the iOS screen, so the last confirmed step is the queue write. There is no evidence of a completed gesture, a language picker, the Home Screen or a panic. Testing stopped here.
 
 Temporary image SHA-256 `61346f48ebd15f7333a21b5fe5c249ad5ee14194cc64276cefdc4c654167b700`.
+
+## 2026-12-29 · Run 109 · Interactive SpringBoard
+
+Fastboot accepted the temporary Metal image from [c27a281](https://github.com/AlkalineDevelopment/hakios-coral/commit/c27a2815416b5319bf31c1f34a9f40564006262d) at 12:41:52 UTC. The Pixel 4 XL started on Android slot A with its DSU installation disabled. The image used the [temporary watchdog comparison](dsu.md#temporary-watchdog-comparison) and reopened existing Data. No boot partition was flashed.
+
+| Approximate seconds from acceptance | Physical Pixel 4 XL |
+| ---: | --- |
+| [34](photos/gpu-109.jpg) | `DATA REOPEN`, 15/15 files, SpringBoard PID 30, backboardd PID 65 and `WD TRIAL`. UFS reported `L1-2 G3B` and code 0. The GPU reported `GPU E5 COMMAND DB`. |
+| 35 | Apple logo. |
+| 50 | First Lock Screen clock. The [swipe prompt](photos/lock-109.jpg) was visible by 59 seconds. |
+| 63–67 | The Home indicator followed a swipe from the bottom edge. The first page of apps appeared. |
+| [70](photos/page-2-109.jpg) | The second page of app icons appeared after a horizontal swipe. |
+| [111](photos/springboard-109.jpg) | The first page showed app icons and the Dock over the Stripe Yellow wallpaper. Both widgets still read “Waiting…”. |
+
+The [GPU driver](gpu-port.md) stopped during power rail lookup or validation, before enabling Metal. The same image continued in software. No panic or restart appeared during observation. The separate No Metal image was not booted. This run demonstrates touch navigation on existing Data. It did not measure a fresh installation, normal watchdog supervision or app compatibility.
+
+Temporary image SHA-256 `06e3307c815a63dfc4fa14b4485f8ed9e60a34aac319ccc4f3eaf2374ed8f621`.

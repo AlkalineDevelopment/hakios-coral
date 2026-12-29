@@ -44,7 +44,7 @@ The [skin and charging thresholds](boot-performance.md#cpu-skin-and-charging) co
 
 ## Failed readings
 
-**Host-tested only. Not yet run on the Pixel.** One failed reading neither slows nor restarts the phone. The driver waits, looks again and acts only if that also fails. The last valid ceilings stay in force during the wait. LMH, CPU isolation and the shutdown temperatures never wait.
+[Run 109](photos/gpu-109.jpg) showed 28 of 28 sensors and `LMH OK`. Only host tests have exercised the failure paths. One failed reading neither slows nor restarts the phone. The driver waits, looks again and acts only if that also fails. The last valid ceilings stay in force during the wait. LMH, CPU isolation and the shutdown temperatures never wait.
 
 | Input | Second look | After two failures |
 | --- | --- | --- |

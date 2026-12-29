@@ -2,6 +2,8 @@
 
 ## 2026-12-29 UTC
 
+[Run 109](docs/gallery.md#interactive-home-screen--run-109) reached the iOS 27.2.1 Lock Screen in about 50 seconds on the Pixel 4 XL. A manual swipe opened SpringBoard by 67 seconds. A second swipe changed pages. The phone reopened Data and used the temporary watchdog comparison. GPU initialization stopped at `GPU E5 COMMAND DB`, so the [Home Screen](docs/photos/springboard-109.jpg) used software rendering.
+
 [Run 108](docs/gallery.md#first-queued-touchscreen-contact--run-108) reached the iOS swipe prompt in 4 min 36 s. **The touchscreen did not control the interface.** The driver queued a physical contact, but the owner saw no response to taps or swipes after the [release correction](docs/touch.md#last-finger-release). The side button woke the screen in run 107. The owner restarted the Pixel manually and ended testing.
 
 [Run 107](docs/gallery.md#two-live-input-services--run-107) connected the Pixel FTM5 touchscreen and power and volume buttons to independent iOS event queues. The phone reported all three physical keys available. At 60.6 seconds both readers had opened their service, obtained a queue descriptor and registered for notifications. The [input row](docs/touch.md#live-input-row) reports event delivery separately. The Home indicator and information button appeared at 229.9 seconds. The owner confirmed the side button woke the display. The [swipe prompt](docs/gallery.md#side-button-wake--run-107) returned, but a manual swipe and an information-button tap produced no visible response.

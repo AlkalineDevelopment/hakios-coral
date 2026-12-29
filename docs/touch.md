@@ -147,7 +147,9 @@ Runs 107 and 108 queued touches in the record format from before iOS 26. The rea
 
 Since iOS 26 the event service reader expects the 28-byte queue header in front of every record, and 160-byte digitizer records with coordinates as doubles. The OnePlus 7 Pro port [found the same failure](https://github.com/coreycusick/ios-guacamole/blob/59eafe8/NOTES.md) and reports working touch after changing both. The [Pixel encoder](../drivers/coral_digitizer.h) now writes that format.
 
-On macOS 26.5.2 the [contact test](../tests/contacts.c) reads each frame with `IOHIDEventCreateWithBytesInternal`, the function used by the system's event service plug-in. It checks the number of fingers, their coordinates and touch state, then compares IOKit's own serialization byte for byte. The earlier test used the public `IOHIDEventCreateWithBytes`, which converts old records and so accepted the broken frames. This format has not been tested on the Pixel or against the 24B156 binary.
+On macOS 26.5.2 the [contact test](../tests/contacts.c) reads each frame with `IOHIDEventCreateWithBytesInternal`, the function used by the system's event service plug-in. It checks the number of fingers, their coordinates and touch state, then compares IOKit's own serialization byte for byte. The earlier test used the public `IOHIDEventCreateWithBytes`, which converts old records and so accepted the broken frames.
+
+On the Pixel running 24B156, [run 109](gallery.md#interactive-home-screen--run-109) confirmed that a physical swipe opened the Home Screen and a second swipe changed pages.
 
 ### Last finger release
 

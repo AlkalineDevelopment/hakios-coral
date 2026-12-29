@@ -521,3 +521,19 @@ The [touch service](touch.md#live-input-row) accepted a physical contact with th
 | <img src="photos/ufs-touch-last-108.png" width="310" alt="The final diagnostic row shows Setup present, both readers connected and the physical contact queued."> | <img src="photos/ufs-swipe-108.png" width="310" alt="An iOS swipe instruction appears above the Home indicator and beside the information button on the physical Pixel."> |
 
 A white screen appeared between these photographs. The owner tried tapping and swiping. Neither action produced a visible response in iOS.
+
+## Interactive Home Screen · run 109
+
+| Lock Screen | SpringBoard with the Stripe Yellow wallpaper |
+| :---: | :---: |
+| <img src="photos/lock-109.jpg" width="310" alt="The iOS Lock Screen shows a clock and Swipe up to open on the Pixel 4 XL."> | <img src="photos/springboard-109.jpg" width="310" alt="App icons and the Dock appear over the striped wallpaper on the Pixel 4 XL."> |
+
+Run 108 took 276 seconds to show a Setup prompt that ignored swipes. This time the Lock Screen appeared at **50 seconds**. A swipe up opened SpringBoard by **67 seconds**. A second swipe revealed [more apps](photos/page-2-109.jpg). Both runs reused Data. [Times start at fastboot acceptance.](hardware.md#2026-12-29--run-109--interactive-springboard)
+
+### What changed since run 108
+
+- **CPU and storage.** The kernel rewrites verified shared-cache code in RAM to reduce emulation. UFS switched from one lane to two and rechecks transfers before reporting a timeout. The CPU keeps its clock limits through one missed temperature sample.
+- **Display and touch.** iOS draws about a third as many pixels at 828 × 1792. The driver scales frames and composes partial updates in RAM. SpringBoard skips Setup, and the corrected [touch records](touch.md#queue-record-format) let iOS track each finger.
+- **Graphics.** The image included the Adreno 640 driver and Metal plug-in. GPU startup stopped at [`GPU E5 COMMAND DB`](photos/gpu-109.jpg). Software rendering drew the clock, wallpaper and icons. [Metal acceleration](metal.md) remains in development.
+
+Several changes landed together, so these timings cannot isolate the gain from any one change.

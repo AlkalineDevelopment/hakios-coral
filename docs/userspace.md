@@ -1,5 +1,7 @@
 # What starts on the Pixel
 
+**Interactive SpringBoard.** [Run 109](gallery.md#interactive-home-screen--run-109) booted iOS 27.2.1 on the Pixel 4 XL using the UFS system image and existing writable Data. A swipe opened the Home Screen. The GPU stopped during startup, so software rendering handled the interface.
+
 **Direct UFS boot.** In [run 79](gallery.md#ios-volumes-on-ufs--run-79), the Pixel booted XNU and the 4 MiB first stage through fastboot. The [read-only disk](dsu.md) supplied the full iOS 27.2.1 System, OS Cryptex and App Cryptex from internal storage. The test process changed the root to System, verified the mounts and checked 15 files before requesting a restart. Android owns the backing allocation. The iOS test has no write path to it.
 
 **Native Coral boot.** Google's bootloader starts the Coral loader from RAM. XNU starts our own small process on a 4 MiB APFS volume. In [run 30 with 27.2](gallery.md#ios-272-volume-reads--run-30) and [run 31 with 27.2.1](gallery.md#ios-2721-volume-reads--run-31), that process mounted the original iPhone System volume, changed the root to it, mounted both Cryptexes and read 15 files successfully. The original system blocks are in RAM. The test ends with a timed reset. In [run 36](gallery.md#running-apples-vm_stat--run-36), the first process also ran Apple’s `vm_stat` as a child. These runs end before Apple's iOS launchd starts.

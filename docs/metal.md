@@ -1,6 +1,6 @@
 # The Metal plug-in
 
-Status: built, tested on the host and packed into a boot image. **Nothing here has run on the Pixel 4 XL.** The [port plan](gpu-port.md) has the design and the kernel half.
+The Metal image reached the [interactive Home Screen](gallery.md#interactive-home-screen--run-109) on the Pixel 4 XL. The [GPU driver](gpu-port.md) stopped at `GPU E5 COMMAND DB` before it could advertise the plug-in. **This boot used software rendering.**
 
 iOS asks for a Metal plug-in by name. This port uses HakiosMetal from the Mi 9 Cepheus tree, which compiles Apple's shaders for the Adreno 640 itself.
 
@@ -105,7 +105,7 @@ The trial file is `/private/var/db/hakios-metal-cache/trial`. PID 1 writes and s
 
 ## Not shown yet
 
-- Any of this on the phone, including the union mount over `Extensions` and dyld loading the plug-in from the first stage.
-- That a frame is correct, or fast enough.
+- A successful GPU startup, the union mount over `Extensions` and dyld loading the plug-in on the phone.
+- Correct rendering and frame times with Metal enabled.
 - How long the variants with function constants take to compile on this phone.
 - Memory pressure from 12 MiB more of RAM disk plus the plug-in in every program that asks for Metal.

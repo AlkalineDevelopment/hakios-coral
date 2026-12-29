@@ -1,8 +1,10 @@
 # HakiOS for Google Pixel 4 XL
 
-An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
+An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. XNU reads the iOS system volume from the phone’s UFS storage. All phone tests use temporary boots. **Do not flash the test images.**
 
-The Pixel 4 XL reaches the [iOS boot screen](docs/gallery.md#side-button-wake--run-107) with the ⓘ icon and “Swipe up to open” prompt.
+The Pixel 4 XL **boots all the way into iOS**. Swiping up on the Lock Screen opens [SpringBoard](docs/gallery.md#interactive-home-screen--run-109), where you can swipe between pages of app icons over the striped wallpaper. The interface uses software rendering while [Metal acceleration](docs/metal.md) is in development.
+
+<img src="docs/photos/springboard-109.jpg" width="320" alt="The Pixel 4 XL displaying the iOS Home Screen with app icons, the Dock and yellow striped wallpaper">
 
 ## Build the board into HakiOS
 
