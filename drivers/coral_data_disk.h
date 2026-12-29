@@ -226,10 +226,14 @@ static void coral_var_strategy(buf_t bp)
     int err=EINVAL;
     if (dsu_available && blk<=CORAL_VAR_BYTES/size && len<=CORAL_VAR_BYTES-blk*size) {
         caddr_t mapped;
-        // APFS cluster requests can share a UPL, so map just this request.
-        err=buf_map_range(bp,&mapped);
+        // A disk write only *reads* the UPL. On ARM a writable kernel
+        // alias sets PP_ATTR_MODIFIED at map time, even without a store.
+        // That can feed the same pages back into APFS's next dirty push.
+        // Keep the range-exclusive mapping and let VM track real writers.
+        bool write=!(buf_flags(bp)&B_READ);
+        err=buf_map_range_with_prot(bp,&mapped,write ? VM_PROT_READ : VM_PROT_DEFAULT);
         if (!err) {
-            err=mapped ? coral_var_io(!(buf_flags(bp)&B_READ),blk*size,(uint8_t *)mapped,len) : EINVAL;
+            err=mapped ? coral_var_io(write,blk*size,(uint8_t *)mapped,len) : EINVAL;
             buf_unmap_range(bp);
         }
     }
