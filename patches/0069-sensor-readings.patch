@@ -1,27 +1,39 @@
 diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
 --- a/drivers/board/ssc.c
 +++ b/drivers/board/ssc.c
-@@ -62,6 +62,7 @@
+@@ -62,8 +62,10 @@
  #define EVENT_CONFIG            768u            /* from a sensor: the stream as it runs */
  #define EVENT_SAMPLE            1025u
  #define EVENT_PROXIMITY         769u
 +#define EVENT_STEP              1029u           /* Google's step detector: one step, nothing with it */
  
  #define RATE_50_HZ              0x42480000u     /* 50.0f */
++#define RATE_10_HZ              0x41200000u     /* 10.0f: all that Google's step detector has. It refuses a 514 (its event 130, "not supported") */
  
-@@ -78,7 +79,7 @@
+ static LCK_GRP_DECLARE(ssc_lock_group, "hakios-ssc");
+ static LCK_MTX_DECLARE(ssc_lock, &ssc_lock_group);       /* what the receive side writes and the rest reads */
+@@ -72,13 +74,14 @@
+ 	const char *type;               /* the hub's data type */
+ 	const char *name;               /* ours, for the log */
+ 	bool on_change;                 /* reports when its value changes (514), not at a rate (513) */
++	uint32_t rate;                  /* another rate than 50 Hz (a float's bits) */
+ } kinds[HAKIOS_MOTION_SENSORS] = {
+ 	[HAKIOS_MOTION_ACCEL] = { "accel", "accelerometer", false },
+ 	[HAKIOS_MOTION_GYRO] = { "gyro", "gyroscope", false },
  	[HAKIOS_MOTION_MAG] = { "mag", "magnetometer", false },
  	[HAKIOS_MOTION_LIGHT] = { "ambient_light", "light sensor", true },
  	[HAKIOS_MOTION_PROXIMITY] = { "proximity", "proximity sensor", true },
 -	[HAKIOS_MOTION_STEPS] = { "pedometer", "step counter", true },
-+	[HAKIOS_MOTION_STEPS] = { "step_detect", "step counter", true },
++	[HAKIOS_MOTION_STEPS] = { "step_detect", "step counter", false, RATE_10_HZ },
  	[HAKIOS_MOTION_PICKUP] = { "pickup", "pick-up gesture", true },
  };
  
-@@ -194,6 +195,22 @@
+@@ -192,6 +195,22 @@
+ 		value = (long long)(shift >= 0 ? (mantissa * 1000) << shift : (mantissa * 1000) >> -shift);
+ 	}
  	return (bits & 0x80000000u) ? -value : value;
- }
- 
++}
++
 +/* A whole number below 2^24 as a float's bits: the kernel has no floating point. */
 +static uint32_t
 +float_bits(uint32_t n)
@@ -36,12 +48,10 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
 +		top++;
 +	}
 +	return (127 + top) << 23 | ((n << (23 - top)) & 0x7fffff);
-+}
-+
+ }
+ 
  static const char *
- sign_of(long long v)
- {
-@@ -669,7 +686,7 @@
+@@ -669,7 +688,7 @@
  	if (s == HAKIOS_MOTION_LIGHT) {
  		long long millilux = milli(v[0]);
  
@@ -50,7 +60,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  	}
  	if (count <= 2 && s == HAKIOS_MOTION_PROXIMITY) {
  		tell("ssc: proximity %u: %s (reading %u)\n", count, v[0] ? "near" : "far", v[1]);
-@@ -711,6 +728,22 @@
+@@ -711,6 +730,22 @@
  	lck_mtx_unlock(&ssc_lock);
  	if (count <= 8) {
  		tell("ssc: the %s fired (%u)\n", kinds[s].name, count);
@@ -73,7 +83,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  	}
  }
  
-@@ -780,6 +813,8 @@
+@@ -780,6 +815,8 @@
  			ssc.events++;
  			if (low == SSC_LOOKUP_ID && high == SSC_LOOKUP_ID && message == EVENT_LOOKUP && body != NULL) {
  				lookup_event(body, body_length);
@@ -82,21 +92,38 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  			} else if ((s = sensor_of(low, high)) >= 0 && body != NULL) {
  				if (s == HAKIOS_MOTION_PICKUP && message != EVENT_CONFIG && message != EVENT_ATTRIBUTES && message != 1022) {
  					gesture_event((unsigned)s, (uint32_t)message, hub_time, body, body_length);
-@@ -1077,9 +1112,40 @@
- 	error = SYSCTL_OUT(req, r, sizeof(*r));
+@@ -911,7 +948,7 @@
+ 				ask_attributes(s);
+ 				sleep_ms(20);
+ 			}
+-			ask_stream(s, RATE_50_HZ);
++			ask_stream(s, kinds[s].rate ? kinds[s].rate : RATE_50_HZ);
+ 			lck_mtx_lock(&ssc_lock);
+ 			*active_bits |= 1u << s;
+ 			lck_mtx_unlock(&ssc_lock);
+@@ -923,7 +960,7 @@
+ 			lck_mtx_unlock(&ssc_lock);
+ 		}
+ 		if (!(single_shot & 1u << s) || ssc.sensor[s].raw_said == 0) {
+-			tell("ssc: the %s %s\n", kinds[s].name, should ? (kinds[s].on_change ? "started (on change)" : "started at 50 Hz") : "stopped");
++			tell("ssc: the %s %s\n", kinds[s].name, should ? (kinds[s].on_change ? "started (on change)" : "started at a rate") : "stopped");
+ 		}
+ 	}
+ }
+@@ -1078,8 +1115,39 @@
  	kfree_data(r, sizeof(*r));
  	return error;
-+}
+ }
 +
 +/* A line of the libraries in backboardd, SpringBoard and locationd, whose own output goes nowhere on this phone. */
 +static int
 +sysctl_sensors_note SYSCTL_HANDLER_ARGS
 +{
 +	static uint32_t notes;
-+	char line[96], who[33];
++	char line[240], who[33];
 +	size_t n = req->newlen;
 +	int error;
-+
+ 
 +#pragma unused(oidp, arg1, arg2)
 +	if (req->newptr == USER_ADDR_NULL || n == 0 || n >= sizeof(line)) {
 +		return EINVAL;
@@ -111,12 +138,12 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
 +	}
 +	line[n] = 0;
 +	proc_selfname(who, sizeof(who));
-+	if (os_atomic_inc(&notes, relaxed) <= 400) {
++	if (os_atomic_inc(&notes, relaxed) <= 3000) {
 +		tell("ssc: %s: %s\n", who, line);
 +	}
 +	return 0;
- }
- 
++}
++
  SYSCTL_DECL(_kern_hakios);
 +SYSCTL_PROC(_kern_hakios, OID_AUTO, sensors_note, CTLTYPE_STRING | CTLFLAG_WR | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
 +    sysctl_sensors_note, "A", "a line for the log from the sensors' users");

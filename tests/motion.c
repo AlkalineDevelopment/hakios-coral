@@ -177,6 +177,25 @@ int main(void)
     assert(walk_on(&w,40,201,&s) && s.cadence==4 && fabs(s.stride-1.15)<1e-9);
     assert(!walk_on(&w,2,202,&s) && walk_on(&w,3,203,&s) && s.count==3);
 
+    // The log lines as the compiler packs them.
+    char line[200];
+    uint8_t packed[256];
+    CFStringRef key=CFSTR("PrimaryUsage");
+#define LINE(...) (trace_line(line,sizeof(line),FORMAT,packed,(uint32_t)__builtin_os_log_format_buffer_size(__VA_ARGS__)))
+#define FORMAT "matching %{public}@ = %{private}@, pair {%{public}d, %{public}d}"
+    __builtin_os_log_format(packed,FORMAT,key,(CFStringRef)NULL,65280,-3);
+    LINE(FORMAT,key,(CFStringRef)NULL,65280,-3);
+    assert(!strcmp(line,"matching PrimaryUsage = null, pair {65280, -3}"));
+#undef FORMAT
+#define FORMAT "%% %s %.3f|%5.1lf %#x %llu %zu %p"
+    __builtin_os_log_format(packed,FORMAT,"text",.5,2.25,255,1ull<<40,(size_t)7,(void *)16);
+    LINE(FORMAT,"text",.5,2.25,255,1ull<<40,(size_t)7,(void *)16);
+    assert(!strcmp(line,"% text 0.5|2.25 0xff 1099511627776 7 0x10"));
+    trace_line(line,sizeof(line),FORMAT,packed,9); // cut short
+    assert(!strcmp(line,"% "));
+    for (int i=0;i<12;i++) assert(trace_wanted("New orientation"));
+    assert(!trace_wanted("New orientation") && !trace_wanted("a wallpaper"));
+
     // Compared before anything is written.
     static uint32_t code[2] __attribute__((aligned(16384)))={1,2};
     struct coral_words p={(uintptr_t)code,2,{1,3},{5,6}};

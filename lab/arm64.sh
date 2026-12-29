@@ -114,6 +114,8 @@ elif [[ $mode != probe ]]; then
             if [[ ${CORAL_SENSORS:-0} == 1 ]]; then
                 grep -aFq 'slpi.b05' "$kernel"
                 flags+=(-DCORAL_SENSORS)
+                # Only to look for a fault: the motion code's own log lines (user/trace.h).
+                if [[ ${CORAL_SENSOR_LOG:-0} == 1 ]]; then flags+=(-DCORAL_SENSOR_LOG); fi
             elif grep -aFq 'slpi.b05' "$kernel"; then
                 echo "Refusing sensor firmware for an image without CORAL_SENSORS=1" >&2
                 exit 1

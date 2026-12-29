@@ -9,7 +9,7 @@
 
 __attribute__((format(printf,1,2))) static void motion_note(const char *format,...)
 {
-    char line[96];
+    char line[240];
     va_list list;
     va_start(list,format);
     vsnprintf(line,sizeof(line),format,list);

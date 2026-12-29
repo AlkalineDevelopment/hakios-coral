@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "motion.h"
 #include "motion_note.h"
+#include "trace.h"
 #include "words.h"
 
 // IOKit's event system, the part without a public header.
@@ -351,6 +352,7 @@ __attribute__((constructor)) static void coral_sensors_start(void)
     size_t length;
     pthread_t thread;
     if (strcmp(getprogname(),"backboardd") || !motion_wanted()) return;
+    trace_start();
     const void *cache=_dyld_get_shared_cache_range(&length);
     int put=cache ? (int)coral_words_put(&coral_orientation_words,(uintptr_t)cache-CORAL_CACHE_BASE) : -1;
     motion_note("orientation words: %d",put);

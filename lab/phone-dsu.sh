@@ -59,6 +59,8 @@ export CORAL_GPU=${gpu:-0}
 [[ $CORAL_GPU == 0 || ($CORAL_GPU == 1 && $CORAL_DATA == 1) ]] ||
     { echo "CORAL_GPU must be 0, or 1 with a data profile" >&2; exit 2; }
 # 1 starts the sensor processor with the firmware of the phone's vendor partition.
+# CORAL_SENSOR_LOG=1 beside it shows what iOS's motion code logs, for a diagnosis.
+export CORAL_SENSOR_LOG=${CORAL_SENSOR_LOG:-0}
 export CORAL_SENSORS=${CORAL_SENSORS:-0}
 [[ $CORAL_SENSORS == 0 || ($CORAL_SENSORS == 1 && $CORAL_GPU == 1) ]] ||
     { echo "CORAL_SENSORS must be 0, or 1 with CORAL_GPU=1" >&2; exit 2; }
