@@ -141,6 +141,16 @@ Even a successful queue write does not show whether an iOS view handled a gestur
 
 The original iOS 27.2.1 N104AP tree specifies a 32-bit `home-button-type` of 2 in `/buttons`. The [Mi 9 loader](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/arch/arm64/boot/src/run.c#L562-L571) records that missing this property led to an on-screen request for a Home button. The [Pixel UFS loader](../loader/adt.c) uses that gesture type. It omits the opposed-keys property because the Pixel's power and volume keys are on the same side. The [payload test](../tests/payload.c) walks the resulting tree. Neither the button description nor the [Setup option](dsu.md#applications-and-setup) creates a touch event.
 
+### Live input row
+
+Once backboardd starts, the [UFS console](../drivers/coral_ufs_view.h) can show `T+0F K+0F U7 P0` in place of the app count. Warnings still take priority.
+
+* `T` is the touchscreen and `K` the [physical buttons](buttons.md#side-keys-during-ios-startup). Each has a separate service, sender ID, lock and 16 KiB queue.
+* `+` means the current reader opened that service, received a queue descriptor and registered a notification port. The following two hex digits are the cumulative flags in the table above. An open, subscribed reader with all three steps complete shows `0F`. The first successful enqueue adds `10` in hex.
+* `U` identifies usable keys. `P` records keys with at least one press and paired release enqueued to the same reader. The mask is 1 for side power, 2 for volume up and 4 for volume down.
+
+A connected reader can still ignore an event. Verify a swipe or button action against the visible iOS screen.
+
 ### Touch pins after the Linux relay
 
 The direct test begins with the bootloader's pin state. The RAM startup path passes through Linux. In run 74, the Pixel reported `FT 2/6 H0`. At least one of the eight pins was in another function or configured as an output. The probe stopped before requesting the SPI clock, changing pins or registering the digitizer.

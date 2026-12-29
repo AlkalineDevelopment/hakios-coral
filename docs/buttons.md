@@ -2,7 +2,7 @@
 
 The volume rocker spans two peripherals. The PM8150 power-on block reports power and volume down on bits 0 and 1. GPIO6 reports volume up as an active-low input. The [live tree checks](../loader/layout.c) require those key assignments, SID 0, the expected arbiter addresses and execution environment 0 before the button profile starts XNU. The board file supplies no PMIC write channels.
 
-The kernel includes HakiOS's polling driver. Only the button profile adds `buttons=1 buttons_steps=5`. It sends read requests through the SPMI observer, checks the peripheral IDs and GPIO mode, then debounces the levels. The default XNU test leaves the driver inactive. See the Linux [arbiter](https://github.com/torvalds/linux/blob/master/drivers/spmi/spmi-pmic-arb.c), [PON driver](https://github.com/torvalds/linux/blob/master/drivers/input/misc/pm8941-pwrkey.c) and [GPIO driver](https://github.com/torvalds/linux/blob/master/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c) for the hardware interfaces.
+The kernel includes HakiOS's polling driver. The standalone key test and verified physical UFS startup both pass `buttons=1 buttons_steps=5`. It sends read requests through the SPMI observer, checks the peripheral IDs and GPIO mode, then debounces the levels. The default XNU test leaves the driver inactive. See the Linux [arbiter](https://github.com/torvalds/linux/blob/master/drivers/spmi/spmi-pmic-arb.c), [PON driver](https://github.com/torvalds/linux/blob/master/drivers/input/misc/pm8941-pwrkey.c) and [GPIO driver](https://github.com/torvalds/linux/blob/master/drivers/pinctrl/qcom/pinctrl-spmi-gpio.c) for the hardware interfaces.
 
 ## Reading the screen
 
@@ -32,3 +32,11 @@ The [QEMU fixture](../tests/pmic.inc) maps two synthetic observer channels. It r
 ## Hardware outcome
 
 [Runs 14 and 15](hardware.md) used the same temporary image. Run 14 established an idle baseline. During run 15 the operator pressed and released volume up, volume down and power on the handset. [The physical result](photos/keys-15.png) shows the same six-event count as the simulated run.
+
+## Side keys during iOS startup
+
+The [loader](../loader/adt.c) enables both the touchscreen and the key poller after validating the physical wiring. The [Data stage](../user/volumes.c) checks all three boot arguments. The [button driver](../patches/0044-coral-physical-keys.patch) routes debounced state changes to the [consumer event service](../drivers/coral_touch_service.h). It polls every 16 ms. This leaves the standalone test's device queue independent of iOS.
+
+The [key event](../drivers/coral_consumer.h) uses HID page 0x0C with usage 0x30 for side power, 0xE9 for volume up and 0xEA for volume down. Each reader has its own queue. A release goes to the reader that received the press. If a full queue blocks the release, the next poll retries it. A new reader never inherits a held key.
+
+See the [live input row](touch.md#live-input-row) for the distinction between a usable physical switch, a connected reader and a completed event pair. A short press changing the visible interface is a separate check. The firmware long-press reset cannot establish that iOS received a side-button event.

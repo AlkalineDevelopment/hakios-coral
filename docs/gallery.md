@@ -485,3 +485,11 @@ The [new observer](dsu.md#launch-trace) showed both saved samples during the exi
 | <img src="photos/ufs-setup-process-106.png" width="310" alt="SpringBoard 34 and backboardd 65 remain running as Setup 314 leads the CPU sample."> | <img src="photos/ufs-setup-controls-106.png" width="310" alt="A white Home indicator and circled information button appear at the bottom of the dark Pixel display. The laptop screen reflects across the middle."> |
 
 The horizontal band across the middle is a reflection. The two controls at the bottom remained visible past both earlier panic times. They disappeared about 66 seconds after first appearing. [The last trace and hardware log](hardware.md#2026-12-29--run-106--first-setup-controls) document the gap between getting a frame and confirming interaction. The phone returned to Android after a manual restart.
+
+## Two live input services · run 107
+
+| Touchscreen and three usable keys at 48.5 s | Both iOS readers connected at 60.6 s |
+| :---: | :---: |
+| <img src="photos/ufs-hid-published-107.png" width="310" alt="Pixel showing T-01 K-01 U7 P0 with SpringBoard 31 and backboardd 65."> | <img src="photos/ufs-hid-live-107.png" width="310" alt="The Pixel input row changes to T+0F K+0F U7 P0 in green."> |
+
+The two plus signs on the [input row](touch.md#live-input-row) mean a reader opened each device, received a queue descriptor and registered for notifications. [Run 107](hardware.md#2026-12-29--run-107--two-live-input-services) distinguished those checks from a physical action changing what appears on screen.

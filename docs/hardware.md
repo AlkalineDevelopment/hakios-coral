@@ -1627,3 +1627,16 @@ Fastboot accepted [56775a4](https://github.com/AlkalineDevelopment/hakios-coral/
 The last observed interval is [analyzed here](boot-performance.md#kernel-time-on-the-first-setup-screen). The direct image enabled the FTM5 path but omitted both arguments that start the separate key reader. Its display component completed mode requests and left the normal idle timer alone. Display sleep is plausible. The photographs cannot establish a sleep request, a working digitizer in iOS or a system hang.
 
 Temporary image SHA-256 `81b54dff53a8bbf6adea02f1f56667bd157cf21e92cac354fa82b6f612d2ad1c`. All four artifact hashes matched after the run.
+
+## 2026-12-29 · Run 107 · Two live input services
+
+Fastboot accepted [7297ddc](https://github.com/AlkalineDevelopment/hakios-coral/commit/7297ddc) at 03:29:07.691 UTC. The 24B156 `data-no-watchdog` trial reopened the same DSU Data. The [loader](../loader/adt.c) started the FTM5 and PMIC pollers together. This profile also requested [five extra minutes](../user/display-idle.patch) on positive display idle timeouts.
+
+| Seconds from acceptance | Pixel 4 XL observation |
+| ---: | --- |
+| 25.4 | Data reopened, launchd seen, 15 of 15 OS file checks and UFS code 0. |
+| [48.5](photos/ufs-hid-published-107.png) | SpringBoard 31 and backboardd 65. `T-01 K-01 U7 P0` shows both devices published and all three keys available. |
+| 56.6 | `T-07 K-07` confirms that readers opened both services and requested their queue descriptors. |
+| [60.6](photos/ufs-hid-live-107.png) | `T+0F K+0F U7 P0` confirms a current reader and notification port for each service. No events had been enqueued at this sample. |
+
+Temporary image SHA-256 `affd338cde320fc2bde3969d2a766a833bb5e878bc77311471cf0d2451f701a7`.

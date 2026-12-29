@@ -2,6 +2,8 @@
 
 ## 2026-12-29 UTC
 
+[Run 107](docs/gallery.md#two-live-input-services--run-107) connected the Pixel FTM5 touchscreen and power and volume buttons to independent iOS event queues. The phone reported all three physical keys available. At 60.6 seconds both readers had opened their service, obtained a queue descriptor and registered for notifications. The [input row](docs/touch.md#live-input-row) reports event delivery separately.
+
 [Run 106](docs/gallery.md#first-setup-controls--run-106) displayed the Home indicator and information button after 220.2 seconds using the temporary watchdog comparison. SpringBoard PID 34 survived both earlier kill times. Setup PID 314 was active. [Kernel interval measurements](docs/boot-performance.md#kernel-time-on-the-first-setup-screen) identified the software instruction path as the largest sampled contributor. The controls disappeared at 286.6 seconds. A tap did not visibly wake the screen. The physical key reader was inactive in this image. Android returned on slot A after a manual restart. No interactive Home Screen or automatic return was observed.
 
 [Run 105](docs/gallery.md#inside-springboard-startup--run-105) confirmed an early LaunchServices database read-open on reused Data. No migration worker exit or bulk app scan was recorded. The saved first SpringBoard exit reported no successful check-ins. The final [call sites](docs/boot-performance.md#springboard-before-the-first-frame) showed UIKit laying out views. The phone panicked at 4 min 26 s with zero frames and returned to Android automatically.
