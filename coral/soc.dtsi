@@ -11,6 +11,21 @@
         observer = <0x0e600000>;
         ee = <0>;
     };
+    // The way to the other processors: the always-on one's mailbox, the
+    // doorbell register's block, the shared memory and its lock 3.
+    ipc {
+        aoss = <0x0c300000>;
+        ipcc = <0x17c00000>;
+        smem = <0x86000000>;
+        smem-size = <0x200000>;
+        smem-lock = <0x01f43000>;
+    };
+    rpmh {
+        cmd-db = <0x85f20000>;
+        cmd-db-size = <0x20000>;
+        rsc = <0x18220000>;
+        tcs-offset = <0xd00>;
+    };
     platform {
         io-base = <0x00400000>;
         io-size = <0x3fc00000>;

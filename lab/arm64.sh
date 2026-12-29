@@ -111,6 +111,13 @@ elif [[ $mode != probe ]]; then
                 echo "Refusing a GPU kernel for an image without CORAL_GPU=1" >&2
                 exit 1
             fi
+            if [[ ${CORAL_SENSORS:-0} == 1 ]]; then
+                grep -aFq 'slpi.b05' "$kernel"
+                flags+=(-DCORAL_SENSORS)
+            elif grep -aFq 'slpi.b05' "$kernel"; then
+                echo "Refusing sensor firmware for an image without CORAL_SENSORS=1" >&2
+                exit 1
+            fi
             grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
             grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"

@@ -1,0 +1,302 @@
+diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
+--- a/drivers/board/adsp.c
++++ b/drivers/board/adsp.c
+@@ -76,6 +76,17 @@
+  * Addresses are from the phone's own device tree (qcom,lpass@3700000, qcom,smp2p-adsp,
+  * qcom,glink/adsp, qcom,ipcc@408000, power-controller@c300000, reserved-memory), layouts from
+  * Linux (see board/wifi.c for the files).
++ */
++/*
++ * Coral (Pixel 4 XL): the same way to another processor, the sensors' own ("SLPI", in the device tree qcom,ssc@5c00000 and
++ * "dsps"). The names in the log stay "the audio DSP". What differs is here and at the places marked Coral:
++ *   - processor 3; SMP2P items 481 (its) and 430 (ours), last words 424; TrustZone's image 12, "slpi" to the always-on
++ *     processor; its memory is 24 MB at 0x9ab00000, all of which the image takes
++ *   - SM8150 has no IPCC: a processor is rung by a bit of one register, at the offset IPCC has its SEND at, and nothing says
++ *     who rang. The link's thread looks every millisecond all the same
++ *   - the image is in the kernel (coral_slpi_image.h, from the phone's own vendor partition), not in a file system
++ *   - our SMP2P item has a second word, "sleepstate", as Android's: without it a part of its firmware gives up
++ *   - no APR, sound, microphones or battery: ten steps
+  */
+ #include <kern/clock.h>
+ #include <kern/kalloc.h>
+@@ -112,7 +123,7 @@
+ 
+ static LCK_GRP_DECLARE(adsp_lock_group, "hakios-adsp");
+ 
+-#define STEPS                   11
++#define STEPS                   10              /* Coral: without APR */
+ 
+ static uint32_t last_step, pause_ms = 2200, listen_seconds = 3;
+ static uint32_t step;                   /* the one being performed */
+@@ -270,7 +281,7 @@
+ #define SMEM_PHYS               ((unsigned long)hakios_board()->ipc.smem)       /* the SoC file's ipc { } */
+ #define SMEM_SIZE               (hakios_board()->ipc.smem_size)
+ #define SMEM_US                 0
+-#define SMEM_ADSP               2               /* dt: qcom,remote-pid of qcom,smp2p-adsp and qcom,glink/adsp */
++#define SMEM_ADSP               3               /* dt: qcom,remote-pid of qcom,smp2p-adsp and qcom,glink/adsp */
+ 
+ #include "smem.h"                    /* the area's structures, its partitions and their items */
+ 
+@@ -279,9 +290,9 @@
+  * ours -- the Wi-Fi's <617 616> are in the same order; taken the other way round, the DSP made
+  * our item its own and never said "up" --, and qcom,smem-id of qcom,lpass@3700000).
+  */
+-#define ITEM_SMP2P_OURS         429
+-#define ITEM_SMP2P_THEIRS       443
+-#define ITEM_CRASH_REASON       423
++#define ITEM_SMP2P_OURS         430
++#define ITEM_SMP2P_THEIRS       481
++#define ITEM_CRASH_REASON       424
+ 
+ static const volatile uint8_t *smem;
+ 
+@@ -448,7 +459,13 @@
+ 
+ static struct block aoss = { "mailbox", 0, 0x400 };              /* where: the SoC file's ipc { }, at the start */
+ 
+-#define IPCC_LPASS              3u              /* dt: mboxes of qcom,smp2p-adsp and qcom,glink/adsp */
++/* Coral: qcom,ipc of qcom,smp2p-dsps and mboxes of qcom,glink/dsps: bits of 0x17c0000c, which is written only */
++#undef IPCC_GLINK
++#undef IPCC_SMP2P
++#define IPCC_LPASS              0u
++#define IPCC_GLINK              (1u << 24)
++#define IPCC_SMP2P              (1u << 26)
++#define CORAL_RING_AOP          (1u << 0)
+ 
+ static struct block ipcc = { "ipcc", 0, 0x1000 };                /* where: the SoC file's ipc { }, at the start */
+ 
+@@ -465,23 +482,6 @@
+ static void
+ doorbells(void)
+ {
+-	for (unsigned i = 0; i < 8; i++) {
+-		uint32_t who = rd(ipcc.base + IPCC_RECEIVED);
+-
+-		if (who == IPCC_NOBODY || who >> 16 != IPCC_LPASS) {
+-			return;
+-		}
+-		wr(ipcc.base + IPCC_CLEAR, who);
+-		doorbell.glink += (who & 0xffff) == IPCC_GLINK;
+-		doorbell.smp2p += (who & 0xffff) == IPCC_SMP2P;
+-		if (doorbell.said < 24) {
+-			uint64_t now = now_us() - doorbell.since;
+-
+-			doorbell.said++;
+-			printf("adsp: doorbell: +%llu.%03llu ms: signal %u of the audio DSP; heard and cleared\n", now / 1000, now % 1000,
+-			    who & 0xffff);
+-		}
+-	}
+ }
+ 
+ static uint32_t our_box;                /* where in the message memory our mailbox is; 0: not open */
+@@ -501,7 +501,7 @@
+ static void
+ ring_aop(void)
+ {
+-	wr(ipcc.base + IPCC_SEND, IPCC_AOP << 16 | 0);
++	wr(ipcc.base + IPCC_SEND, CORAL_RING_AOP);
+ }
+ 
+ /* Linux's qmp_open(), as board/wifi.c does it; what is done already is found done. Under the mailbox's lock. */
+@@ -745,6 +745,7 @@
+ 	wr(rsc.base + RSC_IRQ_CLEAR, 1u << RPMH_TCS);
+ 	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL, rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL) & ~(TCS_TRIGGER | TCS_ACTIVE_MODE));
+ 	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_ENABLED, 0);
++	wr(rsc.base + RSC_TCS(RPMH_TCS) + TCS_WAIT_FOR_DONE, 0);        /* (Coral: coral_power.h takes only an empty slot) */
+ 	return done != 0;
+ }
+ 
+@@ -768,7 +769,6 @@
+ 	    smem_item(479, &size) ? "there" : "NOT THERE", smem_item(480, &size) ? "there" : "not there (the DSP makes it)");
+ 	show_crash_reason();
+ 	need(&ipcc);
+-	printf("adsp: %u: the doorbells say %#x\n", step, rd(ipcc.base + IPCC_RECEIVED));
+ 	return smem_partition(SMEM_US, SMEM_ADSP, &size, &size) != 0;
+ }
+ 
+@@ -779,7 +779,7 @@
+ static uint32_t adsp_memory, adsp_memory_size;  /* the board's adsp { } memory and memory_size */
+ static const char *adsp_firmware = "fw";        /* ... and its firmware directory */
+ static uint32_t charge_counter_divisor = 1;     /* ... and what its battery manager counts charge in */
+-#define PAS_ADSP                1               /* dt: qcom,pas-id */
++#define PAS_ADSP                12              /* dt: qcom,pas-id */
+ 
+ /*
+  * A file of /fw on the root file system, read whole into memory of ours: the system image, where
+@@ -828,6 +828,8 @@
+ 	return data;
+ }
+ 
++#include "coral_slpi_image.h"           /* Coral: made by tools/slpi_firmware.py */
++
+ static bool from_root;                  /* a file of the image came from the root (for the log) */
+ 
+ /* For the sound (board/sound.c): a file of /fw on the root, read whole into memory of ours, and given back. */
+@@ -871,6 +873,12 @@
+ image_file(const char *name, uint64_t *size, bool *owned)
+ {
+ 	*owned = false;
++	for (unsigned i = 0; i < sizeof(coral_slpi_files) / sizeof(coral_slpi_files[0]); i++) {
++		if (strcmp(name, coral_slpi_files[i].name) == 0) {
++			*size = coral_slpi_files[i].bytes;
++			return coral_slpi_image + coral_slpi_files[i].at;
++		}
++	}
+ 	{
+ 		const uint8_t *data = hakios_image_file("fw", name, size, NULL);  /* (board/image.c) */
+ 
+@@ -940,7 +948,7 @@
+ 	announce("find the audio DSP's image in the small image or on the root, and check it against its own header");
+ 	image_forget();
+ 	image.segments = 0;
+-	header = image_file("adsp.mdt", &size, &image.header_owned);
++	header = image_file("slpi.mdt", &size, &image.header_owned);
+ 	if (header == NULL) {
+ 		return false;
+ 	}
+@@ -979,7 +987,7 @@
+ 			uint64_t file_size = 0;
+ 			bool owned = false;
+ 
+-			snprintf(name, sizeof(name), "adsp.b%02u", i);
++			snprintf(name, sizeof(name), "slpi.b%02u", i);
+ 			image.segment[image.segments].file = image_file(name, &file_size, &owned);
+ 			if (image.segment[image.segments].file == NULL) {
+ 				goto fail;
+@@ -1046,7 +1054,13 @@
+ 	printf("adsp: %u: about to ask TrustZone %s: smc %#llx, arguments %#llx, %#llx, %#llx\n", step, what, function, first,
+ 	    second, third);
+ 	snprintf(last_write, sizeof(last_write), "step %u asked TrustZone %#llx(%#llx, %#llx)", step, function, first, second);
+-	result = hakios_scm_call(function, arguments, first, second, third, answer);
++	{
++		extern void coral_secure_lock(void), coral_secure_unlock(void);
++
++		coral_secure_lock();
++		result = hakios_scm_call(function, arguments, first, second, third, answer);
++		coral_secure_unlock();
++	}
+ 	if (result == SCM_GAVE_UP) {
+ 		printf("adsp: %u: TrustZone keeps saying the call was interrupted\n", step);
+ 		return -1;
+@@ -1170,11 +1184,9 @@
+ 	}
+ 	printf("adsp: %u: THE AUDIO DSP IS SHUT DOWN\n", step);
+ 	need(&ipcc);
+-	wr(ipcc.base + IPCC_DISABLE, IPCC_LPASS << 16 | IPCC_SMP2P);
+-	wr(ipcc.base + IPCC_DISABLE, IPCC_LPASS << 16 | IPCC_GLINK);   /* (both of the two step 7 listened for) */
+ 	doorbells();
+ 	dsp_started = false;
+-	mailbox_send("{class: image, res: load_state, name: adsp, val: off}");
++	mailbox_send("{class: image, res: load_state, name: slpi, val: off}");
+ 	if (rails_asked) {
+ 		rails(0);
+ 		rails_asked = false;
+@@ -1268,8 +1280,8 @@
+ 	for (unsigned s = 0; s < image.segments; s++) {
+ 		volatile uint64_t *to = dsp_memory + image.segment[s].at / 8;
+ 
+-		if ((image.segment[s].at | image.segment[s].memory_size) & 7) {
+-			printf("adsp: %u: a segment that does not begin and end at a multiple of eight bytes: not written\n", step);
++		if (image.segment[s].at & 7) {   /* (Coral: some end at an odd byte; the word is filled up with zeroes) */
++			printf("adsp: %u: a segment that does not begin at a multiple of eight bytes: not written\n", step);
+ 			ml_io_unmap((vm_offset_t)dsp_memory, ADSP_MEMORY_SIZE);
+ 			return false;
+ 		}
+@@ -1408,7 +1420,13 @@
+ 	for (uint32_t word = 0; word < 4; word++) {
+ 		smem_poke(our_item + SMP2P_AT_NAME(0) + 4 * word, name[word]);
+ 	}
+-	smem_poke(our_item + SMP2P_AT_COUNTS, 16 | 1u << 16);
++	bzero(name, sizeof(name));
++	strlcpy((char *)name, "sleepstate", sizeof(name));
++	for (uint32_t word = 0; word < 4; word++) {
++		smem_poke(our_item + SMP2P_AT_NAME(1) + 4 * word, name[word]);
++	}
++	smem_poke(our_item + SMP2P_AT_VALUE(1), 1u << 12);      /* (Android's smp2p_sleepstate.c: awake) */
++	smem_poke(our_item + SMP2P_AT_COUNTS, 16 | 2u << 16);
+ 	smem_poke(our_item + SMP2P_AT_VERSION, SMP2P_RESTART_ACKS << 8);
+ 	hakios_barrier();
+ 	smem_poke(our_item + SMP2P_AT_VERSION, SMP2P_RESTART_ACKS << 8 | SMP2P_VERSION);
+@@ -1440,7 +1458,7 @@
+ {
+ 	struct smp2p words, last;
+ 	uint64_t answer = ~0ull, started, now, ready_at = 0, limit;
+-	uint32_t state = 0, rang, changes = 0, wait_seconds = 10;
++	uint32_t state = 0, changes = 0, wait_seconds = 10;
+ 	int32_t result;
+ 	bool have, spoke = false, handed_over = false;
+ 
+@@ -1454,11 +1472,6 @@
+ 	announce("listen for the audio DSP's doorbells, ask RPMh for its rails, tell the always-on processor that its image is "
+ 	    "loaded, and ask TrustZone to authenticate the image and let the DSP out of reset");
+ 	need(&ipcc);
+-	for (unsigned i = 0; i < 8 && (rang = rd(ipcc.base + IPCC_RECEIVED)) != IPCC_NOBODY && rang >> 16 == IPCC_LPASS; i++) {
+-		put(&ipcc, "heard", IPCC_CLEAR, rang);
+-	}
+-	put(&ipcc, "listened for", IPCC_ENABLE, IPCC_LPASS << 16 | IPCC_SMP2P);
+-	put(&ipcc, "listened for", IPCC_ENABLE, IPCC_LPASS << 16 | IPCC_GLINK);
+ 	bzero(&doorbell, sizeof(doorbell));
+ 	lck_mtx_lock(&dsp_lock);
+ 	if (!rails(384)) {
+@@ -1466,7 +1479,7 @@
+ 		return false;
+ 	}
+ 	rails_asked = true;
+-	if (!mailbox_send("{class: image, res: load_state, name: adsp, val: on}")) {
++	if (!mailbox_send("{class: image, res: load_state, name: slpi, val: on}")) {
+ 		rails(0);
+ 		rails_asked = false;
+ 		lck_mtx_unlock(&dsp_lock);
+@@ -1479,7 +1492,7 @@
+ 	if (result != 0 || answer != 0) {
+ 		printf("adsp: %u: TRUSTZONE DOES NOT START THE AUDIO DSP: the call returns %d, its answer is %#llx\n", step, result,
+ 		    answer);
+-		mailbox_send("{class: image, res: load_state, name: adsp, val: off}");
++		mailbox_send("{class: image, res: load_state, name: slpi, val: off}");
+ 		rails(0);
+ 		rails_asked = false;
+ 		lck_mtx_unlock(&dsp_lock);
+@@ -3170,7 +3183,7 @@
+ 
+ /* ---- step 11: APR ---------------------------------------------------------------------------------- */
+ 
+-static bool
++__unused static bool
+ step_apr(void)
+ {
+ 	uint32_t wait_seconds = 10, asked = 0, state = 0;
+@@ -3221,7 +3234,7 @@
+ 
+ static bool (*const steps[STEPS])(void) = {
+ 	step_survey, step_firmware, step_mailbox, step_header, step_image, step_our_item, step_start, step_queues, step_link,
+-	step_qrtr, step_apr,
++	step_qrtr,
+ };
+ 
+ static bool keep;                       /* the DSP and the link stay up while the system runs (adsp_keep, adsp=1) */
+@@ -3303,10 +3316,13 @@
+ 	uint64_t began = now_us();
+ 	unsigned services = 0;
+ 
+-	/* (the firmware may be on the root file system, which is not mounted yet when this begins: a minute at most) */
+-	for (unsigned waited = 0; waited < 300 && rootvnode == NULLVP; waited++) {
++	/* (Coral: after the clocks' own calls to the firmware, and never in the way of the start) */
++	extern unsigned coral_lmh_ready(void);
++
++	for (unsigned waited = 0; waited < 300 && (rootvnode == NULLVP || !coral_lmh_ready()); waited++) {
+ 		sleep_ms(200);
+ 	}
++	sleep_ms(3000);
+ 	run_steps();
+ 	for (unsigned i = 0; i < sizeof(qrtr_servers) / sizeof(qrtr_servers[0]); i++) {
+ 		services += qrtr_servers[i].there;
+@@ -3314,9 +3330,6 @@
+ 	if (step == STEPS && dsp_started) {
+ 		tell("adsp: THE AUDIO DSP IS UP AND LINKED, its audio services up (APR), %llu ms after the kernel began on it (the "
+ 		    "root's waited for included): node %u, %u services; it stays on\n", (now_us() - began) / 1000, qrtr_peer, services);
+-		hakios_sound_dsp_up();         /* (boot-arg sound=N: the speakers' path, board/sound.c) */
+-		hakios_mic_dsp_up();           /* (boot-arg mic=N: the microphones' path, board/mic.c) */
+-		battmgr_start();                /* (how the battery is, from the DSP; battmgr=0: not asked) */
+ 		hakios_fastrpc_dsp_up();        /* (boot-arg sensors=1: its sensors' domain served its files: board/fastrpc.c) */
+ 		hakios_ssc_dsp_up(&qrtr_ops);   /* (boot-arg sensors=1: the motion sensors, from its sensor hub: board/ssc.c) */
+ 	} else {

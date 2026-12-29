@@ -58,6 +58,10 @@ esac
 export CORAL_GPU=${gpu:-0}
 [[ $CORAL_GPU == 0 || ($CORAL_GPU == 1 && $CORAL_DATA == 1) ]] ||
     { echo "CORAL_GPU must be 0, or 1 with a data profile" >&2; exit 2; }
+# 1 starts the sensor processor with the firmware of the phone's vendor partition.
+export CORAL_SENSORS=${CORAL_SENSORS:-0}
+[[ $CORAL_SENSORS == 0 || ($CORAL_SENSORS == 1 && $CORAL_GPU == 1) ]] ||
+    { echo "CORAL_SENSORS must be 0, or 1 with CORAL_GPU=1" >&2; exit 2; }
 export CORAL_UFS_LINK=${link:-0}
 # 1 lets a phone with broken Metal go on in software. Off: it stops and says why.
 export CORAL_METAL_FALLBACK=${CORAL_METAL_FALLBACK:-0}

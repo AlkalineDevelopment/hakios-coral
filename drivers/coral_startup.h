@@ -772,7 +772,6 @@ static int coral_status_text(char *out,size_t room)
         (int)__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED),__atomic_load_n(&coral_app_count,__ATOMIC_RELAXED));
 }
 #include "coral_usb_service.h"
-#include "coral_slpi.h"
 #endif
 #endif
 
@@ -1652,7 +1651,6 @@ static void coral_startup_init(void)
 #endif
 #if CORAL_USB
     coral_link_start();
-    coral_slpi_start();
 #endif
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);

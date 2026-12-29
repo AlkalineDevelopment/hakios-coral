@@ -145,6 +145,17 @@ if [[ ${CORAL_GPU:-0} == 1 ]]; then
         { echo "CORAL_GPU=1 needs one of the data profiles" >&2; exit 2; }
     python3 -B "$repo/tools/gpu_firmware.py" "$lab/private/google/gpu-fw" "$stage/coral_gpu_image.h"
 fi
+# The sensor processor's firmware, from the phone's own vendor partition.
+[[ ${CORAL_SENSORS:-0} == 0 || (${CORAL_SENSORS} == 1 && ${CORAL_GPU:-0} == 1) ]] ||
+    { echo "CORAL_SENSORS must be 0, or 1 with the GPU driver" >&2; exit 2; }
+if [[ ${CORAL_SENSORS:-0} == 1 ]]; then
+    python3 -B "$repo/tools/slpi_firmware.py" "$lab/private/google/vendor-image/out/firmware" \
+        "$lab/artifacts/coral-slpi.bin" "$stage/coral_slpi_image.h"
+else
+    # The driver's file is always compiled, and does nothing without the switch.
+    printf '%s\n' 'static const struct { const char *name; uint32_t at,bytes; } coral_slpi_files[]={{"",0,0}};' \
+        'static const uint8_t coral_slpi_image[1];' > "$stage/coral_slpi_image.h"
+fi
 sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
 export HAKIOS_DEVICES="$repo"
 virtio=0
@@ -171,6 +182,10 @@ case ${1:-ram} in
         virtio=1 ;;
     *) echo "Usage: $0 [ram|ufs|dsu|system|startup|vtrace]" >&2; exit 2 ;;
 esac
+if [[ ${CORAL_SENSORS:-0} == 1 ]]; then
+    sed -i.bak 's/^CONFIG_AUDIO_DSP=n$/CONFIG_AUDIO_DSP=y/' "$lab/ram.config"
+    rm "$lab/ram.config.bak"
+fi
 export KCONFIG_FRAGMENTS="$lab/ram.config"
 export XNU_SRC="$lab/xnu-ram" XNUDEPS="$lab/xnu-ram-deps" JOBS=${JOBS:-6}
 if [[ $(uname -s) == Darwin ]]; then

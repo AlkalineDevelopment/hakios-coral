@@ -165,8 +165,14 @@ static void end(struct writer *w)
 #endif
 // The slider and the screen's off and dim states reach the panel (backlight=2).
 #define CORAL_LIGHT_ARGS " backlight=2 bl_level=500"
+// The sensor processor, by the audio DSP's driver (patches/0068).
+#ifdef CORAL_SENSORS
+#define CORAL_SENSOR_ARGS " adsp=1"
+#else
+#define CORAL_SENSOR_ARGS ""
+#endif
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS CORAL_BAR_ARGS CORAL_REWRITE_ARGS \
-    " exec_deny=PerfPowerServices,driverkitd" CORAL_LIGHT_ARGS CORAL_HZ_ARGS CORAL_USB_ARGS CORAL_CA_ARGS
+    " exec_deny=PerfPowerServices,driverkitd" CORAL_LIGHT_ARGS CORAL_SENSOR_ARGS CORAL_HZ_ARGS CORAL_USB_ARGS CORAL_CA_ARGS
 #elif defined(CORAL_BENCH)
 #if !defined(CORAL_DSU) || !defined(CORAL_ACTIVE_CLOCKS) || defined(CORAL_RAM_STARTUP) || defined(CORAL_VIRT)
 #error "The cache benchmark requires the mount-only physical DSU image"

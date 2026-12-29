@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LAB = Path(os.environ.get("CORAL_LAB", "~/Developer/coral-lab")).expanduser().resolve()
 sys.path.insert(0, str(ROOT / "tools"))
 import gpu_firmware  # noqa: E402
+import slpi_firmware  # noqa: E402
 CORE, LEVELS, GMU, SMMU, STREAMS, ZAP, CLOCK, SWITCH, RPMH, POOL = (1 << i for i in range(10))
 
 # Every fixed reservation on this phone, from the base tree and the floral overrides.
@@ -242,6 +243,33 @@ class GpuTests(unittest.TestCase):
                         "-fno-sanitize-recover=all", ROOT / "tests/gpu_core.c", "-o", exe], check=True)
         out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=120)
         self.assertEqual(out.stdout, "GPU core PASS\n")
+
+    def test_sensor_firmware(self):
+        """Segments inside the processor's memory, in order and as long as the header says."""
+        base = slpi_firmware.MEMORY
+        good = [(0, 0, 0, 0, 0), (0, 0, 40, 40, 2 << 24), (1, base, 5, 16, 0), (1, base + 4096, 0, 4096, 0), (1, base + 8192, 33, 33, 0)]
+
+        def write(rows, name, cut=0):
+            folder = self.dir / name
+            folder.mkdir()
+            table = b"".join(struct.pack("<8I", k, 0, 0, at, size, memory, flags, 0) for k, at, size, memory, flags in rows)
+            head = b"\x7fELF\1\1".ljust(28, b"\0") + struct.pack("<I", 52)
+            (folder / "slpi.mdt").write_bytes(head.ljust(44, b"\0") + struct.pack("<H", len(rows)) + bytes(6) + table + bytes(40))
+            for i, row in enumerate(rows):
+                (folder / f"slpi.b{i:02}").write_bytes(bytes([i]) * (row[2] - cut))
+            return folder
+
+        found = slpi_firmware.files(write(good, "good"))
+        self.assertEqual([x[0] for x in found], ["slpi.mdt", "slpi.b02", "slpi.b04"])
+        table, image = slpi_firmware.pack(found)
+        for (name, at, size), (_, data) in zip(table, found):
+            self.assertEqual((at % 16, image[at:at + size]), (0, data), name)
+        for n, row in enumerate(((1, base - 16, 5, 16, 0), (1, base + 4095, 5, 16, 0), (1, base + slpi_firmware.MEMORY_BYTES - 8, 5, 16, 0),
+                                 (1, base + 8192, 34, 33, 0))):
+            with self.assertRaises(ValueError):
+                slpi_firmware.files(write(good[:4] + [row], f"bad{n}"))
+        with self.assertRaises(ValueError):
+            slpi_firmware.files(write(good, "short", 1))
 
     def test_pool(self):
         """Buffers below iOS's memory: random ones never overlap, cross a bank or get lost."""
