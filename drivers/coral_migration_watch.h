@@ -78,6 +78,7 @@ static struct coral_server_frame coral_previous,coral_current;
 #ifdef CORAL_DATA
 #include <sys/user.h>
 extern struct coral_data_report coral_data_snapshot(void);
+extern uint64_t coral_cluster_writes(void);
 extern void coral_wait_detail(task_t,uint64_t [3]);
 unsigned coral_current_syscall(thread_t thread);
 unsigned coral_current_syscall(thread_t thread)
@@ -87,11 +88,12 @@ unsigned coral_current_syscall(thread_t thread)
 }
 
 static unsigned coral_ls_created,coral_ls_renamed,coral_ls_errno,coral_ls_errors;
-static uint64_t coral_ls_written;
+static uint64_t coral_ls_written,coral_all_written;
 void coral_store_event(unsigned op,int error,unsigned long long bytes,bool db);
 void coral_store_event(unsigned op,int error,unsigned long long bytes,bool db)
 {
     if (!coral_bar_log) return;
+    if (bytes) __atomic_fetch_add(&coral_all_written,bytes,__ATOMIC_RELAXED);
     proc_t p=current_proc();
     if (!p || coral_server_role(proc_best_name(p))!=CORAL_LS) return;
     if (error) {
@@ -160,7 +162,9 @@ static struct coral_server_report coral_server_finish(void)
         unsigned peer=(unsigned)(r.wait[i][1]>>32);
         if (peer) coral_peer_label(peer,r.peer[i]);
     }
+    r.cluster_mib=(unsigned)(coral_cluster_writes()>>20);
     r.volume=coral_data_snapshot();
+    r.logical_mib=(unsigned)(__atomic_load_n(&coral_all_written,__ATOMIC_RELAXED)>>20);
     r.creates=__atomic_load_n(&coral_ls_created,__ATOMIC_RELAXED);
     r.renames=__atomic_load_n(&coral_ls_renamed,__ATOMIC_RELAXED);
     r.last_error=__atomic_load_n(&coral_ls_errno,__ATOMIC_RELAXED);

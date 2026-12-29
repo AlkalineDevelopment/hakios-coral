@@ -8,6 +8,14 @@
 static uint8_t coral_var_page[DSU_PAGE],coral_var_owner[DSU_PAGE];
 static struct coral_data_report coral_data;
 static unsigned coral_var_sector=DSU_PAGE;
+// Separate clustered file writeback from other device traffic. This is
+// sampled only by the panel. Keep PID 1's disk report ABI unchanged.
+static uint64_t coral_cluster_bytes;
+uint64_t coral_cluster_writes(void);
+uint64_t coral_cluster_writes(void)
+{
+    return __atomic_load_n(&coral_cluster_bytes,__ATOMIC_RELAXED);
+}
 
 struct coral_data_report coral_data_snapshot(void);
 struct coral_data_report coral_data_snapshot(void)
@@ -230,11 +238,14 @@ static void coral_var_strategy(buf_t bp)
         // alias sets PP_ATTR_MODIFIED at map time, even without a store.
         // That can feed the same pages back into APFS's next dirty push.
         // Keep the range-exclusive mapping and let VM track real writers.
-        bool write=!(buf_flags(bp)&B_READ);
+        int flags=buf_flags(bp);
+        bool write=!(flags&B_READ);
         err=buf_map_range_with_prot(bp,&mapped,write ? VM_PROT_READ : VM_PROT_DEFAULT);
         if (!err) {
             err=mapped ? coral_var_io(write,blk*size,(uint8_t *)mapped,len) : EINVAL;
             buf_unmap_range(bp);
+            if (!err && write && (flags&B_CLUSTER))
+                __atomic_fetch_add(&coral_cluster_bytes,len,__ATOMIC_RELAXED);
         }
     }
     buf_setresid(bp,err ? len : 0);

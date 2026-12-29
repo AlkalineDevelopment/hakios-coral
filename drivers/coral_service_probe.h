@@ -27,6 +27,7 @@ struct coral_server_report {
     struct coral_server_rate task[CORAL_SERVERS];
     unsigned apps,extensions,opens,ls_exits,mi_exits;
     struct coral_data_report volume;
+    unsigned logical_mib,cluster_mib;
     uint64_t wait[CORAL_WAITERS][3];
     char peer[CORAL_WAITERS][7];
     unsigned creates,renames,ls_kib,last_error,save_errors;

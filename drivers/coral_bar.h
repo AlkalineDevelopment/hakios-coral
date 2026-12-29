@@ -72,6 +72,12 @@ static inline void coral_server_lines(struct coral_bar_text *out,const struct co
     snprintf(line[5],32,"EXIT LS%u MI%u%s",r->ls_exits,r->mi_exits,r->extra ? " +" : "");
     if (r->volume.state) {
         const struct coral_data_report *d=&r->volume;
+        // All APFS write calls, completed UPL writes and remaining media
+        // bytes in MiB. Mapped changes can reach UPLs without a write call.
+        // Detailed per-process waits stay visible below the bar.
+        unsigned written=(unsigned)(d->writes>>20);
+        snprintf(out->row[9],32,"IO V%u C%u D%u",r->logical_mib,r->cluster_mib,
+                 written>=r->cluster_mib ? written-r->cluster_mib : 0);
         snprintf(line[6],32,"DATA R%u W%u F%u E%u",(unsigned)(d->reads>>20),
                  (unsigned)(d->writes>>20),(unsigned)d->flushes,d->code);
         snprintf(line[7],32,"LS %uK DB C%u R%u E%u",r->ls_kib,r->creates,r->renames,r->save_errors);
