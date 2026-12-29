@@ -9,6 +9,7 @@ import plistlib
 import re
 
 import inject
+import metal_bundle
 
 PROFILE = "97a06e1025ceabee2cacc3bd9481bb5fa2101d4dbd481c4044446df22f5c5581"
 DOMAINS = Path(__file__).resolve().parents[1] / "drivers/coral_domains.h"
@@ -302,8 +303,35 @@ def check_screen(image, native):
         raise ValueError("Loader does not report the selected screen")
 
 
+def check_metal(stage, kernel, image, bundle, clients=""):
+    """The Metal plug-in of the stage, who may use it, and nothing of it in other images."""
+    lines = (b"CORAL METAL ON\n", b"CORAL METAL HELD BACK\n", b"CORAL METAL NOT NAMED\n",
+             b"/System/Library/Extensions/HakiosMetal.bundle\0", b"/private/var/db/hakios-metal-cache/trial\0")
+    if bundle is None:
+        if (clients or b"HakiosMetal" in stage or b"CORAL METAL" in stage or b"metal_procs=" in image):
+            raise ValueError("Unexpected Metal component")
+        return
+    files = metal_bundle.read_folder(bundle)
+    metal_bundle.check(files)
+    for name, (_, data) in files.items():
+        # Two compiled shaders may be equal. The plug-in may not be there twice.
+        if data is not None and not 1 <= stage.count(data) <= (len(files) if name.endswith(".stage") else 1):
+            raise ValueError(f"The stage does not hold the checked {name}")
+    # The plug-in names the trial file too. Look at the first process alone.
+    first = stage.replace(files["HakiosMetal"][1], b"")
+    if (any(first.count(line) != 1 for line in lines) or b"kern.hakios.coral_metal" not in first or
+            len(stage) != 16 << 20 or b"coral_metal\0" not in kernel):
+        raise ValueError("The first stage and the kernel do not agree about Metal")
+    names = clients.split(",") if clients else []
+    if (any(not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", name) for name in names) or
+            re.findall(rb" metal_procs=([^ \0]*)", image.replace(stage, b"").replace(kernel, b"")) !=
+            [clients.encode()]):
+        raise ValueError("Unexpected list of Metal programs")
+
+
 def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False,
-          libraries=None, powerlog_off=False, watchdog_trial=False, lock=False, native_screen=False):
+          libraries=None, powerlog_off=False, watchdog_trial=False, lock=False, native_screen=False,
+          metal=None, metal_clients=""):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
@@ -320,6 +348,7 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
     if powerlog_off and libraries is None:
         raise ValueError("PowerLog comparison requires the display trace")
     check_powerlog(root, stage, image, powerlog_off, watchdog_trial)
+    check_metal(stage, kernel, image, metal, metal_clients)
     if ((b"CORAL TRIAL NO IOWATCHDOG" in kernel) != watchdog_trial or
             (b"CORAL WD OVERLAY PASS" in stage) != watchdog_trial or
             (b"CORAL WD OVERLAY PASS" in kernel) != watchdog_trial or
@@ -360,7 +389,8 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
     print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, "
           f"current_var={current}, migration_seed={migration_seed}, "
           f"libraries={','.join(libraries or ()) or None}, powerlog_off={powerlog_off}, "
-          f"watchdog_trial={watchdog_trial}, lock={lock}, screen={'native' if native_screen else 'iphone'}")
+          f"watchdog_trial={watchdog_trial}, lock={lock}, screen={'native' if native_screen else 'iphone'}, "
+          f"metal={metal_clients or 'backboardd only' if metal else None}")
 
 
 if __name__ == "__main__":
@@ -375,6 +405,8 @@ if __name__ == "__main__":
     parser.add_argument("--lock", action="store_true", help="lock screen libraries, wallpaper and poster store")
     parser.add_argument("--native-screen", action="store_true", help="expect 1440 x 3040 during audit")
     parser.add_argument("--libraries", type=Path, help="audit the signed components read from the stage")
+    parser.add_argument("--metal", type=Path, help="audit the plug-in bundle read from the stage")
+    parser.add_argument("--metal-clients", default="", help="expected programs besides backboardd")
     parser.add_argument("--audit", type=Path, nargs=2, metavar=("KERNEL", "IMAGE"))
     args = parser.parse_args()
     if args.audit:
@@ -382,9 +414,10 @@ if __name__ == "__main__":
               args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime),
               args.current_var, args.migration_seed,
               {x.name: x.read_bytes() for x in sorted(args.libraries.iterdir())} if args.libraries else None,
-              args.powerlog_off, args.watchdog_trial, args.lock, args.native_screen)
+              args.powerlog_off, args.watchdog_trial, args.lock, args.native_screen,
+              args.metal, args.metal_clients)
     else:
-        if args.current_var or args.migration_seed or args.libraries or args.native_screen:
+        if args.current_var or args.migration_seed or args.libraries or args.native_screen or args.metal:
             parser.error("volume checks require --audit")
         generate(args.root, args.output_or_stage, args.setup_done, args.powerlog_off, args.watchdog_trial,
                  args.lock)

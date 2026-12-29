@@ -79,14 +79,27 @@ typedef NSString *Role;
 }
 @end
 
-static const char *arguments="cpus=8";
+#if defined(WITH_METAL) || defined(COMPOSITOR_ONLY)
+static int metal=1;
+#else
+static int metal;
+#endif
+#ifdef WITH_METAL
+static const char *arguments="cpus=8 metal_procs=PosterBoard";
+#else
+static const char *arguments="cpus=8 metal_procs=";
+#endif
 int coral_test_sysctl(const char *name,void *out,size_t *size,void *in,size_t n);
 int coral_test_sysctl(const char *name,void *out,size_t *size,void *in,size_t n)
 {
+    // The kernel's answer, not a boot argument, says whether Metal is on.
+    if (!strcmp(name,"kern.hakios.coral_metal")) {
+        assert(!in && !n && *size==sizeof(int));
+        if (metal<0) return -1;
+        *(int *)out=metal;
+        return 0;
+    }
     assert(!strcmp(name,"kern.bootargs") && !in && !n);
-#ifdef WITH_METAL
-    arguments="cpus=8 metal=1";
-#endif
     strcpy(out,arguments);
     *size=strlen(arguments)+1;
     return 0;

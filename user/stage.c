@@ -315,6 +315,14 @@ static void display_profile(void)
 }
 #endif
 
+#ifdef CORAL_GPU
+#if !defined(CORAL_DSU) || !defined(CORAL_RAM_STARTUP)
+#error "Metal requires the direct phone startup"
+#endif
+#include <stdbool.h>
+#include "metal_stage.h"
+#endif
+
 // System and SystemOS are mounted separately. Supply the two trampoline
 // libraries in the path used by libobjc and libffi, without editing either.
 static void cryptex_links(void)
@@ -401,6 +409,9 @@ void start(void)
 #ifdef CORAL_FULL_DISK
 #ifdef CORAL_DISPLAY
     display_profile();
+#endif
+#ifdef CORAL_GPU
+    metal_settle();
 #endif
     char *argv[]={"/sbin/launchd",NULL};
     char *env[]={"PATH=/usr/bin:/bin:/usr/sbin:/sbin",NULL};

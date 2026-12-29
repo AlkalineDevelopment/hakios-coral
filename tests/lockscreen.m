@@ -55,10 +55,18 @@ const void *_dyld_get_shared_cache_range(size_t *length)
     return (const void *)(0x180000000UL+SLIDE);
 }
 
-static const char *arguments="-v cpus=8 coral_dsu=1";
+static const char *arguments="-v cpus=8 coral_dsu=1 metal_procs=";
+static int metal;
 int coral_test_sysctl(const char *name,void *out,size_t *size,void *in,size_t n);
 int coral_test_sysctl(const char *name,void *out,size_t *size,void *in,size_t n)
 {
+    // The kernel's answer, not a boot argument, says whether Metal is on.
+    if (!strcmp(name,"kern.hakios.coral_metal")) {
+        assert(!in && !n && *size==sizeof(int));
+        if (metal<0) return -1;
+        *(int *)out=metal;
+        return 0;
+    }
     assert(!strcmp(name,"kern.bootargs") && !in && !n && *size>=1024);
     if (!arguments) return -1;
     strcpy(out,arguments);
@@ -78,10 +86,10 @@ __attribute__((constructor(101))) static void addresses(void)
     coral_test_setup+=4;
 #endif
 #ifdef WITH_METAL
-    arguments="-v metal=1 cpus=8";
+    metal=1;
 #endif
 #ifdef UNREADABLE
-    arguments=NULL;
+    metal=-1;           // a kernel without the question has no Metal
 #endif
 }
 #include "../user/springboard.m"
@@ -120,7 +128,7 @@ int main(void)
             bool plain=[[NSUserDefaults standardUserDefaults] boolForKey:keys[i]];
             Boolean valid=false;
             assert(plain==CFPreferencesGetAppBooleanValue((CFStringRef)keys[i],kCFPreferencesCurrentApplication,&valid));
-#if defined(WITH_METAL) || defined(UNREADABLE) || defined(OTHER_PROGRAM)
+#if defined(WITH_METAL) || defined(OTHER_PROGRAM)
             assert(!plain);
 #else
             assert(plain && valid);
@@ -132,8 +140,6 @@ int main(void)
         }
         // An argument given to the program is still there.
         assert([[NSUserDefaults standardUserDefaults] integerForKey:@"CoralExisting"]==42);
-        assert(coral_boot_word("metal","metal") && coral_boot_word("a=1 arcturus=1","arcturus"));
-        assert(!coral_boot_word("metal=0 xmetal=1 metalx=1","metal") && !coral_boot_word("","metal"));
         puts("PASS activation answer, Setup reason, clock preferences");
     }
     return 0;

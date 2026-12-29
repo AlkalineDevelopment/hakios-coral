@@ -1,0 +1,105 @@
+diff --git a/components/metal/plugin/src/compiler.cpp b/components/metal/plugin/src/compiler.cpp
+index f2bf587..24a03ac 100644
+--- a/components/metal/plugin/src/compiler.cpp
++++ b/components/metal/plugin/src/compiler.cpp
+@@ -1575,7 +1575,15 @@ struct CacheReader {
+         return v;
+     }
+ };
+-constexpr uint32_t kCacheMagic = 0x53434d48;   // "HMCS"
++constexpr uint32_t kCacheMagic = 0x32434d48;   // "HMC2"
++// FNV-1a over everything before it closes the file. The words are machine code for the GPU and nothing else in the
++// file says whether they are whole: a phone that restarts while the file system still holds them back leaves a file of
++// the right length with zeroes in it, and the window server would run that at every boot from then on.
++uint64_t cacheSum(const void* p, size_t n) {
++    uint64_t h = 0xcbf29ce484222325ull;
++    for (size_t i = 0; i < n; i++) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 0x100000001b3ull;
++    return h;
++}
+ // What the compiler is, for the cache's key: the Makefile's hash of this file, the driver's headers and the Mesa
+ // archives linked in (HAKIOS_METAL_CACHE_BUILD), so that a stage compiled before stays good across a rebuild of the
+ // library that changed nothing of the compiler -- with __DATE__ and __TIME__ every rebuild of the plug-in (any file
+@@ -1676,7 +1684,12 @@ std::string stageCacheWritable(const std::string& name) {
+ void stageCacheSave(const std::string& path, const CompiledStage& s) {
+     CacheWriter w;
+     w.u32(kCacheMagic);
+-    w.raw(&s.stage, sizeof(s.stage));
++    // (without this process's addresses: they mean nothing to the reader, and the same stage is the same file)
++    Stage plain;
++    memcpy(&plain, &s.stage, sizeof(plain));
++    plain.k.words = plain.k.immediates = nullptr;
++    plain.k.name = plain.k.source = nullptr;
++    w.raw(&plain, sizeof(plain));
+     w.u32(uint32_t(s.words.size()));
+     w.raw(s.words.data(), s.words.size() * 4);
+     w.u32(uint32_t(s.immediates.size()));
+@@ -1703,6 +1716,8 @@ void stageCacheSave(const std::string& path, const CompiledStage& s) {
+     w.u32(s.writesMemory ? 1 : 0);
+     w.str(s.name);
+     w.str(s.listing);
++    const uint64_t sum = cacheSum(w.out.data(), w.out.size());
++    w.raw(&sum, sizeof(sum));
+     // (a name of this thread's own: two threads may compile the same stage at once, and each renames whole files)
+     const std::string tmp = path + "." + std::to_string(std::hash<std::thread::id>()(std::this_thread::get_id())) + ".tmp";
+     FILE* f = fopen(tmp.c_str(), "wb");
+@@ -1739,6 +1754,11 @@ std::unique_ptr<CompiledStage> stageCacheLoad(const std::string& path, bool trus
+     char chunk[65536];
+     for (size_t n; (n = fread(chunk, 1, sizeof(chunk), f)) > 0;) data.append(chunk, n);
+     fclose(f);
++    uint64_t sum;
++    if (data.size() < sizeof(sum)) return nullptr;
++    data.copy(reinterpret_cast<char*>(&sum), sizeof(sum), data.size() - sizeof(sum));
++    data.resize(data.size() - sizeof(sum));
++    if (sum != cacheSum(data.data(), data.size())) return nullptr;
+     CacheReader r{reinterpret_cast<const uint8_t*>(data.data()), reinterpret_cast<const uint8_t*>(data.data()) + data.size()};
+     auto s = std::make_unique<CompiledStage>();
+     if (r.u32() != kCacheMagic || !r.raw(&s->stage, sizeof(s->stage))) return nullptr;
+diff --git a/components/metal/plugin/tests/compiler_test.cpp b/components/metal/plugin/tests/compiler_test.cpp
+index 0b3f2f4..aebbb01 100644
+--- a/components/metal/plugin/tests/compiler_test.cpp
++++ b/components/metal/plugin/tests/compiler_test.cpp
+@@ -1664,23 +1664,29 @@ TEST(a_cached_stage_that_does_not_hold_together_is_compiled_again) {
+         patched(inputs, &many, 4);
+         auto b = compileStage(bc.data(), bc.size(), &why);
+         CHECK(b != nullptr && b->stage.numInputs == first->stage.numInputs && b->words == first->words);
+-        // a stage with a name of its own, good in every other way, in a file others may write: not taken
+-        auto c = compileStage(bc.data(), bc.size(), &why);   // (from the file written just now)
+-        CHECK(c != nullptr && c->name == first->name);
+-        // (the file ends with the name and the listing, each after its length)
++        // one bit of one instruction, the lengths as they were: only the sum over the file knows
++        const uint32_t word = first->words[first->words.size() / 2] ^ 1u;
++        patched(words + 4 + 4 * long(first->words.size() / 2), &word, 4);
++        CHECK(compileStageCached(bc.data(), bc.size()) == nullptr);
++        auto c = compileStage(bc.data(), bc.size(), &why);
++        CHECK(c != nullptr && c->words == first->words);
++        // a whole page of it lost, as a restart leaves a file whose data was not written yet
+         struct stat st;
+         CHECK(stat(file.c_str(), &st) == 0);
+-        const long at = long(st.st_size) - long(first->listing.size()) - 4 - long(first->name.size());
+-        CHECK(!first->name.empty());
+-        if (!first->name.empty()) {
+-            const char other = first->name[0] == 'x' ? 'y' : 'x';
+-            patched(at, &other, 1);
+-            auto mine = compileStage(bc.data(), bc.size(), &why);
+-            CHECK(mine != nullptr && mine->name != first->name);   // (this user's own file: taken, the name with it)
+-            CHECK(chmod(file.c_str(), 0666) == 0);
+-            auto open = compileStage(bc.data(), bc.size(), &why);
+-            CHECK(open != nullptr && open->name == first->name);
+-        }
++        const std::string zeroes(size_t(st.st_size) - size_t(words) - 4, 0);
++        patched(words + 4, zeroes.data(), zeroes.size());
++        CHECK(compileStageCached(bc.data(), bc.size()) == nullptr);
++        CHECK(truncate(file.c_str(), 0) == 0);
++        CHECK(compileStageCached(bc.data(), bc.size()) == nullptr);
++        auto d = compileStage(bc.data(), bc.size(), &why);
++        CHECK(d != nullptr && d->words == first->words);
++        // good in every way, in a file others may write: not taken, and one of this user's own put in its place
++        CHECK(compileStageCached(bc.data(), bc.size()) != nullptr);
++        CHECK(chmod(file.c_str(), 0666) == 0);
++        CHECK(compileStageCached(bc.data(), bc.size()) == nullptr);
++        auto e = compileStage(bc.data(), bc.size(), &why);
++        CHECK(e != nullptr && e->words == first->words);
++        CHECK(stat(file.c_str(), &st) == 0 && (st.st_mode & 022) == 0);
+     }
+     unsetenv("HAKIOS_METAL_CACHE");
+     if (DIR* dir = opendir(base)) {

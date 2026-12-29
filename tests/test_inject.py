@@ -115,7 +115,7 @@ class Libraries(unittest.TestCase):
 
     def test_poster(self):
         self.check("tests/poster.m", "PosterBoard",
-                   ("", "MISMATCH", "NO_DEFAULT", "WITH_METAL", "OTHER_PROGRAM"), MAC)
+                   ("", "MISMATCH", "NO_DEFAULT", "WITH_METAL", "COMPOSITOR_ONLY", "OTHER_PROGRAM"), MAC)
 
     def test_edr(self):
         self.check("tests/edr.c", "backboardd", ("", "NO_LIBRARY", "NO_SYMBOL", "OTHER_PROGRAM"))

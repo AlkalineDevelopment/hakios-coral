@@ -152,6 +152,16 @@ class Startup(unittest.TestCase):
                 f.truncate(4 << 20)
             os.utime(src, (1700000000, 1700000000))
             self.assertEqual(stage_epoch(src), "#define CORAL_STAGE_EPOCH 1700000000ULL\n")
+            # The Metal profile has one larger size and nothing in between.
+            for size, good in ((8 << 20, False), (16 << 20, True), ((16 << 20) + 4096, False), (4 << 20, True)):
+                with src.open("wb") as f:
+                    f.truncate(size)
+                os.utime(src, (1700000000, 1700000000))
+                if good:
+                    self.assertIn("1700000000ULL", stage_epoch(src))
+                else:
+                    with self.assertRaises(ValueError):
+                        stage_epoch(src)
             # The first direct build can replace an existing profile before
             # a lab unit has been provisioned. Verification only reads it.
             identity, header, unit = (Path(td) / name for name in ("identity", "header", "unit"))

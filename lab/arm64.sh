@@ -123,6 +123,18 @@ elif [[ $mode != probe ]]; then
                 native) flags+=(-DCORAL_NATIVE_SCREEN) ;;
                 *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;;
             esac
+            grep -aFq 'coral_metal' "$kernel"
+            if [[ ${CORAL_GPU:-0} == 1 ]]; then
+                # Programs besides backboardd that get a Metal device. None yet. A space
+                # would end the boot argument.
+                clients=${CORAL_METAL_CLIENTS-}
+                [[ $clients =~ ^[A-Za-z0-9_.,-]{0,128}$ ]] || { echo "Invalid CORAL_METAL_CLIENTS" >&2; exit 2; }
+                flags+=(-DCORAL_GPU "-DCORAL_METAL_CLIENTS=\"$clients\"")
+                grep -aFq 'CORAL METAL ON' "$ramdisk"
+            elif grep -aFq 'CORAL METAL' "$ramdisk"; then
+                echo "Refusing a Metal stage for an image without CORAL_GPU=1" >&2
+                exit 1
+            fi
         fi
     fi
     profile=${mode#v}

@@ -1,0 +1,468 @@
+diff --git a/components/metal/plugin/tests/compiler_test.cpp b/components/metal/plugin/tests/compiler_test.cpp
+index 01b9a85..0b3f2f4 100644
+--- a/components/metal/plugin/tests/compiler_test.cpp
++++ b/components/metal/plugin/tests/compiler_test.cpp
+@@ -220,6 +220,28 @@ TEST(a_pointer_phi_into_one_buffer_compiles) {
+     if (k) CHECK_EQ(k->kernel.numSsbos, 2u);
+ }
+ 
++// A pointer that one path leaves null, and one carried round a loop of several blocks (tools/kernels/null_phi.ll says
++// what it computes; air_run executes it on softpipe). No fixture: both generations compile it, and what matters is
++// that the comparison with null is still there to choose by.
++TEST(a_pointer_a_path_leaves_null_compiles) {
++    if (!hasCompiler()) {
++        std::printf("       (no compiler in this build: the null pointer did not run)\n");
++        return;
++    }
++    const std::vector<uint8_t> bc = bitcodeOf("null_phi");
++    CHECK(!bc.empty());
++    if (bc.empty()) return;
++    std::string why;
++    auto k = compileAir(bc.data(), bc.size(), &why);
++    CHECK(k != nullptr);
++    if (k == nullptr) {
++        std::printf("       %s\n", why.c_str());
++        return;
++    }
++    CHECK_EQ(k->kernel.numSsbos, 2u);
++    CHECK(k->listing.find("cmps.") != std::string::npos);
++}
++
+ // The three texture kernels: the fixture writer's walk of the NIR (tools/mesa/ir3-dump.patch) and the core's
+ // (src/compiler.cpp) must name the same slots, dimensions, element classes, widths and samplers, or the dispatch
+ // would bind a kernel compiled on the phone otherwise than the one the fixture describes
+diff --git a/components/metal/plugin/tools/kernels/null_phi.ll b/components/metal/plugin/tools/kernels/null_phi.ll
+new file mode 100644
+index 0000000..a6c3d6d
+--- /dev/null
++++ b/components/metal/plugin/tools/kernels/null_phi.ll
+@@ -0,0 +1,108 @@
++; null_phi, the AIR side: a pointer phi one of whose paths gives null, as the LLVM IR a Metal compiler would emit for
++;
++;     kernel void null_phi(device const uint* in [[buffer(0)]], device uint* out [[buffer(1)]],
++;                          uint gid [[thread_position_in_grid]])
++;     {
++;       device const uint* row = (gid & 1) ? in + gid : nullptr;
++;       out[2 * gid] = row ? *row : 1000 + gid;                      // the comparison and the load
++;       device const uint* p = row;                                 // the last odd entry so far, round a loop
++;       for (uint i = 0; i < gid; i++) p = (i & 1) ? in + i : p;
++;       out[2 * gid + 1] = pick(p, gid);                            // p ? *p : 2000 + gid, asked in a function
++;     }
++;
++; Hand-written, ours, MIT: only the SHAPE of the metadata is Apple's convention.
++;
++; Why it exists: the front end refused a phi between a buffer and null, which is how SetupAssistantSupportUI's
++; textFragment looks a segment up. The phi is the buffer with its offset in one register and "no place" in another,
++; and a call hands both over.
++; With in[w] = 3w + 7: out[2g] is in[g] for odd g and 1000 + g for even g. out[2g + 1] is 2000 for g = 0, in[1] for
++; g = 1 and in[the last odd number below g] after that. The loop has three blocks: a phi that does not see its back
++; edge stays at the first value.
++source_filename = "null_phi"
++target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
++target triple = "air64-apple-ios16.5.0"
++
++define internal i32 @pick(ptr addrspace(1) %p, i32 %gid) noinline {
++entry:
++  %none = icmp eq ptr addrspace(1) %p, null
++  br i1 %none, label %skip, label %read
++
++read:
++  %v = load i32, ptr addrspace(1) %p, align 4
++  ret i32 %v
++
++skip:
++  %n = add i32 %gid, 2000
++  ret i32 %n
++}
++
++define void @null_phi(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %gid) local_unnamed_addr {
++entry:
++  %odd = and i32 %gid, 1
++  %isodd = icmp ne i32 %odd, 0
++  br i1 %isodd, label %a, label %join
++
++a:
++  %pa = getelementptr inbounds i32, ptr addrspace(1) %in, i32 %gid
++  br label %join
++
++join:
++  %row = phi ptr addrspace(1) [ %pa, %a ], [ null, %entry ]
++  %none = icmp eq ptr addrspace(1) %row, null
++  br i1 %none, label %skip, label %read
++
++read:
++  %rv = load i32, ptr addrspace(1) %row, align 4
++  br label %first
++
++skip:
++  %rn = add i32 %gid, 1000
++  br label %first
++
++first:
++  %r = phi i32 [ %rv, %read ], [ %rn, %skip ]
++  %o0 = shl i32 %gid, 1
++  %q0 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %o0
++  store i32 %r, ptr addrspace(1) %q0, align 4
++  br label %head
++
++head:
++  %p = phi ptr addrspace(1) [ %row, %first ], [ %pn, %next ]
++  %i = phi i32 [ 0, %first ], [ %in1, %next ]
++  %more = icmp ult i32 %i, %gid
++  br i1 %more, label %body, label %done
++
++body:
++  %io = and i32 %i, 1
++  %iodd = icmp ne i32 %io, 0
++  br i1 %iodd, label %take, label %next
++
++take:
++  %pi = getelementptr inbounds i32, ptr addrspace(1) %in, i32 %i
++  br label %next
++
++next:
++  %pn = phi ptr addrspace(1) [ %pi, %take ], [ %p, %body ]
++  %in1 = add i32 %i, 1
++  br label %head
++
++done:
++  %l = call i32 @pick(ptr addrspace(1) %p, i32 %gid)
++  %o1 = add i32 %o0, 1
++  %q1 = getelementptr inbounds i32, ptr addrspace(1) %out, i32 %o1
++  store i32 %l, ptr addrspace(1) %q1, align 4
++  ret void
++}
++
++!air.version = !{!0}
++!air.language_version = !{!1}
++!air.kernel = !{!2}
++
++!0 = !{i32 2, i32 5, i32 0}
++!1 = !{!"Metal", i32 3, i32 0, i32 0}
++!2 = !{ptr @null_phi, !3, !4}
++!3 = !{}
++!4 = !{!5, !6, !7}
++!5 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"in"}
++!6 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
++!7 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
+diff --git a/components/metal/plugin/tools/mesa/air/air_private.h b/components/metal/plugin/tools/mesa/air/air_private.h
+index 83ce9b3..f64cd3a 100644
+--- a/components/metal/plugin/tools/mesa/air/air_private.h
++++ b/components/metal/plugin/tools/mesa/air/air_private.h
+@@ -63,6 +63,7 @@ struct air_ptr {
+    bool is_image;                    /* a texture the shader writes: an image, not a view */
+    nir_def *offset;                  /* bytes, 32-bit; NULL means zero */
+    const struct air_type *pointee;   /* for sizes, and for loads without a type */
++   nir_def *null;                    /* true where a path chose no place at all; NULL: never */
+ };
+ 
+ enum air_val_kind {
+@@ -168,6 +169,10 @@ struct air_ctx {
+    struct hash_table *phi_cursors;
+    /* phi -> nir register decl */
+    struct hash_table *phi_regs;
++   /* a pointer phi one of whose paths gives null -> its second register, nonzero then */
++   struct hash_table *phi_nulls;
++   /* per block: the walk will reach it, and has not yet. An edge from one is a back edge. */
++   bool *ahead;
+    /* Where this function's constants are built: the top of its entry block,
+     * which dominates every use of them. air_get caches a constant the first
+     * time it is asked for, so the def has to be somewhere every later block
+diff --git a/components/metal/plugin/tools/mesa/air/air_to_nir.c b/components/metal/plugin/tools/mesa/air/air_to_nir.c
+index 8ed8afd..d2ffe67 100644
+--- a/components/metal/plugin/tools/mesa/air/air_to_nir.c
++++ b/components/metal/plugin/tools/mesa/air/air_to_nir.c
+@@ -466,7 +466,8 @@ val_is_pointerish(const struct air_val *v)
+ static bool
+ same_ptr(const struct air_ptr *a, const struct air_ptr *b)
+ {
+-   if (a->class != b->class || a->binding != b->binding || a->is_image != b->is_image)
++   if (a->class != b->class || a->binding != b->binding || a->is_image != b->is_image ||
++       a->null != b->null)
+       return false;
+    if (a->offset == b->offset)
+       return true;
+@@ -4169,6 +4170,9 @@ translate_buffer_ptr_cmp(struct air_ctx *c, const struct air_inst *in, bool *don
+    bool bbuf = b->ptr.class == AIR_PTR_SSBO || b->ptr.class == AIR_PTR_UBO;
+    if (!abuf || !bbuf)
+       return true;
++   if (a->ptr.null || b->ptr.null)
++      return air_error(c, "instruction: two buffers compared as pointers, one of which a path "
++                          "leaves null");
+    nir_def *aoff = a->ptr.offset ? nir_u2u64(&c->b, a->ptr.offset) : nir_imm_int64(&c->b, 0);
+    nir_def *boff = b->ptr.offset ? nir_u2u64(&c->b, b->ptr.offset) : nir_imm_int64(&c->b, 0);
+    nir_def *eq;
+@@ -4209,6 +4213,8 @@ translate_pointer_null_cmp(struct air_ctx *c, const struct air_inst *in, bool *d
+       is_null = nir_ieq_imm(&c->b, nir_get_ssbo_size(&c->b, nir_imm_int(&c->b, buf->ptr.binding)), 0);
+    else
+       is_null = nir_imm_false(&c->b);
++   if (buf->ptr.null)
++      is_null = nir_ior(&c->b, is_null, buf->ptr.null);
+    air_set(c, &in->base, air_val_ssa(c, in->sub == AIR_ICMP_EQ ? is_null : nir_inot(&c->b, is_null)));
+    *done = true;
+    return true;
+@@ -4614,6 +4620,9 @@ translate_instruction(struct air_ctx *c, const struct air_inst *in)
+             nir_def *oa = pa->ptr.offset ? pa->ptr.offset : nir_imm_int(&c->b, 0);
+             nir_def *ob = pb->ptr.offset ? pb->ptr.offset : nir_imm_int(&c->b, 0);
+             p.offset = nir_bcsel(&c->b, pc, oa, ob);
++            if (pa->ptr.null || pb->ptr.null)
++               p.null = nir_bcsel(&c->b, pc, pa->ptr.null ? pa->ptr.null : nir_imm_false(&c->b),
++                                  pb->ptr.null ? pb->ptr.null : nir_imm_false(&c->b));
+             air_set(c, &in->base, air_val_ptr(c, p));
+             return true;
+          }
+@@ -5414,6 +5423,14 @@ ptr_offset_to_pass(struct air_val *v)
+    return nir_src_is_const(nir_src_for_ssa(v->ptr.offset)) ? NULL : v->ptr.offset;
+ }
+ 
++/* Whether a path left the pointer null (resolve_pointer_phi), a def of the
++ * caller's impl like its offset: a second parameter right after the offset's. */
++static nir_def *
++ptr_null_to_pass(struct air_val *v)
++{
++   return ptr_offset_to_pass(v) ? v->ptr.null : NULL;
++}
++
+ /* A SLOT PASSED TO A CALL, and the parameters it costs.
+  *
+  * A slot NUMBER means the same thing in a callee as in a caller -- air_ctx.slots
+@@ -5731,6 +5748,12 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+        * pointer's condition is a def of the CALLER's impl, and a slot's
+        * soundness rests on every use being in one block of one function.
+        */
++      if (argv && argv[i] && argv[i]->kind == AIR_VAL_PTR && argv[i]->ptr.null &&
++          !ptr_null_to_pass(argv[i])) {
++         air_error(c, "intrinsic: a call passing a pointer that a path leaves null, at a "
++                      "constant offset, as argument %u", i);
++         return NULL;
++      }
+       if (argv && argv[i] && argv[i]->kind == AIR_VAL_PTR_SELECT) {
+          air_error(c, "intrinsic: a call passing a pointer chosen at run time as "
+                       "argument %u", i);
+@@ -5789,7 +5812,7 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+    for (unsigned i = 0; i < f->num_args; i++) {
+       if (!is_param[i]) {
+          if (ptr_offset_to_pass(argv ? argv[i] : NULL)) {
+-            nargparams++;
++            nargparams += ptr_null_to_pass(argv[i]) ? 2 : 1;
+             continue;
+          }
+          /* a slot's value leaves, which are the caller's defs: slot_arg_leaves */
+@@ -5841,6 +5864,8 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+          /* a bound pointer whose byte offset is a value: see ptr_offset_to_pass */
+          if (ptr_offset_to_pass(argv ? argv[i] : NULL)) {
+             fn->params[idx++] = (nir_parameter){ .num_components = 1, .bit_size = 32 };
++            if (ptr_null_to_pass(argv[i]))
++               fn->params[idx++] = (nir_parameter){ .num_components = 1, .bit_size = 32 };
+             continue;
+          }
+          /* a slot's value leaves. Each parameter is declared from its own def's
+@@ -5880,7 +5905,8 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+    nir_builder saved_b = c->b;
+    const struct air_function *saved_fn = c->fn;
+    struct hash_table *sv = c->values, *sb = c->blocks,
+-                     *sp = c->phi_cursors, *sr = c->phi_regs;
++                     *sp = c->phi_cursors, *sr = c->phi_regs, *sn = c->phi_nulls;
++   bool *sa = c->ahead;
+    nir_deref_instr *saved_ret = c->ret_deref;
+    nir_deref_instr **saved_ret_fields = c->ret_fields;
+    unsigned saved_num_ret_fields = c->num_ret_fields;
+@@ -5894,6 +5920,7 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+    c->blocks = _mesa_pointer_hash_table_create(c->mem_ctx);
+    c->phi_cursors = _mesa_pointer_hash_table_create(c->mem_ctx);
+    c->phi_regs = _mesa_pointer_hash_table_create(c->mem_ctx);
++   c->phi_nulls = NULL;
+    c->b = nir_builder_at(nir_before_impl(nir_function_impl_create(fn)));
+    /* as for the entry point: this translator emits an unstructured CFG with
+     * nir_goto, and nir_goto_if asserts on a structured impl. A new impl is
+@@ -5937,6 +5964,8 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+             /* the binding from the caller, the offset from a parameter */
+             struct air_ptr pp = argv[i]->ptr;
+             pp.offset = nir_load_param(&c->b, pidx++);
++            if (ptr_null_to_pass(argv[i]))
++               pp.null = nir_ine_imm(&c->b, nir_load_param(&c->b, pidx++), 0);
+             air_set(c, &f->args[i], air_val_ptr(c, pp));
+             continue;
+          }
+@@ -6018,6 +6047,8 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+    c->blocks = sb;
+    c->phi_cursors = sp;
+    c->phi_regs = sr;
++   c->phi_nulls = sn;
++   c->ahead = sa;
+    c->const_cursor = saved_consts;
+    c->ret_deref = saved_ret;
+    c->ret_fields = saved_ret_fields;
+@@ -6180,6 +6211,9 @@ air_call_in_module(struct air_ctx *c, const struct air_inst *in, const char *nam
+          nir_def *off = ptr_offset_to_pass(argv[i]);
+          if (off) {
+             call->params[idx++] = nir_src_for_ssa(nir_u2u32(&c->b, off));
++            nir_def *none = ptr_null_to_pass(argv[i]);
++            if (none)
++               call->params[idx++] = nir_src_for_ssa(nir_b2i32(&c->b, none));
+             continue;
+          }
+          /* a slot's value leaves, in the order translate_callee declared them
+@@ -6910,7 +6944,9 @@ resolve_pointer_phi_places(struct air_ctx *c, const struct air_inst *in, const b
+ {
+    struct ptr_phi *pp = rzalloc(c->mem_ctx, struct ptr_phi);
+    for (unsigned k = 0; k < in->num_operands; k++) {
+-      if (!in->targets[k] || !live[in->targets[k]->index])
++      /* (the place such an edge brings is not known yet: the stores refuse one
++       * that is none of these) */
++      if (!in->targets[k] || c->ahead[in->targets[k]->index] || !live[in->targets[k]->index])
+          continue;
+       int taken = taken_succ[in->targets[k]->index];
+       if (taken >= 0 && taken != (int)my_block)
+@@ -6925,8 +6961,8 @@ resolve_pointer_phi_places(struct air_ctx *c, const struct air_inst *in, const b
+       if (!v || v->kind != AIR_VAL_PTR)
+          return air_error(c, "instruction: a phi between places one of which is not a pointer");
+       const enum air_ptr_class cl = v->ptr.class;
+-      if (v->ptr.is_image || (cl != AIR_PTR_UBO && cl != AIR_PTR_SSBO &&
+-                              cl != AIR_PTR_CONSTANT_DATA))
++      if (v->ptr.is_image || v->ptr.null || (cl != AIR_PTR_UBO && cl != AIR_PTR_SSBO &&
++                                             cl != AIR_PTR_CONSTANT_DATA))
+          return air_error(c, "instruction: a phi between pointers that name different places, "
+                              "one of them not a buffer (class %u)", (unsigned)cl);
+       unsigned j;
+@@ -6968,7 +7004,7 @@ store_pointer_phi_places(struct air_ctx *c, const struct ptr_phi *pp, const stru
+    if (!ov || ov->kind != AIR_VAL_PTR)
+       return air_error(c, "instruction: a phi between places whose operand is not a pointer");
+    for (unsigned j = 0; j < pp->n; j++) {
+-      if (!same_place(&pp->places[j], &ov->ptr))
++      if (!same_place(&pp->places[j], &ov->ptr) || ov->ptr.null)
+          continue;
+       nir_store_reg(&c->b, nir_imm_int(&c->b, (int)j), pp->which);
+       nir_store_reg(&c->b, ov->ptr.offset ? nir_u2u32(&c->b, ov->ptr.offset) : nir_imm_int(&c->b, 0),
+@@ -6979,13 +7015,36 @@ store_pointer_phi_places(struct air_ctx *c, const struct ptr_phi *pp, const stru
+                        "none of them");
+ }
+ 
++/* A literal null as an operand. `segment = inside ? &grid[i] : nullptr` is a phi
++ * of ONE place and of no place, and what follows it asks which (SetupAssistant-
++ * SupportUI's textFragment, the greeting's letters: `if (!segment) return 0`).
++ * So the phi is that place, its offset in a register as for any carried phi, and
++ * a second register says that the path taken gave none: the answer to a
++ * comparison with null (translate_pointer_null_cmp). A load on such a path is
++ * undefined in Metal. Here it reads the start of the place, within its bounds.
++ */
++static bool
++null_operand(const struct air_value *v)
++{
++   return v && v->kind == AIR_VALUE_CONSTANT &&
++          ((const struct air_constant *)v)->ckind == AIR_CONST_NULL;
++}
++
+ static bool
+ resolve_pointer_phi(struct air_ctx *c, const struct air_inst *in, const bool *live,
+                     const int *taken_succ, unsigned my_block)
+ {
+-   struct air_val *first = NULL;
++   struct air_val *first = NULL, *nothing = NULL;
+    bool carried = false;   /* an operand over a loop edge, or offsets same_ptr cannot equate */
++   bool nulls = false;     /* an operand that is null, or was where it came from */
+    for (unsigned k = 0; k < in->num_operands; k++) {
++      /* A loop of more than one block: its latch is not live YET, only because
++       * the walk has not come to it. Passing that edge over left the phi at its
++       * first value for the whole loop. */
++      if (in->targets[k] && c->ahead[in->targets[k]->index] && !undef_operand(in->operands[k])) {
++         carried = true;
++         continue;
++      }
+       if (!in->targets[k] || !live[in->targets[k]->index])
+          continue;
+       /* AND THE EDGE, not just the block. A block whose branch folded still
+@@ -7003,6 +7062,13 @@ resolve_pointer_phi(struct air_ctx *c, const struct air_inst *in, const bool *li
+          continue;
+       if (undef_operand(in->operands[k]))
+          continue;
++      if (null_operand(in->operands[k])) {
++         nothing = air_get(c, in->operands[k]);
++         if (!nothing)
++            return false;
++         nulls = true;
++         continue;
++      }
+       struct hash_entry *e = _mesa_hash_table_search(c->values, in->operands[k]);
+       if (!e) {
+          carried = true;   /* over a loop edge: stored, and checked, when the edge is */
+@@ -7014,6 +7080,7 @@ resolve_pointer_phi(struct air_ctx *c, const struct air_inst *in, const bool *li
+                              "%s", v && v->kind == AIR_VAL_PTR_SELECT
+                                       ? "itself a pointer chosen at run time"
+                                       : "not a resolved pointer");
++      nulls |= v->ptr.null != NULL;
+       if (!first)
+          first = v;
+       else if (first->ptr.class != v->ptr.class || first->ptr.binding != v->ptr.binding ||
+@@ -7026,9 +7093,16 @@ resolve_pointer_phi(struct air_ctx *c, const struct air_inst *in, const bool *li
+       return air_error(c, "instruction: a phi of pointers whose operand comes in over "
+                           "a loop edge, so which resource it is depends on the "
+                           "iteration");   /* every live operand over a back edge: nothing to name the resource by */
++   if (!first && nothing) {
++      air_set(c, &in->base, nothing);
++      return true;
++   }
+    if (!first)
+       return air_error(c, "instruction: a phi of pointers with no reachable operand");
+-   if (!carried) {
++   if (nothing && first->ptr.class != AIR_PTR_SSBO && first->ptr.class != AIR_PTR_UBO)
++      return air_error(c, "instruction: a phi between null and a pointer that is not into a "
++                          "buffer (class %u)", (unsigned)first->ptr.class);
++   if (!carried && !nothing) {
+       air_set(c, &in->base, first);
+       return true;
+    }
+@@ -7046,6 +7120,14 @@ resolve_pointer_phi(struct air_ctx *c, const struct air_inst *in, const bool *li
+    _mesa_hash_table_insert(c->phi_regs, in, reg);
+    struct air_ptr p = first->ptr;
+    p.offset = nir_load_reg(&c->b, reg);
++   p.null = NULL;
++   if (nulls) {
++      nir_def *none = nir_decl_reg(&entry, 1, 32, 0);
++      if (!c->phi_nulls)
++         c->phi_nulls = _mesa_pointer_hash_table_create(c->mem_ctx);
++      _mesa_hash_table_insert(c->phi_nulls, in, none);
++      p.null = nir_ine_imm(&c->b, nir_load_reg(&c->b, none), 0);
++   }
+    air_set(c, &in->base, air_val_ptr(c, p));
+    return true;
+ }
+@@ -7226,8 +7308,13 @@ translate_body(struct air_ctx *c)
+    for (unsigned i = 0; i < f->num_blocks; i++)
+       taken_succ[i] = -1;
+ 
++   c->ahead = rzalloc_array(c->mem_ctx, bool, MAX2(f->num_blocks, 1));
++   for (unsigned oi = 0; oi < num_order; oi++)
++      c->ahead[order[oi]] = true;
++
+    for (unsigned oi = 0; oi < num_order; oi++) {
+       unsigned bi = order[oi];
++      c->ahead[bi] = false;
+       if (!live[bi])
+          continue;
+       const struct air_block *blk = &f->blocks[bi];
+@@ -7487,11 +7574,24 @@ translate_body(struct air_ctx *c)
+                struct hash_entry *pe = _mesa_hash_table_search(c->values, &in->base);
+                struct hash_entry *oe = _mesa_hash_table_search(c->values, in->operands[k]);
+                const struct air_val *pv = pe ? pe->data : NULL, *ov = oe ? oe->data : NULL;
++               struct hash_entry *ne = c->phi_nulls ? _mesa_hash_table_search(c->phi_nulls, in) : NULL;
++               if (ne && null_operand(in->operands[k])) {
++                  nir_store_reg(&c->b, nir_imm_int(&c->b, 0), re->data);
++                  nir_store_reg(&c->b, nir_imm_int(&c->b, 1), ne->data);
++                  *(nir_cursor *)ce->data = c->b.cursor;
++                  continue;
++               }
+                if (!pv || !ov || ov->kind != AIR_VAL_PTR || ov->ptr.class != pv->ptr.class ||
+                    ov->ptr.binding != pv->ptr.binding || ov->ptr.is_image != pv->ptr.is_image)
+                   return air_error(c, "instruction: a phi of pointers whose operand over "
+                                       "an edge names another resource, so which one it is "
+                                       "depends on the path taken");
++               if (ov->ptr.null && !ne)
++                  return air_error(c, "instruction: a phi of pointers one of which is null over "
++                                      "a loop edge");
++               if (ne)
++                  nir_store_reg(&c->b, ov->ptr.null ? nir_b2i32(&c->b, ov->ptr.null) :
++                                                      nir_imm_int(&c->b, 0), ne->data);
+                val = ov->ptr.offset ? nir_u2u32(&c->b, ov->ptr.offset) : nir_imm_int(&c->b, 0);
+             } else {
+                val = air_get_ssa(c, in->operands[k]);

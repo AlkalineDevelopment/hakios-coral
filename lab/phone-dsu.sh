@@ -71,6 +71,10 @@ if [[ $kind == dsu-startup ]]; then
 fi
 if [[ $CORAL_GPU == 1 ]]; then python3 -B tests/test_gpu.py -v; fi
 bash lab/ramkernel.sh dsu
+if [[ $CORAL_GPU == 1 ]]; then
+    python3 -B tests/test_metal.py -v
+    bash lab/metal.sh build
+fi
 bash lab/ios-stage.sh "$kind" 24B156 8
 bash lab/arm64.sh "$kind"
 python3 -B tools/bootimg.py --kind "$kind"

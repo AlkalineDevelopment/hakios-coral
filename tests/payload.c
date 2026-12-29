@@ -228,7 +228,11 @@ int main(int argc, char **argv)
         change(blob,len,p.page_flags+2,!p.page_flags[2],1);
     }
 #else
+#ifdef CORAL_GPU
+    assert(p.rd_span == 0x1000000);
+#else
     assert(p.rd_span == 0x400000);
+#endif
 #endif
     printf("PASS layout: segments=%u entry=%#llx rd=%#llx ADT=%#llx args=%#llx top=%#llx\n",
            p.count, (unsigned long long)(CORAL_XNU_BASE+p.entry), (unsigned long long)(CORAL_XNU_BASE+p.rd),
@@ -380,7 +384,11 @@ int main(int argc, char **argv)
 #elif defined(CORAL_REWRITE)
              " coral_rewrite=0"
 #endif
-             " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
+             " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
+#ifdef CORAL_GPU
+             " metal_procs=" CORAL_METAL_CLIENTS
+#endif
+             );
 #elif defined(CORAL_RAM_STARTUP)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"
              " exec_deny=PerfPowerServices,driverkitd coral_reset_after="

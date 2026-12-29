@@ -51,7 +51,7 @@ static bool matches(Method m,const char *types,uintptr_t address,uintptr_t slide
 // lasts as long as this process, so nothing stays on Data for a Metal boot.
 static void plain_clock(void)
 {
-    if (coral_metal()) return;
+    if (coral_metal_on()) return;      // backboardd draws both on the GPU
     NSUserDefaults *prefs=[NSUserDefaults standardUserDefaults];
     NSMutableDictionary *domain=[NSMutableDictionary dictionaryWithDictionary:
         [prefs volatileDomainForName:NSArgumentDomain]];

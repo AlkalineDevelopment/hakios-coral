@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build a private 4 MiB stage. Startup includes restore data from the local firmware.
+# Build a private 4 MiB stage, or 16 MiB with the Metal plug-in.
+# Startup includes restore data from the local firmware.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -101,6 +102,15 @@ case "$mode" in
                     flags+=(-DCORAL_DATA)
                 fi
                 if [[ ${CORAL_ACTIVE_CLOCKS:-0} == 1 ]]; then flags+=(-DCORAL_ACTIVE_CLOCKS); fi
+                case ${CORAL_GPU:-0} in
+                    0) ;;
+                    1) [[ ${CORAL_DATA:-0} == 1 ]] || { echo "Metal requires Pixel Data" >&2; exit 2; }
+                       flags+=(-DCORAL_GPU)
+                       python3 -B tools/metal_bundle.py "$lab/artifacts/metal/HakiosMetal.bundle" \
+                           --compare "$lab/artifacts/metal/manifest.json"
+                       cp -Rp "$lab/artifacts/metal/HakiosMetal.bundle" "$work/root/" ;;
+                    *) echo "CORAL_GPU must be 0 or 1" >&2; exit 2 ;;
+                esac
                 options=()
                 case ${CORAL_SETUP_DONE:-0} in
                     0) ;;
@@ -194,9 +204,23 @@ if [[ $mode == monitor ]]; then
     python3 "$common/kernel/host/llvm/place-kernel.py" --program "$work/pages" "$work/root/sbin/coral-pages" >/dev/null
     chmod 755 "$work/root/sbin/coral-pages"
 fi
-python3 "$common/tools/apfs/mkapfs.py" -o "$work/stage.apfs" Root="$work/root"
-# mkapfs prints the free blocks. It grows the image to keep 256 of them.
-[[ $(wc -c < "$work/stage.apfs") -eq 4194304 ]] || { echo "The first stage must be exactly 4 MiB" >&2; exit 1; }
+bytes=4194304
+slack=()
+if [[ ${CORAL_GPU:-0} == 1 ]]; then
+    # The builder leaves 256 free blocks. Ask for as many as fill 16 MiB.
+    bytes=16777216
+    python3 "$common/tools/apfs/mkapfs.py" -o "$work/size.apfs" Root="$work/root"
+    used=$(($(wc -c < "$work/size.apfs")/4096-256))
+    rm "$work/size.apfs"
+    ((used+256<=bytes/4096)) || { echo "The Metal plug-in does not fit the stage" >&2; exit 1; }
+    slack=(--slack $((bytes/4096-used)))
+fi
+python3 "$common/tools/apfs/mkapfs.py" -o "$work/stage.apfs" ${slack[@]+"${slack[@]}"} Root="$work/root"
+[[ $(wc -c < "$work/stage.apfs") -eq $bytes ]] || { echo "The first stage must be exactly $bytes bytes" >&2; exit 1; }
+if [[ ${CORAL_GPU:-0} == 1 ]]; then
+    python3 -B tools/metal_bundle.py "$work/stage.apfs" --apfs "$common/tools/apfs/apfs.py" \
+        --compare "$lab/artifacts/metal/manifest.json"
+fi
 if [[ ${CORAL_DISPLAY:-0} == 1 ]]; then
     while read -r library; do
         python3 -B "$common/tools/apfs/apfs.py" cat "$work/stage.apfs" "/$library" | cmp - "$work/root/$library"

@@ -114,8 +114,10 @@ static bool encoded(Method m,const char *types)
 
 __attribute__((constructor)) static void coral_poster_start(void)
 {
-    // With Metal the hero poster can stay what iOS gives this device.
-    if (strcmp(getprogname(),"PosterBoard") || coral_metal()) return;
+    // The hero poster stays only if this program may use the GPU. By default
+    // the image lists backboardd alone: half of Mercury's shaders do not
+    // compile for the Adreno 640 yet. Stripe needs no shader of its own.
+    if (strcmp(getprogname(),"PosterBoard") || coral_metal_for("PosterBoard")) return;
     static const char helper[]="PBFInitialPosterHelper",store[]="PBFPosterExtensionDataStore",
         extension[]="PBFPosterExtensionStoreCoordinator";
     const struct { const char *owner; bool of_class; const char *name,*types; IMP code; void *original; } hooks[]={

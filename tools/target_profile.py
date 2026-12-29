@@ -77,8 +77,9 @@ def screen(blob, product):
 def stage_epoch(stage):
     # No RTC on this path. The first stage is built after the preferences
     # it contains. Use its time as a lower bound for the boot calendar.
-    if stage.is_symlink() or not stage.is_file() or stage.stat().st_size != 4 << 20:
-        raise ValueError("Expected the 4 MiB Pixel startup stage")
+    # 16 MiB with the Metal plug-in. ios-stage.sh fixes either size.
+    if stage.is_symlink() or not stage.is_file() or stage.stat().st_size not in (4 << 20, 16 << 20):
+        raise ValueError("Expected the 4 or 16 MiB Pixel startup stage")
     when = int(stage.stat().st_mtime)
     if not 0 < when <= int(time.time()):
         raise ValueError("Invalid stage time")

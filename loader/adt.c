@@ -78,7 +78,13 @@ static void end(struct writer *w)
 
 #ifdef CORAL_RAM_STARTUP
 // Use the existing phone's software composition setting for backboardd.
+// The kernel leaves it out while a Metal plug-in is named. backboardd always
+// gets that plug-in and these programs get it too. Others see no device.
+#ifdef CORAL_GPU
+#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS
+#else
 #define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
+#endif
 #endif
 #ifdef CORAL_SYSTEM
 #if !defined(CORAL_PRIME) || CORAL_CORES != 8
