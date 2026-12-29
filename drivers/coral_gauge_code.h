@@ -10,6 +10,7 @@ struct coral_gauge_sample {
     unsigned detail;
     int centigrade100;
     unsigned mv, percent;
+    int ma;             // Into the battery. Zero also when it could not be read
 };
 
 enum coral_gauge_code {

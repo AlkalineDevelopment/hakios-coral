@@ -12,6 +12,11 @@ static uint64_t skin_reading;
 static vm_offset_t fcc_observer,fcc_control;
 static unsigned fcc_level,fcc_error,fcc_changes,fcc_status;
 static bool fcc_stopped;
+// Bits 0 to 15 the current in mA, 16 a valid reading, 17 the cable, 24 to 26
+// the charger's state as the PM8150B names it. For iOS and the panel only.
+static vm_offset_t power_observer;
+static uint64_t coral_power;
+static unsigned power_bits;
 static struct coral_skin_loan skin_loan;
 
 // SM8150 BMS permits a lower FCC vote or clearing the charging-enable bit.
@@ -27,6 +32,10 @@ static void fcc_route(const struct hakios_spmi *arb)
         hakios_spmi_channel_owner(arb,channel)!=0) return;
     fcc_observer=hakios_spmi_observer(arb,channel);
     fcc_control=ml_io_map(0x0c600000UL+ARB_WRITE_CHANNEL*(unsigned)channel,ARB_WRITE_SIZE);
+    // The power path beside it. Read only.
+    channel=hakios_spmi_find(arb,0x211,&ours);
+    if (channel>=0 && channel<512 && SPMI_ID_OF(hakios_spmi_channel_map(arb,channel))==0x211)
+        power_observer=hakios_spmi_observer(arb,channel);
 }
 
 static bool fcc_read_limit(uint8_t *value)
@@ -64,6 +73,11 @@ static void fcc_poll(int mc,int cell100,unsigned mv)
         hakios_spmi_lock();
         const char *e=hakios_spmi_read(fcc_observer,6,&state,1);
         fcc_error=e ? 2 : coral_fcc_update(&bus,ceiling,&setting,&fcc_changes);
+        // USBIN in use from a valid source, POWER_PATH_STATUS 0x110b.
+        uint8_t path=0;
+        if (!e && power_observer && !hakios_spmi_read(power_observer,0x0b,&path,1))
+            power_bits=1u|((path&0x11)==0x11 ? 2u : 0)|(state&7u)<<8;
+        else power_bits=0;
         hakios_spmi_unlock();
     }
     if (!fcc_error && !ceiling) fcc_stopped=true;

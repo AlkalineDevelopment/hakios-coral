@@ -135,8 +135,15 @@ static void frames(void)
     v.ram=49u<<24|1;
     coral_meter_text(a,b,&m,&v);
     assert(!strcmp(b,"427 38% RAM E49 S31"));
+    v=(struct coral_meter_view){.hz=90,.ma=450,.charge=3|3<<8,.panel=0};
+    char c[CORAL_METER_LINE];
+    coral_meter_power(c,&v);
+    assert(!strcmp(c,"90HZ +450MA FAST U0"));
+    v=(struct coral_meter_view){.hz=60,.ma=-1200,.charge=1,.panel=7,.usb=13};
+    coral_meter_power(c,&v);
+    assert(!strcmp(c,"E7 -1200MA NO CABLE U13") && strlen(c)<=27);
     m.fps=m.longest=m.wait_tenths=m.draw_tenths=UINT32_MAX;
-    v=(struct coral_meter_view){585,100,4095u<<12|11|3u<<24,-10};
+    v=(struct coral_meter_view){.mhz=585,.busy=100,.ram=4095u<<12|11|3u<<24,.skin=-10};
     coral_meter_text(a,b,&m,&v);
     assert(strlen(a)<=27 && strlen(b)<=27);
 }

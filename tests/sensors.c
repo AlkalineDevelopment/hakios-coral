@@ -148,9 +148,13 @@ static unsigned coral_gauge_poll(const struct coral_gauge_bus *b,struct coral_ga
     return code&255;
 }
 static bool publish_ok=true;
-static bool coral_gauge_publish(bool valid,int t,unsigned mv,unsigned percent)
+static int told_ma;
+static unsigned told_power;
+static bool coral_gauge_publish(bool valid,int t,unsigned mv,unsigned percent,int ma,unsigned power)
 {
     (void)t; (void)mv; (void)percent;
+    told_ma=ma;
+    told_power=power;
     if (!valid) ++withdrawn;
     return valid && publish_ok;
 }

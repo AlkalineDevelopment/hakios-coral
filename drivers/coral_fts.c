@@ -235,6 +235,14 @@ static bool pin_drive(unsigned pin, bool high)
     return (read32(ft.gpio,io)&2)==(high?2u:0u);
 }
 
+// The panel runs at 90 Hz. The controller times its scans by this line.
+void coral_touch_fast(void);
+void coral_touch_fast(void)
+{
+    if ((coral_fts_progress()>>8)>=FTS_ACTIVE && !pin_drive(PIN_RATE,true))
+        printf("CORAL touch keeps its 60 Hz timing\n");
+}
+
 static bool pin_take(unsigned count)
 {
     while (ft_owned<count) {
@@ -338,7 +346,7 @@ static unsigned scan_contacts(void)
         uint32_t irq=read32(ft.gpio,PIN_IRQ*4096+4);
         if (irq==0xffffffff) return 81;
         r->irq=irq&1;
-        if (!r->irq || tick%8==0) {
+        if (!r->irq || tick%(sender ? 16 : 8)==0) {
             for (unsigned i=0; i<32; ++i) {
                 uint8_t event[8];
                 err=read_event(event);
@@ -363,7 +371,7 @@ static unsigned scan_contacts(void)
             }
             publish();
         }
-        ft_wait(8);
+        ft_wait(sender ? 4 : 8);
     }
     return 83; // Failsafe in case the timed test client did not restart.
 }

@@ -43,7 +43,7 @@ extern vm_offset_t ml_io_map_with_prot(vm_offset_t, vm_size_t, vm_prot_t);
 unsigned coral_watchdog_beats(void);
 uint64_t coral_watchdog_sensors(void);
 const char *coral_watchdog_failure(void);
-bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent);
+bool coral_gauge_publish(bool valid, int temperature, unsigned mv, unsigned percent, int ma, unsigned power);
 void coral_temp_publish(unsigned channel, bool valid, int celsius100);
 uint64_t coral_temp_activity(unsigned bank);
 static LCK_GRP_DECLARE(coral_view_group,"coral-view");
@@ -518,11 +518,17 @@ static bool coral_miss_grid(volatile uint32_t *fb, bool expanded)
 
 // A panic can run with the other processors stopped. No locks, allocation
 // or console services here. Never touch a surface owned by the compositor.
+#if CORAL_DSU
+static void coral_scan_leave(void);
+#endif
 static bool coral_draw_exit(bool timer, const char *log, const struct coral_return_info *info)
 {
     if (!__atomic_exchange_n(&coral_listening,0,__ATOMIC_ACQ_REL) ||
         !__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE) ||
         !coral_panel_ready() || !coral_panel_finish(&coral_panel_users)) return false;
+#if CORAL_DSU
+    coral_scan_leave();
+#endif
     volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
     size_t length=info ? info->text : 0;
     const char *reason=coral_final_label(timer,log,length,info && info->panic,coral_watchdog_failure());
@@ -660,6 +666,7 @@ void coral_present_drawing(void);
 uint32_t coral_ram_state(void);
 extern unsigned coral_gpu_busy;
 static struct coral_meter coral_frames;
+static struct coral_meter_view coral_meter_now(void);
 static uint64_t coral_us(void)
 {
     uint64_t ns;
@@ -670,24 +677,101 @@ void coral_present_taken(void) { coral_frames.taken=coral_us(); }
 void coral_present_drawing(void) { coral_frames.drawing=coral_us(); }
 static void coral_meter_draw(void)
 {
-    enum { LEFT=300, TOP=12, ACROSS=840, DOWN=96 };     // 27 characters of 30
-    char a[CORAL_METER_LINE],b[CORAL_METER_LINE];
-    struct coral_meter_view v={.ram=coral_ram_state(),.skin=(int)(__atomic_load_n(&skin_reading,__ATOMIC_RELAXED)&16383)/100};
+    enum { LEFT=300, TOP=12, ACROSS=840, DOWN=141 };    // 27 characters of 30
+    char a[CORAL_METER_LINE],b[CORAL_METER_LINE],c[CORAL_METER_LINE];
+    struct coral_meter_view v=coral_meter_now();
+    coral_meter_text(a,b,&coral_frames,&v);
+    coral_meter_power(c,&v);
+    volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
+    fill(fb,LEFT,TOP,ACROSS,DOWN,DARK);
+    label(fb,LEFT+10,TOP+8,5,MINT,a);
+    label(fb,LEFT+10,TOP+53,5,WHITE,b);
+    label(fb,LEFT+10,TOP+98,5,WHITE,c);
+}
+#else
+void coral_present_taken(void) {}
+void coral_present_drawing(void) {}
+#endif
+#if CORAL_DSU
+#include "coral_scan_service.h"
+#if CORAL_METER || CORAL_USB
+#include "coral_meter.h"
+uint32_t coral_ram_state(void);
+extern unsigned coral_gpu_busy;
+#if !CORAL_USB
+static unsigned coral_usb_code=1;
+#else
+static unsigned coral_usb_code;
+#endif
+static struct coral_meter_view coral_meter_now(void)
+{
+    uint64_t skin=__atomic_load_n(&skin_reading,__ATOMIC_RELAXED);
+    uint64_t power=__atomic_load_n(&coral_power,__ATOMIC_ACQUIRE);
+    struct coral_meter_view v={.ram=coral_ram_state(),.skin=(int)(skin&16383)/100,.hz=coral_panel_hz(),
+        .panel=__atomic_load_n(&coral_panel_code,__ATOMIC_ACQUIRE),.ma=(int16_t)power,.charge=(unsigned)(power>>16),
+        .usb=__atomic_load_n(&coral_usb_code,__ATOMIC_ACQUIRE)};
 #if CORAL_GPU
     struct coral_gpu_view g={0};
     coral_gpu_view_copy(&g);
     v.mhz=g.mhz;
     v.busy=__atomic_load_n(&coral_gpu_busy,__ATOMIC_RELAXED);
 #endif
-    coral_meter_text(a,b,&coral_frames,&v);
-    volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
-    fill(fb,LEFT,TOP,ACROSS,DOWN,DARK);
-    label(fb,LEFT+10,TOP+8,5,MINT,a);
-    label(fb,LEFT+10,TOP+53,5,WHITE,b);
+    return v;
 }
+#endif
+// Waiting for the panel to take the last frame is neither the GPU's time nor
+// the copy's.
+static void coral_panel_waited(uint64_t us)
+{
+#if CORAL_METER
+    coral_frames.taken+=us;
+    coral_frames.drawing+=us;
 #else
-void coral_present_taken(void) {}
-void coral_present_drawing(void) {}
+    (void)us;
+#endif
+}
+static void coral_scan_overlay(volatile uint32_t *fb,unsigned across)
+{
+#if CORAL_METER
+    enum { LEFT=168, ACROSS=492, DOWN=84, SIZE=3 };     // The iPhone 11's notch, 27 characters of 18
+    char a[CORAL_METER_LINE],b[CORAL_METER_LINE],c[CORAL_METER_LINE];
+    struct coral_meter_view v=coral_meter_now();
+    coral_meter_text(a,b,&coral_frames,&v);
+    coral_meter_power(c,&v);
+    coral_ink(fb,across,LEFT,0,ACROSS,DOWN,DARK);
+    coral_print(fb,across,LEFT+4,6,SIZE,MINT,a);
+    coral_print(fb,across,LEFT+4,32,SIZE,WHITE,b);
+    coral_print(fb,across,LEFT+4,58,SIZE,WHITE,c);
+#endif
+#if CORAL_GPU
+    // Metal went away in the last minute.
+    struct coral_gpu_view g={0};
+    char line[CORAL_GPU_LINE];
+    coral_gpu_view_copy(&g);
+    if (g.withdrawn_at && g.now-g.withdrawn_at<CORAL_GPU_NOTICE_MS && coral_gpu_line(line,&g)) {
+        coral_ink(fb,across,60,170,700,40,DARK);
+        coral_print(fb,across,70,180,3,AMBER,line);
+    }
+#endif
+    (void)fb; (void)across;
+}
+#if CORAL_USB
+static int coral_status_text(char *out,size_t room)
+{
+    char a[CORAL_METER_LINE]="",b[CORAL_METER_LINE],c[CORAL_METER_LINE];
+    struct coral_meter none={0};
+    struct coral_meter_view v=coral_meter_now();
+#if CORAL_METER
+    coral_meter_text(a,b,&coral_frames,&v);
+#endif
+    if (!a[0]) coral_meter_text(a,b,&none,&v);
+    coral_meter_power(c,&v);
+    uint64_t cell=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE);
+    return snprintf(out,room,"up %llu s\n%s\n%s\n%s\nbattery %u mV\nframes %u, late changes %u\nswaps %u\n",panel_now()/1000000000,
+        a,b,c,(unsigned)(cell>>11)&0x1fff,coral_panel.shown,coral_panel.late,__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED));
+}
+#include "coral_usb_service.h"
+#endif
 #endif
 
 bool coral_present_begin(void)
@@ -704,13 +788,13 @@ void coral_present_done(void)
         __atomic_store_n(&coral_frame_at,shown/NSEC_PER_MSEC,__ATOMIC_RELAXED);
 #if CORAL_METER
         coral_meter_frame(&coral_frames,shown/1000);
-        if (coral_panel_ready()) coral_meter_draw();
+        if (coral_panel_ready() && !coral_panel.on) coral_meter_draw();
 #endif
 #if CORAL_DSU
         // One presenter owns the panel through coral_panel_leave(). Never
         // block it on the process sampler or acquire a storage lock here.
         static bool retired;
-        if (coral_bar_log && !retired && __atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) &&
+        if (coral_bar_log && !retired && !coral_panel.on && __atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) &&
             coral_panel_ready() && lck_mtx_try_lock(&coral_view_lock)) {
             struct coral_bar_text sample=coral_bar_latest;
             lck_mtx_unlock(&coral_view_lock);
@@ -721,7 +805,7 @@ void coral_present_done(void)
 #endif
         }
 #if CORAL_GPU
-        coral_gpu_notice();
+        if (!coral_panel.on) coral_gpu_notice();
 #endif
 #endif
     }
@@ -1563,6 +1647,9 @@ static void coral_startup_init(void)
 #else
     if (!CONFIG_SPARSE_IMAGE ||
         (CONFIG_VIRTIO_BLK ? seconds!=5400 : (seconds && (seconds<30 || (seconds>240 && seconds!=420))))) return;
+#endif
+#if CORAL_USB
+    coral_link_start();
 #endif
     coral_view_start=mach_absolute_time();
     __atomic_store_n(&coral_listening,1,__ATOMIC_RELEASE);

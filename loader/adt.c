@@ -81,7 +81,9 @@ static void end(struct writer *w)
 // The kernel leaves it out while a Metal plug-in is named. backboardd always
 // gets that plug-in and these programs get it too. Others see no device.
 #ifdef CORAL_GPU
-#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS
+// metal_gmem draws a pass in tiles where that is worth it. Without it a
+// screen with the striped wallpaper took 37.7 ms on the phone.
+#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_gmem=1 metal_procs=" CORAL_METAL_CLIENTS
 #else
 #define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #endif
@@ -150,8 +152,19 @@ static void end(struct writer *w)
 #else
 #define CORAL_REWRITE_ARGS ""
 #endif
+// The kernel sends the panel its 90 Hz command and tells iOS the same rate.
+#ifndef CORAL_HZ
+#define CORAL_HZ 90
+#endif
+#define CORAL_HZ_ARGS " fb_hz=" STRING(CORAL_HZ)
+// With the cable's log the display driver's own lines go to the console too.
+#ifdef CORAL_USB
+#define CORAL_USB_ARGS " tl_console=1"
+#else
+#define CORAL_USB_ARGS ""
+#endif
 #define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS CORAL_BAR_ARGS CORAL_REWRITE_ARGS \
-    " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
+    " exec_deny=PerfPowerServices,driverkitd" CORAL_HZ_ARGS CORAL_USB_ARGS CORAL_CA_ARGS
 #elif defined(CORAL_BENCH)
 #if !defined(CORAL_DSU) || !defined(CORAL_ACTIVE_CLOCKS) || defined(CORAL_RAM_STARTUP) || defined(CORAL_VIRT)
 #error "The cache benchmark requires the mount-only physical DSU image"

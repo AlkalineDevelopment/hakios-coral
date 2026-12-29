@@ -22,12 +22,13 @@ class Manifest(unittest.TestCase):
     def test_profiles(self):
         plain, lock = inject.selected(False), inject.selected(True)
         self.assertEqual([x.program for x in plain], ["SpringBoard"])
-        self.assertEqual([x.program for x in lock], ["SpringBoard", "backboardd", "PosterBoard"])
+        self.assertEqual([x.program for x in lock], ["SpringBoard", "backboardd", "PosterBoard", "CollectionsPoster"])
         self.assertEqual(inject.profile(plain), "/private/preboot/libcoral-display.dylib SpringBoard")
         self.assertEqual(inject.profile(lock), "/private/preboot/libcoral-display.dylib SpringBoard;"
                          "/private/preboot/libcoral-edr.dylib backboardd;"
-                         "/private/preboot/libcoral-poster.dylib PosterBoard")
-        self.assertIn("#define CORAL_INJECT_COUNT 3\n", inject.header(lock))
+                         "/private/preboot/libcoral-poster.dylib PosterBoard;"
+                         "/private/preboot/libcoral-wallpaper.dylib CollectionsPoster")
+        self.assertIn("#define CORAL_INJECT_COUNT 4\n", inject.header(lock))
 
     def test_kernel_reads_the_same_list(self):
         # The parser in HakiOS common's exec_inject_env, step for step.
@@ -78,7 +79,8 @@ class Manifest(unittest.TestCase):
                                       capture_output=True, text=True)
             self.assertEqual(run("--libraries").stdout, "libcoral-display.dylib\n")
             self.assertEqual(run("--lock", "--libraries").stdout.split(),
-                             ["libcoral-display.dylib", "libcoral-edr.dylib", "libcoral-poster.dylib"])
+                             ["libcoral-display.dylib", "libcoral-edr.dylib", "libcoral-poster.dylib",
+                              "libcoral-wallpaper.dylib"])
             self.assertEqual(run("--lock", "--initializers", "libcoral-edr.dylib").stdout, "_coral_edr_start\n")
             self.assertTrue(run("--initializers", "libcoral-edr.dylib").returncode)
             out = Path(td) / "inject.h"
@@ -124,6 +126,16 @@ class Libraries(unittest.TestCase):
     def test_poster(self):
         self.check("tests/poster.m", "PosterBoard",
                    ("", "MISMATCH", "NO_DEFAULT", "WITH_METAL", "COMPOSITOR_ONLY", "OTHER_PROGRAM"), MAC)
+
+    @unittest.skipUnless(sys.platform == "darwin", "QuartzCore")
+    def test_wallpaper(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "wallpaper"
+            subprocess.run(["clang", "-fblocks", "-Wall", "-Wextra", "-Werror", "-O1", "-DCORAL_WALLPAPER_TEST",
+                            "-DCORAL_DISPLAY_COMPONENT", "-Idrivers", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", "tests/wallpaper.m", *MAC, "-framework", "QuartzCore",
+                            "-framework", "CoreGraphics", "-o", exe], cwd=ROOT, check=True)
+            self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "wallpaper PASS\n")
 
     def test_edr(self):
         self.check("tests/edr.c", "backboardd", ("", "NO_LIBRARY", "NO_SYMBOL", "OTHER_PROGRAM"))

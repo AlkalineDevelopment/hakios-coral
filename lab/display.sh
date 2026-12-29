@@ -61,6 +61,8 @@ while read -r library; do
             if [[ ${CORAL_DATA:-0} == 1 ]]; then grep -F '_coral_launch_start' "$work/display/inits"; fi
             if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; fi ;;
         libcoral-edr.dylib) component "$library" user/edr.c ;;
+        libcoral-wallpaper.dylib)
+            component "$library" -framework Foundation -framework QuartzCore -framework CoreGraphics -lobjc user/wallpaper.m ;;
         libcoral-poster.dylib) component "$library" -framework CoreFoundation -lobjc user/poster.c ;;
         *) echo "No build rule for $library" >&2; exit 2 ;;
     esac

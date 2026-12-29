@@ -5,3 +5,4 @@
 libcoral-display.dylib SpringBoard  display  _backlight_init
 libcoral-edr.dylib     backboardd   lock     _coral_edr_start
 libcoral-poster.dylib  PosterBoard  lock     _coral_poster_start
+libcoral-wallpaper.dylib CollectionsPoster lock _coral_wallpaper_start

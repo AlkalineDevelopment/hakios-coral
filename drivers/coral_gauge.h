@@ -72,6 +72,10 @@ static inline unsigned coral_gauge_measure(struct hakios_geni_i2c *bus,
     s->centigrade100=t;
     s->mv=mv;
     s->percent=percent;
+    // 312.5 uA a step with this pack's 5 mOhm. Android's own readings are all
+    // multiples of it. Nothing depends on this one, so a failure is no error.
+    uint16_t current;
+    if (older && coral_gauge_word(bus,0x0a,&current)) s->ma=(int16_t)current*5/16;
     return FG_OK;
 }
 

@@ -54,6 +54,13 @@ export CORAL_UFS_LINK=${link:-0}
 export CORAL_METER=${CORAL_METER:-0}
 [[ $CORAL_METER == 0 || ($CORAL_METER == 1 && $CORAL_DATA == 1) ]] ||
     { echo "CORAL_METER must be 0, or 1 with a data profile" >&2; exit 2; }
+# 1 answers on USB: anyone with the cable can read the kernel log and restart the phone.
+export CORAL_USB=${CORAL_USB:-0}
+[[ $CORAL_USB == 0 || ($CORAL_USB == 1 && $CORAL_DATA == 1) ]] ||
+    { echo "CORAL_USB must be 0, or 1 with a data profile" >&2; exit 2; }
+# The panel's refresh, 90 or 60.
+export CORAL_HZ=${CORAL_HZ:-90}
+[[ $CORAL_HZ == 60 || $CORAL_HZ == 90 ]] || { echo "CORAL_HZ must be 60 or 90" >&2; exit 2; }
 [[ $CORAL_UFS_LINK == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"

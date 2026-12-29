@@ -124,6 +124,10 @@ echo "#define CORAL_GPU ${CORAL_GPU:-0}" >> "$stage/coral_ufs_profile.h"
 [[ ${CORAL_METER:-0} == 0 || (${CORAL_METER} == 1 && ${1:-ram} == dsu && ${CORAL_DATA:-0} == 1) ]] ||
     { echo "CORAL_METER must be 0, or 1 with a data profile" >&2; exit 2; }
 echo "#define CORAL_METER ${CORAL_METER:-0}" >> "$stage/coral_ufs_profile.h"
+# A USB device for the lab: status, kernel log and restart over the cable.
+[[ ${CORAL_USB:-0} == 0 || (${CORAL_USB} == 1 && ${1:-ram} == dsu && ${CORAL_DATA:-0} == 1) ]] ||
+    { echo "CORAL_USB must be 0, or 1 with a data profile" >&2; exit 2; }
+echo "#define CORAL_USB ${CORAL_USB:-0}" >> "$stage/coral_ufs_profile.h"
 if [[ ${CORAL_GPU:-0} == 1 ]]; then
     [[ ${1:-ram} == dsu && ${CORAL_NATIVE:-0} == 1 && ${CORAL_DATA:-0} == 1 &&
        ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_BENCH:-0} == 0 ]] ||

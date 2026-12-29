@@ -124,6 +124,11 @@ elif [[ $mode != probe ]]; then
                 *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;;
             esac
             grep -aFq 'coral_metal' "$kernel"
+            flags+=("-DCORAL_HZ=${CORAL_HZ:-90}")
+            case ${CORAL_USB:-0} in
+                0) if grep -aFq 'CORAL USB restart' "$kernel"; then echo "Refusing a USB kernel without CORAL_USB=1" >&2; exit 1; fi ;;
+                1) grep -aFq 'CORAL USB restart' "$kernel"; flags+=(-DCORAL_USB) ;;
+            esac
             if [[ ${CORAL_GPU:-0} == 1 ]]; then
                 # Programs besides backboardd that get a Metal device. None yet. A space
                 # would end the boot argument.

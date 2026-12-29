@@ -36,6 +36,7 @@ CONTENTS = {
     "libcoral-poster.dylib": (b"PosterBoard", b"com.apple.MercuryPoster",
                               b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs", b"kern.hakios.coral_metal",
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
+    "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
 }
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal")

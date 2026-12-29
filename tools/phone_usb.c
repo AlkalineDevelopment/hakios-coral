@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+// The Mac's end of drivers/coral_usb.h. Build:
+//   clang -O2 -framework IOKit -framework CoreFoundation tools/phone_usb.c -o phone-usb
+// phone-usb status | log | restart. Control requests only, no driver.
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOCFPlugIn.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/usb/IOUSBLib.h>
+#include <stdio.h>
+#include <string.h>
+#include "../drivers/coral_usb.h"
+
+static IOUSBDeviceInterface182 **find(void)
+{
+    CFMutableDictionaryRef match=IOServiceMatching("IOUSBHostDevice");
+    int vendor=0x1209,product=1;
+    CFNumberRef v=CFNumberCreate(NULL,kCFNumberIntType,&vendor),p=CFNumberCreate(NULL,kCFNumberIntType,&product);
+    CFDictionarySetValue(match,CFSTR("idVendor"),v);
+    CFDictionarySetValue(match,CFSTR("idProduct"),p);
+    CFRelease(v);
+    CFRelease(p);
+    io_iterator_t all=0;
+    IOUSBDeviceInterface182 **found=NULL;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault,match,&all)) return NULL;
+    for (io_service_t s;!found && (s=IOIteratorNext(all));IOObjectRelease(s)) {
+        io_name_t name="";
+        (void)IORegistryEntryGetName(s,name);
+        if (strcmp(name,"Pixel 4 XL Coral")) continue;      // The identity is a shared one
+        IOCFPlugInInterface **plug=NULL;
+        SInt32 score;
+        if (IOCreatePlugInInterfaceForService(s,kIOUSBDeviceUserClientTypeID,kIOCFPlugInInterfaceID,&plug,&score)) continue;
+        (void)(*plug)->QueryInterface(plug,CFUUIDGetUUIDBytes(kIOUSBDeviceInterfaceID182),(LPVOID *)&found);
+        (*plug)->Release(plug);
+    }
+    IOObjectRelease(all);
+    return found;
+}
+
+static int ask(IOUSBDeviceInterface182 **d,uint8_t type,uint8_t what,uint16_t value,uint16_t index,void *data,uint16_t room)
+{
+    IOUSBDevRequestTO r={.bmRequestType=type,.bRequest=what,.wValue=value,.wIndex=index,.wLength=room,.pData=data,
+        .noDataTimeout=2000,.completionTimeout=2000};
+    IOReturn e=(*d)->DeviceRequestTO(d,&r);
+    if (e) fprintf(stderr,"request %u: %#x\n",what,e);
+    return e ? -1 : (int)r.wLenDone;
+}
+
+int main(int argc,char **argv)
+{
+    static char data[USB_LOG_MOST];
+    const char *what=argc==2 ? argv[1] : "";
+    if (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart")) {
+        fprintf(stderr,"Usage: phone-usb status|log|restart\n");
+        return 2;
+    }
+    IOUSBDeviceInterface182 **d=find();
+    if (!d) { fprintf(stderr,"The phone is not on USB. macOS may be asking to allow the accessory\n"); return 1; }
+    IOReturn e=(*d)->USBDeviceOpenSeize(d);
+    if (e) { fprintf(stderr,"open: %#x\n",e); return 1; }
+    int n=-1;
+    if (!strcmp(what,"status")) {
+        n=ask(d,0xc0,CORAL_USB_TEXT,0,0,data,512);
+        if (n>0) fwrite(data,1,(size_t)n,stdout);
+    } else if (!strcmp(what,"log")) {
+        for (uint32_t at=0;(n=ask(d,0xc0,CORAL_USB_LOG,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
+            fwrite(data,1,(size_t)n,stdout);
+    } else {
+        n=ask(d,0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,NULL,0);
+        if (!n) puts("Restarting. Android follows in about half a minute");
+    }
+    (void)(*d)->USBDeviceClose(d);
+    (*d)->Release(d);
+    return n<0;
+}

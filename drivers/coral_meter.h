@@ -12,7 +12,7 @@ struct coral_meter {
     unsigned frames,gaps,worst;
     unsigned fps,longest,wait_tenths,draw_tenths;   // Of the last second with movement
 };
-struct coral_meter_view { unsigned mhz,busy; uint32_t ram; int skin; };
+struct coral_meter_view { unsigned mhz,busy; uint32_t ram; int skin; unsigned hz,panel; int ma; unsigned charge,usb; };
 
 static inline void coral_meter_frame(struct coral_meter *m,uint64_t now)
 {
@@ -57,4 +57,16 @@ static inline void coral_meter_text(char a[CORAL_METER_LINE],char b[CORAL_METER_
     if (code && code!=3) snprintf(b,CORAL_METER_LINE,"%u %u%% RAM E%u S%d",v->mhz,v->busy,code,v->skin);
     else snprintf(b,CORAL_METER_LINE,"%u %u%% R%u T%u%s S%d",v->mhz,v->busy,at && at<=11 ? step[at-1] : 0,
         ((v->ram>>12)&4095)*16,code ? "?" : "",v->skin);
+}
+
+// The panel's rate or the code that kept it as it was, the current into the
+// battery, the charger's own state, and the USB device.
+static inline void coral_meter_power(char c[CORAL_METER_LINE],const struct coral_meter_view *v)
+{
+    static const char *const state[]={"INHIBIT","TRICKLE","PRE","FAST","TAPER","FULL","PAUSE","OFF"};
+    char hz[12];
+    if (v->panel && v->panel!=255) snprintf(hz,sizeof(hz),"E%u",v->panel%100);
+    else snprintf(hz,sizeof(hz),"%uHZ",v->hz%1000);
+    snprintf(c,CORAL_METER_LINE,"%s %s%dMA %s U%u",hz,v->ma>0 ? "+" : "",v->ma%10000,
+        !(v->charge&1) ? "?" : v->charge&2 ? state[v->charge>>8&7] : "NO CABLE",v->usb%100);
 }

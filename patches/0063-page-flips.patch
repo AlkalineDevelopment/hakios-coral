@@ -1,0 +1,109 @@
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -49,6 +49,13 @@
+ void coral_present_done(void);
+ void coral_present_taken(void);         /* a swap is taken up, before the wait for the GPU */
+ void coral_present_drawing(void);       /* the GPU is done, the frame goes to the panel */
++#if CORAL_DSU
++/* bsd/dev/board/coral_scan_service.h: frames of the display's own size, swapped whole and enlarged by the panel's pipes */
++bool coral_scan_begin(uint32_t width, uint32_t height, uint32_t * stride);
++void * coral_scan_frame(void);
++void coral_scan_present(void * pixels);
++bool coral_scan_clock(uint64_t now, uint64_t * next, uint64_t * period);
++#endif
+ }
+ 
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+@@ -536,6 +543,9 @@
+ 	uint8_t         fSwap[SWAP_QUEUE][SWAP_SIZE];   /* the swaps on their way to the panel (fb_queue), from fSwapFirst on */
+ 	MiniIOSurface * fSwapSurfaces[SWAP_QUEUE][SWAP_LAYERS]; /* ... their surfaces, held from SwapEnd on: their maker may let go of them */
+ 	uint32_t        fSwapFresh[SWAP_QUEUE];         /* ... and the layers each one gave anew (its own SWAP_LAYERS_SET) */
++#if CORAL_DSU
++	enum { SCAN_UNTRIED, SCAN_FLIPS, SCAN_COPIES } fCoralScan;
++#endif
+ #if CORAL_GPU
+ 	uint32_t        fSwapFence[SWAP_QUEUE];         /* ... and the last work its program had given the GPU by then */
+ #endif
+@@ -2636,6 +2646,33 @@
+ 		    swapWord(swap, SWAP_SURFACE(2)), swapWord(swap, SWAP_SURFACE(3)), set, swapWord(swap, SWAP_LAYERS_CLEARED));
+ 	}
+ 	fOver = false;
++#if CORAL_DSU
++	/*
++	 * Coral: from the second picture on, the frame is put together at the display's own size -- the panel this driver
++	 * knows is then that large -- in a buffer the panel does not show, and swapped in whole. If the panel is not set up as
++	 * expected, or stops taking swaps, everything is as it was: the frame enlarged here into the firmware's picture.
++	 */
++	if (fCoralScan == SCAN_UNTRIED && fGraphics) {
++		uint32_t rowBytes = 0;
++
++		fCoralScan = coral_scan_begin(fWidth, fHeight, &rowBytes) ? SCAN_FLIPS : SCAN_COPIES;
++		if (fCoralScan == SCAN_FLIPS) {
++			fPanelWidth = fWidth;
++			fPanelHeight = fHeight;
++			fRowBytes = rowBytes;
++		}
++	}
++	if (fCoralScan == SCAN_FLIPS) {
++		fBase = (uint8_t *) coral_scan_frame();
++		if (fBase == NULL) {
++			fCoralScan = SCAN_COPIES;
++			fBase = (uint8_t *) vinfo.v_baseaddr;
++			fPanelWidth = vinfo.v_width;
++			fPanelHeight = vinfo.v_height;
++			fRowBytes = vinfo.v_rowbytes;
++		}
++	}
++#endif
+ 	/* flipping: the frame goes into a buffer the panel is not reading (flipBack), whole and at once -- or, the window server's
+ 	 * one surface over the display, is not drawn here at all: the pipe shows the surface itself (scanoutOf) */
+ 	unsigned flipTo = FLIP_NONE;
+@@ -2817,6 +2854,11 @@
+ 	if (scanned == NULL) {
+ 		copyBackBuffer();
+ 	}
++#if CORAL_DSU
++	if (fCoralScan == SCAN_FLIPS) {
++		coral_scan_present(fBase);
++	}
++#endif
+ 	if (fComposing) {
+ 		fBackBuffer = NULL;
+ 		fComposing = false;
+@@ -3099,6 +3141,19 @@
+ {
+ 	uint64_t period, now = mach_absolute_time();
+ 
++#if CORAL_DSU
++	/* Coral's panel itself, once it is known: the first of its frames at least half a one after the one told last */
++	uint64_t edge;
++
++	if (coral_scan_clock(now + usToAbs(500), &edge, &period)) {
++		if (fVSyncTime != 0 && edge < fVSyncTime + period / 2) {
++			edge += period;
++		}
++		fVSyncTime = edge;
++		thread_call_enter_delayed(fVSyncCall, fVSyncTime);
++		return;
++	}
++#endif
+ 	/* one refresh after the last, not after whenever we got round to this: the rate does not drift */
+ 	if (gPanel.ok) {
+ 		/*
+@@ -3147,6 +3202,15 @@
+ 	} else {
+ 		nanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz(), &period);
+ 	}
++#if CORAL_DSU
++	{
++		uint64_t next, own;
++
++		if (coral_scan_clock(now, &next, &own)) {
++			period = own;
++		}
++	}
++#endif
+ 	if (fClosed || fCallbacks[kFBNotifyVSync] == 0 || fPorts[kFBNotifyVSync] == NULL) {
+ 		fVSyncRunning = false;
+ 	} else {

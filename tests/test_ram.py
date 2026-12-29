@@ -23,6 +23,12 @@ class RamTest(unittest.TestCase):
     def test_policy(self):
         self.assertEqual(self.run_c("ram"), "RAM speed PASS\n")
 
+    def test_panel(self):
+        self.assertEqual(self.run_c("scan"), "scan PASS\n")
+
+    def test_usb(self):
+        self.assertEqual(self.run_c("usb"), "USB PASS\n")
+
     def test_tables(self):
         """The timing lines repeat the RAM steps."""
         ram = (ROOT / "drivers/coral_ram.h").read_text()

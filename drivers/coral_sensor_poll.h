@@ -84,8 +84,9 @@ static void coral_sample_gauge(void)
         coral_cell_mv=sample.mv;
         if (coral_cell_trip(coral_cell100)) { coral_thermal_off(); return; }
     }
+    __atomic_store_n(&coral_power,(uint64_t)power_bits<<16|(uint16_t)(code ? 0 : sample.ma),__ATOMIC_RELEASE);
     bool published=coral_gauge_publish(code==FG_OK,sample.centigrade100,
-                                       sample.mv,sample.percent);
+                                       sample.mv,sample.percent,sample.ma,power_bits);
     if (!code && !published) code=FG_RESTORE+1;
     coral_temp_publish(CORAL_CELL_TEMP,code==FG_OK,sample.centigrade100);
     coral_gauge_good=!code;
