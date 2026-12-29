@@ -42,6 +42,9 @@ extern void HakiosGPUStop(void);
 extern bool board_gpu_tick(bool (*tick)(void));
 extern bool MiniIOMobileFramebufferMetal(bool named);
 extern void coral_gpu_paint(void);
+extern uint64_t coral_frame_at;                  // Milliseconds, the last frame of the window server
+extern void coral_ram_gpu(unsigned level,unsigned bin);
+unsigned coral_gpu_busy;                         // Percent of the last tick
 
 // The four TrustZone calls and the thermal ones share one session at a time.
 static LCK_GRP_DECLARE(coral_gpu_group,"coral-gpu");
@@ -54,6 +57,9 @@ void coral_secure_unlock(void) { lck_mtx_unlock(&coral_secure_mutex); }
 static struct coral_gpu core;
 static struct coral_gpu_space space;
 static struct coral_gpu_heat heat;
+static struct coral_gpu_split split;
+static unsigned outer=CORAL_GPU_TOP;      // The skin rules' ceiling
+static uint64_t outer_at;
 static struct coral_gpu_load load;
 static struct coral_gpu_deaths deaths;
 static uint64_t heat_at,moved_at;       // Absolute times of the last sample and the last progress
@@ -139,6 +145,14 @@ static void space_clean(const volatile void *start,uint64_t bytes)
     hakios_cache_clean((uintptr_t)start,(uintptr_t)start+bytes);
 }
 
+// The lower of the die's and the skin's. Zero before the first sample.
+static unsigned gpu_ceiling(void)
+{
+    unsigned die=__atomic_load_n(&heat.ceiling,__ATOMIC_RELAXED),skin=__atomic_load_n(&outer,__ATOMIC_RELAXED);
+    if (die>CORAL_GPU_TOP) die=0;
+    return die<skin ? die : skin;
+}
+
 void coral_gpu_view_copy(struct coral_gpu_view *out);
 void coral_gpu_view_copy(struct coral_gpu_view *out)
 {
@@ -148,7 +162,7 @@ void coral_gpu_view_copy(struct coral_gpu_view *out)
     out->detail=__atomic_load_n(&view.detail,__ATOMIC_RELAXED);
     out->withdrawn_at=__atomic_load_n(&view.withdrawn_at,__ATOMIC_ACQUIRE);
     out->mhz=(coral_gpu_row[core.level<CORAL_GPU_ROWS ? core.level : 0].khz+500)/1000;
-    out->ceiling=heat.ceiling<CORAL_GPU_ROWS ? (coral_gpu_row[heat.ceiling].khz+500)/1000 : 0;
+    out->ceiling=(coral_gpu_row[gpu_ceiling()].khz+500)/1000;
     out->resets=core.resets;
     out->deaths=deaths.count;
     out->named=__atomic_load_n(&named,__ATOMIC_ACQUIRE);
@@ -165,6 +179,19 @@ void coral_gpu_heat_input(bool valid,int hottest)
 {
     coral_gpu_heat_sample(&heat,CORAL_GPU_TOP,valid,hottest);
     __atomic_store_n(&heat_at,now_ms(),__ATOMIC_RELEASE);
+}
+// From the same worker. Skin in thousandths of a degree, the dies in tenths.
+void coral_gpu_skin_input(bool valid,unsigned flags,int skin,int gpu,int cpu);
+void coral_gpu_skin_input(bool valid,unsigned flags,int skin,int gpu,int cpu)
+{
+    uint64_t at=now_ms();
+    unsigned level=coral_gpu_skin_level(valid,flags,CORAL_GPU_TOP);
+    if (valid && (!outer_at || at-outer_at>=CORAL_GPU_SKIN_MS)) {
+        outer_at=at;
+        (void)coral_gpu_split_sample(&split,CORAL_GPU_TOP,skin,gpu,cpu);
+    }
+    if (split.level && split.level<level) level=split.level;
+    __atomic_store_n(&outer,level,__ATOMIC_RELEASE);
 }
 static bool heat_fresh(void)
 {
@@ -428,7 +455,8 @@ void hakios_mmio_watch(__unused const char *name,__unused uint32_t phys) {}
 static bool speed_tick(void)
 {
     static uint64_t last;
-    static uint32_t khz[CORAL_GPU_ROWS];
+    static uint32_t khz[CORAL_GPU_ROWS],done_before;
+    static uint64_t worked_at;
     if (!hakios_gpu_ready()) return false;
     uint64_t at=now_ms();
     if (!last) {
@@ -443,9 +471,15 @@ static bool speed_tick(void)
     unsigned busy=(unsigned)(core.busy>=span ? 100 : core.busy*100/span);
     core.busy=0;
     watch();
-    if (at-moved_at>=CORAL_GPU_TICK_MS) busy=100;       // One long job, not timed yet
-    unsigned ceiling=heat_fresh() ? __atomic_load_n(&heat.ceiling,__ATOMIC_RELAXED) : 1;
+    bool stuck=at-moved_at>=CORAL_GPU_LONG_MS;          // One long job, not timed yet
+    if (stuck) busy=100;
+    unsigned ceiling=heat_fresh() ? gpu_ceiling() : 1;
+    if (!ceiling) ceiling=1;
     unsigned want=coral_gpu_pick(&load,khz,core.level,ceiling,busy);
+    uint64_t frame=__atomic_load_n(&coral_frame_at,__ATOMIC_RELAXED);
+    unsigned floor=stuck ? ceiling : frame && at-frame<CORAL_GPU_MOVING_MS ? CORAL_GPU_MOVING : 1;
+    if (floor>ceiling) floor=ceiling;
+    if (want<floor) want=floor;
     if (want!=core.level && !deaf) {
         uint32_t error=gpu_set_level(&core,want);
         if (error) {
@@ -454,6 +488,11 @@ static bool speed_tick(void)
             printf("CORAL GPU speed request refused %#x, staying at level %u\n",error,core.level);
         }
     }
+    // What this speed needs of the RAM, while the core has work.
+    if (busy || done_before!=gpu_done(&core)) worked_at=at;
+    done_before=gpu_done(&core);
+    coral_ram_gpu(worked_at && at-worked_at<CORAL_GPU_MOVING_MS ? core.level : 0,coral_gpu_bin(core.state.fuse));
+    __atomic_store_n(&coral_gpu_busy,busy,__ATOMIC_RELAXED);
     fault_line();
     return true;
 }

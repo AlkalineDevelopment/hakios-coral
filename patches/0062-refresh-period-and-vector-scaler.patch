@@ -1,0 +1,167 @@
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -26,6 +26,9 @@
+ #include <libkern/c++/OSCollectionIterator.h>
+ #include <kern/thread_call.h>
+ #include <kern/thread.h>
++#if defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
+ #include <kern/clock.h>
+ #include <pexpert/pexpert.h>
+ #include <sys/systm.h>
+@@ -44,6 +47,8 @@
+ #endif
+ bool coral_present_begin(void);
+ void coral_present_done(void);
++void coral_present_taken(void);         /* a swap is taken up, before the wait for the GPU */
++void coral_present_drawing(void);       /* the GPU is done, the frame goes to the panel */
+ }
+ 
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+@@ -1627,7 +1632,63 @@
+ 	uint32_t ga = ((a >> 8 & 0xff00ff) * (256 - w) + (b >> 8 & 0xff00ff) * w) & 0xff00ff00;
+ 
+ 	return rb | ga;
++}
++
++#if defined(__ARM_NEON)
++/* Four pixels of blend() at once, bit for bit. `w` and `inv` are the weight and 256 less it, in every byte. */
++static inline uint8x16_t
++blend4(uint8x16_t a, uint8x16_t b, uint8x16_t inv, uint8x16_t w)
++{
++	const uint16x8_t low = vmlal_u8(vmull_u8(vget_low_u8(a), vget_low_u8(inv)), vget_low_u8(b), vget_low_u8(w));
++	const uint16x8_t high = vmlal_high_u8(vmull_high_u8(a, inv), b, w);
++
++	return vshrn_high_n_u16(vshrn_n_u16(low, 8), high, 8);
++}
++
++/* Two rows mixed into one, pixels `first` to `last`. `w` is 1 to 255. How many were done, a multiple of four. */
++static inline uint32_t
++blendRows4(uint32_t * mixed, const uint32_t * upper, const uint32_t * lower, uint32_t count, uint32_t w)
++{
++	const uint8x16_t weight = vdupq_n_u8((uint8_t) w), inv = vdupq_n_u8((uint8_t) (256 - w));
++	uint32_t i = 0;
++
++	for (; i + 4 <= count; i += 4) {
++		vst1q_u32(mixed + i, vreinterpretq_u32_u8(blend4(vreinterpretq_u8_u32(vld1q_u32(upper + i)),
++		    vreinterpretq_u8_u32(vld1q_u32(lower + i)), inv, weight)));
++	}
++	return i;
++}
++
++/*
++ * A row stretched to the panel. Whole aligned 16-byte stores, which the panel's Device mapping takes as well. Ends before
++ * the first pixel whose right neighbour is not in the row, and the caller does the rest one at a time.
++ */
++static inline uint32_t
++stretchRow4(uint32_t * out, const uint32_t * from, const uint32_t * column, const uint16_t * weights, uint32_t count,
++    uint32_t width)
++{
++	const uint8x16_t zero = vdupq_n_u8(0);
++	uint32_t i = 0;
++
++	if (((uintptr_t) out & 15) != 0) {
++		return 0;
++	}
++	for (; i + 4 <= count && column[i + 3] + 1 < width; i += 4) {
++		const uint64x2_t near = vcombine_u64(vld1_u64((const uint64_t *) (const void *) (from + column[i])),
++		    vld1_u64((const uint64_t *) (const void *) (from + column[i + 1])));
++		const uint64x2_t far = vcombine_u64(vld1_u64((const uint64_t *) (const void *) (from + column[i + 2])),
++		    vld1_u64((const uint64_t *) (const void *) (from + column[i + 3])));
++		const uint8x16_t left = vreinterpretq_u8_u32(vuzp1q_u32(vreinterpretq_u32_u64(near), vreinterpretq_u32_u64(far)));
++		const uint8x16_t right = vreinterpretq_u8_u32(vuzp2q_u32(vreinterpretq_u32_u64(near), vreinterpretq_u32_u64(far)));
++		const uint8x16_t w = vreinterpretq_u8_u32(vmulq_n_u32(vmovl_u16(vld1_u16(weights + i)), 0x01010101u));
++
++		/* (a weight of nothing: 256 less it does not fit a byte, and the pixel is the left one as it is) */
++		vst1q_u32(out + i, vreinterpretq_u32_u8(vbslq_u8(vceqq_u8(w, zero), left,
++		    blend4(left, right, vsubq_u8(zero, w), w))));
++	}
++	return i;
+ }
++#endif
+ 
+ /* A premultiplied pixel `s` over `d` (fb_yuv). */
+ static inline uint32_t
+@@ -1718,6 +1779,9 @@
+ 
+ 				uint32_t * __restrict mixed = blendRow;
+ 
++#if defined(__ARM_NEON)
++				first += blendRows4(mixed + first, upper + first, lower + first, last - first + 1, weight);
++#endif
+ 				for (uint32_t c = first; c <= last; c++) {
+ 					uint32_t a = upper[c], b = lower[c];
+ 
+@@ -1747,7 +1811,14 @@
+ 			const uint16_t * __restrict weights = fColumnWeight + cx0;
+ 			uint32_t * __restrict out = to + cx0;
+ 
+-			for (uint32_t i = 0, n = (uint32_t) (cx1 - cx0); i < n; i++) {
++			uint32_t i = 0;
++			const uint32_t n = (uint32_t) (cx1 - cx0);
++#if defined(__ARM_NEON)
++			if (!job->over) {
++				i = stretchRow4(out, from, column, weights, n, (uint32_t) sw);
++			}
++#endif
++			for (; i < n; i++) {
+ 				uint32_t c = column[i], w = weights[i], a = from[c];
+ 				uint32_t value = w == 0 || a == from[c + 1] ? a : blend(a, from[c + 1], w);
+ 
+@@ -2369,6 +2440,7 @@
+ 		const uint32_t fence = fSwapFence[fSwapFirst];
+ #endif
+ 		IOLockUnlock(fSwapLock);
++		coral_present_taken();
+ #if CORAL_GPU
+ 		/* all the program had drawn when it swapped, whether or not a submission named the surface as written */
+ 		HakiosGPUWaitFence(fence, SWAP_GPU_MS);
+@@ -2466,6 +2538,7 @@
+ 	}
+ 	fStatWaiting += mach_absolute_time() - began;
+ 	began = ready = mach_absolute_time();
++	coral_present_drawing();
+ 	if (gOnTheBeat) {
+ 		uint64_t period, aim, next;
+ 
+@@ -3055,18 +3128,25 @@
+ 
+ /*
+  * One refresh: tell the client, which gets three 64-bit numbers as six 32-bit halves --
+- * the time of this refresh, the same again (the time it was presented), and a counter.
++ * the time of this refresh, the same again (the time it was presented), and the time from one refresh to the next.
++ * QuartzCore (24B156, IOMFBServer::vsync_callback) adds the third to the second for the next refresh and gives it on as
++ * the period. A counter here put every deadline in the past. ios-flame found the same with a zero (its patch 0121).
+  */
+ void
+ IOMobileFramebufferUserClient::vsync(void)
+ {
+ 	OSAsyncReference64 ref;
+ 	io_user_reference_t args[6];
+-	uint64_t now;
++	uint64_t now, period;
+ 	bool send = false;
+ 
+ 	IOLockLock(fLock);
+ 	now = fVSyncTime;
++	if (gPanel.ok) {
++		period = gPanel.period;
++	} else {
++		nanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz(), &period);
++	}
+ 	if (fClosed || fCallbacks[kFBNotifyVSync] == 0 || fPorts[kFBNotifyVSync] == NULL) {
+ 		fVSyncRunning = false;
+ 	} else {
+@@ -3076,8 +3156,8 @@
+ 		args[1] = now >> 32;
+ 		args[2] = (uint32_t) now;
+ 		args[3] = now >> 32;
+-		args[4] = (uint32_t) fVSyncCount;
+-		args[5] = fVSyncCount >> 32;
++		args[4] = (uint32_t) period;
++		args[5] = period >> 32;
+ 		send = true;
+ 		armVSync();
+ 		/*

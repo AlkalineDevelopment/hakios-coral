@@ -138,6 +138,9 @@ void hakios_gpu_stop(void);
 void HakiosGPUStop(void) { hakios_gpu_stop(); }
 bool MiniIOMobileFramebufferMetal(bool named) { metal=named; return true; }
 void coral_gpu_paint(void) { ++painted; }
+uint64_t coral_frame_at;
+static unsigned ram_level,ram_bin;
+void coral_ram_gpu(unsigned level,unsigned bin) { ram_level=level; ram_bin=bin; }
 bool coral_gpu_hung(void);
 bool hakios_gpu_recover(void);
 bool board_gpu_tick(bool (*tick)(void))
@@ -154,7 +157,9 @@ static void fresh(void)
     power_on();
     memset(&core,0,sizeof(core)); memset(&space,0,sizeof(space)); memset(&heat,0,sizeof(heat));
     memset(&load,0,sizeof(load)); memset(&deaths,0,sizeof(deaths)); memset(&view,0,sizeof(view));
-    heat_at=moved_at=0;
+    heat_at=moved_at=outer_at=coral_frame_at=0;
+    split=(struct coral_gpu_split){0};
+    outer=CORAL_GPU_TOP;
     moved=recoveries=0;
     ready=named=deaf=metal=started=false;
     hottest=450;
@@ -164,7 +169,7 @@ static void fresh(void)
     worker=NULL;
 }
 static struct coral_gpu_view look(void) { struct coral_gpu_view v={0}; coral_gpu_view_copy(&v); return v; }
-static void run(unsigned ms) { for (unsigned i=0;i<ms;i+=50) { pass(50000000); (void)board_gpu_tick(speed_tick); } }
+static void run(unsigned ms) { for (unsigned i=0;i<ms;i+=CORAL_GPU_TICK_MS) { pass(CORAL_GPU_TICK_MS*1000000); (void)board_gpu_tick(speed_tick); } }
 
 int main(void)
 {
@@ -235,6 +240,25 @@ int main(void)
     run(50);
     assert(!coral_gpu_held());
 
+    // The skin rules lower the same ceiling, and only frames raise the floor.
+    run(6000);
+    assert(look().ceiling==585 && look().mhz==257);
+    coral_frame_at=now_ms();
+    run(100);
+    assert(look().mhz==427);
+    coral_gpu_skin_input(true,1u<<3|1u<<4,47500,500,480);
+    coral_frame_at=now_ms();
+    run(50);
+    assert(look().ceiling==345 && look().mhz==345);
+    coral_gpu_skin_input(false,0,0,0,0);
+    coral_frame_at=now_ms();
+    run(50);
+    assert(look().ceiling==257 && look().mhz==257);
+    for (unsigned i=0;i<4;i++) { coral_gpu_skin_input(true,1,41500,600,500); run(1000); }
+    assert(look().ceiling==427);
+    for (unsigned i=0;i<4;i++) { coral_gpu_skin_input(true,1,41500,510,500); run(1000); }
+    assert(look().ceiling==585 && look().mhz==257 && !ram_level && ram_bin==1);
+
     // A client's buffer, then a job that never ends. The tick notices, the
     // core comes back and the panel still says ready.
     uint64_t at=hakios_gpu_address(16384);
@@ -243,6 +267,8 @@ int main(void)
     uint32_t n=gpu_store((volatile uint32_t *)pages,at+4096,77);
     uint32_t f=hakios_gpu_submit(&at,&n,1);
     assert(f && hakios_gpu_done(f) && *(uint32_t *)pages[1]==77);
+    run(20);
+    assert(ram_level==core.level && ram_level);
     flaw=HANG_NOW;
     f=hakios_gpu_submit(&at,&n,1);
     assert(f && !hakios_gpu_done(f));

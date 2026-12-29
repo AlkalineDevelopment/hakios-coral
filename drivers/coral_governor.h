@@ -32,6 +32,12 @@ static struct coral_lmh_report coral_lmh_snapshot(void)
     return r;
 }
 
+unsigned coral_lmh_ready(void);
+unsigned coral_lmh_ready(void)
+{
+    return __atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)==CORAL_LMH_READY;
+}
+
 static bool coral_governor_live(void)
 {
     uint64_t at=__atomic_load_n(&coral_governor_at,__ATOMIC_ACQUIRE);
@@ -103,6 +109,11 @@ static void coral_mitigate(struct coral_mitigation *m,unsigned pending,uint64_t 
     struct coral_die d=coral_die_update(m->die.tripped,tm,gpu);
 #if CORAL_GPU
     coral_gpu_heat_input(tm[15]!=TH_NONE && gpu!=TH_NONE,tm[15]>gpu ? tm[15] : gpu);
+    // cpuss-0 only serves the GPU's skin rule and never fails the CPU's poll.
+    unsigned spare=0,input=__atomic_load_n(&coral_cooling_input,__ATOMIC_ACQUIRE);
+    int cpuss=coral_read_tsens(0,5,&spare);
+    int skin=(int)(__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE)&16383)*10;
+    coral_gpu_skin_input((input&CORAL_INPUT_VALID) && tm[15]!=TH_NONE && cpuss!=TH_NONE,input&63,skin,tm[15],cpuss);
 #endif
     if (d.shutdown) { m->valid=false; coral_thermal_off(); return; }
     d.isolated=coral_isolate(m->die.isolated,d.isolated);

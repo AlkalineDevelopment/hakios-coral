@@ -196,6 +196,22 @@ static void addresses(void)
     assert(s.dirty_high==CORAL_GPU_TABLES*512ull && ((uint64_t *)tables)[CORAL_GPU_TABLES*512-1]==(PAGES_AT|0x643));
 }
 
+static void skin(void)
+{
+    // SKIN-MONITOR: 427, 345 and 257 MHz. The three CPU 7 bits do nothing here.
+    assert(coral_gpu_skin_level(true,7,5)==5 && coral_gpu_skin_level(true,15,5)==3);
+    assert(coral_gpu_skin_level(true,31,5)==2 && coral_gpu_skin_level(true,63,5)==1 && coral_gpu_skin_level(false,0,5)==1);
+    struct coral_gpu_split s={0};
+    assert(coral_gpu_split_sample(&s,5,40999,900,500)==5);      // Cool skin, the difference is no matter
+    assert(coral_gpu_split_sample(&s,5,41000,579,500)==5);
+    for (unsigned i=0;i<9;i++) (void)coral_gpu_split_sample(&s,5,41000,580,500);
+    assert(s.level==3);                                         // Never below 427 MHz
+    assert(coral_gpu_split_sample(&s,5,40000,530,500)==3 && s.armed);
+    assert(coral_gpu_split_sample(&s,5,40000,520,500)==4);
+    (void)coral_gpu_split_sample(&s,5,41000,600,500);
+    assert(coral_gpu_split_sample(&s,5,39000,900,500)==4 && !s.armed && coral_gpu_split_sample(&s,5,39000,900,500)==5);
+}
+
 static void heat(void)
 {
     struct coral_gpu_heat h={0};
@@ -288,6 +304,7 @@ int main(void)
     failures();
     addresses();
     heat();
+    skin();
     limits();
     deaths();
     puts("GPU core PASS");

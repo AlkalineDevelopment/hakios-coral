@@ -48,7 +48,8 @@ static bool tcs_empty(const struct coral_tcs *p,unsigned slot)
 // Only the two ACTIVE slots belong to this request path. Never use a
 // SLEEP/WAKE/CONTROL slot, even if it looks idle. Check BOTH addresses
 // before requesting either rail to avoid starting a conflicting sequence.
-static unsigned tcs_choose(const struct coral_tcs *p)
+// A regulator owns 16 bytes of addresses, a bus clock manager its own word.
+static unsigned tcs_choose(const struct coral_tcs *p,const uint32_t *busy,unsigned count,uint32_t own)
 {
     unsigned chosen=2;
     for (unsigned t=0; t<2; ++t) {
@@ -57,8 +58,9 @@ static unsigned tcs_choose(const struct coral_tcs *p)
         if (mask>>16) return 2;
         for (unsigned c=0; c<16; ++c) {
             if (!(mask & (1u<<c))) continue;
-            uint32_t a=tcs_read(p,base+TCS_ADDR+c*TCS_CMD_STRIDE)&~15u;
-            if (a==0xfffffff0 || a==p->rails.digital || a==p->rails.analog) return 2;
+            uint32_t a=tcs_read(p,base+TCS_ADDR+c*TCS_CMD_STRIDE);
+            if (a==UINT32_MAX) return 2;
+            for (unsigned i=0;i<count;i++) if ((a&own)==(busy[i]&own)) return 2;
         }
         if (chosen==2 && tcs_empty(p,t)) chosen=t;
     }
@@ -91,15 +93,13 @@ static bool tcs_restore_irq(const struct coral_tcs *p,uint32_t bit, uint32_t sav
     return current!=0xffffffff && tcs_sync(p,TCS_IRQ_EN,(current&~bit)|(saved&bit));
 }
 
-// Voltage in mV, PMIC5 LDO HPM, then enable. No sleep or wake votes.
-// The ISENS pair is ordered 1.8 V then 0.88 V as in msm_lmh_dcvs.c.
-static unsigned tcs_request(struct coral_tcs *p)
+// Three commands in one empty ACTIVE slot, acknowledged by the hardware. The
+// slot goes back exactly as it was found.
+static unsigned tcs_send(const struct coral_tcs *p,const uint32_t msg[3][3],
+                         const uint32_t *busy,unsigned count,uint32_t own)
 {
-    if (!p->rsc || tcs_quarantined || p->completed>=2 ||
-        !p->rails.digital || !p->rails.analog || p->rails.digital==p->rails.analog ||
-        (!p->isens && (p->rails.digital!=0x42100 || p->rails.analog!=0x41300))) return 40;
-    bool second=p->completed==1;
-    unsigned slot=tcs_choose(p);
+    if (!p->rsc || tcs_quarantined) return 40;
+    unsigned slot=tcs_choose(p,busy,count,own);
     if (slot>=2) return 41;
     unsigned base=slot*TCS_STRIDE, bit=1u<<slot;
     uint32_t saved=tcs_read(p,TCS_IRQ_EN);
@@ -109,13 +109,6 @@ static unsigned tcs_request(struct coral_tcs *p)
     if (!tcs_empty(p,slot)) {
         return tcs_restore_irq(p,bit,saved) ? 44 : 45;
     }
-    uint32_t addr=second ? p->rails.analog : p->rails.digital;
-    uint32_t mv=p->isens ? (second ? 880u : 1800u) : (second ? 2856u : 1800u);
-    const uint32_t msg[3][3]={
-        {TCS_ACK,addr,mv},
-        {TCS_ACK,addr+8,7},
-        {TCS_ACK,addr+4,1},
-    };
     uint32_t old[3][3];
     for (unsigned c=0; c<3; ++c) {
         unsigned cmd=base+c*TCS_CMD_STRIDE+TCS_MSG;
@@ -145,6 +138,22 @@ static unsigned tcs_request(struct coral_tcs *p)
     }
     if (!tcs_restore_irq(p,bit,saved)) return 53;
     tcs_quarantined=false;
-    p->completed++;
     return 0;
+}
+
+// Voltage in mV, PMIC5 LDO HPM, then enable. No sleep or wake votes.
+// The ISENS pair is ordered 1.8 V then 0.88 V as in msm_lmh_dcvs.c.
+static unsigned tcs_request(struct coral_tcs *p)
+{
+    if (!p->rsc || tcs_quarantined || p->completed>=2 ||
+        !p->rails.digital || !p->rails.analog || p->rails.digital==p->rails.analog ||
+        (!p->isens && (p->rails.digital!=0x42100 || p->rails.analog!=0x41300))) return 40;
+    bool second=p->completed==1;
+    uint32_t addr=second ? p->rails.analog : p->rails.digital;
+    uint32_t mv=p->isens ? (second ? 880u : 1800u) : (second ? 2856u : 1800u);
+    const uint32_t msg[3][3]={{TCS_ACK,addr,mv},{TCS_ACK,addr+8,7},{TCS_ACK,addr+4,1}};
+    const uint32_t busy[2]={p->rails.digital,p->rails.analog};
+    unsigned rc=tcs_send(p,msg,busy,2,~15u);
+    if (!rc) p->completed++;
+    return rc;
 }

@@ -92,6 +92,7 @@ extern void coral_thermal_off(void);
 #include "coral_gpu_view.h"
 void coral_gpu_view_copy(struct coral_gpu_view *out);
 void coral_gpu_heat_input(bool valid,int hottest);
+void coral_gpu_skin_input(bool valid,unsigned flags,int skin,int gpu,int cpu);
 void coral_gpu_exit(const char *name);
 void coral_gpu_paint(void);
 void coral_secure_lock(void);
@@ -650,6 +651,45 @@ static void coral_gpu_notice(void)
 }
 #endif
 
+// From the presenter only.
+extern uint64_t coral_frame_at;
+void coral_present_taken(void);
+void coral_present_drawing(void);
+#if CORAL_METER
+#include "coral_meter.h"
+uint32_t coral_ram_state(void);
+extern unsigned coral_gpu_busy;
+static struct coral_meter coral_frames;
+static uint64_t coral_us(void)
+{
+    uint64_t ns;
+    absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
+    return ns/1000;
+}
+void coral_present_taken(void) { coral_frames.taken=coral_us(); }
+void coral_present_drawing(void) { coral_frames.drawing=coral_us(); }
+static void coral_meter_draw(void)
+{
+    enum { LEFT=300, TOP=12, ACROSS=840, DOWN=96 };     // 27 characters of 30
+    char a[CORAL_METER_LINE],b[CORAL_METER_LINE];
+    struct coral_meter_view v={.ram=coral_ram_state(),.skin=(int)(__atomic_load_n(&skin_reading,__ATOMIC_RELAXED)&16383)/100};
+#if CORAL_GPU
+    struct coral_gpu_view g={0};
+    coral_gpu_view_copy(&g);
+    v.mhz=g.mhz;
+    v.busy=__atomic_load_n(&coral_gpu_busy,__ATOMIC_RELAXED);
+#endif
+    coral_meter_text(a,b,&coral_frames,&v);
+    volatile uint32_t *fb=(volatile uint32_t *)vinfo.v_baseaddr;
+    fill(fb,LEFT,TOP,ACROSS,DOWN,DARK);
+    label(fb,LEFT+10,TOP+8,5,MINT,a);
+    label(fb,LEFT+10,TOP+53,5,WHITE,b);
+}
+#else
+void coral_present_taken(void) {}
+void coral_present_drawing(void) {}
+#endif
+
 bool coral_present_begin(void)
 {
     return coral_panel_enter(&coral_panel_users);
@@ -659,6 +699,13 @@ void coral_present_done(void)
 {
     if (__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE)) {
         __atomic_fetch_add(&coral_swaps,1,__ATOMIC_RELAXED);
+        uint64_t shown;
+        absolutetime_to_nanoseconds(mach_absolute_time(),&shown);
+        __atomic_store_n(&coral_frame_at,shown/NSEC_PER_MSEC,__ATOMIC_RELAXED);
+#if CORAL_METER
+        coral_meter_frame(&coral_frames,shown/1000);
+        if (coral_panel_ready()) coral_meter_draw();
+#endif
 #if CORAL_DSU
         // One presenter owns the panel through coral_panel_leave(). Never
         // block it on the process sampler or acquire a storage lock here.

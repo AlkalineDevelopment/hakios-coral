@@ -50,6 +50,10 @@ export CORAL_GPU=${gpu:-0}
 [[ $CORAL_GPU == 0 || ($CORAL_GPU == 1 && $CORAL_DATA == 1) ]] ||
     { echo "CORAL_GPU must be 0, or 1 with a data profile" >&2; exit 2; }
 export CORAL_UFS_LINK=${link:-0}
+# 1 shows frame rate, GPU and RAM speed in the place of the notch. Data profiles only.
+export CORAL_METER=${CORAL_METER:-0}
+[[ $CORAL_METER == 0 || ($CORAL_METER == 1 && $CORAL_DATA == 1) ]] ||
+    { echo "CORAL_METER must be 0, or 1 with a data profile" >&2; exit 2; }
 [[ $CORAL_UFS_LINK == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
@@ -69,6 +73,7 @@ if [[ $kind == dsu-startup ]]; then
     python3 -B tests/test_pixel_startup.py -v
     HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B tests/test_screen.py -v
 fi
+python3 -B tests/test_ram.py -v
 if [[ $CORAL_GPU == 1 ]]; then python3 -B tests/test_gpu.py -v; fi
 bash lab/ramkernel.sh dsu
 if [[ $CORAL_GPU == 1 ]]; then

@@ -41,9 +41,41 @@ static inline void coral_gpu_heat_sample(struct coral_gpu_heat *h,unsigned top,b
     }
 }
 
+// ---- skin ----------------------------------------------------------------
+// The GPU entries of thermal-engine-coral-normal_mode.conf, once a second.
+// Levels: 1 is 257 MHz, 2 is 345, 3 is 427. SKIN-MONITOR trips at 46, 47 and
+// 48 C, which are bits 3 to 5 of the skin flags (coral_skin_steps).
+enum { CORAL_GPU_SKIN_FLOOR=3, CORAL_GPU_SKIN_MS=1000,
+       CORAL_GPU_SPLIT_ARM=41000, CORAL_GPU_SPLIT_DISARM=39000,    // Skin, thousandths
+       CORAL_GPU_SPLIT_ON=80, CORAL_GPU_SPLIT_OFF=20 };            // GPU minus CPU, tenths
+
+static inline unsigned coral_gpu_skin_level(bool valid,unsigned flags,unsigned top)
+{
+    if (!valid) return 1;
+    return flags&32 ? 1 : flags&16 ? 2 : flags&8 ? 3 : top;
+}
+
+// HOT-SKIN-VIRTUAL: warm skin, and the GPU rather than the CPU is the cause.
+// One level a second down to 427 MHz, and back once the two are close again.
+struct coral_gpu_split { bool armed; unsigned level; };
+static inline unsigned coral_gpu_split_sample(struct coral_gpu_split *s,unsigned top,int skin,int gpu,int cpu)
+{
+    if (!s->level || s->level>top) s->level=top;
+    if (skin>=CORAL_GPU_SPLIT_ARM) s->armed=true;
+    else if (skin<=CORAL_GPU_SPLIT_DISARM) s->armed=false;
+    int apart=s->armed ? gpu-cpu : 0;
+    if (apart>=CORAL_GPU_SPLIT_ON) { if (s->level>CORAL_GPU_SKIN_FLOOR) --s->level; }
+    else if (apart<=CORAL_GPU_SPLIT_OFF && s->level<top) ++s->level;
+    return s->level;
+}
+
 // ---- load ----------------------------------------------------------------
 // Up at once, down one level after a quarter of a second below the mark.
-enum { CORAL_GPU_TICK_MS=50, CORAL_GPU_TARGET=75, CORAL_GPU_PATIENCE=5 };
+// Google's governor also decides every 10 ms and goes to the top for work of
+// 50 ms. While frames arrive the clock stays at 427 MHz or above, the floor
+// of Google's EXPENSIVE_RENDERING hint. Every ceiling still wins.
+enum { CORAL_GPU_TICK_MS=10, CORAL_GPU_TARGET=75, CORAL_GPU_PATIENCE=25, CORAL_GPU_LONG_MS=50,
+       CORAL_GPU_MOVING=3, CORAL_GPU_MOVING_MS=250 };
 struct coral_gpu_load { unsigned idle; };
 
 static inline unsigned coral_gpu_pick(struct coral_gpu_load *l,const uint32_t *khz,unsigned level,

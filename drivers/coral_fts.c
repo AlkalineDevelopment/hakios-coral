@@ -397,6 +397,10 @@ static void probe(void *arg, wait_result_t result)
     thread_terminate(current_thread());
 }
 
+#if CORAL_DSU
+#include "coral_ram_service.h"
+#endif
+
 void coral_fts_init(void);
 void coral_fts_init(void)
 {
@@ -417,4 +421,7 @@ void coral_fts_init(void)
         if (mode==4) __atomic_store_n(&fts_progress,99,__ATOMIC_RELEASE);
         publish();
     }
+#if CORAL_DSU
+    if (mode==4) ram_start();
+#endif
 }
