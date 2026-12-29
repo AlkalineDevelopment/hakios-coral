@@ -145,7 +145,7 @@ Two stacks fit the same kernel core:
 | Reproducible from public sources | **No.** `build-m4.sh` needs six metal2vulkan patches from a `metal-work` directory. None is in relish-gpu, ProjectRelish or the listed files of relish-userland | Appears so, all in the Cepheus tree |
 | Licence | MIT linked with LGPL 3.0+ or GPL 2.0+ | MIT |
 
-Use Relish's `m2test` to prove the kernel interface in M4. **Choose HakiosMetal for M5** unless Relish publishes the missing patches. The older stock path (UniXNU frontend, metal2vulkan, Turnip) can be built without them.
+Use Relish's `m2test` to prove the kernel interface in M4. **Choose HakiosMetal for M5** unless Relish publishes the missing patches. The older stock path (UniXNU frontend, metal2vulkan, Turnip) can be built without them. [The Metal plug-in](metal.md) describes what was built.
 
 ### Pinned sources
 
