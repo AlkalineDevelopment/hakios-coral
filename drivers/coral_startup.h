@@ -767,9 +767,10 @@ static int coral_status_text(char *out,size_t room)
     if (!a[0]) coral_meter_text(a,b,&none,&v);
     coral_meter_power(c,&v);
     uint64_t cell=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE);
-    return snprintf(out,room,"up %llu s\n%s\n%s\n%s\nbattery %u mV\nswaps %u, not taken in time %u\nlight %d of 1023, app boosts %u\n",panel_now()/1000000000,
+    return snprintf(out,room,"up %llu s\n%s\n%s\n%s\nbattery %u mV\nswaps %u, not taken in time %u\nlight %d of 1023, app boosts %u, rate changes %u\n",panel_now()/1000000000,
         a,b,c,(unsigned)(cell>>11)&0x1fff,__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED),coral_panel.late,
-        (int)__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED),__atomic_load_n(&coral_app_count,__ATOMIC_RELAXED));
+        (int)__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED),__atomic_load_n(&coral_app_count,__ATOMIC_RELAXED),
+        __atomic_load_n(&coral_rate_changes,__ATOMIC_RELAXED));
 }
 #include "coral_usb_service.h"
 #endif
@@ -787,6 +788,9 @@ void coral_present_done(void)
         uint64_t shown;
         absolutetime_to_nanoseconds(mach_absolute_time(),&shown);
         __atomic_store_n(&coral_frame_at,shown/NSEC_PER_MSEC,__ATOMIC_RELAXED);
+#if CORAL_DSU
+        coral_rate_frame(shown);
+#endif
 #if CORAL_METER
         coral_meter_frame(&coral_frames,shown/1000);
         if (coral_panel_ready() && !coral_panel.on) coral_meter_draw();

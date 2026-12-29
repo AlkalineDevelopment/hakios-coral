@@ -78,6 +78,9 @@ static int invoke(uint32_t fid,uint32_t info,uint64_t a,uint64_t b,uint64_t c,
 }
 static const struct coral_lmh_bus coral_lmh_transport={invoke,publish};
 uint64_t coral_frame_at;
+static unsigned rate_wakes;
+void coral_rate_wake(void);
+void coral_rate_wake(void) { rate_wakes++; }    // The panel, back to 90 Hz
 #include "../drivers/coral_governor.h"
 
 bool coral_cpu_map_ready(void) { return fail_start!=CORAL_LMH_TOPOLOGY; }
@@ -319,6 +322,10 @@ static void thread_block(int action)
 
 int main(void)
 {
+    uint64_t untouched=coral_touch_ms;
+    coral_touched();
+    assert(rate_wakes==1);
+    coral_touch_ms=untouched;
     setup();
     check_fast_reads();
     fail_start=CORAL_LMH_TOPOLOGY;

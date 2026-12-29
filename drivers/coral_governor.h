@@ -21,7 +21,12 @@ static uint64_t coral_ms_now(void)
     return ns/NSEC_PER_MSEC;
 }
 void coral_touched(void);
-void coral_touched(void) { __atomic_store_n(&coral_touch_ms,coral_ms_now(),__ATOMIC_RELAXED); }
+void coral_rate_wake(void);     // coral_scan_service.h
+void coral_touched(void)
+{
+    __atomic_store_n(&coral_touch_ms,coral_ms_now(),__ATOMIC_RELAXED);
+    coral_rate_wake();
+}
 
 // The kernel's app bookkeeping: an app has just come to the front. Called with
 // its lock held, so only two words are touched.

@@ -109,9 +109,9 @@ static inline bool coral_scan_command(const struct coral_scan *s,volatile uint32
 }
 // 53 30 for 90 Hz against 53 20 for 60. Nothing else differs between the two
 // timings in the factory tree.
-static inline bool coral_scan_90hz(const struct coral_scan *s,volatile uint32_t *packet)
+static inline bool coral_scan_rate(const struct coral_scan *s,volatile uint32_t *packet,bool fast)
 {
-    return coral_scan_command(s,packet,0x3053,2);
+    return coral_scan_command(s,packet,fast ? 0x3053 : 0x2053,2);
 }
 // Brightness, high byte first: 4 to 1023 in the factory tree. 0 is black. The
 // panel's sunlight mode, 53 e0, is not used.
@@ -155,10 +155,11 @@ static inline bool coral_scan_measure(struct coral_scan *s)
 // The next start of a frame after `now`. The line counter corrects the phase.
 static inline uint64_t coral_scan_next(struct coral_scan *s,uint64_t now)
 {
+    uint64_t period=__atomic_load_n(&s->period,__ATOMIC_RELAXED);     // Another thread changes the rate
     uint32_t line=s->io->read(SCAN_INTF+INTF_LINE)&0xffff;
-    if (line>=8 && line<s->lines) s->began=now-line*s->period/s->lines;
+    if (line>=8 && line<s->lines) s->began=now-line*period/s->lines;
     if (now<=s->began) return s->began;
-    return s->began+((now-s->began)/s->period+1)*s->period;
+    return s->began+((now-s->began)/period+1)*period;
 }
 
 static inline bool scan_taken(struct coral_scan *s)

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../drivers/coral_rate.h"
 #include "../drivers/coral_scan.h"
 
 static uint32_t reg[0x98000/4],live[2][8];
@@ -48,7 +49,7 @@ static void wr(uint32_t off,uint32_t v)
     if (off==SCAN_DSI+DSI_DMA_START && !dead_dsi) {
         assert(reg[(SCAN_DSI+DSI_DMA_BASE)/4]==CORAL_SCAN_FB+SCAN_COMMAND && reg[(SCAN_DSI+DSI_DMA_BYTES)/4]==8);
         assert(!(reg[(SCAN_DSI+DSI_STATUS)/4]&4) || stuck_dsi);
-        if (packet[0]==0xc0390002) { assert(packet[1]==0xffff3053); period=11150000; }
+        if (packet[0]==0xc0390002) { assert(packet[1]==0xffff3053 || packet[1]==0xffff2053); period=packet[1]&0x1000 ? 11150000 : 16700000; }
         else {
             assert(packet[0]==0xc0390003 && (packet[1]&0xff0000ff)==0xff000051);
             light=(packet[1]>>8&255)<<8|(packet[1]>>16&255);
@@ -83,8 +84,26 @@ static void fresh(void)
 
 static bool near(uint64_t a,uint64_t b) { return a+b/500>b && a<b+b/500; }
 
+static void rates(void)
+{
+    // A clock's change, a film and a movement.
+    struct coral_motion m={0};
+    uint64_t t=1000000;
+    assert(!coral_motion_frame(&m,t) && !coral_motion_frame(&m,t+=11000) && !coral_motion_frame(&m,t+=1000000));
+    for (unsigned i=0;i<100;i++) assert(!coral_motion_frame(&m,t+=33300));
+    assert(!coral_motion_frame(&m,t+=16700) && coral_motion_frame(&m,t+=16700));
+    for (unsigned i=0;i<100;i++) assert(coral_motion_frame(&m,t+=11100));
+    assert(!coral_motion_frame(&m,t+=33300) && !coral_motion_frame(&m,t-1));
+    // Nothing yet, a touch, a movement after it, and a clock read just before either.
+    assert(!coral_rate_left(5000,0,0) && coral_rate_left(5000,5000,0)==2000 && coral_rate_left(5000,5001,0)==2000);
+    assert(coral_rate_left(6500,5000,0)==500 && coral_rate_left(6999,5000,0)==1 && !coral_rate_left(7000,5000,0));
+    assert(coral_rate_left(7000,5000,6000)==1000 && coral_rate_left(7000,6000,5000)==1000);
+    assert(coral_rate_dim(false,299) && !coral_rate_dim(false,300) && coral_rate_dim(true,339) && !coral_rate_dim(true,340));
+}
+
 int main(void)
 {
+    rates();
     struct coral_scan s;
     static const struct { uint32_t off,value; enum coral_scan_code want; } odd[]={
         {0,0x70000000,SCAN_BLOCK},{SCAN_CTL_LAYER1,0,SCAN_LAYERS},{SCAN_VIG0+PIPE_ADDRESS,0x9c000000,SCAN_SOURCE},
@@ -111,7 +130,18 @@ int main(void)
 
     // 60 Hz as found, 90 after the command, and every DSI register back.
     assert(coral_scan_measure(&s) && near(s.period,16700000));
-    assert(coral_scan_90hz(&s,packet) && coral_scan_measure(&s) && near(s.period,11150000));
+    assert(coral_scan_rate(&s,packet,true) && coral_scan_measure(&s) && near(s.period,11150000));
+    assert(coral_scan_rate(&s,packet,false) && coral_scan_measure(&s) && near(s.period,16700000));
+    // Told another period, the next start is right from the first look on.
+    assert(coral_scan_rate(&s,packet,true));
+    s.period=11150000;
+    nap(20000);
+    for (unsigned i=0;i<20;i++) {
+        while (clock_ns%period*3056/period<8) nap(10);
+        uint64_t off=coral_scan_next(&s,clock_ns)%period;
+        assert(off<period/40 || off>period-period/40);
+        nap(3001);
+    }
     assert(reg[(SCAN_DSI+DSI_DMA_CONTROL)/4]==1u<<26 && reg[(SCAN_DSI+DSI_TRIGGERS)/4]==0x32);
     static const unsigned levels[][2]={{0,0},{4,4},{255,255},{256,256},{1023,1023},{5000,1023}};
     for (unsigned i=0;i<sizeof(levels)/sizeof(*levels);i++)
@@ -153,8 +183,8 @@ int main(void)
     dead_flush=true;
     assert(!coral_scan_back(&s) && s.late==1);
     dead_dsi=true;
-    assert(!coral_scan_90hz(&s,packet));
+    assert(!coral_scan_rate(&s,packet,true));
     reg[(SCAN_DSI+DSI_CONTROL)/4]=1;
-    assert(!coral_scan_90hz(&s,packet));
+    assert(!coral_scan_rate(&s,packet,true));
     puts("scan PASS");
 }

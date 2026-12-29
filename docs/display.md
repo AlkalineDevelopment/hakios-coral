@@ -58,4 +58,4 @@ The [SM8150 pin controller](https://android.googlesource.com/kernel/msm/+/refs/h
 
 The 19.2 MHz architectural counter timestamps 49 rising edges within 1.25 s. A classification requires 46 of 48 periods within about 5% of the target. The [fixture](../tests/panel.inc) aborts on output writes and unexpected reads. QEMU tested wrong board, mode, GPIO and compression, two invalid pin states, constant levels, 75 Hz, dropped pulses, 60 Hz and 90 Hz. The 90 Hz case here is synthetic.
 
-[Run 27](gallery.md#display-timing--run-27) found all 48 intervals between 16,684 and 16,689 µs on the Pixel. This establishes the inherited 60 Hz cadence. No XNU mode switch or 90 Hz presentation has been demonstrated.
+[Run 27](gallery.md#display-timing--run-27) found all 48 intervals between 16,684 and 16,689 µs on the Pixel. This establishes the inherited 60 Hz cadence. The iOS builds send the 90 Hz command at the first frame, and the panel follows. [Between 60 and 90 Hz](../drivers/coral_rate.h), a touch or a moving picture asks for 90 and two quiet seconds allow 60. A dim panel stays at 90, after the factory image's own limit, because the change is visible there.

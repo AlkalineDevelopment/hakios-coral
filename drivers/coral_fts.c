@@ -237,12 +237,14 @@ static bool pin_drive(unsigned pin, bool high)
     return (read32(ft.gpio,io)&2)==(high?2u:0u);
 }
 
-// The panel runs at 90 Hz. The controller times its scans by this line.
-void coral_touch_fast(void);
-void coral_touch_fast(void)
+// The controller times its scans by this line: high while the panel runs at 90 Hz.
+void coral_touch_rate(bool fast);
+void coral_touch_rate(bool fast)
 {
-    if ((coral_fts_progress()>>8)>=FTS_ACTIVE && !pin_drive(PIN_RATE,true))
-        printf("CORAL touch keeps its 60 Hz timing\n");
+    static bool said;
+    if ((coral_fts_progress()>>8)<FTS_ACTIVE || pin_drive(PIN_RATE,fast) || said) return;
+    said=true;
+    printf("CORAL touch does not follow the panel's rate\n");
 }
 
 static bool pin_take(unsigned count)
