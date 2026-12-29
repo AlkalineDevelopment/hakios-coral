@@ -44,6 +44,13 @@ static unsigned long kept[3];
 }
 @end
 
+@interface SBHClockApplicationIconImageView : NSObject
+- (BOOL)sweepsSecondHand;
+@end
+@implementation SBHClockApplicationIconImageView
+- (BOOL)sweepsSecondHand { return YES; }
+@end
+
 // The hooks compare unslid cache addresses. Place this image's methods in
 // an imaginary cache with a slide, as dyld would report it.
 #define SLIDE 0x4c4000UL
@@ -97,6 +104,11 @@ __attribute__((constructor(101))) static void addresses(void)
 int main(void)
 {
     @autoreleasepool {
+#ifdef OTHER_PROGRAM
+        assert([[SBHClockApplicationIconImageView new] sweepsSecondHand]);
+#else
+        assert(![[SBHClockApplicationIconImageView new] sweepsSecondHand]);     // Whatever becomes of the rest
+#endif
         SBLockdownManager *lockdown=[SBLockdownManager new];
         SBSetupManager *setup=[SBSetupManager new];
         lockdown->guard=0x5aa5;

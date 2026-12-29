@@ -61,10 +61,23 @@ static void plain_clock(void)
     [prefs setVolatileDomain:domain forName:NSArgumentDomain];
 }
 
+// The Clock icon's second hand sweeps at 12 frames a second for as long as the
+// home screen is up, 5 ms of the GPU for each (run 130). The original answers
+// NO in Low Power Mode, and the hand then ticks once a second by iOS's own
+// timer. Always that here.
+static BOOL hand_ticks(id self,SEL selector) { (void)self; (void)selector; return NO; }
+static void quiet_clock_icon(void)
+{
+    Method m=coral_method("SBHClockApplicationIconImageView",false,"sweepsSecondHand");
+    const char *type=m ? method_getTypeEncoding(m) : NULL;
+    if (type && !strcmp(type,"B16@0:8")) method_setImplementation(m,(IMP)hand_ticks);
+}
+
 __attribute__((constructor)) static void coral_lock_start(void)
 {
     if (strcmp(getprogname(),"SpringBoard")) return;
     @autoreleasepool { plain_clock(); }
+    quiet_clock_icon();
     size_t length=0;
     uintptr_t cache=(uintptr_t)_dyld_get_shared_cache_range(&length),slide=cache-CACHE_BASE;
     Method state=coral_method("SBLockdownManager",false,"_setupActivationState");

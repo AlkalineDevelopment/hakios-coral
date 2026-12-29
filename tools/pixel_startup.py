@@ -49,7 +49,8 @@ CONTENTS = {
 # Only passes the slider on. It reports nothing to the kernel's display log.
 SILENT = {"libcoral-light.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
-        b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal")
+        b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",
+        b"SBHClockApplicationIconImageView", b"sweepsSecondHand")
 IDLE = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
 
 
