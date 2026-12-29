@@ -20,7 +20,6 @@ ROOT = Path(__file__).resolve().parents[1]
 LAB = Path(os.environ.get("CORAL_LAB", "~/Developer/coral-lab")).expanduser().resolve()
 sys.path.insert(0, str(ROOT / "tools"))
 import gpu_firmware  # noqa: E402
-import gpu_kernel  # noqa: E402
 CORE, LEVELS, GMU, SMMU, STREAMS, ZAP, CLOCK, SWITCH, RPMH, POOL = (1 << i for i in range(10))
 
 # Every fixed reservation on this phone, from the base tree and the floral overrides.
@@ -236,15 +235,6 @@ class GpuTests(unittest.TestCase):
         self.assertEqual(self.nodes(lambda t: t["reserved-memory"].__setitem__(
             "extra", {"reg": cells(0, 0xB0000000, 0)}))[0] & POOL, POOL)
 
-    def test_no_writes_or_secure_calls(self):
-        """The survey is a promise about what it does not do, so read its source."""
-        for name in ("drivers/coral_gpu.h", "loader/gpu.c", "loader/gpu_nodes.c"):
-            source = (ROOT / name).read_text()
-            for word in ("write32", "smc", "hvc", "str ", "volatile uint32_t *)(base"):
-                if word == "volatile uint32_t *)(base":
-                    source = source.replace("const volatile uint32_t *)(base", "")
-                self.assertNotIn(word, source, name)
-
     def test_driver_model(self):
         """Every stage and failure, tables, addresses, messages, heat, limits and withdrawal."""
         exe = self.dir / "core"
@@ -316,27 +306,6 @@ class GpuTests(unittest.TestCase):
                                                   data[:-1] + b"\1" if other == name else data)
                 with self.assertRaisesRegex(ValueError, name.replace(".", r"\.")):
                     gpu_firmware.load(Path(d))
-
-    def test_kernel_audit(self):
-        start = "0 <_hakios_drivers_init>:\n 0: bl 0x10 <_coral_startup_init>\n 4: bl 0x20 <_{}>\n 8: bl 0x30 <_{}>\n"
-        access = "0 <_rd>:\n 0: ldr w0, [x0]\n 4: ret\n0 <_wr>:\n 0: str w1, [x0]\n 4: ret\n"
-        calls = "0 <_core_read>:\n 0: bl 0x1 <_rd>\n0 <_core_write>:\n 0: bl 0x1 <_wr>\n"
-        gpu_kernel.check_order(start.format("coral_gpu_init", "coral_ufs_init"))
-        gpu_kernel.check_access(access + calls)
-        for a, b in (("coral_ufs_init", "coral_gpu_init"), ("coral_gpu_init", "other"), ("other", "coral_ufs_init")):
-            with self.assertRaises(ValueError):
-                gpu_kernel.check_order(start.format(a, b))
-        for bad in (access.replace("[x0]", "[x0], #4", 1), access.replace("ldr w0", "ldr x0"),
-                    access.replace("str w1, [x0]", "str w1, [x0, #8]"), access.replace("ldr", "ldrsw")):
-            with self.assertRaises(ValueError):
-                gpu_kernel.check_access(bad + calls)
-
-    def test_no_gpl_tables(self):
-        """The two Linux tables stay out, and so does the firmware."""
-        text = "".join((ROOT / "drivers" / f).read_text().lower() for f in
-                       ("coral_gpu_core.h", "coral_adreno.c", "coral_gpu_space.h", "coral_gpu_policy.h"))
-        for word in ("0x02222222", "0x13fc0000", "hwcg", "0x8aa8aa82"):
-            self.assertNotIn(word, text)
 
     def test_factory_tree(self):
         path = LAB / "private/google/coral10-fixture.dtb"

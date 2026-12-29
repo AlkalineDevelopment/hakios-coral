@@ -260,7 +260,7 @@ Above the title, `TM` and `DM` give the current thermalmonitord and DataMigrator
 
 When thermalmonitord is present or has exited, `HID` counts distinct temperature products successfully copied during the last 30 seconds. `T` counts products whose most recent caller matches the current thermalmonitord PID. An intermediary may also read products. `AGE` measures time since the most recent successful copy, and `E` counts failed copy requests. These observations measure local delivery. Only watchdogd can report the result of its service poll.
 
-The [host layout test](../tests/ufs_view.c) draws the 159-second observation and 754-second warning from run 88 with the same font and rendering code. It checks text bounds, overlap, missing data, the warning row and refreshes after errors. A render is a preview. Gallery images come from hardware.
+The [host layout test](../tests/ufs_view.c) draws the reports with ordinary, empty and extreme values, and checks text bounds, overlap and refreshes. A render is a preview. Gallery images come from hardware.
 
 ### Vnode capacity
 

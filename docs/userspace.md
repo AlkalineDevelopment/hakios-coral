@@ -95,10 +95,9 @@ bash lab/arm64.sh system
 python3 tools/bootimg.py --kind system
 bash lab/verify.sh system
 bash lab/phone-vm.sh system
-python3 tests/volume_error_vm.py
 ```
 
-The default success display lasts 45 seconds. For the shorter measurement, run `export CORAL_HOLD=25` before the trace and keep it set through the phone simulation. The negative test omits the mapping for block zero in a temporary copy of the virtual RAM disk. It requires an I/O error, no success marker and a reset after six seconds.
+The default success display lasts 45 seconds. For the shorter measurement, run `export CORAL_HOLD=25` before the trace and keep it set through the phone simulation.
 
 The serial fixture checks the guest report. The second emulator checks the actual ARM64 Image recovered from the Android container, exercises reservation conflicts, compares its full displayed frame and tests the reset. Each boot image includes a fresh random seed, so its digest changes on rebuild. The [hardware record](hardware.md) gives the exact inputs tested on the Pixel.
 
@@ -117,7 +116,6 @@ bash lab/arm64.sh system
 python3 tools/bootimg.py --kind system
 bash lab/verify.sh system
 bash lab/phone-vm.sh system --vmstat
-python3 tests/volume_error_vm.py
 ```
 
 The [packer](../tools/pack_ramdisk.py) stores one flag per 4 KiB page of the assembled md0 and includes all nonzero pages in order. The loader validates the map before writing RAM. The host payload test compares the reconstructed disk against the entire original file. An untraced APFS block still returns an I/O error. This distinction matters because the omitted zero-filled pages include unused portions of the block table.

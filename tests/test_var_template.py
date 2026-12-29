@@ -63,3 +63,7 @@ class FreshVolume(unittest.TestCase):
         ):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 inventory(rows)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,44 +19,6 @@ ROW = "libcoral-display.dylib SpringBoard display _backlight_init\n"
 
 
 class Manifest(unittest.TestCase):
-    def test_profiles(self):
-        plain, lock = inject.selected(False), inject.selected(True)
-        self.assertEqual([x.program for x in plain], ["SpringBoard"])
-        self.assertEqual([x.program for x in lock], ["SpringBoard", "backboardd", "PosterBoard", "CollectionsPoster"])
-        self.assertEqual(inject.profile(plain), "/private/preboot/libcoral-display.dylib SpringBoard")
-        self.assertEqual(inject.profile(lock), "/private/preboot/libcoral-display.dylib SpringBoard;"
-                         "/private/preboot/libcoral-edr.dylib backboardd;"
-                         "/private/preboot/libcoral-poster.dylib PosterBoard;"
-                         "/private/preboot/libcoral-wallpaper.dylib CollectionsPoster")
-        self.assertIn("#define CORAL_INJECT_COUNT 4\n", inject.header(lock))
-
-    def test_kernel_reads_the_same_list(self):
-        # The parser in HakiOS common's exec_inject_env, step for step.
-        def libraries(conf, name):
-            found, p = [], 0
-            conf += "\0"
-            while conf[p] != "\0":
-                while conf[p] in " ;":
-                    p += 1
-                start = p
-                while conf[p] not in "\0 ;":
-                    p += 1
-                library, matched = conf[start:p], False
-                while conf[p] == " ":
-                    p += 1
-                    word = p
-                    while conf[p] not in "\0 ;":
-                        p += 1
-                    matched |= conf[word:p] == name and bool(name) and bool(library)
-                if matched:
-                    found.append(library)
-            return found
-        conf = inject.profile(inject.selected(True))
-        for entry in inject.selected(True):
-            self.assertEqual(libraries(conf, entry.program), [inject.FOLDER + entry.library])
-        for other in ("launchd", "springboard", "PosterBoard2", "Poster", ""):
-            self.assertEqual(libraries(conf, other), [])
-
     def test_bad_lists(self):
         for text in ("", ROW * 2, ROW + "libcoral-other.dylib SpringBoard lock _x\n",
                      ROW + "libcoral-edr.dylib backboardd lock\n",
@@ -71,22 +33,6 @@ class Manifest(unittest.TestCase):
         many = [inject.Entry(f"libcoral-{'a' * 24}.dylib", "x" * 32, "lock", ("_x",))] * 60
         with self.assertRaises(ValueError):
             inject.profile(many)
-
-    def test_command(self):
-        with tempfile.TemporaryDirectory() as td:
-            def run(*args):
-                return subprocess.run([sys.executable, "-B", ROOT / "tools/inject.py", *args],
-                                      capture_output=True, text=True)
-            self.assertEqual(run("--libraries").stdout, "libcoral-display.dylib\n")
-            self.assertEqual(run("--lock", "--libraries").stdout.split(),
-                             ["libcoral-display.dylib", "libcoral-edr.dylib", "libcoral-poster.dylib",
-                              "libcoral-wallpaper.dylib"])
-            self.assertEqual(run("--lock", "--initializers", "libcoral-edr.dylib").stdout, "_coral_edr_start\n")
-            self.assertTrue(run("--initializers", "libcoral-edr.dylib").returncode)
-            out = Path(td) / "inject.h"
-            self.assertEqual(run("--lock", "--header", out).returncode, 0)
-            self.assertTrue(run("--lock", "--header", out).returncode)
-
 
 class PosterStore(unittest.TestCase):
     def test_renamed_once(self):

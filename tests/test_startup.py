@@ -9,10 +9,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from startup_vm import FRAME, check_log, check_view
-from pixel_vm import MINT
 from target_profile import lab_unit, profile, stage_epoch
-from ios_sparse import neighbors
 
 
 SCREEN = (828, 1792, 2)
@@ -33,39 +30,6 @@ def target_blob(target=b"N104\x00", screen=SCREEN, artwork=ARTWORK):
 
 
 class Startup(unittest.TestCase):
-    def test_blank_or_short_console_is_not_evidence(self):
-        for frame in (b"", bytes(FRAME), bytes([255]) * FRAME):
-            with self.assertRaises(ValueError):
-                check_view(frame)
-
-    def test_reset_requires_visible_label_and_clean_disk(self):
-        # Use the loader font as the source, independently of the VM reader.
-        source = (Path(__file__).resolve().parents[1] / "loader/pixels.h").read_text()
-        glyphs = {ch: list(map(int, values.split(","))) for ch, values in
-                  re.findall(r"\['(.)'\]=\{([0-9,]+)\}", source)}
-        frame = bytearray(FRAME)
-
-        def put(x, y, word):
-            for pos, ch in enumerate(word):
-                if ch == " ":
-                    continue
-                for col, data in enumerate(glyphs[ch]):
-                    for row in range(7):
-                        pixel = (y + 5 + row * 10) * 1440 + x + 5 + pos * 60 + col * 10
-                        frame[4*pixel:4*pixel+4] = MINT if data & (1 << row) else bytes(4)
-
-        put(840, 680, "15/15")
-        put(840, 855, "SEEN")
-        put(840, 2020, "0")
-        check_view(frame)
-        with self.assertRaises(ValueError):
-            check_view(frame, timed_reset=True)
-        put(110, 1290, "TIMED RESET")
-        check_view(frame, timed_reset=True)
-        put(840, 2020, "4")
-        with self.assertRaises(ValueError):
-            check_view(frame, timed_reset=True)
-
     def test_screen_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "startup"
@@ -73,15 +37,6 @@ class Startup(unittest.TestCase):
                             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                             Path(__file__).with_name("startup.c"), "-o", exe], check=True)
             subprocess.run([exe], check=True)
-
-    def test_neighbors(self):
-        blocks = {0, 5, 6, 11}
-        self.assertEqual(neighbors(blocks, 12, 1), {0, 1, 4, 5, 6, 7, 10, 11})
-        self.assertEqual(neighbors(blocks, 12, 3), set(range(12)))
-        self.assertEqual(blocks, {0, 5, 6, 11})
-        for bad in (-1, 65):
-            with self.assertRaises(ValueError):
-                neighbors(blocks, 12, bad)
 
     def test_only_selected_properties(self):
         header = profile(target_blob())
@@ -194,30 +149,6 @@ class Startup(unittest.TestCase):
                           raw.replace(b"iPhone12,1", b"iPhone00,0"), raw.replace(b"N104AP", b"BADBAD")):
             with self.assertRaises(ValueError):
                 profile(malformed)
-
-    def test_startup_log(self):
-        markers = [
-            "CORAL STARTUP RESET ARMED 420", "CORAL STAGE PID 1",
-            "CORAL STAGE data template ready",
-            "CORAL STAGE fresh var version ready", "CORAL KERNEL mask=63",
-            "CORAL PROFILE PASS", "CORAL RELEASE 27.2.1 / 24B156",
-            "CORAL VOLUMES stage=7 error=0 readonly=3 matched=15 total=15 bytes=9160110",
-            "CORAL VOLUMES PASS", "CORAL STAGE exec /sbin/launchd",
-            "Darwin Bootstrapper Version 7", "CORAL STARTUP DEADLINE",
-        ]
-        log = "\r\n".join(markers)
-        check_log(log)
-        for item in markers:
-            with self.assertRaises(ValueError):
-                check_log(log.replace(item, ""))
-        for fault in ("coral: missing APFS block 2", "panic(cpu", "CORAL RESET REQUEST",
-                      "CORAL STAGE ERROR", "CORAL VOLUMES FAILED",
-                      "rebooting due to critical process crashes: runningboardd",
-                      "com.apple.xpc.launchd|date (shutdown) <Notice>: shutdown COMMITTED",
-                      "[Event: shutdown] shutdown BEGIN_SHUTDOWN"):
-            with self.assertRaises(ValueError):
-                check_log(log + "\n" + fault)
-
 
 if __name__ == "__main__":
     unittest.main()

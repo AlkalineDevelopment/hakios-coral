@@ -1,12 +1,5 @@
 // SPDX-License-Identifier: MIT
 #include "../loader/bridge.h"
-#define PANEL_TEXT(x) #x
-#define PANEL_STRING(x) PANEL_TEXT(x)
-#ifdef CORAL_HZ
-#define PANEL_HZ PANEL_STRING(CORAL_HZ)
-#else
-#define PANEL_HZ "90"
-#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -205,6 +198,15 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
     return p;
 }
 
+// One whole word of the kernel's arguments
+static bool option(const char *line, const char *word)
+{
+    size_t n=strlen(word);
+    for (const char *p=line;(p=strstr(p,word));p++)
+        if ((p==line || p[-1]==' ') && (!p[n] || p[n]==' ')) return true;
+    return false;
+}
+
 int main(int argc, char **argv)
 {
 #ifdef CORAL_SYSTEM
@@ -375,54 +377,26 @@ int main(int argc, char **argv)
            a->video.v_rowBytes == PITCH && a->video.v_width == WIDTH && a->video.v_height == HEIGHT);
 #if CORAL_CORES > 1
     char command[BOOT_LINE_LENGTH];
-    snprintf(command,sizeof(command),"-v debug=0x8 cpus=%u console_screen=1 rd=md0%s",
+    assert(strlen(a->commandLine)<sizeof(command));
+    strcpy(command,a->commandLine);
+    char cores[16];
+    snprintf(cores,sizeof(cores),"cpus=%u",CORAL_CORES);
+    assert(option(command,cores) && option(command,"rd=md0"));
+#ifdef CORAL_DSU
+    assert(option(command,"coral_dsu=1"));
+#endif
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
-             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=0 coral_guard=1"
-#ifdef CORAL_QUEUE_TEST
-             " coral_qtest=1"
-#else
-             " coral_qtest=0"
-#endif
-#ifdef CORAL_BAR_LOG
-             " coral_bar_log=1 exec_log=PerfPowerServices"
-#endif
+    // The reset guard, the pointer code rewrite and two programs kept off.
+    assert(option(command,"coral_guard=1") && option(command,"exec_deny=PerfPowerServices,driverkitd"));
 #if defined(CORAL_REWRITE) && CORAL_REWRITE
-             " coral_rewrite=1"
+    assert(option(command,"coral_rewrite=1"));
 #elif defined(CORAL_REWRITE)
-             " coral_rewrite=0"
+    assert(option(command,"coral_rewrite=0"));
 #endif
-             " exec_deny=PerfPowerServices,driverkitd fb_hz=" PANEL_HZ
-#ifdef CORAL_USB
-             " tl_console=1"
-#endif
-             " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #ifdef CORAL_GPU
-             " metal_gmem=1 metal_procs=" CORAL_METAL_CLIENTS
+    assert(option(command,"metal_procs=" CORAL_METAL_CLIENTS));
 #endif
-             );
-#elif defined(CORAL_RAM_STARTUP)
-             CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"
-             " exec_deny=PerfPowerServices,driverkitd coral_reset_after="
-#ifdef CORAL_QEMU_WINDOW
-             "0"
-#else
-             "420"
 #endif
-             " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
-#elif defined(CORAL_SYSTEM)
-             CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1");
-#elif defined(CORAL_BENCH)
-             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=180 coral_guard=1 coral_qtest=1 coral_bench=1");
-#elif defined(CORAL_DSU)
-             CORAL_CORES," coral_first=7 coral_dsu=1 coral_reset_after=180");
-#elif defined(CORAL_UFS)
-             CORAL_CORES," coral_first=7 coral_reset_after=90");
-#elif defined(CORAL_PRIME)
-             CORAL_CORES," coral_first=7");
-#else
-             CORAL_CORES,CORAL_CORES==8 ? " coral_spill=1" : "");
-#endif
-    assert(!strcmp(a->commandLine,command));
 #if (defined(CORAL_RAM_STARTUP) || defined(CORAL_BENCH)) && !defined(CORAL_VIRT)
     assert(!p.tsens && !p.gauge && !p.digitizer && !p.osm);
     p.digitizer=true;

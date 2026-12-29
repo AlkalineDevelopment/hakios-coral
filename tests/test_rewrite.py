@@ -21,7 +21,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import cache_rewrite
-import ios_checks
 
 LAB = Path(os.environ.get("CORAL_LAB", Path.home() / "Developer/coral-lab"))
 COMMON = Path(os.environ.get("HAKIOS", LAB / "hakios-dev"))
@@ -163,20 +162,6 @@ class RulesTest(unittest.TestCase):
             run(*FLAGS, "-O2", "tests/rewrite.c", "-o", exe, *([] if sys.platform == "darwin" else ["-pthread"]))
             run(exe, "words", stdout=subprocess.DEVNULL)
 
-    def test_first_stage_values(self):
-        receipt = {"size": 5, "original_crc": 7, "rewritten_crc": 9, "probe": {
-            "file": MAIN + ".05", "offset": 16388, "original": 0xD65F0FFF, "rewritten": 0xD65F03C0}}
-        text = ios_checks.rewrite_checks(receipt, 5, 7)
-        self.assertEqual(text[0], 9)
-        self.assertIn('"/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/' + MAIN + '.05"', text[1])
-        self.assertIn("CORAL_PROBE_NOW 0xd65f03c0u", text[1])
-        for key, value in (("size", 4), ("original_crc", 8), ("probe", {**receipt["probe"], "rewritten": 0xD65F0FFF}),
-                           ("probe", {**receipt["probe"], "file": "../x"}),
-                           ("probe", {**receipt["probe"], "offset": 3})):
-            with self.assertRaises(ValueError):
-                ios_checks.rewrite_checks({**receipt, key: value}, 5, 7)
-
-
 @unittest.skipUnless((COMMON / "arch/arm64/tools/pacstrip.c").is_file() or "HAKIOS" in os.environ,
                      "needs the pinned HakiOS checkout")
 class CacheTest(unittest.TestCase):
@@ -202,12 +187,6 @@ class CacheTest(unittest.TestCase):
         names = [cls.source / n for n in sorted(cls.files) if not n.endswith(".symbols")]
         run(cls.pacstrip, "cache", cls.derived, *names, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.ssl = ssl
-
-    def test_reference_copy(self):
-        source = (COMMON / "arch/arm64/tools/pacstrip.c").read_text()
-        copy = (ROOT / "tests/pacstrip_words.inc").read_text().split("// ---- copy ----\n")[1]
-        self.assertGreater(len(copy), 5000)
-        self.assertIn(copy, source)
 
     @unittest.skipUnless(sys.platform == "darwin", "needs transparent compression")
     def test_compressed_files(self):

@@ -58,7 +58,6 @@ A separate experiment omitting cluster type failed before the first serial check
 bash lab/ramkernel.sh
 bash lab/ramroot.sh load
 bash lab/arm64.sh virt8
-python3 tests/test_load.py
 python3 tools/boot_xnu.py --cpus 8 --load
 bash lab/arm64.sh smp8
 python3 tools/bootimg.py --kind smp8
