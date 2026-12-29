@@ -421,6 +421,19 @@ int main(int argc, char **argv)
     assert(materialize(base,&p,19200000,0));
     strcat(command," coral_lmh=1");
     assert(!strcmp(a->commandLine,command));
+#ifdef CORAL_GPU
+    p.gpu=0x1000;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strcmp(a->commandLine+strlen(command)," coral_gpu=0x1000"));
+    p.gpu=0x1000|0x3a5;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strcmp(a->commandLine+strlen(command)," coral_gpu=0x13a5"));
+    p.gpu=0;
+#else
+    p.gpu=0x1000;
+    assert(materialize(base,&p,19200000,0));
+    assert(!strcmp(a->commandLine,command));
+#endif
     p.fcc=false;
     assert(materialize(base,&p,19200000,0));
     assert(!strstr(a->commandLine,"coral_lmh="));

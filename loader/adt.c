@@ -394,7 +394,7 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #else
     static const char osm[]=" coral_osm=3"; // Thermal ceilings on inherited rows
 #endif
-    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)+sizeof(" coral_skin=1 coral_fcc=1 coral_lmh=1")-6<=BOOT_LINE_LENGTH,
+    _Static_assert(sizeof(ARGS)+sizeof(tsens)+sizeof(gauge)+sizeof(digitizer)+sizeof(dma)+sizeof(osm)+sizeof(" coral_skin=1 coral_fcc=1 coral_lmh=1 coral_gpu=0x0000")-6<=BOOT_LINE_LENGTH,
                    "command line too long");
 #ifdef CORAL_UFS
     if (p->ufs_dma) {
@@ -431,8 +431,18 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
                     if (p->fcc) {
                         next+=sizeof(" coral_skin=1")-1;
                         memcpy(next," coral_fcc=1",sizeof(" coral_fcc=1"));
-                        if (p->lmh) memcpy(next+sizeof(" coral_fcc=1")-1,
-                                            " coral_lmh=1",sizeof(" coral_lmh=1"));
+                        if (p->lmh) {
+                            next+=sizeof(" coral_fcc=1")-1;
+                            memcpy(next," coral_lmh=1",sizeof(" coral_lmh=1"));
+#ifdef CORAL_GPU
+                            if (p->gpu) {
+                                next+=sizeof(" coral_lmh=1")-1;
+                                memcpy(next," coral_gpu=0x0000",sizeof(" coral_gpu=0x0000"));
+                                for (unsigned i=0;i<4;++i)
+                                    next[sizeof(" coral_gpu=0x0000")-2-i]="0123456789abcdef"[(p->gpu>>(i*4))&15];
+                            }
+#endif
+                        }
                     }
                 }
             }

@@ -130,6 +130,13 @@ case "$kind" in
             1) flags+=(-DCORAL_QUEUE_TEST) ;;
             *) echo "CORAL_QUEUE_TEST must be 0 or 1" >&2; exit 2 ;;
         esac
+        case ${CORAL_GPU:-0} in
+            0) if grep -aFq 'CORAL GPU READY' "$kernel"; then echo "Unexpected GPU driver" >&2; exit 1; fi ;;
+            1) flags+=(-DCORAL_GPU)
+               python3 -B tools/gpu_firmware.py "$lab/private/google/gpu-fw"
+               python3 -B tools/gpu_kernel.py "$kernel" "$lab/private/google/gpu-fw" ;;
+            *) echo "CORAL_GPU must be 0 or 1" >&2; exit 2 ;;
+        esac
         case ${CORAL_BAR_LOG:-0} in
             0) ;;
             1) flags+=(-DCORAL_BAR_LOG) ;;

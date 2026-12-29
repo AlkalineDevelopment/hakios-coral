@@ -96,6 +96,14 @@ elif [[ $mode != probe ]]; then
                 1) flags+=(-DCORAL_BAR_LOG); grep -aFq 'coral_bar_log' "$kernel" ;;
                 *) echo "CORAL_BAR_LOG must be 0 or 1" >&2; exit 2 ;;
             esac
+            # The tree comparison and the driver only ever go together.
+            if [[ ${CORAL_GPU:-0} == 1 ]]; then
+                grep -aFq 'CORAL GPU READY' "$kernel"
+                flags+=(-DCORAL_GPU)
+            elif grep -aFq 'CORAL GPU READY' "$kernel"; then
+                echo "Refusing a GPU kernel for an image without CORAL_GPU=1" >&2
+                exit 1
+            fi
             grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
             grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"
@@ -145,7 +153,8 @@ elif [[ $mode != probe ]]; then
     case $mode in
         ufs|dsu|dsu-startup)
             flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8 -DCORAL_UFS)
-            entry+=(loader/ufshc.c) ;;
+            entry+=(loader/ufshc.c)
+            if [[ $mode == dsu-startup && ${CORAL_GPU:-0} == 1 ]]; then entry+=(loader/gpu_nodes.c); fi ;;
         virt) flags+=(-DCORAL_VIRT) ;;
         vprime|vsystem|vresident|vstartup|vtrace) flags+=(-DCORAL_VIRT -DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;
         prime|system|resident|startup|qstartup) flags+=(-DCORAL_PRIME -DCORAL_TIMED -DCORAL_CORES=8) ;;

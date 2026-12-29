@@ -10,11 +10,15 @@ export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
 export CORAL_BENCH=0 CORAL_NATIVE=0 CORAL_DATA=0 CORAL_DATA_INIT=0 CORAL_WD_TRIAL=0
 # UFS link: 0 leaves it alone, 1 reads it, 2 may also raise one lane to two.
 link=${CORAL_UFS_LINK:-}
+# Adreno 640: 1 starts it before the disks and names the Metal plug-in if its
+# own test passes. 0 builds the kernel without the driver. Data profiles only.
+gpu=${CORAL_GPU:-}
 case "${1:-read}" in
     data-init|data-trace|data-no-watchdog)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1
         CORAL_BAR_LOG=1; CORAL_POWERLOG_OFF=1; CORAL_DISPLAY=1; CORAL_NATIVE=1; CORAL_DATA=1
         link=${link:-2}
+        gpu=${gpu:-1}
         if [[ $1 == data-init ]]; then CORAL_DATA_INIT=1; fi
         if [[ $1 == data-no-watchdog ]]; then CORAL_WD_TRIAL=1; fi ;;
     read) kind=dsu ;;
@@ -35,6 +39,9 @@ case "${1:-read}" in
     *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace|data-init|data-trace|data-no-watchdog]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
+export CORAL_GPU=${gpu:-0}
+[[ $CORAL_GPU == 0 || ($CORAL_GPU == 1 && $CORAL_DATA == 1) ]] ||
+    { echo "CORAL_GPU must be 0, or 1 with a data profile" >&2; exit 2; }
 export CORAL_UFS_LINK=${link:-0}
 [[ $CORAL_UFS_LINK == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
 if [[ $(uname -s) == Darwin ]]; then

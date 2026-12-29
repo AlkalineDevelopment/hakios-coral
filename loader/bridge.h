@@ -38,6 +38,7 @@ struct plan {
     uint64_t entry, rd, rd_span, tree, args, top;
     bool tsens, gauge, digitizer, osm, skin, fcc, lmh;
     uint32_t ufs_dma;
+    uint32_t gpu;           // 0x1000 and the mask of tree differences, 0 if not compared
 };
 
 bool plan_payload(const uint8_t *bytes, size_t len, struct plan *out);

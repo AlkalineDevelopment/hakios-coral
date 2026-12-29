@@ -109,6 +109,16 @@ fi
 if [[ ${1:-ram} == startup ]]; then
     bash "$repo/lab/zstd-reader.sh" "$stage"
 fi
+# The GPU driver replaces adreno.c only with this switch. It needs the
+# governor of the native Data profiles and this phone's own firmware.
+[[ ${CORAL_GPU:-0} == [01] ]] || { echo "CORAL_GPU must be 0 or 1" >&2; exit 2; }
+echo "#define CORAL_GPU ${CORAL_GPU:-0}" >> "$stage/coral_ufs_profile.h"
+if [[ ${CORAL_GPU:-0} == 1 ]]; then
+    [[ ${1:-ram} == dsu && ${CORAL_NATIVE:-0} == 1 && ${CORAL_DATA:-0} == 1 &&
+       ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_BENCH:-0} == 0 ]] ||
+        { echo "CORAL_GPU=1 needs one of the data profiles" >&2; exit 2; }
+    python3 -B "$repo/tools/gpu_firmware.py" "$lab/private/google/gpu-fw" "$stage/coral_gpu_image.h"
+fi
 sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
 export HAKIOS_DEVICES="$repo"
 virtio=0
