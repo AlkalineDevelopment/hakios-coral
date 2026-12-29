@@ -1802,6 +1802,8 @@ wcn3990_auth_debug_flush(void)
 	}
 }
 
+#include "coral_country.h"
+
 static int
 wcn3990_join_auth_channel(const struct hakios_sta_bss *bss)
 {
@@ -1813,6 +1815,13 @@ wcn3990_join_auth_channel(const struct hakios_sta_bss *bss)
 	bool dfs = wcn3990_dfs_channel(bss->frequency);
 	if (dfs && !wcn3990_reg.dfs && !country) {
 		country = wcn3990_bss_country(bss, cc);
+	}
+	if (!dfs && !wcn3990_reg.dfs && !country && wcn3990_dma.eeprom_rd != 0x809cu) {
+		const unsigned from = coral_area_country(bss, wcn3990_sta.cache, wcn3990_sta.cache_count, cc);
+
+		country = from != 0;
+		tell("WCN3990: whose radio rules: %s\n", from == 0 ? "no network says" : from == 1 ? "the network's own word" :
+		    "what most networks here say");
 	}
 	bool allowed = wcn3990_reg.dfs ? wcn3990_station_channel_allowed(bss->frequency) :
 	    (dfs ? country : wcn3990_auth_channel(bss->frequency)) &&
