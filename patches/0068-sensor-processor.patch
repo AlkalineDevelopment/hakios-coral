@@ -1,11 +1,10 @@
 diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
 --- a/drivers/board/adsp.c
 +++ b/drivers/board/adsp.c
-@@ -76,6 +76,17 @@
-  * Addresses are from the phone's own device tree (qcom,lpass@3700000, qcom,smp2p-adsp,
+@@ -77,6 +77,17 @@
   * qcom,glink/adsp, qcom,ipcc@408000, power-controller@c300000, reserved-memory), layouts from
   * Linux (see board/wifi.c for the files).
-+ */
+  */
 +/*
 + * Coral (Pixel 4 XL): the same way to another processor, the sensors' own ("SLPI", in the device tree qcom,ssc@5c00000 and
 + * "dsps"). The names in the log stay "the audio DSP". What differs is here and at the places marked Coral:
@@ -16,9 +15,10 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
 + *   - the image is in the kernel (coral_slpi_image.h, from the phone's own vendor partition), not in a file system
 + *   - our SMP2P item has a second word, "sleepstate", as Android's: without it a part of its firmware gives up
 + *   - no APR, sound, microphones or battery: ten steps
-  */
++ */
  #include <kern/clock.h>
  #include <kern/kalloc.h>
+ #include <kern/locks.h>
 @@ -112,7 +123,7 @@
  
  static LCK_GRP_DECLARE(adsp_lock_group, "hakios-adsp");
@@ -163,7 +163,19 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  			image.segment[image.segments].file = image_file(name, &file_size, &owned);
  			if (image.segment[image.segments].file == NULL) {
  				goto fail;
-@@ -1046,7 +1054,13 @@
+@@ -996,7 +1004,10 @@
+ 		highest = segment.paddr + segment.memory_size > highest ? segment.paddr + segment.memory_size : highest;
+ 		image.segments++;
+ 	}
+-	if (image.segments == 0 || lowest != ADSP_MEMORY || !mdt_header_whole(header, count, size, &hashes)) {
++	/* (Coral: the hashes follow the table, but their entry still says where they were in the unsplit file. Linux takes that) */
++	(void)mdt_header_whole(header, count, size, &hashes);
++	if (image.segments == 0 || lowest != ADSP_MEMORY || hashes == 0 ||
++	    MDT_ELF_HEADER + (uint64_t)MDT_SEGMENT * count + hashes != size) {
+ 		printf("adsp: %u: not what TrustZone takes: %u segments to load, the lowest at %#x; the header file has %llu bytes, "
+ 		    "the header %u and the hashes %u\n", step, image.segments, lowest, size, 52 + 32 * count, hashes);
+ 		goto fail;
+@@ -1046,7 +1057,13 @@
  	printf("adsp: %u: about to ask TrustZone %s: smc %#llx, arguments %#llx, %#llx, %#llx\n", step, what, function, first,
  	    second, third);
  	snprintf(last_write, sizeof(last_write), "step %u asked TrustZone %#llx(%#llx, %#llx)", step, function, first, second);
@@ -178,7 +190,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  	if (result == SCM_GAVE_UP) {
  		printf("adsp: %u: TrustZone keeps saying the call was interrupted\n", step);
  		return -1;
-@@ -1170,11 +1184,9 @@
+@@ -1170,11 +1187,9 @@
  	}
  	printf("adsp: %u: THE AUDIO DSP IS SHUT DOWN\n", step);
  	need(&ipcc);
@@ -191,7 +203,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  	if (rails_asked) {
  		rails(0);
  		rails_asked = false;
-@@ -1268,8 +1280,8 @@
+@@ -1268,8 +1283,8 @@
  	for (unsigned s = 0; s < image.segments; s++) {
  		volatile uint64_t *to = dsp_memory + image.segment[s].at / 8;
  
@@ -202,7 +214,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  			ml_io_unmap((vm_offset_t)dsp_memory, ADSP_MEMORY_SIZE);
  			return false;
  		}
-@@ -1408,7 +1420,13 @@
+@@ -1408,7 +1423,13 @@
  	for (uint32_t word = 0; word < 4; word++) {
  		smem_poke(our_item + SMP2P_AT_NAME(0) + 4 * word, name[word]);
  	}
@@ -217,7 +229,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  	smem_poke(our_item + SMP2P_AT_VERSION, SMP2P_RESTART_ACKS << 8);
  	hakios_barrier();
  	smem_poke(our_item + SMP2P_AT_VERSION, SMP2P_RESTART_ACKS << 8 | SMP2P_VERSION);
-@@ -1440,7 +1458,7 @@
+@@ -1440,7 +1461,7 @@
  {
  	struct smp2p words, last;
  	uint64_t answer = ~0ull, started, now, ready_at = 0, limit;
@@ -226,7 +238,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  	int32_t result;
  	bool have, spoke = false, handed_over = false;
  
-@@ -1454,11 +1472,6 @@
+@@ -1454,11 +1475,6 @@
  	announce("listen for the audio DSP's doorbells, ask RPMh for its rails, tell the always-on processor that its image is "
  	    "loaded, and ask TrustZone to authenticate the image and let the DSP out of reset");
  	need(&ipcc);
@@ -238,7 +250,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  	bzero(&doorbell, sizeof(doorbell));
  	lck_mtx_lock(&dsp_lock);
  	if (!rails(384)) {
-@@ -1466,7 +1479,7 @@
+@@ -1466,7 +1482,7 @@
  		return false;
  	}
  	rails_asked = true;
@@ -247,7 +259,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  		rails(0);
  		rails_asked = false;
  		lck_mtx_unlock(&dsp_lock);
-@@ -1479,7 +1492,7 @@
+@@ -1479,7 +1495,7 @@
  	if (result != 0 || answer != 0) {
  		printf("adsp: %u: TRUSTZONE DOES NOT START THE AUDIO DSP: the call returns %d, its answer is %#llx\n", step, result,
  		    answer);
@@ -256,7 +268,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  		rails(0);
  		rails_asked = false;
  		lck_mtx_unlock(&dsp_lock);
-@@ -3170,7 +3183,7 @@
+@@ -3170,7 +3186,7 @@
  
  /* ---- step 11: APR ---------------------------------------------------------------------------------- */
  
@@ -265,7 +277,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  step_apr(void)
  {
  	uint32_t wait_seconds = 10, asked = 0, state = 0;
-@@ -3221,7 +3234,7 @@
+@@ -3221,7 +3237,7 @@
  
  static bool (*const steps[STEPS])(void) = {
  	step_survey, step_firmware, step_mailbox, step_header, step_image, step_our_item, step_start, step_queues, step_link,
@@ -274,7 +286,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  };
  
  static bool keep;                       /* the DSP and the link stay up while the system runs (adsp_keep, adsp=1) */
-@@ -3303,10 +3316,13 @@
+@@ -3303,10 +3319,13 @@
  	uint64_t began = now_us();
  	unsigned services = 0;
  
@@ -290,7 +302,7 @@ diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
  	run_steps();
  	for (unsigned i = 0; i < sizeof(qrtr_servers) / sizeof(qrtr_servers[0]); i++) {
  		services += qrtr_servers[i].there;
-@@ -3314,9 +3330,6 @@
+@@ -3314,9 +3333,6 @@
  	if (step == STEPS && dsp_started) {
  		tell("adsp: THE AUDIO DSP IS UP AND LINKED, its audio services up (APR), %llu ms after the kernel began on it (the "
  		    "root's waited for included): node %u, %u services; it stays on\n", (now_us() - began) / 1000, qrtr_peer, services);
