@@ -64,11 +64,12 @@ while read -r library; do
             # All SpringBoard code shares one library. See tools/inject.py.
             sources=(-framework CoreFoundation -lobjc "$src" "$light")
             if [[ ${CORAL_DATA:-0} == 1 ]]; then sources+=(user/launch.m -framework Foundation); fi
-            if [[ ${CORAL_LOCK:-0} == 1 ]]; then sources+=(user/springboard.m); fi
+            if [[ ${CORAL_LOCK:-0} == 1 ]]; then sources+=(user/springboard.m user/motion_fix.c); fi
             component "$library" "${sources[@]}"
             if [[ ${CORAL_DATA:-0} == 1 ]]; then grep -F '_coral_launch_start' "$work/display/inits"; fi
-            if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; fi ;;
-        libcoral-edr.dylib) component "$library" -framework CoreFoundation -lobjc user/edr.c "$light" ;;
+            if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; grep -F '_coral_motion_fix' "$work/display/inits"; fi ;;
+        libcoral-edr.dylib) component "$library" -framework CoreFoundation -framework IOKit -lobjc user/edr.c user/sensors.c "$light" ;;
+        libcoral-location.dylib) component "$library" -framework CoreFoundation user/location.c ;;
         libcoral-light.dylib) component "$library" -framework CoreFoundation -lobjc "$light" ;;
         libcoral-wallpaper.dylib)
             component "$library" -framework Foundation -framework QuartzCore -framework CoreGraphics -lobjc user/wallpaper.m ;;

@@ -1,0 +1,156 @@
+diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
+--- a/drivers/board/ssc.c
++++ b/drivers/board/ssc.c
+@@ -62,6 +62,7 @@
+ #define EVENT_CONFIG            768u            /* from a sensor: the stream as it runs */
+ #define EVENT_SAMPLE            1025u
+ #define EVENT_PROXIMITY         769u
++#define EVENT_STEP              1029u           /* Google's step detector: one step, nothing with it */
+ 
+ #define RATE_50_HZ              0x42480000u     /* 50.0f */
+ 
+@@ -78,7 +79,7 @@
+ 	[HAKIOS_MOTION_MAG] = { "mag", "magnetometer", false },
+ 	[HAKIOS_MOTION_LIGHT] = { "ambient_light", "light sensor", true },
+ 	[HAKIOS_MOTION_PROXIMITY] = { "proximity", "proximity sensor", true },
+-	[HAKIOS_MOTION_STEPS] = { "pedometer", "step counter", true },
++	[HAKIOS_MOTION_STEPS] = { "step_detect", "step counter", true },
+ 	[HAKIOS_MOTION_PICKUP] = { "pickup", "pick-up gesture", true },
+ };
+ 
+@@ -107,7 +108,13 @@
+ 	struct hakios_motion_ring ring;
+ } ssc;
+ 
++/* the last reading of the light, and whether the hub was asked again since (it tells of a change of a tenth or so) */
++#define LIGHT_AGAIN_NS          5000000000ull
++static volatile uint64_t light_at;
++static volatile bool light_asked;
++
+ static void say_raw(unsigned s, uint32_t message, const uint8_t *data, size_t length);
++static uint64_t now_ns(void);
+ 
+ /* A sample into the latest and into the ring. With ssc_lock held. */
+ static uint32_t
+@@ -194,6 +201,22 @@
+ 	return (bits & 0x80000000u) ? -value : value;
+ }
+ 
++/* A whole number below 2^24 as a float's bits: the kernel has no floating point. */
++static uint32_t
++float_bits(uint32_t n)
++{
++	unsigned top = 0;
++
++	if (n == 0) {
++		return 0;
++	}
++	n &= 0xffffff;
++	while (n >> top > 1) {
++		top++;
++	}
++	return (127 + top) << 23 | ((n << (23 - top)) & 0x7fffff);
++}
++
+ static const char *
+ sign_of(long long v)
+ {
+@@ -669,7 +692,12 @@
+ 	if (s == HAKIOS_MOTION_LIGHT) {
+ 		long long millilux = milli(v[0]);
+ 
+-		hakios_als_report(millilux < 0 ? 0 : millilux > 0xffffffffll ? 0xffffffffu : (uint32_t)millilux, "stk3a5x");
++		if (count > 2 && count <= 40) {
++			tell("ssc: light %u: %s%lld.%03d lux%s\n", count, MILLI(v[0]), light_asked ? " (asked again)" : "");
++		}
++		light_asked = false;
++		light_at = now_ns();
++		hakios_als_report(millilux < 0 ? 0 : millilux > 0xffffffffll ? 0xffffffffu : (uint32_t)millilux, "tmd3702v");
+ 	}
+ 	if (count <= 2 && s == HAKIOS_MOTION_PROXIMITY) {
+ 		tell("ssc: proximity %u: %s (reading %u)\n", count, v[0] ? "near" : "far", v[1]);
+@@ -711,6 +739,22 @@
+ 	lck_mtx_unlock(&ssc_lock);
+ 	if (count <= 8) {
+ 		tell("ssc: the %s fired (%u)\n", kinds[s].name, count);
++	}
++}
++
++/* One step. The hub's detector does not count, and the step counter's sample is the sum so far (a float's bits). */
++static void
++step_event(uint64_t hub_time)
++{
++	uint32_t v[3] = { 0, 0, 0 }, count;
++
++	lck_mtx_lock(&ssc_lock);
++	count = ssc.motion.sample[HAKIOS_MOTION_STEPS].count + 1;
++	v[0] = float_bits(count);
++	keep_sample(HAKIOS_MOTION_STEPS, hub_time, v, 3);
++	lck_mtx_unlock(&ssc_lock);
++	if (count <= 4) {
++		tell("ssc: step %u\n", count);
+ 	}
+ }
+ 
+@@ -780,6 +824,8 @@
+ 			ssc.events++;
+ 			if (low == SSC_LOOKUP_ID && high == SSC_LOOKUP_ID && message == EVENT_LOOKUP && body != NULL) {
+ 				lookup_event(body, body_length);
++			} else if (message == EVENT_STEP && sensor_of(low, high) == HAKIOS_MOTION_STEPS) {
++				step_event(hub_time);           /* (it may come without any bytes) */
+ 			} else if ((s = sensor_of(low, high)) >= 0 && body != NULL) {
+ 				if (s == HAKIOS_MOTION_PICKUP && message != EVENT_CONFIG && message != EVENT_ATTRIBUTES && message != 1022) {
+ 					gesture_event((unsigned)s, (uint32_t)message, hub_time, body, body_length);
+@@ -967,6 +1013,11 @@
+ 			}
+ 		}
+ 		follow_wanted(&active);
++		if ((active & 1u << HAKIOS_MOTION_LIGHT) && light_at != 0 && now_ns() - light_at > LIGHT_AGAIN_NS && ssc.peer != 0) {
++			light_asked = true;
++			light_at = now_ns();
++			ask_stream(HAKIOS_MOTION_LIGHT, 0);
++		}
+ 		if (last_said == 0 || now_ns() - last_said > 60000000000ull) {
+ 			say_state(last_said == 0 ? "the first word" : "now");
+ 			last_said = now_ns();
+@@ -1077,9 +1128,40 @@
+ 	error = SYSCTL_OUT(req, r, sizeof(*r));
+ 	kfree_data(r, sizeof(*r));
+ 	return error;
++}
++
++/* A line of the libraries in backboardd, SpringBoard and locationd, whose own output goes nowhere on this phone. */
++static int
++sysctl_sensors_note SYSCTL_HANDLER_ARGS
++{
++	static uint32_t notes;
++	char line[96], who[33];
++	size_t n = req->newlen;
++	int error;
++
++#pragma unused(oidp, arg1, arg2)
++	if (req->newptr == USER_ADDR_NULL || n == 0 || n >= sizeof(line)) {
++		return EINVAL;
++	}
++	if ((error = SYSCTL_IN(req, line, n)) != 0) {
++		return error;
++	}
++	for (size_t i = 0; i < n; i++) {
++		if (line[i] < ' ' || line[i] > '~') {
++			line[i] = '?';
++		}
++	}
++	line[n] = 0;
++	proc_selfname(who, sizeof(who));
++	if (os_atomic_inc(&notes, relaxed) <= 400) {
++		tell("ssc: %s: %s\n", who, line);
++	}
++	return 0;
+ }
+ 
+ SYSCTL_DECL(_kern_hakios);
++SYSCTL_PROC(_kern_hakios, OID_AUTO, sensors_note, CTLTYPE_STRING | CTLFLAG_WR | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
++    sysctl_sensors_note, "A", "a line for the log from the sensors' users");
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, motion_ring, CTLTYPE_OPAQUE | CTLFLAG_RD | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,
+     sysctl_motion_ring, "S,hakios_motion_ring", "every sensor's last samples (struct hakios_motion_ring, sys/board/motion.h)");
+ SYSCTL_PROC(_kern_hakios, OID_AUTO, sensors_wanted, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED | CTLFLAG_ANYBODY, NULL, 0,

@@ -91,6 +91,14 @@ class Libraries(unittest.TestCase):
                             "-fno-sanitize-recover=all", "tests/dictation.m", *MAC, "-o", exe], cwd=ROOT, check=True)
             self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "dictation PASS\n")
 
+    def test_motion(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "motion"
+            subprocess.run(["clang", "-fblocks", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-O1",
+                            "-Dsysctlbyname=fake_sysctl", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            "tests/motion.c", "-framework", "CoreFoundation", "-o", exe], cwd=ROOT, check=True)
+            self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "motion PASS\n")
+
     def test_edr(self):
         self.check("tests/edr.c", "backboardd", ("", "NO_LIBRARY", "NO_SYMBOL", "OTHER_PROGRAM"))
 

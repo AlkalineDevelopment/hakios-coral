@@ -38,19 +38,21 @@ CONTENTS = {
                                b"didCompleteTransitionToDisplayMode:withError:", b"hw.backlight.power",
                                b"NSStringFromBLSBacklightDisplayMode", b"BrightnessSystemClient", b"hw.backlight.level"),
     "libcoral-edr.dylib": (b"backboardd", b"/System/Library/PrivateFrameworks/libEDR.framework/libEDR",
-                           b"EDRServerStartService", b"EDRServerAddMainDisplay", b"BrightnessSystemClient", b"hw.backlight.level"),
+                           b"EDRServerStartService", b"EDRServerAddMainDisplay", b"BrightnessSystemClient", b"hw.backlight.level",
+                           b"kern.hakios.motion_ring", b"kern.hakios.sensors_wanted"),
     "libcoral-light.dylib": (b"BrightnessSystemClient", b"DisplayBrightness", b"hw.backlight.level", b"hw.backlight.auto"),
     "libcoral-poster.dylib": (b"PosterBoard", b"com.apple.MercuryPoster",
                               b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs", b"kern.hakios.coral_metal",
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
     "libcoral-dictation.dylib": (b"Spotlight", b"AFDictationConnection", b"_tellSpeechDelegateAvailabilityChanged"),
+    "libcoral-location.dylib": (b"locationd", b"kern.hakios.motion", b"fairplayd"),
 }
-# Only passes the slider on. It reports nothing to the kernel's display log.
-SILENT = {"libcoral-light.dylib"}
+# They report nothing to the kernel's display log. The second has the sensors' own.
+SILENT = {"libcoral-light.dylib", "libcoral-location.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",
-        b"SBHClockApplicationIconImageView", b"sweepsSecondHand")
+        b"SBHClockApplicationIconImageView", b"sweepsSecondHand", b"kern.hakios.sensors_note")
 IDLE = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
 
 
