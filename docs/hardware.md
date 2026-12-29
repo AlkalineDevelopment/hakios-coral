@@ -1544,5 +1544,11 @@ Fastboot accepted the temporary 24B156 image at 01:20:04.820 UTC. The Pixel used
 | 104.2 | LaunchServices PID 122 had written 2,022 KiB. Data showed 35 MiB written, 434 flushes and 3.5 seconds of controller time. |
 | [139.3](photos/ufs-apps-103.png) | The first observation of 264 different System app manifests opened. LaunchServices had written 6,173 KiB, as in [run 102](photos/ufs-apps-102.png). See the [comparison](boot-performance.md#apfs-writeback-on-the-phone). |
 | 215.6 | With 19 extension manifests opened, LaunchServices used 193% of one core in the last interval. The migration wrapper had used 0.4 CPU seconds in 140 seconds. Data showed 138 MiB written, 1,526 flushes and 12.9 seconds of controller time. |
+| [484.6](photos/ufs-wrapper-103.png) | Wrapper PID 170 had used 0.4 CPU seconds in 408 seconds. LaunchServices used 183% of one core in the most recent interval. There were 135 distinct extension opens and a single recorded slow LaunchServices reply (PID 77, 0.3 s). |
+| 671.3–[731.5](photos/ufs-thermal-wait-103.png) | Thermalmonitord PID 62 again showed a receive linked to PID 62. Its displayed age rose from 0 to 60 seconds. Extension opens advanced from 245 to 275. |
+| 711.5 | At 275 extension opens, elapsed time was 53.7 seconds shorter than on run 102. The driver had written 274 MiB. The [manifest inventory](boot-performance.md#reading-a-stationary-extension-count) leaves a gap in the framework scan. |
+| [737.6](photos/ufs-thermal-return-103.png) | Thermalmonitord PID 463 appeared. SpringBoard, backboardd, Data Migrator, the wrapper and LaunchServices kept the same PIDs. |
+| 902.2 | LaunchServices had written 19,671 KiB. Its latest sample showed 198% of one core. Data had transferred 296 MiB of writes and held the controller for 15.3 seconds. |
+| [1,030.6](photos/ufs-writeback-103.png) | Data had written 309 MiB in total with 2,580 flushes, no reported error and 15.7 seconds of controller occupancy. The two UI processes and the LaunchServices wrapper retained their original PIDs. See [matched windows](boot-performance.md#sustained-writes-after-275-extension-opens). |
 
 Temporary boot image SHA-256 `1272ae03a6a9286ef5f33ca90e307b43f0993d1a56e69cbb4b55d37f25178996`.

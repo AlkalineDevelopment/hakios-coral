@@ -429,3 +429,9 @@ The next [physical replay](hardware.md#2026-12-28--run-97--charger-readback-and-
 | <img src="photos/ufs-apps-102.png" width="310" alt="Run 102 with A264, 6,173 KiB written by lsd and 1,690 MiB written to Data."> | <img src="photos/ufs-apps-103.png" width="310" alt="Run 103 with A264, 6,173 KiB written by lsd and 77 MiB written to Data."> |
 
 After a manual restart the phone showed [DATA REOPEN](photos/ufs-reopen-103.png). The [updated driver](dsu.md#file-writeback) maps outgoing pages read-only. Both photos show 264 app manifests opened. Data queue time fell from 28.7 to 8.4 seconds. [Run 103](hardware.md#2026-12-29--run-103--reopening-data) reused a partially populated volume, so this comparison includes both changes.
+
+| Same phone · run 102 at 1,030.1 s | Run 103 at 1,030.6 s |
+| :---: | :---: |
+| <img src="photos/ufs-writes-102.png" width="310" alt="First boot on APFS Data with 80,937 MiB written and 439.3 seconds of Data controller time"> | <img src="photos/ufs-writeback-103.png" width="310" alt="Reopened Data with 309 MiB written and 15.7 seconds of Data controller time"> |
+
+Both screens show LaunchServices migration with 275 extension manifests opened. The [interval comparison](boot-performance.md#sustained-writes-after-275-extension-opens) isolates the period of high write traffic from the initial volume creation.

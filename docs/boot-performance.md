@@ -18,10 +18,38 @@ The target is the first interactive frame on iOS 27.2.1 (24B156). Record time fr
 | [264 app manifests](gallery.md#apfs-writeback--runs-102-and-103) | 163.8 | 139.3 | 1,690 | 77 | 28.7 | 8.4 |
 | 19 extension manifests | 249.2 | 215.6 | 4,023 | 138 | 59.0 | 12.9 |
 | 70 extension manifests | 305.5 | 270.8 | 5,630 | 205 | 82.2 | 13.4 |
+| 110 extension manifests | 335.6 | 307.9 | 8,245 | 223 | 95.0 | 13.6 |
+| 162 extension manifests | 598.6 | 558.9 | 35,244 | 260 | 223.8 | 14.4 |
+| 275 extension manifests | 765.2 | 711.5 | 52,621 | 274 | 305.7 | 14.9 |
 
 The 19 to 70 interval is especially useful. Writes fell from 1,607 to 67 MiB and controller time fell from 23.2 to 0.5 seconds. The interval still took about 56 seconds on both boots. Each of the 12 visible service samples in this interval on run 103 showed LaunchServices using at least one core. The migration wrapper stayed at 0.4 CPU seconds.
 
+Between 110 and 162 extension opens, queue occupancy fell from 128.8 to 0.8 seconds and elapsed time fell from 263 to 251 seconds. Of 51 different readable samples on run 103, 47 showed LaunchServices using at least 100% of one core. The median was 151%. The performance cluster accounted for over 99% of its sampled CPU use. Only one slow linked reply was recorded for LaunchServices by the end of the interval, a 0.3-second receive linked to the container manager. The probe misses short calls, other kinds of waits and activity between samples.
+
 The counters include repeated transfers since boot. Controller time includes reads, writes and flushes, and can overlap CPU work. The 264-app samples both show 6,173 KiB of ordinary writes by LaunchServices. An open does not establish that registration succeeded. Reusing a partially populated volume also changes the workload. These observations cannot isolate the mapping change or predict total startup time.
+
+### Sustained writes after 275 extension opens
+
+The strongest comparison starts when the total number of matched opens first held steady after 275 extensions. This excludes initial volume creation and most of the difference in early reads. Both camera windows span 256.9 seconds at the precision of the log. Values below are changes within the window.
+
+| Pixel observation | Run 102, 771.3–1,028.2 s | Run 103, 717.5–974.4 s |
+| --- | ---: | ---: |
+| Ordinary writes by LaunchServices | 7,494 KiB | 7,439 KiB |
+| All writes on the Data device | 27,443 MiB | 25 MiB |
+| Completed storage flushes | 336 | 274 |
+| Controller time for Data | 129.4 s | 0.6 s |
+| Controller time for System | 0.3 s | 0.3 s |
+| Median LaunchServices CPU, 52 distinct samples each | 139.5% | 145.5% |
+
+The [two phone screens](gallery.md#apfs-writeback--runs-102-and-103) show cumulative totals at about 1,030 seconds. The sustained high write rate disappeared. LaunchServices still ran on the performance cores. Its ordinary writes measure only one process and exclude memory-mapped changes, so dividing the first two rows would give a misleading write amplification factor.
+
+### Reading a stationary extension count
+
+The [inventory](../tools/migration_ids.py) covers 264 apps, 275 plug-ins inside those apps and 326 built-in ExtensionKit bundles. It omits framework plug-ins. The [observer](../drivers/coral_migration_watch.h) counts the first open of each tracked manifest by either service. It cannot show which 275 entries were opened.
+
+The local 24B156 InstalledContentLibrary gives a reason to expect a gap. The built-in enumeration in `ICLWorkspace` passes option 2 to `MILaunchServicesDatabaseGatherer`. Its scan mask is `0x8fa`. In `MIFilesystemScanner`, bit 4 enables the framework scan and bit 11 enables the subsequent ExtensionKit scan. The former checks both `PlugIns` and `Extensions` under frameworks. Applying the same bundle checks as the inventory found 330 and 4 additional eligible bundles respectively under System's public and private frameworks. Eligibility does not establish which bundles iOS selected.
+
+On run 103, from 717.5 to 902.2 seconds, the manifest counters stayed at `A264 E275 N3705` while ordinary LaunchServices writes rose from 12,232 to 19,671 KiB. The service can still be doing work when every tracked count is stationary. The trace cannot identify an individual registration call or prove a completed database save from byte counts.
 
 ## Real cache and lock measurements
 
