@@ -268,6 +268,9 @@ static void feed_raw(const struct motion_ring *r,uint64_t now)
                 int notice=motion_raise(&feed.lift,x,y,z);
                 if (notice) send_wake(notice,now);
             }
+            // CoreMotion takes degrees a second (0x1a876ddb0 multiplies by pi/180), the
+            // sensor processor gives radians. In radians the compass lagged every turn.
+            if (s==MOTION_GYRO) { x*=MOTION_DEGREES; y*=MOTION_DEGREES; z*=MOTION_DEGREES; }
             if (services[s].interval<=0) continue;
             dispatch_event(&services[s],
                 s==MOTION_ACCEL ? IOHIDEventCreateAccelerometerEvent(NULL,time,x,y,z,0) :

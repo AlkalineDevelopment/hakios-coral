@@ -161,8 +161,6 @@ __attribute__((constructor)) static void coral_location_start(void)
     unsigned good=0;
     for (unsigned i=0;i<WORDS;i++) good+=coral_words_put(&words[i],slide)==CORAL_WORDS_PUT;
     bool steps=steps_start(),kept=compass_start(&compass,slide);
-    // Where run 148 put it, for root alone.
-    if (!rename("/var/root/Library/Caches/locationd/coral-compass",COMPASS_FILE)) (void)chmod(COMPASS_FILE,0644);
     compass_read();
     motion_note("%u of %d places, steps %s, compass calibration %s",good,WORDS,steps ? "ready" : "off",
         !kept ? "not kept" : compass_sound(&compass_kept) ? "known" : "not known yet");

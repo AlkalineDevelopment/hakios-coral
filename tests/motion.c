@@ -206,11 +206,11 @@ int main(void)
     sample(MOTION_GYRO,1,2,3);
     feed_tick(NULL);
     feed_tick(NULL);
-    assert(count("accel")==3 && strstr(sent,"0.00 -1.00\n") && count("gyro 1001 1.00 2.00 3.00")==1);
+    assert(count("accel")==3 && strstr(sent,"0.00 -1.00\n") && count("gyro 1001 57.30 114.59 171.89")==1);
     for (int i=0;i<100;i++) sample(MOTION_GYRO,(float)i,0,0); // more than the ring holds
     *sent=0;
     feed_tick(NULL);
-    assert(count("gyro")==MOTION_RING && strstr(sent,"gyro 1070 68.00") && strstr(sent,"gyro 1101 99.00"));
+    assert(count("gyro")==MOTION_RING && strstr(sent,"gyro 1070 3896.11") && strstr(sent,"gyro 1101 5672.28"));
     ask(MOTION_GYRO,CFSTR("ReportInterval"),0);
     feed_tick(NULL);
     assert(!(wanted&1<<MOTION_GYRO));

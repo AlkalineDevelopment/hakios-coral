@@ -36,6 +36,7 @@ static inline unsigned motion_fresh(uint32_t count,uint32_t *seen,uint32_t *firs
 // Android has x right, y up and z out of the screen, and reads +9.8 on z flat
 // on its back. Apple has the same axes, the opposite sign, and counts in g.
 #define MOTION_G 9.80665
+#define MOTION_DEGREES 57.29577951308232 // in a radian
 
 // UIDeviceOrientation: 1 portrait, 2 upside down, 3 and 4 landscape, 5 face up,
 // 6 face down. Between two of them, and until a new one has lasted, the last
@@ -75,9 +76,9 @@ static inline int motion_raise(struct motion_lift *s,double x,double y,double z)
 
 // ---- the compass's calibration -----------------------------------------------------
 // The phone's own magnetism, as iOS worked it out: microtesla on each axis, and how
-// sure it is, 0 to 3.
+// sure it is, 0 to 3. Version 1 was worked out with a gyroscope 57 times too slow.
 struct compass_kept { uint32_t version; int32_t level; float bias[3]; };
-enum { COMPASS_KEPT=1, COMPASS_SURE=3 };
+enum { COMPASS_KEPT=2, COMPASS_SURE=3 };
 
 static inline bool compass_sound(const struct compass_kept *k)
 {
