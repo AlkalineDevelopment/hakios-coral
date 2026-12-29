@@ -129,13 +129,14 @@ static void test_fcc(void)
 static void test_skin(void)
 {
     const struct coral_adc_bus bus={sensor_read,sensor_write,sensor_pause};
+    struct coral_skin_loan loan={0};
     int mc=0;
     unsigned code=0;
     assert(!coral_skin_temperature(0,&mc) && !coral_skin_temperature(0x8000,&mc));
     adc[0x44]=1;
     adc[0x50]=0xee;
     adc[0x51]=0x25;
-    assert(!coral_skin_sample(&bus,&code,&mc) && code==0x25ee && mc>=39990 && mc<=40010);
+    assert(!coral_skin_sample(&bus,&loan,&code,&mc) && code==0x25ee && mc>=39990 && mc<=40010);
     assert(requests==1 && polls==2 && adc[0x44]==1 && !adc[0x42] && !adc[0x45] && !adc[0x46]);
     assert(coral_skin_steps(0,39999)==0 && coral_skin_steps(0,40000)==1);
     assert(coral_skin_steps(1,39500)==1 && coral_skin_steps(1,39000)==0);
@@ -158,23 +159,33 @@ static void test_skin(void)
     }
     adc[8]=2;
     unsigned start=transactions;
-    unsigned error=coral_skin_next(&bus,SKIN_OK,&code,&mc);
-    assert(error==SKIN_BUSY && requests==1 && !code && !mc && transactions==start+1);
-    assert(coral_skin_next(&bus,error,&code,&mc)==SKIN_BUSY && transactions==start+2);
+    unsigned error=coral_skin_next(&bus,&loan,SKIN_OK,&code,&mc);
+    // Busy twice. One look each, no selector or request in between.
+    assert(error==SKIN_BUSY && requests==1 && !code && !mc && transactions==start+2);
+    assert(polls==2+CORAL_SKIN_RETRY_MS && !loan.active);
+    assert(coral_skin_next(&bus,&loan,error,&code,&mc)==SKIN_BUSY && transactions==start+4);
     assert(adc[0x44]==1 && adc[8]==2);
     adc[8]=1;
     polls=0;
-    assert(coral_skin_next(&bus,error,&code,&mc)==SKIN_OK);
+    assert(coral_skin_next(&bus,&loan,error,&code,&mc)==SKIN_OK);
     assert(code==0x25ee && requests==2 && adc[0x44]==1);
     adc[8]=0;
     polls=0;
     timeout=true;
-    assert(coral_skin_next(&bus,SKIN_OK,&code,&mc)==SKIN_TIMEOUT && requests==3 && polls==10);
+    // A conversion that never ends is left alone, with its selector.
+    assert(coral_skin_next(&bus,&loan,SKIN_OK,&code,&mc)==SKIN_BUSY && requests==3);
+    assert(polls==10+CORAL_SKIN_RETRY_MS && loan.active && adc[0x44]==78);
     start=transactions;
-    for (unsigned e=SKIN_TREE;e<=SKIN_RESTORE;e++) {
-        if (e!=SKIN_BUSY) assert(coral_skin_next(&bus,e,&code,&mc)==e);
-    }
+    const unsigned final[]={SKIN_TREE,SKIN_ROUTE,SKIN_OWNER,SKIN_CHANGED,SKIN_RANGE};
+    for (unsigned i=0;i<sizeof(final)/sizeof(*final);i++)
+        assert(!coral_skin_transient(final[i]) && coral_skin_next(&bus,&loan,final[i],&code,&mc)==final[i]);
     assert(transactions==start && requests==3 && !mc && !code);
+    // It ends later. Hand the selector back first, then convert again.
+    adc[8]=1;
+    timeout=false;
+    polls=0;
+    assert(coral_skin_next(&bus,&loan,SKIN_BUSY,&code,&mc)==SKIN_OK && requests==4);
+    assert(!loan.active && adc[0x44]==1 && !adc[0x42] && !adc[0x45] && !adc[0x46]);
 }
 
 static void test_group(unsigned g,unsigned count,unsigned inherited)

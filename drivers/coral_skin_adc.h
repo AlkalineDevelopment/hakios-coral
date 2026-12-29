@@ -12,6 +12,7 @@ static uint64_t skin_reading;
 static vm_offset_t fcc_observer,fcc_control;
 static unsigned fcc_level,fcc_error,fcc_changes,fcc_status;
 static bool fcc_stopped;
+static struct coral_skin_loan skin_loan;
 
 // SM8150 BMS permits a lower FCC vote or clearing the charging-enable bit.
 // A lower inherited setting wins. No enable, resume or voltage writes.
@@ -48,6 +49,7 @@ static bool fcc_disable(uint8_t value)
     return !(value&1) && !hakios_spmi_write(fcc_control,0x42,value);
 }
 
+enum { CORAL_FCC_RETRY_MS=10 };
 static void fcc_poll(int mc,int cell100,unsigned mv)
 {
     static const struct coral_fcc_bus bus={fcc_read_limit,fcc_lower_limit,
@@ -56,17 +58,24 @@ static void fcc_poll(int mc,int cell100,unsigned mv)
     fcc_level=coral_fcc_level(fcc_level,mc);
     unsigned ceiling=fcc_stopped ? 0 : coral_fcc_ceiling(fcc_level,cell100,mv);
     fcc_error=1;
-    if (fcc_observer && fcc_control) {
+    // One lost transfer is not a lost charger. Look again from the start.
+    for (unsigned i=0;i<2 && fcc_error && fcc_observer && fcc_control;i++) {
+        if (i) delay_for_interval(CORAL_FCC_RETRY_MS,NSEC_PER_MSEC);
         hakios_spmi_lock();
         const char *e=hakios_spmi_read(fcc_observer,6,&state,1);
         fcc_error=e ? 2 : coral_fcc_update(&bus,ceiling,&setting,&fcc_changes);
         hakios_spmi_unlock();
-        if (!fcc_error && !ceiling) fcc_stopped=true;
     }
+    if (!fcc_error && !ceiling) fcc_stopped=true;
     uint32_t v=setting | ((state&7u)<<8) | (fcc_level<<12) |
         ((fcc_changes&255)<<16) | (fcc_error<<24);
     __atomic_store_n(&fcc_status,v,__ATOMIC_RELEASE);
-    if (fcc_error) psci_system_reset();
+    // Charging without a verified limit must not go on.
+    if (fcc_error) {
+        char text[24];
+        coral_guard_label(text,&(struct coral_guard_state){.fcc=v});
+        coral_guard_reset(text);
+    }
 }
 
 static bool skin_read(unsigned reg,uint8_t *bytes,unsigned size)
@@ -116,7 +125,7 @@ static void skin_poll(bool slow,int cell100,unsigned mv)
     static unsigned peak,samples;
     unsigned code=0;
     int mc=0;
-    skin_error=coral_skin_next(&bus,skin_error,&code,&mc);
+    skin_error=coral_skin_next(&bus,&skin_loan,skin_error,&code,&mc);
     if (!skin_error && (mc<0 || mc>125000)) skin_error=SKIN_RANGE;
     if (!skin_error) {
         ++samples;

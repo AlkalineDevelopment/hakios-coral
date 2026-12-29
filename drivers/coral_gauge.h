@@ -4,22 +4,7 @@
 // clearing, charging commands or access to the second (NVRAM) address.
 #pragma once
 #include "geni_i2c.h"
-
-struct coral_gauge_bus {
-    vm_offset_t gcc, south, se7;
-};
-
-struct coral_gauge_sample {
-    unsigned detail;
-    int centigrade100;
-    unsigned mv, percent;
-};
-
-enum coral_gauge_code {
-    FG_OK, FG_UNMAPPED, FG_PINS, FG_LINES, FG_VOTES, FG_DFS, FG_CLOCK,
-    FG_PROTOCOL, FG_FIFO, FG_BUSY, FG_SETUP, FG_MUX, FG_READ, FG_MODEL,
-    FG_STATUS, FG_RANGE, FG_RESTORE
-};
+#include "coral_gauge_code.h"
 
 static inline bool coral_gauge_word(struct hakios_geni_i2c *bus, uint8_t reg, uint16_t *word)
 {

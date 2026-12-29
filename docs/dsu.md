@@ -136,7 +136,7 @@ The [profile generator](../tools/pixel_startup.py) accepts only the pinned 24B15
 
 `HX` covers the first 16 products and `HY` the other ten. Each row shows published, opened and successfully read bit masks. A full row indicates at least one read from each source. It does not prove that a particular client remains healthy.
 
-The [thermal guard](cpu-thermal.md) requires a fresh reading from all 28 SoC channels, the battery and the skin sensor. It also requires the charger path, both LMH controllers and a live clock worker. A missing input lowers requests immediately. Six seconds without a healthy sample or worker heartbeat requests a restart. Watchdogd remains active. These checks run independently of the display. A hardware hang can also stall the guard.
+The [thermal guard](cpu-thermal.md) requires a fresh reading from all 28 SoC channels, the battery and the skin sensor. It also requires the charger path, both LMH controllers and a live clock worker. An input that is [missing twice](cpu-thermal.md#failed-readings) lowers requests. Six seconds without a healthy sample or worker heartbeat requests a restart. Watchdogd remains active. These checks run independently of the display. A hardware hang can also stall the guard.
 
 ### Job list verification
 
