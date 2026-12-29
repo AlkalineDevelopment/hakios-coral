@@ -141,19 +141,27 @@ Even a successful queue write does not show whether an iOS view handled a gestur
 
 The original iOS 27.2.1 N104AP tree specifies a 32-bit `home-button-type` of 2 in `/buttons`. The [Mi 9 loader](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/arch/arm64/boot/src/run.c#L562-L571) records that missing this property led to an on-screen request for a Home button. The [Pixel UFS loader](../loader/adt.c) uses that gesture type. It omits the opposed-keys property because the Pixel's power and volume keys are on the same side. The [payload test](../tests/payload.c) walks the resulting tree. Neither the button description nor the [Setup option](dsu.md#applications-and-setup) creates a touch event.
 
+### Queue record format
+
+Runs 107 and 108 queued touches in the record format from before iOS 26. The reader took each frame, kept the hand and lost every finger, so no gesture could start. Button records did not change, which is why the side button worked.
+
+Since iOS 26 the event service reader expects the 28-byte queue header in front of every record, and 160-byte digitizer records with coordinates as doubles. The OnePlus 7 Pro port [found the same failure](https://github.com/coreycusick/ios-guacamole/blob/59eafe8/NOTES.md) and reports working touch after changing both. The [Pixel encoder](../drivers/coral_digitizer.h) now writes that format.
+
+On macOS 26.5.2 the [contact test](../tests/contacts.c) reads each frame with `IOHIDEventCreateWithBytesInternal`, the function used by the system's event service plug-in. It checks the number of fingers, their coordinates and touch state, then compares IOKit's own serialization byte for byte. The earlier test used the public `IOHIDEventCreateWithBytes`, which converts old records and so accepted the broken frames. This format has not been tested on the Pixel or against the 24B156 binary.
+
 ### Last finger release
 
 Run 107 cleared the individual finger but left the parent hand marked as touching. The old test expected the erroneous flag. On the Mac, decoding the old down, move and up sequence with `IOHIDEventCreateWithBytes` and reading the [hand Touch field](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/userland/userland/src/inject.c#L1578-L1582) returned **1, 1, 1** for both a center and an edge contact. The [corrected encoder](../drivers/coral_digitizer.h) returned **1, 1, 0**. Releasing one of several fingers keeps Touch set until the final lift. The Mac [verification step](../lab/verify.sh) now uses the system decoder in addition to checking [raw fields](../tests/contacts.c).
 
 The [Mi 9 implementation](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/userland/userland/src/inject26.c#L346-L383) also preserves the edge where a contact began. The Pixel [decoder](../drivers/coral_contacts.h) uses the same normalized strips, 16/402 on each side, 16/874 at the top and 34/874 at the bottom. The edge bit stays on the finger through the lift and contributes to the hand's child mask. Moving from the center to the edge never changes an interior gesture into an edge gesture.
 
-The corrected hand and finger records matched the Mac HID constructors in 15,360 comparisons covering ten slots, down, move, lift and mixed edge origins. This was a serialization check without dispatching events. Only physical interaction can establish the iOS result.
+The hand and finger values matched the Mac HID constructors in 15,360 comparisons covering ten slots, down, move, lift and mixed edge origins. That comparison missed the [record format](#queue-record-format). It was a serialization check without dispatching events. Only physical interaction can establish the iOS result.
 
 ### Live input row
 
 Once backboardd starts, the [UFS console](../drivers/coral_ufs_view.h) can show `T+0F K+0F U7 P0` in place of the app count. Warnings still take priority.
 
-* `T` is the touchscreen and `K` the [physical buttons](buttons.md#side-keys-during-ios-startup). Each has a separate service, sender ID, lock and 16 KiB queue.
+* `T` is the touchscreen and `K` the [physical buttons](buttons.md#side-keys-during-ios-startup). Each has a separate service, sender ID, lock and 32 KiB queue.
 * `+` means the current reader opened that service, received a queue descriptor and registered a notification port. The following two hex digits are the cumulative flags in the table above. An open, subscribed reader with all three steps complete shows `0F`. The first successful enqueue adds `10` in hex.
 * `U` identifies usable keys. `P` records keys with at least one press and paired release enqueued to the same reader. The mask is 1 for side power, 2 for volume up and 4 for volume down.
 

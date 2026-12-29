@@ -19,7 +19,7 @@ extern "C" unsigned coral_keys_activity(void);
 
 namespace CoralInput {
 enum {
-    CAPACITY=16384, PUBLISHED=1, OPENED=2, MAPPED=4, NOTIFY=8,
+    CAPACITY=32768, PUBLISHED=1, OPENED=2, MAPPED=4, NOTIFY=8,
     SENT=16, DROPPED=32, CLOSED=64, STOPPED=128, LIVE=1u<<24
 };
 struct Channel {
@@ -260,7 +260,7 @@ extern "C" uint64_t coral_touch_begin(void)
 extern "C" void coral_touch_send(void *bytes,unsigned length)
 {
     using namespace CoralInput;
-    if (!bytes || length<236 || length>1172 || (length-28)%104 || !screen.lock) return;
+    if (!bytes || length<2*188 || length>11*188 || length%188 || !screen.lock) return;
     IOLockLock(screen.lock);
     if (screen.active) screen.mark(screen.active->enqueue(bytes,length) ? SENT : DROPPED);
     IOLockUnlock(screen.lock);
