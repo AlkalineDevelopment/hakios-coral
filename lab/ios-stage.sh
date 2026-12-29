@@ -51,7 +51,13 @@ if [[ $mode == vmstat || $mode == vmstat-ram ]]; then
     sources+=(user/vmstat.c)
     python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build" --vmstat
 else
-    python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build"
+    checks=()
+    if [[ -n ${CORAL_REWRITE:-} ]]; then
+        [[ $mode == dsu-startup && $build == 24B156 && ${CORAL_DATA:-0} == 1 ]] || exit 2
+        # Written by lab/ramkernel.sh together with the table in the kernel.
+        flags+=(-DCORAL_REWRITE); checks=(--rewrite "$out/rewrite.json")
+    fi
+    python3 tools/ios_checks.py "$fw/mounted" "$work/ios_files.h" --build "$build" ${checks[@]+"${checks[@]}"}
 fi
 if [[ $mode == trace || $mode == boot || $mode == vmstat ]]; then
     flags+=("-DCORAL_GUEST_CPUS=$cpus")

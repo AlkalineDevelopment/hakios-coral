@@ -33,6 +33,16 @@ static void dsu_hash(const uint8_t *b,size_t n,uint8_t out[32])
 static struct coral_digest_choice dsu_digest;
 static uint32_t coral_sha2_mask(void) { return 0xff; }
 #define coral_arm_digest dsu_hash
+#ifdef CORAL_REWRITE
+// RETAB on both sides of the edge between groups 66 and 67, and a hash in
+// two groups. Group 2 shares a cache line with group 66 and has no entry.
+#include "../drivers/coral_rewrite.h"
+#define WORD(group,offset) ((group)*16384u+(offset)/4)
+static const struct coral_code_run test_runs[]={{WORD(66,64),2},{WORD(66,65532),2}};
+static const uint8_t test_hash[32]={9,8,7,6,5,4,3,2,1,[16]=77,[31]=78};
+static const struct coral_patch_run test_patch[]={{69ull*65536-16,32,0}};
+static const struct coral_rewrite_table dsu_rewrite_table={test_runs,test_patch,test_hash,2,1,32};
+#endif
 #include "../drivers/coral_dsu_reads.h"
 
 // Inject providers only into the selection model. Check that an
@@ -101,10 +111,19 @@ static uint64_t ticks,rung;
 static bool polled;
 #define R(r) regs[(r)/4]
 
+static bool plant;
 static void model_data(void *dst,unsigned group)
 {
     memset(dst,(int)(group%251),DSU_CHUNK);
     memcpy(dst,&group,sizeof(group));
+    // Data in the source, not only an expected result, for the rewrite test.
+    static const uint32_t retab=0xd65f0fff;
+    if (plant) {
+        memcpy((uint8_t *)dst+4,&retab,4);
+        memcpy((uint8_t *)dst+64,&retab,4);
+        memcpy((uint8_t *)dst+65532,&retab,4);
+        memcpy(dst,&retab,4);
+    }
 }
 
 static void finish_slot(unsigned slot)
@@ -490,6 +509,76 @@ static void test_waits(void)
     dsu_batch_peak=dsu_extra_groups=0;
 }
 
+#ifdef CORAL_REWRITE
+// What a reader must see. The phone's own order is fill, promote, copy.
+static void expect_code(unsigned group,const uint8_t *bytes)
+{
+    static uint8_t want[DSU_CHUNK];
+    static const uint32_t ret=0xd65f03c0;
+    model_data(want,group);
+    if (dsu_rewriting && group==66) memcpy(want+64,&ret,4);
+    if (dsu_rewriting && group==66) memcpy(want+65532,&ret,4);
+    if (dsu_rewriting && group==67) memcpy(want,&ret,4);
+    if (dsu_rewriting && group==68) memcpy(want+65520,test_hash,16);
+    if (dsu_rewriting && group==69) memcpy(want,test_hash+16,16);
+    assert(!memcmp(want,bytes,DSU_CHUNK));
+}
+
+static void test_rewrite(void)
+{
+    assert(coral_rewrite_valid(&dsu_rewrite_table,(uint64_t)DSU_PAGES*DSU_PAGE));
+    uint8_t *slabs[DSU_SLABS];
+    uint8_t *pool=malloc((size_t)DSU_SLABS*DSU_SLAB_BYTES);
+    assert(pool);
+    for (unsigned i=0;i<DSU_SLABS;i++) slabs[i]=pool+(size_t)i*DSU_SLAB_BYTES;
+    plant=true;
+    for (unsigned on=0;on<2;on++) for (unsigned depth=1;depth<=31;depth+=15) {
+        reset();
+        dsu_rewriting=on;
+        dsu_rewrite_groups=0;
+        dsu_rewrite_words=dsu_rewrite_ticks=0;
+        dsu_depth=depth;
+        for (unsigned g=64;g<71;g++) {
+            if (dsu_cache[g%DSU_LINES].tag!=g+1) assert(!dsu_demand(g,(71-g)*DSU_CHUNK));
+            expect_code(g,dsu_cache[g%DSU_LINES].bytes);
+        }
+        assert(dsu_rewrite_words==(on ? 3 : 0) && dsu_rewrite_groups==(on ? 2 : 0));
+        assert(!dsu_rewrite_ticks==!on);
+        // An alias evicts the line. A second fill gives the same code again.
+        assert(!dsu_demand(2,DSU_CHUNK) && !dsu_demand(66,DSU_CHUNK));
+        expect_code(66,dsu_cache[2].bytes);
+        // The large cache takes the finished buffer. Falling back to the
+        // small one drops every tag, so nothing survives without a fill.
+        dsu_select_cache(slabs);
+        for (unsigned round=0;round<2;round++) for (unsigned g=64;g<71;g++) {
+            uint8_t *bytes=dsu_wide_hit(g,true);
+            assert(!round==!bytes);
+            if (!bytes) {
+                if (dsu_cache[g%DSU_LINES].tag!=g+1) assert(!dsu_demand(g,(71-g)*DSU_CHUNK));
+                bytes=dsu_promote(g,(71-g)*DSU_CHUNK);
+            }
+            expect_code(g,bytes);
+        }
+        dsu_select_cache(NULL);
+        assert(!dsu_demand(66,DSU_CHUNK));
+        expect_code(66,dsu_cache[2].bytes);
+        assert(coral_release(&port,ORIGINAL));
+        // A bad digest never reaches the rewrite or a tag.
+        reset();
+        dsu_depth=31;
+        fault=DATA_ERROR;
+        uint64_t before=dsu_rewrite_words;
+        assert(dsu_demand(65,3*DSU_CHUNK)==33 && dsu_rewrite_words==before);
+        for (unsigned i=1;i<4;i++) assert(!dsu_cache[i].tag);
+    }
+    dsu_rewriting=false;
+    plant=false;
+    dsu_select_cache(NULL);
+    free(pool);
+    puts("PASS rewritten and original code through single and batched fills, both caches, eviction and a bad digest");
+}
+#endif
+
 int main(void)
 {
     (void)dsu_geometry;
@@ -581,6 +670,9 @@ int main(void)
     test_range_hints();
     test_alias_stride();
     test_cache_stats();
+#ifdef CORAL_REWRITE
+    test_rewrite();
+#endif
     puts("PASS depth 1..31, reversed completions, guard/command faults, digest rejection, one scrub, demand batching, cached spans and waiting ranges");
     return 0;
 }

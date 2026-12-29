@@ -1,0 +1,32 @@
+diff --git a/arch/arm64/kernel/a64emu.c b/arch/arm64/kernel/a64emu.c
+index 6c1a5063..7bb75ab7 100644
+--- a/arch/arm64/kernel/a64emu.c
++++ b/arch/arm64/kernel/a64emu.c
+@@ -47,4 +47,19 @@ static const char *const emu_names[EMU_KINDS] = {
+ static uint64_t emu_count[EMU_KINDS];
+ 
++#include "../../bsd/dev/board/coral_ufs_profile.h"
++#ifdef CORAL_DATA
++/* The Coral trace page shows these totals, read every two seconds. */
++#include <kern/cpu_number.h>
++#include "../../bsd/dev/board/coral_emulation.h"
++_Static_assert(CORAL_EMU_KINDS == EMU_KINDS && CORAL_EMU_SB == EMU_SB && CORAL_EMU_LDRA == EMU_LDRA,
++    "kinds of the trace page");
++static struct coral_emu_bank emu_banks[CORAL_EMU_CPUS];
++void
++coral_emu_read(uint64_t total[CORAL_EMU_KINDS])
++{
++	coral_emu_sum(emu_banks, total);
++}
++#endif
++
+ static uint64_t
+ xreg(arm_saved_state_t *ss, unsigned n, bool sp)
+@@ -265,4 +280,7 @@ hakios_a64emu(arm_context_t *context)
+ 		return false;
+ 	}
++#ifdef CORAL_DATA
++	coral_emu_count(emu_banks, (unsigned)cpu_number(), kind);
++#endif
+ 	/* This counter only drives the first three log messages and the
+ 	 * two milestones below. Avoid shared writes after the last one. */

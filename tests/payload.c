@@ -375,6 +375,11 @@ int main(int argc, char **argv)
 #ifdef CORAL_BAR_LOG
              " coral_bar_log=1 exec_log=PerfPowerServices"
 #endif
+#if defined(CORAL_REWRITE) && CORAL_REWRITE
+             " coral_rewrite=1"
+#elif defined(CORAL_REWRITE)
+             " coral_rewrite=0"
+#endif
              " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1");
 #elif defined(CORAL_RAM_STARTUP)
              CORAL_CORES," coral_first=7 apfs_sparse=4194304 launchd_unsecure_cache=1"

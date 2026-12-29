@@ -134,7 +134,17 @@ static void end(struct writer *w)
 #else
 #define CORAL_BAR_ARGS ""
 #endif
-#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS CORAL_BAR_ARGS \
+// The kernel holds the same table for both values. Only this word differs
+// between a boot with the rewritten cache and one with the emulator alone.
+#ifdef CORAL_REWRITE
+#if CORAL_REWRITE != 0 && CORAL_REWRITE != 1
+#error "CORAL_REWRITE must be 0 or 1"
+#endif
+#define CORAL_REWRITE_ARGS " coral_rewrite=" STRING(CORAL_REWRITE)
+#else
+#define CORAL_REWRITE_ARGS ""
+#endif
+#define ARGS EARLY_ARGS "cpus=8 console_screen=1 rd=md0" POLICY " coral_dsu=1 coral_reset_after=0 coral_guard=1" CORAL_Q_ARGS CORAL_BAR_ARGS CORAL_REWRITE_ARGS \
     " exec_deny=PerfPowerServices,driverkitd" CORAL_CA_ARGS
 #elif defined(CORAL_BENCH)
 #if !defined(CORAL_DSU) || !defined(CORAL_ACTIVE_CLOCKS) || defined(CORAL_RAM_STARTUP) || defined(CORAL_VIRT)

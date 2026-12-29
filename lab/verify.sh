@@ -112,7 +112,8 @@ case "$kind" in
                             coral_history_page coral_history_available coral_launch_write coral_sb_reason \
                             coral_charge_read coral_cause_tags coral_charge_target \
                             coral_touch_begin coral_touch_send coral_keys_begin coral_key_change \
-                            coral_keys_activity hakios_buttons_init coral_fts_init; do
+                            coral_keys_activity hakios_buttons_init coral_fts_init \
+                            coral_emu_read ${CORAL_REWRITE:+coral_rewrite_status}; do
                         grep -q " _${sym}$" "$work/coral-symbols"
                     done
                     grep -aFq 'Coral FTM5 touchscreen' "$kernel"
@@ -156,7 +157,8 @@ case "$kind" in
             0) ;;
             1) flags+=(-DCORAL_BAR_LOG) ;;
             *) echo "CORAL_BAR_LOG must be 0 or 1" >&2; exit 2 ;;
-        esac ;;
+        esac
+        if [[ -n ${CORAL_REWRITE:-} ]]; then flags+=("-DCORAL_REWRITE=$CORAL_REWRITE"); fi ;;
     ufs) flags=(-DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS) ;;
     prime) flags=(-DCORAL_PRIME -DCORAL_CORES=8) ;;
     smp[248]) flags=("-DCORAL_CORES=${kind#smp}") ;;

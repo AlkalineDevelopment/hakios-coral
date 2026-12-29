@@ -27,6 +27,27 @@ static __attribute__((noinline)) bool dsu_matches(unsigned group,struct dsu_line
     return match;
 }
 
+#ifdef CORAL_REWRITE
+// The only change to verified bytes. Both fill paths call this after the
+// digest and before the tag, so neither cache can hold the original code.
+// Enabled once, after the comparisons that need the bytes of the flash.
+static bool dsu_rewriting;
+static uint64_t dsu_rewrite_ticks,dsu_rewrite_words;
+static unsigned dsu_rewrite_groups;
+static __attribute__((noinline)) void dsu_rewrite(unsigned group,struct dsu_line *line)
+{
+    if (!dsu_rewriting) return;
+    uint64_t start=coral_ticks();
+    unsigned words=coral_rewrite_group(&dsu_rewrite_table,group,line->bytes);
+    // One writer under the storage mutex. The display only loads these.
+    if (words) __atomic_store_n(&dsu_rewrite_groups,dsu_rewrite_groups+1,__ATOMIC_RELAXED);
+    __atomic_store_n(&dsu_rewrite_words,dsu_rewrite_words+words,__ATOMIC_RELAXED);
+    __atomic_store_n(&dsu_rewrite_ticks,dsu_rewrite_ticks+coral_ticks()-start,__ATOMIC_RELAXED);
+}
+#else
+#define dsu_rewrite(group,line) ((void)0)
+#endif
+
 static unsigned dsu_fill(unsigned group,struct dsu_line *line)
 {
     if (group>=DSU_PAGES/DSU_GROUP) return 30;
@@ -45,6 +66,7 @@ static unsigned dsu_fill(unsigned group,struct dsu_line *line)
         memset(line->bytes,0,DSU_CHUNK);
         return 33;
     }
+    dsu_rewrite(group,line);
     ++port.report.verified;
     line->tag=group+1;
     if (port.measure) coral_cache_fill(&dsu_probe,group,false);
@@ -169,7 +191,11 @@ static __attribute__((noinline)) unsigned dsu_demand(unsigned group,size_t remai
             return 33;
         }
     }
-    for (unsigned i=0;i<n;++i) dsu_cache[groups[i]%DSU_LINES].tag=groups[i]+1;
+    for (unsigned i=0;i<n;++i) {
+        struct dsu_line *line=&dsu_cache[groups[i]%DSU_LINES];
+        dsu_rewrite(groups[i],line);
+        line->tag=groups[i]+1;
+    }
     if (port.measure)
         for (unsigned i=0;i<n;++i) coral_cache_fill(&dsu_probe,groups[i],i>=own);
     port.report.verified+=n;

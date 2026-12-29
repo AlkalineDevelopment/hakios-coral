@@ -96,6 +96,13 @@ elif [[ $mode != probe ]]; then
                 1) flags+=(-DCORAL_BAR_LOG); grep -aFq 'coral_bar_log' "$kernel" ;;
                 *) echo "CORAL_BAR_LOG must be 0 or 1" >&2; exit 2 ;;
             esac
+            case ${CORAL_REWRITE:-} in
+                "") ;;
+                0|1) flags+=("-DCORAL_REWRITE=$CORAL_REWRITE")
+                     grep -aFq 'coral_rewrite' "$kernel"
+                     grep -aFq 'kern.hakios.coral_rewrite' "$ramdisk" ;;
+                *) echo "CORAL_REWRITE must be empty, 0 or 1" >&2; exit 2 ;;
+            esac
             grep -aFq 'CORAL UFS RESET ON EXIT' "$kernel"
             grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"

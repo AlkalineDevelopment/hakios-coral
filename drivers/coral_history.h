@@ -146,6 +146,22 @@ static void coral_history_collect(const struct coral_bar_sample *s,unsigned pl)
     coral_flow_line(b[2],"PL PK",&flow[FLOW_PL_PK]);
     coral_flow_line(b[3],"PL SB",&flow[FLOW_PL_SB]);
     coral_flow_line(b[4],"SB BB",&flow[FLOW_SB_BB]);
+    // The four rows above concern a running wrapper. Without one, show what
+    // the emulator does each second and what the rewritten cache has cost.
+    static struct coral_emu_sample emulated;
+    struct coral_emu_sample emu;
+    coral_emu_read(emu.total);
+    absolutetime_to_nanoseconds(mach_absolute_time(),&emu.ns);
+    char kinds[3][32];
+    coral_emu_rows(kinds,&emulated,&emu);
+    if (!pl) {
+        bool on;
+        unsigned groups;
+        uint64_t words,ticks;
+        coral_dsu_rewrites(&on,&groups,&words,&ticks);
+        coral_rewrite_row(b[0],on,groups,words,ticks);
+        for (unsigned i=0;i<3;i++) memcpy(b[1+i],kinds[i],sizeof(kinds[i]));
+    }
     const struct coral_focus *main=&coral_focus_now[CORAL_SPRING];
     const struct coral_launch_sample *m=&coral_launch_copy;
     if (s->sb && coral_launch_sample_pid==s->sb && m->index) {
