@@ -266,7 +266,7 @@ The [bar overlay](../drivers/coral_bar.h) samples services every two seconds. Th
 | Field | What it measures |
 | --- | --- |
 | `LS`, `L2`, `MI`, `CM` | The two oldest observed lsd processes, installd and containermanagerd. CPU 100 is one core. P is the portion on performance cores in the same units. A new PID starts with `SAMPLE --`. |
-| `OPEN A E N` | Unique System app and extension manifests opened by lsd or installd, then all matched opens including repeats. The 24B156 inventory has 264 app and 601 extension directories. Cryptexes and PID 1 checks are outside this count. Opens cannot determine how many registrations succeeded. |
+| `OPEN A E N` | Unique System app and extension manifests opened by lsd or installd, then all matched opens including repeats. The 24B156 inventory has 264 app and 601 extension directories. From run 105, N also counts opens in 334 framework plug-in directories. Cryptexes and PID 1 checks are outside this count. Opens cannot determine how many registrations succeeded. |
 | `BUSY P E` and `EXIT` | Cluster non-idle estimates from XNU accounting, then observed lsd and installd exits. A cluster can total 400. These numbers include other tasks. |
 | `DATA R W F E` | Whole MiB read and written on Data, completed device flushes and the latched media error. Cumulative writes can exceed capacity. The bottom Data timer measures controller ownership in seconds. |
 | `IO V C D` | From run 103 this replaces the summary wait row on Data boots. V counts MiB accepted by ordinary APFS write calls across all callers. C counts successful clustered buffer writes. D is remaining media traffic written, including checkpoint metadata and rounding. V and C overlap. Memory-mapped writes can reach C without a write call. |
@@ -277,9 +277,31 @@ The [bar overlay](../drivers/coral_bar.h) samples services every two seconds. Th
 
 The [sampler](../drivers/coral_ipc_sample.h) prefers a linked special reply when scanning waiting threads and takes no message payloads. Sampling can miss short calls, unlinked asynchronous work or colliding thread slots. A workqueue hint, a receiver name or one slow sample alone does not establish a bottleneck.
 
+### Launch trace
+
+From [run 105](gallery.md#inside-springboard-startup--run-105), the Data profiles show an extra page while SpringBoard is present. After 42 observer seconds the [sampler](../drivers/coral_startup.h) alternates every three samples between the regular view and the launch trace. This also works before the first presentation. The bar overlay still retires on a different frame.
+
+| Field | How to read it |
+| --- | --- |
+| `SB BB …S F` | Process IDs, observer seconds and completed presentations. Host time starts earlier at fastboot acceptance. |
+| `V DM PL X` | Four [pre-launchd file checks](../user/stage.c), followed by Data Migrator PID, oldest sampled wrapper PID and wrapper exits. The digits describe the pending migrate file, mobile migration preference, mobile DataMigration preference and root migration preference in order. 0 means missing, 1 empty, 2 nonempty, 3 another error or file type. The check reads metadata only. |
+| `OPEN A E F` | Distinct app, extension and framework plug-in manifests opened by LaunchServices or installd in the [24B156 inventory](../tools/migration_ids.py). |
+| `DB O P M D` | [LaunchServices](../drivers/coral_apfs_sample.h) read-opens of names ending in `.csstore`, the subset before the first observed create or replacement, missing lookups and successful removals. Counts cover all matching names. |
+| `SAVE MI IX E` | Successful replacements, the subsets concurrent with recent open reply routes from installd and installcoordinationd to that lsd, then recorded errors. The overlap window is 60 seconds. A simultaneous call need not have caused a save. |
+| `LS`, `TOP`, `SB U K` | The selected lsd, highest observed task rate and SpringBoard. User and kernel CPU are percentages of one core across all threads. The final XB and PK values are task CPU rates. |
+| `UL T O`, `OP W D N` | Longest sampled installation or wrapper user-lock wait so far. Thread, owner if known, operation, whole seconds since descheduling, remaining deadline at observation and sample tick. A dash means no finite deadline was recorded. Until a match, these rows show MI and IX waits. |
+| `XB PK IX B` | SplashBoard, passd and installcoordinationd PIDs. Wrapper bundle open flags are 1 for PassbookDataMigrator and 2 for SpringBoard, combined across the boot. |
+| `MI LS`, `IX LS`, `PL MI/IX/XB/PK/SB`, `SB BB` | [Matched special-reply receives](../drivers/coral_ipc_sample.h) by caller and peer. The three counts are total, timed out and other non-success results. M is the longest observed duration in whole milliseconds. These include previous process lifetimes. Pending calls and asynchronous work can be absent. |
+| `MAIN Q N E` | [SpringBoard sampler](../user/launch.m) flags in hex. 1 for a main-thread constructor, 2 for a launch-finished notification, 4 for active, 8 for a shared-cache range. Q counts main-queue callbacks, N identifies a background sample within that PID, E is the thread-state result. |
+| `MAIN RUN T` or `H C P W` | The kernel found the identified main thread without a wait flag, or recorded a wait hint, syscall, linked peer and age in seconds. RUN includes runnable threads. The lower SB line can describe a different thread. |
+
+The six numbered lines hold up to 18 shared-cache instruction indices. Each line starts with its row number, then three eight-digit hex fields. For the matching cache, add four times the index to its unslid base. Ignore empty padding. A saved return address usually points one instruction beyond the call. The [stack reader](../user/launch.m) walks a running thread and can return a partial chain. Match N and PID before counting fresh samples. The thread-state reader and the kernel wait sampler run independently.
+
+The [history buffer](../drivers/coral_history.h) retains 128 formatted pages. A matching exit pins the prior sample for the first SpringBoard exit and first abnormal wrapper exit. During the [existing 20-second return interval](../patches/0041-correlate-startup.patch), the report stays up for eight seconds, then each saved page appears for six seconds. An absent match falls back to the latest sample. `SB NO CHECKINS` combines the earlier page with a classification of the later watchdog exit description. The pages disappear on reset.
+
 ### Reading a return after the bar
 
-[Run 94](hardware.md#springboard-watchdog-panic-on-the-pixel) captured the earlier layout. The new [terminal report](../drivers/coral_return_view.h) has been checked on the host. On a physical DSU return with no sparse misses it groups the cause, UI, migration, thermal service, clocks and storage. The amber reason stays below the area often cropped by the camera. The panicked task can be the reporter. In run 94 watchdogd reported an expired SpringBoard check-in.
+[Run 94](hardware.md#springboard-watchdog-panic-on-the-pixel) captured the earlier layout. The [terminal report](../drivers/coral_return_view.h) on the [physical Pixel](photos/ufs-panic-105.png) groups the cause, UI, migration, thermal service, clocks and storage. The amber reason stays below the area often cropped by the camera. The panicked task can be the reporter. In run 94 watchdogd reported an expired SpringBoard check-in.
 
 * `RET` gives the instruction index of the call to `loader_return` relative to the matching kernel's `__TEXT` base. Use the symbol containing `__TEXT + 4 × index` in that same build. `NA` means the address did not pass the range checks. `P` means XNU reported an active panic, `R` means it did not. The two sizes are the text examined and the total valid buffer span, rounded up to KiB. A missing or invalid header can leave both sizes at zero.
 * The first `SB` line identifies the first observed SpringBoard exit. A second line records the latest distinct one. `R` gives a return status, `S` a signal and `N` the [exit namespace](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/reason.h#L145-L177). `N1 J3` would indicate a vnode-related Jetsam exit. `N32 BLS` identifies BacklightServices. Only explicit display-mode watchdog text in that namespace produces `CB DM` or `CB DM SI`. The observer retains no description text.

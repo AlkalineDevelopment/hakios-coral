@@ -442,7 +442,7 @@ Both screens show LaunchServices migration with 275 extension manifests opened. 
 | :---: | :---: |
 | <img src="photos/ufs-ls-save-103.png" width="310" alt="The bar shows 264 apps, 601 extensions and two database creates and replacements with no tracked error."> | <img src="photos/ufs-after-ls-103.png" width="310" alt="The bar shows SystemAppMigrator in wrapper 715 with one previous wrapper exit and zero recorded failures."> |
 
-The [phone trace](hardware.md#2026-12-29--run-103--reopening-data) showed why the first wrapper appeared idle. LaunchServices did the registration work and reported two successful creates and two replacements of names ending in `.csstore` on Data. The next wrapper started with SpringBoard and backboardd still present. These frames show migration progress. A repeat boot would be needed to verify that iOS reuses the saved databases.
+The [phone trace](hardware.md#2026-12-29--run-103--reopening-data) showed why the first wrapper appeared idle. LaunchServices did the registration work and reported two successful creates and two replacements of names ending in `.csstore` on Data. The next wrapper started with SpringBoard and backboardd still present. [Run 105](#inside-springboard-startup--run-105) later captured an existing store opening before any observed save.
 
 ## SpringBoard migration · runs 94 and 103
 
@@ -451,3 +451,27 @@ The [phone trace](hardware.md#2026-12-29--run-103--reopening-data) showed why th
 | <img src="photos/ufs-plateau-94.png" width="310" alt="Full startup bar with one migration wrapper exit and zero failed exits."> | <img src="photos/ufs-sbmigrator-103.png" width="310" alt="Partly filled startup bar with two clean wrapper exits, 75 database replacements and the SpringBoard migrator open."> |
 
 The earlier boot still showed one wrapper exit when the bar looked full. Run 103 already had two clean exits with part of the bar left to fill. The [exit counters](boot-performance.md#after-the-first-database-save) give a better comparison than bar length. `BND 49 SPRINGBOARD` identifies the migration bundle. The lock screen had yet to appear.
+
+## SpringBoard on reused Data · runs 103 and 104
+
+| Pixel 4 XL · last bar on run 103 | Same boot · watchdog report |
+| :---: | :---: |
+| <img src="photos/ufs-final-bar-103.png" width="310" alt="Four migration wrapper exits and one failed wrapper, with the original SpringBoard and backboardd still present."> | <img src="photos/ufs-panic-103.png" width="310" alt="SpringBoard watchdog panic after 12,724 presentations. Data Migrator sent signal 9 to wrapper 1118."> |
+
+| Pixel 4 XL · first SpringBoard exit on run 104 | Same boot · watchdog report |
+| :---: | :---: |
+| <img src="photos/ufs-first-exit-104.png" width="310" alt="Data reopened. First SpringBoard watchdog kill with backboardd 66 still running."> | <img src="photos/ufs-panic-104.png" width="310" alt="SpringBoard watchdog panic with zero presentations, zero migration wrapper exits and zero thermal service exits."> |
+
+[Run 104](hardware.md#2026-12-29--run-104--repeat-on-the-same-data) reused the exact boot image and Data allocation. Time from fastboot to a captured panic fell from **47 min 39 s to 4 min 28 s**. Both runs ended with two SpringBoard watchdog kills a minute apart. Neither reached the lock screen.
+
+## Inside SpringBoard startup · run 105
+
+| Pixel 4 XL · first database read | Same boot · SpringBoard watchdog |
+| :---: | :---: |
+| <img src="photos/ufs-trace-open-105.png" width="310" alt="One existing store opened for reading before any observed save. The app, extension and framework counters are all zero."> | <img src="photos/ufs-panic-105.png" width="310" alt="SpringBoard watchdog panic with no migration worker exits or presentations."> |
+
+| Last sample before the first SpringBoard exit | Last sample before the panic |
+| :---: | :---: |
+| <img src="photos/ufs-trace-checkin-105.png" width="310" alt="The retained 120-second sample from SpringBoard 34 with the exit message classified as no successful check-ins."> | <img src="photos/ufs-trace-last-105.png" width="310" alt="The retained 239-second sample from SpringBoard 332, showing the main thread's UIKit and QuartzCore call sites."> |
+
+The [new observer](dsu.md#launch-trace) showed both saved samples during the existing restart delay. [Decoded stacks](boot-performance.md#springboard-before-the-first-frame) place SpringBoard in icon loading, application metadata and view layout on successive launches. The phone reported zero completed presentations. These are diagnostic screens. An iOS lock screen has yet to appear.

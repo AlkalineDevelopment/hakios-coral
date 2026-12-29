@@ -4,6 +4,23 @@ The target is the first interactive frame on iOS 27.2.1 (24B156). Record time fr
 
 ## What accounts for the long wait?
 
+**The repeated SpringBoard failure can be investigated on existing Data.** On [the same 24B156 image](gallery.md#springboard-on-reused-data--runs-103-and-104), the time to the first captured watchdog panic fell from 2,859.3 to 268.1 seconds after reusing Data. Run 104 recorded zero wrapper exits and zero presentations. This is a shorter route to the failure, with no evidence of an interactive screen. Keep this volume for the SpringBoard investigation.
+
+### Where the 44 minutes went
+
+Times below are first camera observations from fastboot acceptance on [run 103](hardware.md#2026-12-29--run-103--reopening-data). They partition elapsed time. A wrapper can host several plug-ins concurrently.
+
+| Interval | Duration | Evidence |
+| --- | ---: | --- |
+| 0–79 s | 1 min 19 s | Startup bar by 73 s, first observed migration wrapper near 79 s. |
+| 79–1,514 s | 23 min 55 s | LaunchServices registration and initial database saves. The wrapper itself used 0.9 CPU seconds in 1,431 s. |
+| 1,514–2,283 s | 12 min 49 s | System app installation, other migration work and repeated database replacements. Second clean wrapper exit. |
+| 2,283–2,648 s | 6 min 5 s | SpringBoard and other migration bundles, repeated SplashBoard calls and the first recorded wrapper failure. |
+| 2,648–2,671 s | 23 s | More wrappers ran. Last bar sample followed by darkness. |
+| 2,671–2,859 s | 3 min 8 s | The phone reported two SpringBoard watchdog kills and then a panic. |
+
+From 139.3 to 1,484.3 s, 245 of 266 distinct readable samples showed LaunchServices using at least one core. Its median was 135.5%, with 99.1% of the summed sample rates on performance cores. System and Data controller time grew by 4.1 and 9.0 seconds across those 1,345 seconds. These are sampled task rates and overlapping controller times. They cannot measure time inside one registration function.
+
 [Run 94](hardware.md#springboard-watchdog-panic-on-the-pixel) ended in a SpringBoard watchdog panic at 5,454 seconds. During a 597-second interval late in that run, the screen gained one presentation. The watchdog gained 59 beats. XNU verified another 858 groups and held its storage lock for approximately half a second more. The disk cannot explain most of that interval. Removing every read instruction in that interval would still leave the unanswered question of what the client was waiting for.
 
 [Run 95](hardware.md#2026-12-28--run-95--short-ufs-performance-trace) observed 0.3 seconds of CPU time for a migration wrapper over 78 seconds. That counts only this task. [Run 102](hardware.md#2026-12-29--run-102--writable-apfs-data) added [service measurements](dsu.md#service-counters-below-the-bar). At 219 seconds the wrapper was waiting. LaunchServices used 171% of one core in the sampled interval. Over the next 86 seconds the number of distinct extension manifests opened by LaunchServices or installd grew from 7 to 70 while wrapper CPU remained at 0.3 seconds. A quiet wrapper can coexist with ongoing registration work.
@@ -45,7 +62,7 @@ The [two phone screens](gallery.md#apfs-writeback--runs-102-and-103) show cumula
 
 ### Reading a stationary extension count
 
-The [inventory](../tools/migration_ids.py) covers 264 apps, 275 plug-ins inside those apps and 326 built-in ExtensionKit bundles. It omits framework plug-ins. The [observer](../drivers/coral_migration_watch.h) counts the first open of each tracked manifest by either service. It cannot show which 275 entries were opened.
+Through run 104 the [inventory](../tools/migration_ids.py) covered 264 apps, 275 plug-ins inside those apps and 326 built-in ExtensionKit bundles. It omitted framework plug-ins. Run 105 adds a separate counter for them and keeps the original app and extension totals comparable. The [observer](../drivers/coral_migration_watch.h) counts the first open of each tracked manifest by either service. It cannot show which 275 entries were opened.
 
 The local 24B156 InstalledContentLibrary gives a reason to expect a gap. The built-in enumeration in `ICLWorkspace` passes option 2 to `MILaunchServicesDatabaseGatherer`. Its scan mask is `0x8fa`. In `MIFilesystemScanner`, bit 4 enables the framework scan and bit 11 enables the subsequent ExtensionKit scan. The former checks both `PlugIns` and `Extensions` under frameworks. Applying the same bundle checks as the inventory found 330 and 4 additional eligible bundles respectively under System's public and private frameworks. Eligibility does not establish which bundles iOS selected.
 
@@ -57,7 +74,51 @@ Between 1,518.4 and 2,016.2 seconds on [run 103](hardware.md#2026-12-29--run-103
 
 The [next long wait](photos/ufs-install-wait-103.png) showed syscall 515, `ulock_wait`. In the local 24B156 SystemAppMigrator the installation group has a deadline of 40 seconds times the number of pending installations. Its libdispatch group wait can reach this syscall. The last observed wait age was 117 seconds. The following sample showed a receive linked to PID 726. No stack, pending count or timeout result was captured, so the duration cannot identify the caller.
 
-The [two photos](gallery.md#springboard-migration--runs-94-and-103) compare the same [wrapper exit counter](../drivers/coral_startup.h#L213-L218). Run 94 still had one exit at 4,479 XNU seconds. Run 103 had two clean exits by 2,283.1 seconds from fastboot acceptance. Both the software and Data state changed between runs. This establishes earlier progress by count. It cannot isolate the effect of a single change or predict the first interactive frame.
+The [two photos](gallery.md#springboard-migration--runs-94-and-103) compare the same [wrapper exit counter](../drivers/coral_startup.h). Run 94 still had one exit at 4,479 XNU seconds. Run 103 had two clean exits by 2,283.1 seconds from fastboot acceptance. Both the software and Data state changed between runs. This establishes earlier progress by count. It cannot isolate the effect of a single change or predict the first interactive frame.
+
+### Launch images and the wrapper exit
+
+Wrapper 1118 opened SpringBoard's migration bundle at 2,289.2 seconds. The last bundle label later changed to Passbook. The phone recorded repeated receives linked to SplashBoard PID 1127 including 4.8 and 9.8 seconds. The [selected semaphore wait](photos/ufs-splash-wait-103.png) reached 297 seconds. The selected wait changed by 2,628.4 seconds. A wrapper can do all three things on different threads.
+
+The local 24B156 SpringBoard migrator calls a launch-image capture routine and allows 300 seconds for completion. The 297-second sample is consistent with that deadline. It does not identify the semaphore. The same build lists a 60-second timeout for the ordered Passbook plug-in and runs the SpringBoard plug-in concurrently. The coordinator can defer action while another plug-in runs. No single 360-second SpringBoard timeout was found.
+
+The [wrapper kill](photos/ufs-worker-exit-103.png) at 2,648.4 seconds matched Data Migrator 120, signal 9, namespace 2. The [later SpringBoard kills](photos/ufs-panic-103.png) had namespace 20, the watchdog. The second failure recurred twice without a recorded wrapper exit. Skipping launch images or removing Passbook would leave that second failure unexplained.
+
+### SpringBoard before the first frame
+
+[Run 105](hardware.md#2026-12-29--run-105--springboard-launch-trace) used the same Data again. The first visible trace showed a nonempty mobile migration preference and [one store opened for reading](photos/ufs-trace-open-105.png) before any observed store create or replacement. The final counts were five opens, two removals, two replacements and zero tracked save errors. The app, extension and framework counters stayed at zero. This is evidence of persisted state. Neither the preference contents nor individual registration results were read.
+
+| SpringBoard PID | Evidence from the matching 24B156 shared cache |
+| --- | --- |
+| 34 | [Icon folder localization](photos/ufs-trace-folders-105.png) reached SpringBoardHome's `SBHIconStateUnarchiver`, UIKit, UTType and the LaunchServices localized-string record. At observer second 120 the selected Live Activities reply was 39 seconds old, while the main thread had no wait flag. The [first exit message](photos/ufs-trace-checkin-105.png) reported no successful check-ins. |
+| 254 | [Application list load](photos/ufs-trace-record-105.png) showed FrontBoard reading an app's short version via an LSRecord getter. The main thread was in `ulock_wait2` with a displayed age of zero seconds. It had no wait flag 14 seconds later. No continuous 14-second wait was measured. |
+| 332 | CoverSheet gesture defaults queried a device property. Later the [last stack](photos/ufs-trace-last-105.png) showed UIKit resizing subviews and setting frames through QuartzCore. The presentation count was still zero. |
+
+The application list stack has three checkable call sites in the unslid 24B156 cache. `FBSApplicationLibrary` calls `dispatch_apply` at `0x1a8dac7fc`. The application info initializer calls the short-version getter at `0x1a8d5cd18`. The LaunchServices record getter calls the recursive lock at `0x186ce7b84`. A single short lock sample during a parallel load cannot establish a deadlock.
+
+Across the three PIDs the [new trace](dsu.md#launch-trace) recorded 135 completed SpringBoard-to-backboardd special-reply receives, zero Mach timeouts, zero other receive errors and a maximum of 91 ms. A pending reply would be outside that total. No published sample showed the main-queue callback, launch-finished notification or active notification. Sampling runs on a separate queue. For example, sample 11 persisted across 23 seconds of changing task rates. Treat a repeated sample number as the same stack.
+
+| PID | Distinct readable observer intervals | Distinct stack sample numbers | Median CPU as % of one core | Median kernel share of CPU |
+| ---: | ---: | ---: | ---: | ---: |
+| 34 | 17 | 8 | 101% | 63.2% |
+| 254 | 3 | 2 | 206% | 60.7% |
+| 332 | 10 | 5 | 166.5% | 60.8% |
+| All | 30 | 15 | 107.5% | 61.4% |
+
+The [task sampler](../drivers/coral_migration_watch.h) takes differences in XNU's per-task user and system times across consecutive observations. Count each displayed PID and observer second once, including the last retained page. Compute `U + K` and `K / (U + K)` from the rounded rates before taking each median. All 30 readable intervals had K above U. The eight intervals with a different task in the top row also showed a high kernel share for that other task, with a median of 62.8%. This makes a common execution cost worth examining. These are CPU shares across threads, with gaps between samples. They cannot apportion elapsed startup time or identify which kernel operations ran.
+
+<details>
+<summary>SpringBoard readings used for the medians</summary>
+
+Each entry gives the observer second, user percentage and kernel percentage in that order. The final entry came from the saved page. A replay of second 120 was excluded.
+
+| PID | Observer second / U / K |
+| ---: | --- |
+| 34 | `42/41/72` `44/48/83` `46/50/81` `55/28/54` `57/30/55` `59/28/48` `73/75/118` `75/56/87` `77/43/66` `85/26/45` `87/33/57` `89/39/66` `98/34/56` `100/35/59` `106/36/57` `117/37/64` `120/38/68` |
+| 254 | `151/95/145` `165/32/50` `176/81/125` |
+| 332 | `189/66/101` `191/37/58` `193/85/127` `218/25/40` `221/77/119` `223/76/116` `231/61/91` `233/38/61` `235/65/101` `239/73/114` |
+
+</details>
 
 ## Real cache and lock measurements
 
@@ -91,7 +152,7 @@ The [replay tool](../tools/cache_replay.py) can validate the returned bytes agai
 | Storage mutex | Run 95 hit-only p95/p99 acquisition buckets ended at 16.384/65.536 ms. Miss buckets ended at 1.024/32.768 ms. The long tail deserves tracking. The observed late stall had very little disk activity. Defer a separate unlocked hit path until correlated waits justify pinning shared buffers across lock boundaries. |
 | Verification overlap | In run 96, 28.289 s of controller wait and 3.986 s of digest work establish the scale of possible overlap. Even hiding all verification would save at most 8.52% in that test. Keep the existing validated publication order. |
 | RAM-backed data | Two concurrent writers plus complete readback of 32 MiB took 174 ms on the Pixel. Writer acquisition time summed to 84 ms. Same-file contention is measurable. Check real migration acquisition totals before changing file ordering or bounce buffers. RAM usage and available memory are sampled separately. |
-| Persistent data | Save the result of a successful clean migration in a dedicated writable volume once that milestone is proven. A forged prior version or a Setup preference does not reconstruct that state. |
+| Persistent data | The Pixel has a dedicated Data volume from run 102. Run 104 reopened it and reached the SpringBoard failure without the long visible migration. Preserve the volume and measure actual store opens. No synthetic success record is required for this comparison. |
 
 ## Reference ports
 
@@ -123,7 +184,7 @@ Google's [cell charging table](https://android.googlesource.com/kernel/msm/+/6ef
 
 ## What to check next
 
-1. **Check hardware mitigation.** Run 99 last showed a 79.9 °C peak on A9, below the old local 80 °C return. No trigger was captured. [Run 100](hardware.md#2026-12-28--run-100--lmh-on-the-pixel) passed 80 °C and confirmed performance-controller interrupts. The next observation is the lowest limit actually seen during mitigation.
-2. **Separate migration from service startup.** Track bundle, wrapper identity and CPU delta across multiple samples. If the same LaunchServices wrapper persists, correlate its work with `lsd`, database activity and the SpringBoard wait. An open and a Mach receive alone provide no evidence of a deadlock. Check the PowerLog client if an endpoint wait is visible. Keep service watchdogs enabled.
-3. **Explain thermal service exits separately.** The old watchdog-namespace kills coincided with process changes. They do not establish that the chip was hot. Compare the last HID delivery, missing products, exit sender and the independent sensor guard on the same timeline. No thermalmonitord restart was visible in the final run 98 sample.
-4. **Measure a repeat boot after successful migration.** Confirm the same volume reopens and compare cold and repeat startup from fastboot acceptance. Check whether the service repeats the same manifest scan. Avoid seeding a build number to simulate completed work.
+1. **Keep existing Data.** The two returns in about 4½ minutes reproduce the startup failure. Preserve the previous version and results written by iOS. Leave the watchdog enabled.
+2. **Separate CPU from waiting on the main thread.** Compare its own user and kernel time with the whole task. Measure time runnable, running and waiting. If a wait dominates, follow the same thread to its owner or reply peer. If execution dominates, count where the kernel spends that time. The [profile](../coral/ram.config) had the upstream sampling profiler disabled during run 105.
+3. **Judge progress by launch events.** Look for the first main-queue callback and launch notification, a successful watchdog check-in, the first presentation, then a visible interactive frame. A layer operation alone proves none of these.
+4. **Keep first-start costs separate.** An actual installation or launch-image migration is still needed to assess the new installer deadline and SplashBoard counters under load. The repeat boots provide no such workload. Thermalmonitord exited twice in run 103 and zero times in both repeats. Its restarts cannot account for the repeated SpringBoard failure.

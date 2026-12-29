@@ -1565,5 +1565,44 @@ Fastboot accepted the temporary 24B156 image at 01:20:04.820 UTC. The Pixel used
 | 2,273.1–2,283.1 | The selected wait changed to a receive linked to `INSTAL726`. The database counters reached 75 creates and 75 replacements. Second wrapper exit, zero recorded failures. |
 | [2,289.2](photos/ufs-sbmigrator-103.png) | Data Migrator 120 had a reply link to wrapper 1118. The wrapper opened the SpringBoard migrator. SpringBoard itself still had PID 33. |
 | 2,305.2 | The same wrapper opened the MobileSafari migrator. The startup bar remained on screen. |
+| 2,335.3–[2,618.3](photos/ufs-splash-wait-103.png) | The last tracked bundle was Passbook. The wrapper had repeated receives linked to SplashBoard PID 1127 and a selected semaphore wait aged 297 s. These can be different threads. |
+| 2,644.4–[2,648.4](photos/ufs-worker-exit-103.png) | After a reply link to SpringBoard, wrapper 1118 exited with signal 9, namespace 2. The kernel matched the signal to Data Migrator PID 120. The next wrapper opened Preferences. |
+| [2,668.5](photos/ufs-final-bar-103.png) | Final bar sample. Four wrapper exits, one failure, 75 database replacements. Data had written 3,418 MiB cumulatively. The screen was dark by 2,670.5 s. |
+| [2,859.3](photos/ufs-panic-103.png) | SpringBoard watchdog panic. The XNU observer showed 2,833 s. SpringBoard PIDs 33 and 1330 exited at 2,713 and 2,774 observer seconds. PID 1367 and backboardd 66 appeared on the report. Five wrapper exits, one failure, no Data Migrator exit. |
+| 2,905.1 | Android returned automatically on slot A. Both boot reasons reported watchdog. All 68 partition links matched and DSU remained installed and disabled. |
 
 Temporary boot image SHA-256 `1272ae03a6a9286ef5f33ca90e307b43f0993d1a56e69cbb4b55d37f25178996`.
+
+## 2026-12-29 · Run 104 · Repeat on the same Data
+
+Fastboot accepted the same temporary package at 02:16:12.182 UTC. The kernel, stage, ARM64 image and Android container matched the run 103 hashes. Android still owned the same DSU allocation. No initialization or version seed ran.
+
+| Seconds after acceptance | Physical Pixel 4 XL |
+| ---: | --- |
+| 23.3–60.6 | Existing Data marker read, 15 file checks passed, SpringBoard 31 and backboardd 66 started. Data Migrator became active. |
+| [146.2](photos/ufs-first-exit-104.png) | First visible `SB 31 SIG 9 NS 20`. PID 254 appeared by 148.2 s. |
+| 205.6–210.7 | SpringBoard disappeared again, followed by PID 294. Backboardd retained PID 66. |
+| [268.1](photos/ufs-panic-104.png) | SpringBoard watchdog panic. The observer read 242 s. Two kills at 123 and 183 s, 23 watchdog beats, zero presentations, three display registrations, zero display requests. Data Migrator 122 remained present with no observed wrapper or wrapper exit. Thermalmonitord 62 had zero exits, UFS code zero. |
+| 315.8 | Android boot complete on slot A. Both reasons reported watchdog. DSU installed and disabled, all 68 partition links unchanged. |
+
+The [two returns](gallery.md#springboard-on-reused-data--runs-103-and-104) isolate an important distinction. The repeat reached the same watchdog failure without a visible startup bar or a recorded migration worker. This run cannot establish which individual files iOS reused. Neither run displayed an interactive iOS screen.
+
+## 2026-12-29 · Run 105 · SpringBoard launch trace
+
+Fastboot accepted [4eefff7](https://github.com/AlkalineDevelopment/hakios-coral/commit/4eefff7) at 02:34:08.738 UTC. The `data-trace` profile used the same 24B156 System and existing Data allocation. It kept the service watchdog, thermal controls, 1 GiB System cache and depth 31. The phone booted the temporary image once. The [trace key](dsu.md#launch-trace) describes the two asynchronous samplers.
+
+| Seconds after acceptance | Physical Pixel 4 XL |
+| ---: | --- |
+| 25.7–48.9 | Data reopened. All 15 checks and the job check passed. SpringBoard 34, backboardd 66. |
+| [64.0](photos/ufs-trace-open-105.png) | `V0200`, Data Migrator 120. LaunchServices 123 had one read-open before any observed create or replacement. No tracked manifests opened. |
+| 77.1 | Three store read-opens, one early read-open, one removal and one replacement. |
+| [120.4](photos/ufs-trace-folders-105.png) | SpringBoardHome resolving a localized icon folder name. The selected reply wait to PID 128 was on another thread. |
+| 140.5–142.5 | The [saved sample](photos/ufs-trace-checkin-105.png) from observer second 120 matched the live one. Signal 9, namespace 20 on SpringBoard 34 at observer second 121. PID 254 appeared by 144.6 s. |
+| [171.8](photos/ufs-trace-record-105.png) | A main-thread lock wait during the FrontBoard application list load. The last sampled wait age was below one second. |
+| 185.9–208.1 | The main thread was running again. The watchdog killed 254 at observer second 181. PID 332 appeared. |
+| 242.3–256.5 | CoverSheet settings, a MobileGestalt property read, then BaseBoard settings work. The SpringBoard-to-backboardd counter reached 135. |
+| [265.5](photos/ufs-panic-105.png) | Watchdogd PID 57 reported expired SpringBoard at observer second 239, 23 beats. Three display handler registrations, zero requests and zero presentations. No recorded exits for Data Migrator, the plug-in wrapper or thermalmonitord. UFS code 0. |
+| 273.6–[279.6](photos/ufs-trace-last-105.png) | The first exit page classified the supplied watchdog message as `SB NO CHECKINS`. The last page preserved UIKit and QuartzCore layout work, five store read-opens, two removals, two replacements, and zero app, extension and framework opens. |
+| 313.8 | Android boot complete, slot A, all 68 partition links intact. Both boot reasons reported watchdog, DSU installed and disabled. Battery 31.6 °C. |
+
+Temporary image SHA-256 `637c8cc2a93ac15e074144ebab59f413c6677d516b07941c84a5037d67dd5e7e`. The host rechecked the kernel, ARM64 image, Android container and stage hashes after the run.

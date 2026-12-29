@@ -2,6 +2,10 @@
 
 ## 2026-12-29 UTC
 
+[Run 105](docs/gallery.md#inside-springboard-startup--run-105) confirmed an early LaunchServices database read-open on reused Data. No migration worker exit or bulk app scan was recorded. The saved first SpringBoard exit reported no successful check-ins. The final [call sites](docs/boot-performance.md#springboard-before-the-first-frame) showed UIKit laying out views. The phone panicked at 4 min 26 s with zero frames and returned to Android automatically.
+
+[Runs 103 and 104](docs/gallery.md#springboard-on-reused-data--runs-103-and-104) both ended in a SpringBoard watchdog panic and an automatic Android return. The repeat used the same boot bytes and reopened Data, recorded no migration wrapper exits and produced zero presentations. SpringBoard missed its check-in even without the long visible migration. Neither the display completion handler nor a thermal service exit accounts for both runs.
+
 [Run 103](docs/gallery.md#springboard-migration--runs-94-and-103) recorded two clean migration wrapper exits by 38 minutes and 3 seconds. The third wrapper opened the SpringBoard and MobileSafari migration bundles. The iOS startup bar was still visible.
 
 [LaunchServices on run 103](docs/gallery.md#launchservices-database-writes--run-103) reached 264 app and 601 extension manifests. The observer recorded two successful database creates and replacements on Data. The first wrapper exited with no recorded failure. SystemAppMigrator and MobileSlideShow followed.
