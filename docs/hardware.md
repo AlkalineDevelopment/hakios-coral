@@ -1662,5 +1662,14 @@ Fastboot accepted [c10a4f6](https://github.com/AlkalineDevelopment/hakios-coral/
 | [62.3](photos/ufs-touch-open-108.png) | `T+0F K+0F U7 P0`. Both readers active. |
 | 69.4 | First captured `T+1F`. At least one physical contact frame entered the touchscreen queue. |
 | [74.4](photos/ufs-touch-sent-108.png) | The input row still showed `T+1F K+0F U7 P0`. No queue error recorded. |
+| 246.7 | Setup 328 led the sample. SpringBoard 33 and backboardd 65 were still running. |
+| 261.8 | The last launch trace showed 81 completed special replies, zero timeouts or other receive failures and a 75 ms maximum. |
+| [263.8](photos/ufs-touch-last-108.png) | `SU2` and `T+1F K+0F U7 P0` on the last diagnostic screen. Setup was present at this observation. UFS code 0. |
+| 264.8 | First white frame. |
+| [275.9](photos/ufs-swipe-108.png) | First captured swipe prompt, information button and Home indicator. |
+| 281.9–287.9 | White again, then the bottom controls returned. The camera caught a finger moving over the display. |
+| 369.2 | Android completed startup on slot A after the owner restarted the phone. Boot reason `reboot,longkey`, all 68 partition links matched and DSU remained installed and disabled. |
+
+The owner reported no visible response to taps or swipes. The input queue accepted at least one physical contact during startup. The console retired before the gesture attempts on the iOS screen, so the last confirmed step is the queue write. There is no evidence of a completed gesture, a language picker, the Home Screen or a panic. Testing stopped here.
 
 Temporary image SHA-256 `61346f48ebd15f7333a21b5fe5c249ad5ee14194cc64276cefdc4c654167b700`.

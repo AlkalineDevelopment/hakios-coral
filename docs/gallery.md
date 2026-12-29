@@ -515,3 +515,9 @@ The owner confirmed the side button woke the Pixel. The [camera sequence](hardwa
 | <img src="photos/ufs-touch-open-108.png" width="310" alt="The input row reads T+0F K+0F U7 P0 before a tap."> | <img src="photos/ufs-touch-sent-108.png" width="310" alt="After the tap the touchscreen field reads T+1F. SpringBoard and backboardd have the same process IDs."> |
 
 The [touch service](touch.md#live-input-row) accepted a physical contact with the [corrected release handling](touch.md#last-finger-release) in the image. The queue flag alone cannot confirm how iOS handled the tap. [Phone log](hardware.md#2026-12-29--run-108--touch-queue-on-the-pixel).
+
+| Last diagnostics at 263.8 s | Swipe prompt at 275.9 s |
+| :---: | :---: |
+| <img src="photos/ufs-touch-last-108.png" width="310" alt="The final diagnostic row shows Setup present, both readers connected and the physical contact queued."> | <img src="photos/ufs-swipe-108.png" width="310" alt="An iOS swipe instruction appears above the Home indicator and beside the information button on the physical Pixel."> |
+
+A white screen appeared between these photographs. The owner tried tapping and swiping. Neither action produced a visible response in iOS.
