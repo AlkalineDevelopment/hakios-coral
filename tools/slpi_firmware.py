@@ -10,7 +10,7 @@ from pathlib import Path
 import struct
 
 MEMORY, MEMORY_BYTES = 0x9AB00000, 0x01800000   # pil_slpi_region of the factory device tree
-DIGEST = "3ef9160ac4ce25ddcd269a877175840dcb301365e5c871966ad99e10f6d023d4"
+DIGEST = "3609ab1c4488970ec9986bc2ccf29610090881455fe45afa6abd6cfdcb4a4ed3"
 
 
 def files(directory):
@@ -37,6 +37,24 @@ def files(directory):
     return found
 
 
+# /sys/devices/soc0 as Android shows it on a Pixel 4 XL from the shop. The
+# processor picks the chips' settings by it.
+IDENTITY = {"soc_id": "339", "hw_platform": "OEM", "platform_subtype": "Unknown", "platform_subtype_id": "0",
+            "platform_version": "327720", "revision": "2.2", "machine": "SM8150", "family": "Snapdragon", "vendor": "Qualcomm"}
+
+
+def settings(directory):
+    """What it asks for as files: the vendor partition's configuration, and who it is."""
+    found = {f"sys/devices/soc0/{name}": (value + "\n").encode() for name, value in IDENTITY.items()}
+    for path in sorted((directory / "config").glob("*.json")):
+        found[f"vendor/etc/sensors/config/{path.name}"] = path.read_bytes()
+    if len(found) < 60 or any(len(name) > 120 or len(data) > 65536 for name, data in found.items()):
+        raise ValueError("Unexpected sensor settings")
+    names = sorted(found)
+    return ([("sensors/manifest", "".join(name + "\n" for name in names).encode())] +
+            [("sensors/" + name, found[name]) for name in names])
+
+
 def pack(found):
     table, image = [], bytearray()
     for name, data in found:
@@ -58,10 +76,11 @@ def header(table, image):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("firmware", type=Path)
+    parser.add_argument("settings", type=Path)
     parser.add_argument("image", type=Path)
     parser.add_argument("header", type=Path)
     args = parser.parse_args()
-    listing, data = pack(files(args.firmware))
+    listing, data = pack(files(args.firmware) + settings(args.settings))
     if hashlib.sha256(data).hexdigest() != DIGEST:
         raise SystemExit("Not the pinned sensor firmware")
     if '"' in str(args.image) or "\\" in str(args.image):

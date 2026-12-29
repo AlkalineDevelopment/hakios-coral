@@ -8,11 +8,11 @@
 #include <string.h>
 
 static int level=500,automatic,shown=500;
-static const char *sensor="virtual";
+static const char *arguments="-v adsp=1";
 int fake_sysctl(const char *name,void *old,size_t *size,void *new,size_t length)
 {
     (void)length;
-    const char *text=!strcmp(name,"hw.backlight.backend") ? "dcs" : !strcmp(name,"hw.backlight.als") ? sensor : NULL;
+    const char *text=!strcmp(name,"hw.backlight.backend") ? "dcs" : !strcmp(name,"kern.bootargs") ? arguments : NULL;
     if (text) { assert(*size>strlen(text)); strcpy(old,text); return 0; }
     int *v=!strcmp(name,"hw.backlight.level") ? &level : !strcmp(name,"hw.backlight.auto") ? &automatic :
            !strcmp(name,"hw.backlight.shown") ? &shown : NULL;
@@ -55,13 +55,13 @@ int main(void)
                 passed=0;
                 assert([b setProperty:sent[i].value forKey:sent[i].key] && passed==1 && level==sent[i].want);
             }
-            level=300; shown=700; automatic=0; sensor="virtual";
+            level=300; shown=700; automatic=0; arguments="-v adsp=1";
             assert([b setProperty:@YES forKey:@"DisplayBrightnessAuto"] && !automatic);
             assert([[b copyPropertyForKey:@"DisplayBrightnessAuto"] isEqual:@"theirs"]);
             assert(fabsf([[b copyPropertyForKey:@"DisplayBrightness"] floatValue]-0.3f)<1e-4f);
             assert([[b copyPropertyForKey:@"CBBrightnessControlAvailable"] boolValue]);
             assert(![[b copyPropertyForKey:@"CBAutoBrightnessAvailable"] boolValue]);
-            sensor="light sensor";
+            arguments="-v adsp=1 sensors=1 fb_hz=90";
             assert([[b copyPropertyForKey:@"CBAutoBrightnessAvailable"] boolValue]);
             assert([b setProperty:@YES forKey:@"DisplayBrightnessAuto"] && automatic==1);
             assert([[b copyPropertyForKey:@"DisplayBrightnessAuto"] boolValue]);

@@ -150,7 +150,7 @@ fi
     { echo "CORAL_SENSORS must be 0, or 1 with the GPU driver" >&2; exit 2; }
 if [[ ${CORAL_SENSORS:-0} == 1 ]]; then
     python3 -B "$repo/tools/slpi_firmware.py" "$lab/private/google/vendor-image/out/firmware" \
-        "$lab/artifacts/coral-slpi.bin" "$stage/coral_slpi_image.h"
+        "$lab/private/google/vendor-image/out/etc/sensors" "$lab/artifacts/coral-slpi.bin" "$stage/coral_slpi_image.h"
 else
     # The driver's file is always compiled, and does nothing without the switch.
     printf '%s\n' 'static const struct { const char *name; uint32_t at,bytes; } coral_slpi_files[]={{"",0,0}};' \

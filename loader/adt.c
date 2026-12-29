@@ -167,7 +167,7 @@ static void end(struct writer *w)
 #define CORAL_LIGHT_ARGS " backlight=2 bl_level=500"
 // The sensor processor, by the audio DSP's driver (patches/0068).
 #ifdef CORAL_SENSORS
-#define CORAL_SENSOR_ARGS " adsp=1"
+#define CORAL_SENSOR_ARGS " adsp=1 sensors=1"
 #else
 #define CORAL_SENSOR_ARGS ""
 #endif

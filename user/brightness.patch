@@ -1,24 +1,21 @@
 --- a/inject_brightness.c
 +++ b/inject_brightness.c
-@@ -110,4 +110,17 @@
+@@ -110,4 +110,14 @@
  }
  
-+/*
-+ * Coral: Auto-Brightness is the kernel's only once a sensor reports there. Until then its light is a fixed number, and the
-+ * slider would creep along a curve instead of moving the panel at once.
-+ */
++/* Coral: this image starts the sensor processor. backboardd asks before the light sensor's first reading can be there. */
 +static bool
 +has_sensor(void)
 +{
-+	char source[32] = "virtual";
-+	size_t size = sizeof(source);
++	char arguments[1024] = "";
++	size_t size = sizeof(arguments) - 1;
 +
-+	return sysctlbyname("hw.backlight.als", source, &size, NULL, 0) == 0 && strcmp(source, "virtual") != 0;
++	return sysctlbyname("kern.bootargs", arguments, &size, NULL, 0) == 0 && strstr(arguments, " sensors=1") != NULL;
 +}
 +
  /* What the kernel is told, for a property of ours (any other is not looked at). */
  static void
-@@ -116,8 +129,12 @@
+@@ -116,8 +126,12 @@
  	double number;
  
 +	/* iOS 27's backboardd: {Brightness, Commit, CommitType}, and the level kept from the last run under a key of its own */
@@ -32,21 +29,21 @@
 +	if (key_is(key, CFSTR("DisplayBrightness")) || key_is(key, CFSTR("DisplayInitialBrightness"))) {
  		/*
  		 * (kept to 0..1 as a double, before it is made an integer: one out of an int's range does not convert,
-@@ -129,5 +146,5 @@
+@@ -129,5 +143,5 @@
  		number = number < 0.0 ? 0.0 : number > 1.0 ? 1.0 : number;
  		write_value("hw.backlight.level", (int)(number * 1000.0 + 0.5));
 -	} else if (key_is(key, CFSTR("DisplayBrightnessAuto"))) {
 +	} else if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
  		write_value("hw.backlight.auto", number != 0.0);
  	}
-@@ -151,5 +168,5 @@
+@@ -151,5 +165,5 @@
  		return CFNumberCreate(kCFAllocatorDefault, kCFNumberFloatType, &level);
  	}
 -	if (key_is(key, CFSTR("DisplayBrightnessAuto"))) {
 +	if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
  		if (!read_value("hw.backlight.auto", &value)) {
  			return NULL;
-@@ -157,4 +174,11 @@
+@@ -157,4 +171,11 @@
  		return CFRetain(value ? kCFBooleanTrue : kCFBooleanFalse);
  	}
 +	/* Control Center's slider stays where it is, and its Auto-Brightness is not offered, unless these say so */
