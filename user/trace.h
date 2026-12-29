@@ -2,7 +2,8 @@
 // Diagnostics, only with sensors_log=1 in the boot arguments: the lines that
 // Apple's motion code writes to the unified log, which nobody can read on this
 // phone, go to the kernel's log. The process then has no other unified log.
-// In backboardd only: locationd crashed with it.
+// All of it in backboardd. locationd crashed with that, so there only the code
+// in the places it names is heard, and objects are not described.
 #pragma once
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
@@ -14,6 +15,18 @@
 
 // One argument of _os_log_impl's buffer: the kind in the upper half of its first
 // byte, then its size, then the value.
+struct trace_place { uint64_t from,to; }; // before the slide
+static const struct trace_place *trace_places;
+static unsigned trace_count;
+static uintptr_t trace_slide;
+
+static bool trace_near(uintptr_t caller)
+{
+    for (unsigned i=0;i<trace_count;i++)
+        if (caller>=trace_places[i].from+trace_slide && caller<trace_places[i].to+trace_slide) return true;
+    return false;
+}
+
 enum { TRACE_NUMBER, TRACE_COUNT, TRACE_TEXT, TRACE_DATA, TRACE_OBJECT };
 
 static size_t trace_value(char *out,size_t room,char how,unsigned kind,const uint8_t *data,unsigned bytes)
@@ -27,7 +40,8 @@ static size_t trace_value(char *out,size_t room,char how,unsigned kind,const uin
     if (kind==TRACE_TEXT || kind==TRACE_OBJECT) memcpy(&p,data,sizeof(p));
     if (kind==TRACE_TEXT) return (size_t)snprintf(out,room,"%.90s",p ? (const char *)p : "null");
     if (kind==TRACE_OBJECT) {
-        CFStringRef s=p ? CFGetTypeID(p)==CFStringGetTypeID() ? CFRetain(p) : CFCopyDescription(p) : NULL;
+        CFStringRef s=p ? CFGetTypeID(p)==CFStringGetTypeID() ? CFRetain(p) :
+            trace_places ? CFSTR("(object)") : CFCopyDescription(p) : NULL;
         if (s && !CFStringGetCString(s,text,sizeof(text),kCFStringEncodingUTF8)) strcpy(text,"(long)");
         if (s) CFRelease(s);
         return (size_t)snprintf(out,room,"%s",p ? text : "null");
@@ -70,7 +84,7 @@ static bool trace_wanted(const char *format)
     static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
     bool topic=false;
     for (unsigned i=0;!topic && i<sizeof(topics)/sizeof(*topics);i++) topic=strstr(format,topics[i])!=NULL;
-    if (!topic) return false;
+    if (!topic && !trace_places) return false;
     unsigned at=(unsigned)((uintptr_t)format/4%512),times=0;
     pthread_mutex_lock(&lock);
     for (unsigned i=0;i<512;i++,at=(at+1)%512) {
@@ -80,18 +94,20 @@ static bool trace_wanted(const char *format)
         break;
     }
     pthread_mutex_unlock(&lock);
-    return times && times<=12;
+    return times && (times<=12 || (trace_places && times%200==0));
 }
 
+#define TRACE_CALLER() ((uintptr_t)ptrauth_strip(__builtin_return_address(0),ptrauth_key_return_address))
 static void trace_log(void *image,void *log,uint8_t type,const char *format,uint8_t *data,uint32_t size)
 {
     (void)image; (void)log; (void)type;
     char line[220];
+    if (trace_places && !trace_near(TRACE_CALLER())) return;
     if (!format || !data || size<2 || !trace_wanted(format)) return;
     trace_line(line,sizeof(line),format,data,size);
     motion_note("%s",line);
 }
-static bool trace_on(void *log,uint8_t type) { (void)log; (void)type; return true; }
+static bool trace_on(void *log,uint8_t type) { (void)log; (void)type; return !trace_places || trace_near(TRACE_CALLER()); }
 
 static bool trace_jump(void *from,void *to)
 {

@@ -51,6 +51,15 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  }
  
  static const char *
+@@ -658,7 +677,7 @@
+ 		/* (Xiaomi's: the event's bytes are floats, near as 1.0, then its reading: kept as whole numbers) */
+ 		v[0] = milli(v[0]) >= 500 ? 1 : 0;
+ 		v[1] = (uint32_t)(milli(v[1]) / 1000);
+-	} else if (k < (s == HAKIOS_MOTION_LIGHT || s == HAKIOS_MOTION_STEPS ? 1u : 3u)) {
++	} else if (k < (s == HAKIOS_MOTION_LIGHT ? 1u : 3u)) {
+ 		say_raw(s, EVENT_SAMPLE, data, length);
+ 		ssc.bad++;
+ 		return;
 @@ -669,7 +688,7 @@
  	if (s == HAKIOS_MOTION_LIGHT) {
  		long long millilux = milli(v[0]);
@@ -83,7 +92,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  	}
  }
  
-@@ -780,6 +815,8 @@
+@@ -780,11 +815,15 @@
  			ssc.events++;
  			if (low == SSC_LOOKUP_ID && high == SSC_LOOKUP_ID && message == EVENT_LOOKUP && body != NULL) {
  				lookup_event(body, body_length);
@@ -92,7 +101,14 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  			} else if ((s = sensor_of(low, high)) >= 0 && body != NULL) {
  				if (s == HAKIOS_MOTION_PICKUP && message != EVENT_CONFIG && message != EVENT_ATTRIBUTES && message != 1022) {
  					gesture_event((unsigned)s, (uint32_t)message, hub_time, body, body_length);
-@@ -911,7 +948,7 @@
+ 				} else if (message == EVENT_PROXIMITY && s == HAKIOS_MOTION_PROXIMITY) {
+ 					proximity_event(hub_time, body, body_length);
++				} else if (message == EVENT_SAMPLE && s == HAKIOS_MOTION_STEPS) {
++					step_event(hub_time);   /* (streamed, each step comes as a sample of 1.0) */
+ 				} else if (message == EVENT_SAMPLE) {
+ 					sample_event((unsigned)s, hub_time, body, body_length);
+ 				} else if (message == EVENT_ATTRIBUTES) {
+@@ -911,7 +950,7 @@
  				ask_attributes(s);
  				sleep_ms(20);
  			}
@@ -101,7 +117,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  			lck_mtx_lock(&ssc_lock);
  			*active_bits |= 1u << s;
  			lck_mtx_unlock(&ssc_lock);
-@@ -923,7 +960,7 @@
+@@ -923,7 +962,7 @@
  			lck_mtx_unlock(&ssc_lock);
  		}
  		if (!(single_shot & 1u << s) || ssc.sensor[s].raw_said == 0) {
@@ -110,11 +126,10 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  		}
  	}
  }
-@@ -1078,8 +1115,39 @@
- 	kfree_data(r, sizeof(*r));
+@@ -1079,7 +1118,38 @@
  	return error;
  }
-+
+ 
 +/* A line of the libraries in backboardd, SpringBoard and locationd, whose own output goes nowhere on this phone. */
 +static int
 +sysctl_sensors_note SYSCTL_HANDLER_ARGS
@@ -123,7 +138,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
 +	char line[240], who[33];
 +	size_t n = req->newlen;
 +	int error;
- 
++
 +#pragma unused(oidp, arg1, arg2)
 +	if (req->newptr == USER_ADDR_NULL || n == 0 || n >= sizeof(line)) {
 +		return EINVAL;

@@ -195,6 +195,18 @@ int main(void)
     assert(!strcmp(line,"% "));
     for (int i=0;i<12;i++) assert(trace_wanted("New orientation"));
     assert(!trace_wanted("New orientation") && !trace_wanted("a wallpaper"));
+    // locationd: only the named code, without a look into objects.
+    static const struct trace_place places[]={{0x1000,0x1100},{0x3000,0x3004}};
+    trace_places=places; trace_count=2; trace_slide=0x4000;
+    assert(trace_near(0x5000) && trace_near(0x50fc) && trace_near(0x7000));
+    assert(!trace_near(0x4ffc) && !trace_near(0x5100) && !trace_near(0x7004) && !trace_near(0x1000));
+    assert(trace_wanted("a wallpaper"));
+#undef FORMAT
+#define FORMAT "%@ %@"
+    __builtin_os_log_format(packed,FORMAT,key,kCFBooleanTrue);
+    LINE(FORMAT,key,kCFBooleanTrue);
+    assert(!strcmp(line,"PrimaryUsage (object)"));
+    trace_places=NULL; trace_count=0;
 
     // Compared before anything is written.
     static uint32_t code[2] __attribute__((aligned(16384)))={1,2};

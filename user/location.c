@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "motion.h"
 #include "motion_note.h"
+#include "trace.h"
 #include "words.h"
 
 // 24B156, before the slide.
@@ -31,6 +32,16 @@ static const struct coral_words words[]={
      {0x52800063,0xf90013e3,0xf940c260,0xb4000500,0xf9400008,0xf9405108,0x9100b7e2,0x9100b7e4,0x910083e5,0x52800401}},
 };
 enum { WORDS=sizeof(words)/sizeof(*words) };
+
+// The way of a heading, for sensors_log=1.
+static const struct trace_place compass_places[]={
+    {0x100154d58,0x100155200}, // CLHeadingSubscription::onCompass
+    {0x100159df0,0x10015a900},{0x10015bb30,0x10015bc00},{0x100167800,0x100168000}, // CLMagnetometer
+    {0x100161abc,0x100161b80},{0x1002321f0,0x100232c00}, // the request
+    {0x10081a8c4,0x10081bd00}, // CLCompass6
+    {0x100ae9d00,0x100aee000},{0x100b2fe7c,0x100b30600},{0x100b34e00,0x100b35500},{0x100b54000,0x100b54300}, // CLCompassCalculator
+    {0x100637400,0x100638000},{0x100aa2604,0x100aa3000},{0x100b640cc,0x100b69000},{0x1011e9000,0x1011ed000}, // CLDeviceMotion
+};
 
 static bool program_slide(uintptr_t *slide)
 {
@@ -143,6 +154,10 @@ static bool steps_start(void)
 __attribute__((constructor)) static void coral_location_start(void)
 {
     if (strcmp(getprogname(),"locationd") || !motion_wanted() || !program_slide(&slide)) return;
+    trace_places=compass_places;
+    trace_count=sizeof(compass_places)/sizeof(*compass_places);
+    trace_slide=slide;
+    trace_start();
     unsigned good=0;
     for (unsigned i=0;i<WORDS;i++) good+=coral_words_put(&words[i],slide)==CORAL_WORDS_PUT;
     bool steps=steps_start();
