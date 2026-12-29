@@ -394,7 +394,7 @@ int main(int argc, char **argv)
     assert(option(command,"coral_rewrite=0"));
 #endif
 #ifdef CORAL_GPU
-    assert(option(command,"metal_procs=" CORAL_METAL_CLIENTS));
+    assert(option(command,"metal_procs=" CORAL_METAL_CLIENTS) && !strstr(command,"metal_gmem"));
 #endif
 #endif
 #if (defined(CORAL_RAM_STARTUP) || defined(CORAL_BENCH)) && !defined(CORAL_VIRT)

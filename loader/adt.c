@@ -81,9 +81,9 @@ static void end(struct writer *w)
 // The kernel leaves it out while a Metal plug-in is named. backboardd always
 // gets that plug-in and these programs get it too. Others see no device.
 #ifdef CORAL_GPU
-// metal_gmem draws a pass in tiles where that is worth it. Without it a
-// screen with the striped wallpaper took 37.7 ms on the phone.
-#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_gmem=1 metal_procs=" CORAL_METAL_CLIENTS
+// Without metal_gmem: drawing in tiles lost the picture under blended layers
+// on this GPU for single frames, black boxes around labels and widgets.
+#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS
 #else
 #define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #endif
@@ -159,7 +159,7 @@ static void end(struct writer *w)
 #define CORAL_HZ_ARGS " fb_hz=" STRING(CORAL_HZ)
 // With the cable's log the display driver's own lines go to the console too.
 #ifdef CORAL_USB
-#define CORAL_USB_ARGS " tl_console=1"
+#define CORAL_USB_ARGS " tl_console=1 msgbuf=1048576"
 #else
 #define CORAL_USB_ARGS ""
 #endif

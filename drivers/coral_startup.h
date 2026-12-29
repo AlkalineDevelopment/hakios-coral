@@ -767,8 +767,8 @@ static int coral_status_text(char *out,size_t room)
     if (!a[0]) coral_meter_text(a,b,&none,&v);
     coral_meter_power(c,&v);
     uint64_t cell=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE);
-    return snprintf(out,room,"up %llu s\n%s\n%s\n%s\nbattery %u mV\nframes %u, late changes %u\nswaps %u\n",panel_now()/1000000000,
-        a,b,c,(unsigned)(cell>>11)&0x1fff,coral_panel.shown,coral_panel.late,__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED));
+    return snprintf(out,room,"up %llu s\n%s\n%s\n%s\nbattery %u mV\nswaps %u, not taken in time %u\n",panel_now()/1000000000,
+        a,b,c,(unsigned)(cell>>11)&0x1fff,__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED),coral_panel.late);
 }
 #include "coral_usb_service.h"
 #endif
