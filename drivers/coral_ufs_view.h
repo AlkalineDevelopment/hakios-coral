@@ -242,11 +242,15 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
 }
 
 // Active lanes and the slower gear, for example L1-2 G3B after a change.
-// One digit per field. Unequal directions show the smaller count.
+// One digit per field. Unequal directions show the smaller count. Without
+// a readout the high word is the link_note that explains why.
 static bool coral_link_label(char out[16],uint64_t link)
 {
     unsigned now=(unsigned)link,was=(unsigned)(link>>32);
-    if (!now) return false;
+    if (!now) {
+        if (was) snprintf(out,16,"LINK N%u",was);
+        return false;
+    }
     unsigned a=now&7,b=(now>>3)&7,c=was&7,d=(was>>3)&7,g=(now>>18)&7,h=(now>>21)&7;
     unsigned lanes=a<b ? a : b,prior=c<d ? c : d,gear=g<h ? g : h;
     char series="-AB-"[(now>>24)&3];

@@ -546,6 +546,9 @@ int main(int argc,char **argv)
     error.link=UINT64_MAX;
     render(panel,&error);
     assert(shown("L7 G7-"));
+    error.link=3ULL<<32;
+    render(panel,&error);
+    assert(shown("LINK N3") && !shown("TEST"));
     error=sample;
     error.seen|=CORAL_HOST_UUID;
     render(panel,&error);

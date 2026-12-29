@@ -56,7 +56,8 @@ static void dsu_publish(void)
     __atomic_store_n(&dsu_progress,value,__ATOMIC_RELEASE);
 }
 
-// The link before (high word) and after startup. Zero if never read.
+// The link before (high word) and after startup. Without a readout the low
+// word is zero and the high word is link_note. All zero if never tried.
 static uint64_t dsu_link;
 uint64_t coral_dsu_link(void);
 uint64_t coral_dsu_link(void)
@@ -154,7 +155,8 @@ static unsigned dsu_link_start(void)
 #if CORAL_UFS_LINK
     struct coral_ufs_report *s=&port.report;
     unsigned rc=coral_link_setup(&port,CORAL_UFS_LINK==2);
-    __atomic_store_n(&dsu_link,(uint64_t)s->link_was<<32 | s->link,__ATOMIC_RELEASE);
+    uint32_t was=s->link ? s->link_was : s->link_note;
+    __atomic_store_n(&dsu_link,(uint64_t)was<<32 | s->link,__ATOMIC_RELEASE);
     printf("CORAL UFS LINK was=%08x now=%08x note=%u code=%u us=%u hcs=%x is=%x\n",
            s->link_was,s->link,s->link_note,rc,s->link_us,s->hc_status,s->hc_events);
     return rc;
