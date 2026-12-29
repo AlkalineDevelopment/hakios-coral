@@ -66,7 +66,7 @@ elif [[ $mode != probe ]]; then
             flags+=(-DCORAL_BENCH -DCORAL_ACTIVE_CLOCKS)
             grep -aFq 'coral_bench' "$kernel"
         fi
-        ramdisk="$lab/private/apple/24B156/test/$mode-stage.apfs"
+        ramdisk="$lab/${CORAL_IOS:-private/apple/24B156}/test/$mode-stage.apfs"
         grep -aFq 'rcoralsys' "$kernel"
         grep -aFq 'coral_qpool' "$kernel"
         grep -aFq '/dev/rcoralsys' "$ramdisk"
@@ -115,7 +115,7 @@ elif [[ $mode != probe ]]; then
             grep -aFq 'coral_guard' "$kernel"
             grep -aFq 'CORAL STAGE exec /sbin/launchd' "$ramdisk"
             grep -aFq 'CORAL APP ALIASES 50 PASS' "$ramdisk"
-            python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h" \
+            python3 -B tools/target_profile.py "$lab/${CORAL_IOS:-private/apple/24B156}/test/identity.bin" "$out/target_profile.h" \
                 --stage "$ramdisk" --unit "$lab/private/coral.unit" --create-unit
             flags+=(-DCORAL_RAM_STARTUP)
             case ${CORAL_SCREEN:-iphone} in
@@ -165,7 +165,7 @@ elif [[ $mode != probe ]]; then
             exit 1
         fi
         grep -aq 'CORAL STARTUP RESET ARMED' "$kernel" || { echo "Missing timed boot kernel" >&2; exit 1; }
-        python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h"
+        python3 -B tools/target_profile.py "$lab/${CORAL_IOS:-private/apple/24B156}/test/identity.bin" "$out/target_profile.h"
         flags+=(-DCORAL_RAM_STARTUP)
     fi
     if [[ $profile == resident || $profile == startup ]]; then

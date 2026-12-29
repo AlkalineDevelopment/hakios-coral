@@ -5,6 +5,7 @@ import argparse
 import datetime
 import hashlib
 from pathlib import Path
+import json
 import plistlib
 import re
 
@@ -95,6 +96,12 @@ def aliases(root):
     if not src.is_dir() or src.is_symlink():
         raise ValueError("Missing application staging directory")
     dest = root / "Applications"
+    if not any(src.iterdir()):
+        # tools/rebuild_disk.py has moved them there for good.
+        result = json.loads((root.parent.parent / "inputs.json").read_text())["apps"]
+        if len(set(result)) != 50 or any(not (dest / name / "Info.plist").is_file() for name in result):
+            raise ValueError("The rebuilt disk lacks an application")
+        return result
     names = {item.name.casefold() for item in dest.iterdir()}
     result = []
     for app in sorted(src.glob("*.app")):

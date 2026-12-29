@@ -4,7 +4,6 @@
 #pragma once
 #include "coral_dsu.h"
 
-#define CORAL_VAR_PAGES 524288u
 #define CORAL_VAR_FIRST 2482176u
 #define CORAL_VAR_BLOCKS (CORAL_VAR_PAGES-1u)
 #define CORAL_VAR_BYTES ((uint64_t)CORAL_VAR_BLOCKS*DSU_PAGE)

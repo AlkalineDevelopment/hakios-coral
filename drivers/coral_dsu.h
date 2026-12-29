@@ -6,7 +6,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define DSU_PAGES 3776000u
+#include "coral_disk_size.h"
+
 #define DSU_GROUP 16u
 #define DSU_MAX 4096u
 #define DSU_TABLE_ROOM (256u*1024u)

@@ -12,6 +12,7 @@ from ipsw_inventory import KNOWN
 
 CHUNK = 65536
 PAGES = (2263552, 1508352, 4096)
+REBUILT = (11 << 18, *PAGES[1:])     # tools/rebuild_disk.py
 
 
 def generate(root, header):
@@ -21,10 +22,13 @@ def generate(root, header):
     disk = root / "test/system.apfs"
     if not disk.is_file() or disk.is_symlink() or header.exists():
         raise ValueError("Expected a regular disk file and a new private header")
+    pages = tuple(receipt.get("pages", PAGES))
+    if pages not in (PAGES, REBUILT):
+        raise ValueError("Unexpected disk layout")
     digest = hashlib.sha256()
     with disk.open("rb") as f:
         starts, total = containers(f)
-        if tuple(b - a for a, b in zip(starts, starts[1:] + [total])) != PAGES:
+        if tuple(b - a for a, b in zip(starts, starts[1:] + [total])) != pages:
             raise ValueError("Unexpected 24B156 APFS geometry")
         f.seek(0)
         with header.open("x") as out:

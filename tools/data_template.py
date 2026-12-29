@@ -7,13 +7,13 @@ from pathlib import Path
 import struct
 
 BLOCK = 4096
-COUNT = 524287
+COUNTS = (524287, 4194303)     # The first 2 GiB volume and the 16 GiB one
 
 
 def compile_data(template, output):
     raw = template.read_bytes()
     magic, version, block, count, nruns, reserved, check = struct.unpack_from("<8sIIQIIQ", raw)
-    if (magic, version, block, count, reserved) != (b"HKVAPFS1", 1, BLOCK, COUNT, 0):
+    if (magic, version, block, reserved) != (b"HKVAPFS1", 1, BLOCK, 0) or count not in COUNTS:
         raise ValueError("unexpected APFS geometry")
     if not 0 < nruns <= 128 or len(raw) > 1024 * 1024:
         raise ValueError("unexpected APFS template size")
@@ -27,12 +27,12 @@ def compile_data(template, output):
     end = pos = 0
     for i in range(nruns):
         first, n = struct.unpack_from("<QQ", raw, 40 + i * 16)
-        if not n or first < end or first + n > COUNT or (not i and first):
+        if not n or first < end or first + n > count or (not i and first):
             raise ValueError("invalid APFS extent")
         runs.append((first, n, pos))
         end = first + n
         pos += n
-    if len(payload) != pos * BLOCK or struct.unpack_from("<4sIQ", payload, 32) != (b"NXSB", BLOCK, COUNT):
+    if len(payload) != pos * BLOCK or struct.unpack_from("<4sIQ", payload, 32) != (b"NXSB", BLOCK, count):
         raise ValueError("invalid APFS container")
     with output.open("x") as f:
         print("static const struct { unsigned page,count,offset; } coral_var_seed[]={", file=f)
@@ -42,7 +42,7 @@ def compile_data(template, output):
         for i in range(0, len(payload), 64):
             print(",".join(map(str, payload[i:i+64])) + ",", file=f)
         print("};", file=f)
-    print(f"APFS Data {COUNT} pages, {nruns} runs, {pos} initialized pages, {hashlib.sha256(raw).hexdigest()}")
+    print(f"APFS Data {count} pages, {nruns} runs, {pos} initialized pages, {hashlib.sha256(raw).hexdigest()}")
 
 
 if __name__ == "__main__":

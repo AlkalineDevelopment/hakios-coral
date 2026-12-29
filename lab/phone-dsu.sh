@@ -13,6 +13,15 @@ export CORAL_SCREEN=${CORAL_SCREEN:-iphone}
 case $CORAL_SCREEN in iphone|native) ;; *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;; esac
 # UFS link: 0 leaves it alone, 1 reads it, 2 may also raise one lane to two.
 link=${CORAL_UFS_LINK:-}
+# 1 is for the disk of tools/rebuild_disk.py with its 16 GiB Data volume. The
+# speed patch and the apps are on that disk, so nothing is changed at boot.
+export CORAL_REBUILT=${CORAL_REBUILT:-0}
+case $CORAL_REBUILT in
+    0) export CORAL_IOS=private/apple/24B156 ;;
+    1) export CORAL_IOS=private/apple/24B156/rebuilt
+       case ${1:-} in data-init|data-trace|data-no-watchdog) ;; *) echo "CORAL_REBUILT needs a data profile" >&2; exit 2 ;; esac ;;
+    *) echo "CORAL_REBUILT must be 0 or 1" >&2; exit 2 ;;
+esac
 # Empty means no rewrite table at all. 0 and 1 build the same kernel.
 export CORAL_REWRITE=
 # Adreno 640: 1 starts it before the disks and names the Metal plug-in if its
@@ -23,7 +32,7 @@ case "${1:-read}" in
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1
         CORAL_BAR_LOG=1; CORAL_POWERLOG_OFF=1; CORAL_DISPLAY=1; CORAL_NATIVE=1; CORAL_DATA=1
         CORAL_LOCK=1; link=${link:-2}
-        CORAL_REWRITE=1
+        if [[ $CORAL_REBUILT == 0 ]]; then CORAL_REWRITE=1; fi
         if [[ $1 == data-emulate ]]; then CORAL_REWRITE=0; fi
         gpu=${gpu:-1}
         if [[ $1 == data-init ]]; then CORAL_DATA_INIT=1; fi
@@ -97,6 +106,6 @@ cmp "$a/$kind/Image" "$a/$kind/Image.audited"
     kernel=artifacts/xnu-dsu
     if [[ $CORAL_BENCH == 1 ]]; then kernel=artifacts/xnu-bench; fi
     shasum -a 256 "$kernel" "artifacts/$kind/Image.audited" "artifacts/$kind/coral-$kind.img" \
-        "private/apple/24B156/test/$kind-stage.apfs" > "artifacts/$kind/verified.sha256"
+        "${CORAL_IOS:-private/apple/24B156}/test/$kind-stage.apfs" > "artifacts/$kind/verified.sha256"
     shasum -a 256 -c "artifacts/$kind/verified.sha256"
 )

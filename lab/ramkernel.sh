@@ -76,12 +76,12 @@ if [[ ${1:-ram} == dsu ]]; then
     echo '#define CORAL_DSU_SHA2 1' >> "$stage/coral_ufs_profile.h"
     [[ ${CORAL_UFS_LINK:-0} == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
     echo "#define CORAL_UFS_LINK ${CORAL_UFS_LINK:-0}" >> "$stage/coral_ufs_profile.h"
-    python3 -B "$repo/tools/dsu_trust.py" "$lab/private/apple/24B156" "$stage/coral_job_pin.h"
-    python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
+    python3 -B "$repo/tools/dsu_trust.py" "$lab/${CORAL_IOS:-private/apple/24B156}" "$stage/coral_job_pin.h"
+    python3 -B "$repo/tools/dsu_index.py" "$lab/${CORAL_IOS:-private/apple/24B156}" "$stage/coral_index.h"
     if [[ ${CORAL_NATIVE:-0} == 1 ]]; then
         echo '#define CORAL_NATIVE 1' >> "$stage/coral_ufs_profile.h"
         if [[ ${CORAL_BENCH:-0} != 1 ]]; then
-            python3 -B "$repo/tools/migration_ids.py" "$lab/private/apple/24B156/mounted" \
+            python3 -B "$repo/tools/migration_ids.py" "$lab/${CORAL_IOS:-private/apple/24B156}/mounted" \
                 "$stage/coral_migration_ids.h" --manifests "$stage/coral_manifest_ids.h"
             if [[ ${CORAL_DATA:-0} == 1 ]]; then
                 echo '#define CORAL_DATA 1' >> "$stage/coral_ufs_profile.h"
@@ -97,17 +97,23 @@ if [[ ${1:-ram} == dsu ]]; then
                     case $CORAL_REWRITE in 0|1) ;; *) echo "CORAL_REWRITE must be 0 or 1" >&2; exit 2 ;; esac
                     git -C "$upstream" diff --exit-code "$COMMON_SHA" -- arch/arm64/tools/pacstrip.c fs/apfs tools/apfs
                     echo '#define CORAL_REWRITE 1' >> "$stage/coral_ufs_profile.h"
-                    python3 -B "$repo/tools/cache_rewrite.py" "$lab/private/apple/24B156" "$upstream" \
-                        "$stage/coral_index.h" "$stage/coral_rewrite_data.h" "$lab/private/apple/24B156/test/rewrite.json"
+                    python3 -B "$repo/tools/cache_rewrite.py" "$lab/${CORAL_IOS:-private/apple/24B156}" "$upstream" \
+                        "$stage/coral_index.h" "$stage/coral_rewrite_data.h" "$lab/${CORAL_IOS:-private/apple/24B156}/test/rewrite.json"
                 fi
-                python3 -B "$repo/tools/data_template.py" "$lab/private/coral-ufs/coral-data.tmpl" \
+                template=coral-data.tmpl
+                if [[ ${CORAL_REBUILT:-0} == 1 ]]; then
+                    template=new/coral-data-16g.tmpl
+                    echo '#define CORAL_ROOT_PAGES 2883584u' >> "$stage/coral_ufs_profile.h"
+                    echo '#define CORAL_VAR_PAGES 4194304u' >> "$stage/coral_ufs_profile.h"
+                fi
+                python3 -B "$repo/tools/data_template.py" "$lab/private/coral-ufs/$template" \
                     "$stage/coral_var_image.h"
             fi
         fi
     fi
     if [[ ${CORAL_BENCH:-0} == 1 ]]; then
         echo '#define CORAL_BENCH 1' >> "$stage/coral_ufs_profile.h"
-        python3 -B "$repo/tools/bench_trace.py" "$lab/private/apple/24B156" \
+        python3 -B "$repo/tools/bench_trace.py" "$lab/${CORAL_IOS:-private/apple/24B156}" \
             "${CORAL_BENCH_TRACE:-$lab/private/coral-live-35/trace54/disk.trace}" "$stage/coral_bench_data.h"
     fi
 else

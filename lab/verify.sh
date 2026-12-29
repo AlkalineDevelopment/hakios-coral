@@ -42,7 +42,7 @@ case "$kind" in
     dsu) flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS)
          if [[ ${CORAL_BENCH:-0} == 1 ]]; then
              flags+=(-DCORAL_BENCH -DCORAL_ACTIVE_CLOCKS)
-             stage="$lab/private/apple/24B156/test/dsu-stage.apfs"
+             stage="$lab/${CORAL_IOS:-private/apple/24B156}/test/dsu-stage.apfs"
              grep -aFq 'kern.hakios.coral_bench' "$stage"
              grep -aFq 'kern.hakios.restart_phone' "$stage"
              if grep -aFq 'CORAL STAGE exec /sbin/launchd' "$stage"; then exit 1; fi
@@ -54,7 +54,7 @@ case "$kind" in
         clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
             -fno-sanitize-recover=all -I"$common/drivers/board" tests/osm.c -o "$work/osm"
         "$work/osm"
-        fw="$lab/private/apple/24B156"
+        fw="$lab/${CORAL_IOS:-private/apple/24B156}"
         python3 -B tools/target_profile.py "$fw/test/identity.bin" "$work/target_profile.h" \
             --stage "$fw/test/$kind-stage.apfs" --unit "$lab/private/coral.unit"
         cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
@@ -209,7 +209,7 @@ if [[ $kind == startup ]]; then
     clang -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
         -fno-sanitize-recover=all -I"$work" tests/zstd.c -o "$work/test-zstd"
     "$work/test-zstd"
-    python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$work/target_profile.h"
+    python3 -B tools/target_profile.py "$lab/${CORAL_IOS:-private/apple/24B156}/test/identity.bin" "$work/target_profile.h"
     cmp "$work/target_profile.h" "$lab/artifacts/startup/target_profile.h"
     flags+=(-DCORAL_RAM_STARTUP)
 fi

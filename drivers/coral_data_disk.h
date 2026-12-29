@@ -130,10 +130,9 @@ static unsigned coral_var_start(void)
     if (memcmp(coral_var_page,coral_var_owner,4096)) {
 #ifdef CORAL_DATA_INIT
         // Android's PartitionInstaller::Format zeros the first 4 KiB.
-        // Never adopt an existing or interrupted volume as a blank disk.
+        // Never adopt an existing volume as a blank disk. A container behind
+        // a zeroed page belonged to an allocation that Android has replaced.
         for (unsigned i=0;i<4096;i++) if (coral_var_page[i]) return 88;
-        if ((rc=coral_var_read(1,1,coral_var_page))) return rc;
-        if (!memcmp(coral_var_page+32,"NXSB",4)) return 89;
         if ((rc=coral_var_seed_io(false)) || (rc=coral_var_submit(0,0,NULL)) ||
             (rc=coral_var_seed_io(true)) || (rc=coral_var_submit(0,1,coral_var_owner)) ||
             (rc=coral_var_submit(0,0,NULL)) || (rc=coral_var_read(0,1,coral_var_page))) return rc;

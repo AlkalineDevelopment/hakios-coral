@@ -5,9 +5,10 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "coral_disk_size.h"
 
 enum {
-    CORAL_GROUPS=236000, CORAL_REAL_LINES=64,
+    CORAL_GROUPS=DSU_PAGES/16, CORAL_REAL_LINES=64,
     CORAL_SHADOW_WAYS=8, CORAL_SHADOW_SIZES=8,
     CORAL_WAIT_BINS=24
 };

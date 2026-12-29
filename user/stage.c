@@ -353,7 +353,9 @@ void start(void)
     say("CORAL STAGE PID 1\n");
     readonly_volume("/flash",SOURCE);
 #if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
+#ifndef CORAL_REBUILT
     staged_apps(1);
+#endif
 #endif
     const char *ctl="kern.hakios_switch_root", *change="/flash private/preboot";
     long err=syscall6(SYS_sysctlbyname,(long)ctl,(long)length(ctl),0,0,

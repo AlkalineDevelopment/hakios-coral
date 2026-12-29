@@ -199,7 +199,7 @@ static bool dsu_prepare_disk(void)
     memset(dsu_window,0,sizeof(dsu_window));
     memset(dsu_sector,0,sizeof(dsu_sector));
     memset(&dsu_candidate,0,sizeof(dsu_candidate));
-    const unsigned pages[]={0,2263552,3771904,DSU_PAGES-DSU_GROUP};
+    const unsigned pages[]={0,CORAL_ROOT_PAGES,CORAL_ROOT_PAGES+CORAL_OS_PAGES,DSU_PAGES-DSU_GROUP};
     for (unsigned i=0;!rc && i<4;i++) {
         unsigned g=pages[i]/DSU_GROUP;
         struct dsu_line *line=&dsu_cache[g%DSU_LINES];

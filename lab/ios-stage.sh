@@ -13,9 +13,10 @@ git -C "$common" diff --exit-code HEAD -- include/board/input.h tools/qemu-init 
 mode=${1:-trace}
 build=${2:-24B156}
 case "$build" in 24B119|24B156) ;; *) exit 2 ;; esac
-fw="$lab/private/apple/$build"
+fw="$lab/${CORAL_IOS:-private/apple/$build}"
 out="$fw/test"
 cpus=${3:-4}
+[[ ${CORAL_REBUILT:-0} == 0 || ($mode == dsu-startup && $build == 24B156) ]]
 case "$cpus" in 4|8) ;; *) exit 2 ;; esac
 mkdir -p "$out"
 work=$(mktemp -d "$out/build.XXXXXX")
@@ -26,6 +27,7 @@ if [[ $(uname -s) == Darwin ]]; then
 fi
 q="$common/tools/qemu-init"
 flags=(-Wall -Wextra -Werror -I"$q" -I"$common/include" -I"$work")
+if [[ ${CORAL_REBUILT:-0} == 1 ]]; then flags+=(-DCORAL_REBUILT); fi
 case ${CORAL_DISPLAY:-0} in
     0) ;;
     1)
