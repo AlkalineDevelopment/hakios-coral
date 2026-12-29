@@ -1,6 +1,6 @@
 # Pixel 4 XL CPU cooling
 
-Target hardware is `coral`, Android build TP1A.221005.002.B2, kernel `4.14.276-g6ef255005cea`. The port targets iOS 27.2.1 (24B156). **This revision has only been tested on the host.** Its firmware calls, interrupts and hot-state behavior still need confirmation on the phone.
+Target hardware is `coral`, Android build TP1A.221005.002.B2, kernel `4.14.276-g6ef255005cea`. The port targets iOS 27.2.1 (24B156). [Run 100](hardware.md#2026-12-28--run-100--lmh-on-the-pixel) confirmed firmware setup and interrupts for the CPU 4–7 controller on the Pixel. CPU isolation and emergency shutdown remain host-tested.
 
 ## What happens at each temperature
 
@@ -46,7 +46,9 @@ The [skin and charging thresholds](boot-performance.md#cpu-skin-and-charging) co
 
 Run `python3 -B tests/test_map.py -v` with the Coral lab inputs. The tests use the factory overlay with the two memory banks previously observed on the Pixel. They cover [SCM message layout and failure injection](../tests/lmh.c), [clock and charging boundaries](../tests/osm.c), [RPMh completion and quarantine](../tests/lmh_power.c) and [the worker with simulated hardware](../tests/governor.c). [Package verification](dsu.md#performance-profile) checks the host-built stage, kernel, loader and boot image.
 
-On the next authorized test, record `LMH OK`, the IRQ counts and both limit readings under ordinary workload. A zero interrupt count at cool temperatures is expected. A firmware success code alone cannot prove thermal mitigation. During a naturally occurring event, compare the affected controller's interrupt count with the limit, clock requests and recovery. No forced heat test is required.
+Run 100 showed [all 28 inputs and LMH OK](photos/ufs-lmh-100.png), continued past the earlier 80 °C cutoff, and showed [204 interrupts on controller 1](photos/ufs-lmh-irq-100.png) by 297 seconds. The highest displayed temperature was 84.9 °C on A8. The observer samples more slowly than the governor. The interrupt count alone cannot establish the cause of each event or the clock speed the cores reached under a constraint.
+
+The subsequent [sensor and limit counters](dsu.md#native-trace-on-the-bar) retain short restrictions between screen updates. The remaining tests are to compare those readings with IRQ delivery under ordinary load and to check whether missing sensor inputs explain any of the observed clock reductions.
 
 | LMH status | Interpretation |
 | --- | --- |

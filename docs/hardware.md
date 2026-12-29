@@ -1471,3 +1471,26 @@ The last frame showed 30,961 verified fills with UFS code 0, 17.4 seconds of sto
 Android reported boot complete at 22:45:55.927 UTC, 148.42 seconds after acceptance. Uptime of 13.97 seconds puts Android kernel startup about 15 seconds after the last photo. The camera captured neither a terminal report nor an interactive iOS screen. Android reported `watchdog` on both successful timed returns too. No readable previous kernel log established the cause. Stock build TP1A.221005.002.B2, slot A, 68 partition links and installed but disabled DSU were unchanged.
 
 The subsequent ADC recovery, charge-current rounding and display changes described in the [performance notes](boot-performance.md) were checked on the host only. They were absent from this image.
+
+## 2026-12-28 · Run 99 · Early Android return
+
+Fastboot accepted the temporary image at 23:09:27.014 UTC. The bar appeared by 100.4 seconds. The last camera sample at 140.5 seconds showed a peak of 79.9 °C on A9 and no UFS error. The screen went dark by 142.5 seconds. Android reported boot complete after 170.27 seconds. The image had a local 80 °C restart check. The camera did not capture a threshold crossing, a panic or the reset cause.
+
+## 2026-12-28 · Run 100 · LMH on the Pixel
+
+Fastboot accepted `4e31393` at 23:57:02.102 UTC. This [native trace](dsu.md#native-trace-on-the-bar) used the read-only 24B156 DSU backing, 1 GiB cache, depth 31, fresh RAM data, Setup preferences and no prior migration record. The service watchdog and sensor guard were active. There was no elapsed-time restart. Times below use fastboot acceptance as zero.
+
+| Elapsed | Pixel observation |
+| ---: | --- |
+| [52.5 s](photos/ufs-lmh-100.png) | All 15 files, job check, platform UUID, 28 sensors and LMH ready. SpringBoard 33 and backboardd 65. The CPU requests reached 1,786 / 2,419 / 2,842 MHz. |
+| 85.7–86.7 s | First transition from the diagnostic to the startup bar. |
+| 158.2 s | A8 reached 80.2 °C and startup continued. |
+| 211.6 s | The performance controller showed three interrupts. |
+| [297.1 s](photos/ufs-lmh-irq-100.png) | 204 performance interrupts. Peak 84.9 °C on A8. The LaunchServices wrapper had 0.4 seconds of CPU time over 200 seconds. |
+| 457.7 s | 367 performance interrupts, 42,625 verified groups and 29.5 seconds of UFS lock occupancy. RAM mount and writer waits totaled 180 and 42 ms. |
+| [710.6 s](photos/ufs-migration-100.png) | The same wrapper, PID 152, showed 608 seconds and 0.4 CPU seconds. The last bundle was still LaunchServices. The first sampled wrapper thread showed a Mach receive. UFS rose to 42,791 groups and 29.6 seconds, with zero errors. The RAM counters reached 193 and 44 ms. |
+| 754.1 s | Android completed startup after a manual restart. Slot A, 68 numbered partition links and installed, disabled DSU were unchanged. |
+
+The screen still showed the startup bar at the last clear sample. No kernel panic or interactive screen was captured. The long wait coincided with negligible increases in both sets of lock counters. The sample cannot identify the server or prove that a particular call blocked. A follow-up adds [fast TSENS retries and minimum limit reporting](dsu.md#native-trace-on-the-bar). These were absent from run 100.
+
+Temporary boot image SHA-256 `adc9240a05897ccceb947a9153374d0a264a48e04daaf69bc510ace22c456a66`.

@@ -405,3 +405,11 @@ The next [physical replay](hardware.md#2026-12-28--run-97--charger-readback-and-
 | <img src="photos/ufs-skin-98.png" width="310" alt="The Pixel reports all 28 chip sensors, skin at 31.81 degrees Celsius and CPU peaks of 1786, 2419 and 2842 MHz."> | <img src="photos/ufs-launchservices-98.png" width="310" alt="The iOS startup bar shows the LaunchServices migration bundle, the 1 GiB cache and skin at 34.58 degrees Celsius."> |
 
 [Run 98](hardware.md#2026-12-28--run-98--launchservices-on-the-pixel) combined the measured cache, skin-based CPU limits and migration tracing. The last photo shows the first identified migration bundle with zero observed wrapper failures. The phone returned to Android before a lock screen or a panic report was captured.
+
+## CPU thermal controller interrupts · run 100
+
+| Pixel 4 XL · 52 seconds | Same boot · 297 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-lmh-100.png" width="310" alt="Pixel startup checks with 28 valid sensors and both hardware limit controllers initialized."> | <img src="photos/ufs-lmh-irq-100.png" width="310" alt="Startup bar with 204 interrupts from the performance controller and an 84.9 degree Celsius peak on channel A8."> |
+
+[Run 100](hardware.md#2026-12-28--run-100--lmh-on-the-pixel) continued past the old 80 °C restart point. The CPU 4–7 controller delivered interrupts to XNU. The [final sample](photos/ufs-migration-100.png) still showed the LaunchServices migration worker after 608 seconds. The owner manually restarted the phone for a comparison.
