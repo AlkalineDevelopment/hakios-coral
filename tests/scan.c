@@ -9,7 +9,8 @@
 
 static uint32_t reg[0x98000/4],live[2][8];
 static uint64_t clock_ns,period=16700000;
-static bool dead_flush,dead_dsi;
+static bool dead_flush,dead_dsi,stuck_dsi;
+static unsigned light;
 static unsigned changes;
 static uint32_t packet[2];
 
@@ -34,6 +35,7 @@ static uint32_t rd(uint32_t off)
 {
     assert(off%4==0 && off<sizeof(reg));
     pass(300);
+    if (off==SCAN_DSI+DSI_STATUS && !stuck_dsi) reg[off/4]=clock_ns%period<period/2 ? 4 : 0;   // A picture is on its way
     if (off==SCAN_INTF+INTF_LINE) return (uint32_t)(clock_ns%period*3056/period);
     return reg[off/4];
 }
@@ -45,8 +47,12 @@ static void wr(uint32_t off,uint32_t v)
     reg[off/4]=v;
     if (off==SCAN_DSI+DSI_DMA_START && !dead_dsi) {
         assert(reg[(SCAN_DSI+DSI_DMA_BASE)/4]==CORAL_SCAN_FB+SCAN_COMMAND && reg[(SCAN_DSI+DSI_DMA_BYTES)/4]==8);
-        assert(packet[0]==0xc0390002 && (packet[1]&0xffff)==0x3053);
-        period=11150000;
+        assert(!(reg[(SCAN_DSI+DSI_STATUS)/4]&4) || stuck_dsi);
+        if (packet[0]==0xc0390002) { assert(packet[1]==0xffff3053); period=11150000; }
+        else {
+            assert(packet[0]==0xc0390003 && (packet[1]&0xff0000ff)==0xff000051);
+            light=(packet[1]>>8&255)<<8|(packet[1]>>16&255);
+        }
         reg[(SCAN_DSI+DSI_INTERRUPTS)/4]|=1;
     }
 }
@@ -107,6 +113,13 @@ int main(void)
     assert(coral_scan_measure(&s) && near(s.period,16700000));
     assert(coral_scan_90hz(&s,packet) && coral_scan_measure(&s) && near(s.period,11150000));
     assert(reg[(SCAN_DSI+DSI_DMA_CONTROL)/4]==1u<<26 && reg[(SCAN_DSI+DSI_TRIGGERS)/4]==0x32);
+    static const unsigned levels[][2]={{0,0},{4,4},{255,255},{256,256},{1023,1023},{5000,1023}};
+    for (unsigned i=0;i<sizeof(levels)/sizeof(*levels);i++)
+        assert(coral_scan_light(&s,packet,levels[i][0]) && light==levels[i][1]);
+    stuck_dsi=true; reg[(SCAN_DSI+DSI_STATUS)/4]=4;
+    assert(coral_scan_light(&s,packet,77) && light==77);            // Never idle: sent all the same
+    stuck_dsi=false;
+    assert(!coral_scan_command(&s,packet,0,0) && !coral_scan_command(&s,packet,0,5));
     for (unsigned i=0;i<200;i++) {
         uint64_t at=clock_ns,next=coral_scan_next(&s,at),off=next%period;
         assert(next>at && next<=at+period+period/50 && (off<period/40 || off>period-period/40));

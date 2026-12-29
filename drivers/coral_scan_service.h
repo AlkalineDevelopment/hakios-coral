@@ -117,8 +117,24 @@ bool coral_scan_clock(uint64_t now,uint64_t *next,uint64_t *period)
     nanoseconds_to_absolutetime(coral_panel.period,period);
     return true;
 }
-// ABL's picture for the last report. The presenter has left the panel.
-static void coral_scan_leave(void) { coral_scan_restore(&coral_panel); }
+// The panel's brightness, for HakiOS's backlight thread, the only caller while
+// iOS runs. It asks again while the panel is not there yet.
+static uint32_t coral_light_raw=UINT32_MAX;
+bool coral_light_send(uint32_t raw);
+bool coral_light_send(uint32_t raw)
+{
+    if (!__atomic_load_n(&coral_panel_clocked,__ATOMIC_ACQUIRE)) return false;
+    if (!coral_scan_light(&coral_panel,(volatile uint32_t *)(coral_room()+SCAN_COMMAND-SCAN_FIRST),raw)) return false;
+    __atomic_store_n(&coral_light_raw,raw,__ATOMIC_RELAXED);
+    return true;
+}
+// ABL's picture for the last report. The presenter has left the panel. A
+// report on a dark panel would be lost.
+static void coral_scan_leave(void)
+{
+    coral_scan_restore(&coral_panel);
+    if (__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED)<300) (void)coral_light_send(300);
+}
 static unsigned coral_panel_hz(void)
 {
     if (!__atomic_load_n(&coral_panel_clocked,__ATOMIC_ACQUIRE)) return 0;

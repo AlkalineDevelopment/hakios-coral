@@ -31,15 +31,19 @@ STRIPE = {"wallpaperIdentifier": 7370, "collectionIdentifier": "2939274C-F444-4A
 CONTENTS = {
     "libcoral-display.dylib": (b"BLSHOSDisplayInterface",
                                b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:",
-                               b"didCompleteTransitionToDisplayMode:withError:"),
+                               b"didCompleteTransitionToDisplayMode:withError:", b"hw.backlight.power",
+                               b"NSStringFromBLSBacklightDisplayMode", b"BrightnessSystemClient", b"hw.backlight.level"),
     "libcoral-edr.dylib": (b"backboardd", b"/System/Library/PrivateFrameworks/libEDR.framework/libEDR",
-                           b"EDRServerStartService", b"EDRServerAddMainDisplay"),
+                           b"EDRServerStartService", b"EDRServerAddMainDisplay", b"BrightnessSystemClient", b"hw.backlight.level"),
+    "libcoral-light.dylib": (b"BrightnessSystemClient", b"DisplayBrightness", b"hw.backlight.level", b"hw.backlight.auto"),
     "libcoral-poster.dylib": (b"PosterBoard", b"com.apple.MercuryPoster",
                               b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs", b"kern.hakios.coral_metal",
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
     "libcoral-dictation.dylib": (b"Spotlight", b"AFDictationConnection", b"_tellSpeechDelegateAvailabilityChanged"),
 }
+# Only passes the slider on. It reports nothing to the kernel's display log.
+SILENT = {"libcoral-light.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal")
 IDLE = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
@@ -253,7 +257,7 @@ def check_display(stage, kernel, libraries, lock=False, extend_idle=False):
     if set(libraries) != {x.library for x in entries} or named != {folder + x.library.encode() for x in entries}:
         raise ValueError("Missing or extra inserted library")
     if (any(stage.count(m) != 1 for m in (profile, marker, b"kern.exec_inject\0"))
-            or stage.count(log) != len(entries)
+            or stage.count(log) != len([x for x in entries if x.library not in SILENT])
             or any(stage.count(folder + x.library.encode() + b" ") != 1 for x in entries)):
         raise ValueError("Expected one program for each inserted library")
     # Mach-O 64, arm64e, MH_DYLIB. Check the code retrieved from APFS,
@@ -266,14 +270,16 @@ def check_display(stage, kernel, libraries, lock=False, extend_idle=False):
         if not library.startswith(magic):
             raise ValueError("Expected an arm64e display library")
         wanted = CONTENTS[entry.library]
-        if (stage.count(library) != 1 or b"hw.backlight.power" in library
-                or any(m + b"\0" not in library for m in (folder + entry.library.encode(), log[:-1], *wanted))):
+        silent = entry.library in SILENT
+        if (stage.count(library) != 1 or (log in library) == silent
+                or (b"hw.backlight.power" in library) != (entry.library == "libcoral-display.dylib")
+                or any(m + b"\0" not in library for m in (folder + entry.library.encode(), *wanted))):
             raise ValueError(f"{entry.library} mismatch")
     main = libraries["libcoral-display.dylib"]
     if any((token in main) != extend_idle for token in IDLE) or any((token + b"\0" in main) != lock for token in LOCK):
         raise ValueError("SpringBoard library does not match the profile")
     if (b"coral_display\0" not in kernel or marker not in kernel
-            or any(x.program.encode() + b"\0" not in kernel for x in entries)):
+            or any(x.program.encode() + b"\0" not in kernel for x in entries if x.library not in SILENT)):
         raise ValueError("Display library or observer mismatch")
 
 

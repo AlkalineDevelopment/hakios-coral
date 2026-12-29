@@ -2,8 +2,9 @@
 # LIBRARY              PROGRAM      PROFILE  INITIALIZERS
 # "display" is in every profile with a display component, "lock" only in the
 # Data profiles that go on to the lock screen. See tools/inject.py.
-libcoral-display.dylib SpringBoard  display  _backlight_init
-libcoral-edr.dylib     backboardd   lock     _coral_edr_start
+libcoral-display.dylib SpringBoard  display  _backlight_init _brightness_init
+libcoral-edr.dylib     backboardd   lock     _coral_edr_start _brightness_init
+libcoral-light.dylib   Preferences  lock     _brightness_init
 libcoral-poster.dylib  PosterBoard  lock     _coral_poster_start
 libcoral-wallpaper.dylib CollectionsPoster lock _coral_wallpaper_start
 libcoral-dictation.dylib Spotlight lock _coral_dictation_start

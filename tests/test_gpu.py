@@ -243,6 +243,14 @@ class GpuTests(unittest.TestCase):
         out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=120)
         self.assertEqual(out.stdout, "GPU core PASS\n")
 
+    def test_pool(self):
+        """Buffers below iOS's memory: random ones never overlap, cross a bank or get lost."""
+        exe = self.dir / "pool"
+        subprocess.run(["clang", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                        "-fno-sanitize-recover=all", ROOT / "tests/pool.c", "-o", exe], check=True)
+        out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.stdout, "pool PASS\n")
+
     @unittest.skipUnless(platform.machine() in ("arm64", "aarch64"), "the file has Arm barriers")
     def test_kernel_file(self):
         """coral_adreno.c itself: start, refusal, hang, recovery, heat and the way back to software."""

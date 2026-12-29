@@ -184,6 +184,29 @@ static inline unsigned coral_touch_util(unsigned util,unsigned recent)
     return util>=CORAL_UTIL_MAX ? CORAL_UTIL_MAX : util+(CORAL_UTIL_MAX-util)*CORAL_TOUCH_BOOST/100;
 }
 
+// Its LAUNCH hint: every policy at its top for up to five seconds while an app
+// comes to the front, and RAM at 6881. Android takes the hint back when the
+// app has drawn. Here it ends once no core was a quarter busy for 200 ms, one
+// second in at the earliest. The caller still applies every heat limit.
+enum { CORAL_APP_MS=5000, CORAL_APP_LEAST_MS=1000, CORAL_APP_QUIET_MS=200, CORAL_APP_BUSY=CORAL_UTIL_MAX/4 };
+struct coral_app_boost { uint64_t asked,quiet; bool on; };
+static inline bool coral_app_boosted(struct coral_app_boost *b,uint64_t now_ms,uint64_t asked_ms,unsigned busiest)
+{
+    if (asked_ms && asked_ms!=b->asked) *b=(struct coral_app_boost){asked_ms,now_ms,true};
+    if (!b->on) return false;
+    if (busiest>=CORAL_APP_BUSY) b->quiet=now_ms;
+    uint64_t since=now_ms>b->asked ? now_ms-b->asked : 0;
+    if (since>=CORAL_APP_MS || (since>=CORAL_APP_LEAST_MS && now_ms>=b->quiet+CORAL_APP_QUIET_MS)) b->on=false;
+    return b->on;
+}
+// An app that comes to the front without a touch shortly before is iOS's own
+// doing, such as a launch in advance, and no one waits for it.
+enum { CORAL_APP_TOUCH_MS=1500 };
+static inline bool coral_app_wanted(uint64_t now_ms,uint64_t touch_ms)
+{
+    return touch_ms && now_ms>=touch_ms && now_ms-touch_ms<CORAL_APP_TOUCH_MS;
+}
+
 static inline unsigned coral_clock_level(const struct coral_steps *s,unsigned g,
         unsigned util,unsigned ceiling,uint64_t elapsed_us,bool touched)
 {

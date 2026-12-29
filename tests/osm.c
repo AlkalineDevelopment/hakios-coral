@@ -199,6 +199,20 @@ static void test_touch(void)
     for (unsigned u=1;u<=1024;u++) assert(coral_touch_util(u,0)>=coral_touch_util(u-1,0) && coral_touch_util(u,0)<=1024);
 }
 
+static void test_app(void)
+{
+    struct coral_app_boost b={0};
+    assert(!coral_app_wanted(1000,0) && !coral_app_wanted(1000,1001) && coral_app_wanted(2499,1000) && !coral_app_wanted(2500,1000));
+    assert(!coral_app_boosted(&b,1000,0,1024));                                 // Nothing was asked for
+    for (uint64_t t=1000;t<6000;t++) assert(coral_app_boosted(&b,t,1000,1024)); // Busy: five seconds, no more
+    assert(!coral_app_boosted(&b,6000,1000,1024) && !coral_app_boosted(&b,6001,1000,1024));
+    for (uint64_t t=7000;t<8000;t++) assert(coral_app_boosted(&b,t,7000,0));    // Idle: one second
+    assert(!coral_app_boosted(&b,8000,7000,0));
+    for (uint64_t t=9000;t<10699;t++) assert(coral_app_boosted(&b,t,9000,t<10500 ? 256 : 255));
+    assert(!coral_app_boosted(&b,10699,9000,0));
+    assert(coral_app_boosted(&b,11000,11000,0) && coral_app_boosted(&b,11900,11900,0) && coral_app_boosted(&b,12800,11900,0)); // Another app
+}
+
 static void test_group(unsigned g,unsigned count,unsigned inherited)
 {
     uint32_t regs[0x1000/4]={1},copy[0x1000/4];
@@ -277,6 +291,7 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
 int main(void)
 {
     test_touch();
+    test_app();
     test_fcc();
     test_skin();
     test_group(0,18,15);

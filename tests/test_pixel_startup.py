@@ -38,8 +38,9 @@ def libraries(lock=True):
     """Stand-ins with the names the audit looks for. No Apple code."""
     result = {}
     for entry in startup.inject.selected(lock):
-        words = [b"/private/preboot/" + entry.library.encode(), b"kern.hakios.coral_display",
-                 *startup.CONTENTS[entry.library]]
+        words = [b"/private/preboot/" + entry.library.encode(), *startup.CONTENTS[entry.library]]
+        if entry.library not in startup.SILENT:
+            words.append(b"kern.hakios.coral_display")
         if lock and entry.program == "SpringBoard":
             words.extend(startup.LOCK)
         result[entry.library] = MACH + b"\0".join(words) + b"\0"

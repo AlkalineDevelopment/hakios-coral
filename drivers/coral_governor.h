@@ -23,6 +23,21 @@ static uint64_t coral_ms_now(void)
 void coral_touched(void);
 void coral_touched(void) { __atomic_store_n(&coral_touch_ms,coral_ms_now(),__ATOMIC_RELAXED); }
 
+// The kernel's app bookkeeping: an app has just come to the front. Called with
+// its lock held, so only two words are touched.
+static uint64_t coral_app_ms;
+static uint32_t coral_app_live,coral_app_count;
+void coral_app_front(void);
+void coral_app_front(void)
+{
+    uint64_t now=coral_ms_now();
+    if (!coral_app_wanted(now,__atomic_load_n(&coral_touch_ms,__ATOMIC_RELAXED))) return;
+    __atomic_store_n(&coral_app_ms,now,__ATOMIC_RELAXED);
+    __atomic_fetch_add(&coral_app_count,1,__ATOMIC_RELAXED);
+}
+bool coral_app_starting(void);
+bool coral_app_starting(void) { return __atomic_load_n(&coral_app_live,__ATOMIC_RELAXED); }
+
 enum { CORAL_INPUT_VALID=1u<<6, CORAL_LOAD_SAMPLES=20000/CORAL_UP_US };
 
 static bool coral_controlled(void)
@@ -197,6 +212,7 @@ static void coral_governor(void *arg,wait_result_t result)
     bool demand=coral_clock_mode==2;
     if (!demand) interval=thermal;
     unsigned pos=0;
+    struct coral_app_boost app={0};
     while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
         uint64_t start=mach_absolute_time();
         unsigned pending=__atomic_load_n(&coral_lmh_pending,__ATOMIC_ACQUIRE);
@@ -219,12 +235,17 @@ static void coral_governor(void *arg,wait_result_t result)
         if (demand) {
             struct coral_load_sample *base=history[pos].at ? &history[pos] : &history[0];
             coral_busy_domains(base,&sample,cooling.die.isolated,util);
+            unsigned busiest=util[0]>util[1] ? util[0] : util[1];
+            if (util[2]>busiest) busiest=util[2];
+            bool starting=coral_app_boosted(&app,ms/NSEC_PER_MSEC,__atomic_load_n(&coral_app_ms,__ATOMIC_RELAXED),busiest);
+            __atomic_store_n(&coral_app_live,starting,__ATOMIC_RELAXED);
             if (touched) {
                 unsigned recent[3];
                 coral_busy_domains(&history[(pos+CORAL_LOAD_SAMPLES-CORAL_TOUCH_SAMPLES)%CORAL_LOAD_SAMPLES],
                                    &sample,cooling.die.isolated,recent);
                 for (unsigned i=0;i<3;i++) util[i]=coral_touch_util(util[i],recent[i]);
             }
+            if (starting) for (unsigned i=0;i<3;i++) util[i]=CORAL_UTIL_MAX;
             history[pos]=sample;
             pos=(pos+1)%CORAL_LOAD_SAMPLES;
         }

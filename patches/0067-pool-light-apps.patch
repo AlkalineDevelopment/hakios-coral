@@ -1,0 +1,335 @@
+diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
+--- a/drivers/iokit/BoardGPU.cpp
++++ b/drivers/iokit/BoardGPU.cpp
+@@ -50,6 +50,9 @@
+ #include "../../bsd/dev/board/coral_ufs_profile.h"
+ #if CORAL_GPU
+ #include "../../bsd/dev/board/coral_gpu_policy.h"
++#if CORAL_GPU
++#include "../../bsd/dev/board/coral_pool.h"
++#endif
+ extern "C" bool coral_gpu_held(void);
+ extern "C" bool coral_gpu_hung(void);
+ #endif
+@@ -715,7 +718,7 @@
+ 	uint32_t                        asked;
+ };
+ struct gpu_spare {
+-	IOBufferMemoryDescriptor *      memory;
++	IOMemoryDescriptor *            memory;
+ 	uint64_t                        address, size;
+ 	bool                            making;
+ };
+@@ -729,12 +732,130 @@
+ 
+ extern "C" uint64_t hakios_gpu_trim_all(void);
+ 
+-static IOBufferMemoryDescriptor *
+-gpuMakeMemory(uint64_t size)
+-{
+-	IOBufferMemoryDescriptor * memory = NULL;
++#if CORAL_GPU
++/*
++ * Coral: a buffer in the RAM that iOS does not manage (coral_pool.h), so that it takes nothing from the programs. The
++ * pages are no pages of the VM's: they are named by their physical address, and every mapping of them is Normal memory
++ * without a cache (coral_pool_lo and _hi for wimg_to_pte in pmap.c), as the kernel's own write-combined ones are. The run
++ * goes back when the last mapping and the last holder have let go. Boot-arg gpu_pool=0: none, all from the kernel.
++ */
++extern "C" uint64_t coral_pool_lo, coral_pool_hi;
++extern "C" vm_offset_t ml_io_map_wcomb(vm_offset_t phys, vm_size_t size);
++extern "C" void ml_io_unmap(vm_offset_t virt, vm_size_t size);
++static TUNABLE(uint32_t, gGPUPool, "gpu_pool", 1);
++static struct coral_pool gPool;
++static bool gPoolReady;
++static LCK_GRP_DECLARE(gPoolGroup, "coral_pool");
++static LCK_MTX_DECLARE(gPoolLock, &gPoolGroup);
+ 
+-	for (int attempt = 0; attempt < 2; attempt++) {
++class CoralPoolMemory : public IOGeneralMemoryDescriptor
++{
++	OSDeclareDefaultStructors(CoralPoolMemory);
++	uint64_t fAt, fBytes;
++public:
++	static CoralPoolMemory * withSize(uint64_t bytes);
++	virtual void free() APPLE_KEXT_OVERRIDE;
++};
++OSDefineMetaClassAndStructors(CoralPoolMemory, IOGeneralMemoryDescriptor);
++
++/* Once, before the first buffer: every 2 MB block must keep what is written into it, at both ends; one that does not is left out */
++static void
++poolStart(void)
++{
++	uint32_t bad = 0;
++
++	coral_pool_lo = coral_gpu_pool[1].start;
++	coral_pool_hi = coral_gpu_pool[0].end;
++	__asm__ volatile ("dsb ish" ::: "memory");
++	for (unsigned bank = 0; bank < CORAL_POOL_BANKS; bank++) {
++		const uint64_t bytes = coral_gpu_pool[bank].end - coral_gpu_pool[bank].start;
++		volatile uint64_t * at = (volatile uint64_t *) ml_io_map_wcomb(coral_gpu_pool[bank].start, bytes);
++		const uint64_t block = CORAL_POOL_BLOCK / sizeof(uint64_t);
++
++		if (at == NULL) {
++			coral_pool_mark(&gPool, coral_pool_page(coral_gpu_pool[bank].start), coral_pool_bank_pages(bank), true);
++			bad += (uint32_t) (bytes / CORAL_POOL_BLOCK);
++			continue;
++		}
++		for (uint64_t i = 0; i < bytes / sizeof(uint64_t); i += block) {
++			at[i] = coral_gpu_pool[bank].start + i;
++			at[i + block - 1] = ~(coral_gpu_pool[bank].start + i);
++		}
++		__asm__ volatile ("dsb sy" ::: "memory");
++		for (uint64_t i = 0; i < bytes / sizeof(uint64_t); i += block) {
++			if (at[i] != coral_gpu_pool[bank].start + i || at[i + block - 1] != ~(coral_gpu_pool[bank].start + i)) {
++				coral_pool_mark(&gPool, coral_pool_page(coral_gpu_pool[bank].start + i * sizeof(uint64_t)),
++				    CORAL_POOL_BLOCK / CORAL_POOL_PAGE, true);
++				bad++;
++			}
++		}
++		ml_io_unmap((vm_offset_t) at, bytes);
++	}
++	IOLog("HakiosGPU: %u MB below iOS's memory for buffers, %u blocks of 2 MB left out\n", CORAL_POOL_PAGES / 64 - 2 * bad, bad);
++	gPoolReady = true;
++}
++
++CoralPoolMemory *
++CoralPoolMemory::withSize(uint64_t bytes)
++{
++	IOAddressRange range = { 0, bytes };
++	CoralPoolMemory * me;
++
++	if (gGPUPool == 0 || gGPUCached || PAGE_SIZE != CORAL_POOL_PAGE) {
++		return NULL;
++	}
++	lck_mtx_lock(&gPoolLock);
++	if (!gPoolReady) {
++		poolStart();
++	}
++	range.address = coral_pool_take(&gPool, bytes);
++	lck_mtx_unlock(&gPoolLock);
++	if (range.address == 0) {
++		return NULL;
++	}
++	me = new CoralPoolMemory;
++	if (me != NULL) {
++		me->fAt = range.address;
++		me->fBytes = bytes;
++		if (me->initWithOptions(&range, 1, 0, NULL, kIOMemoryTypePhysical64 | kIODirectionInOut, NULL)) {
++			/* (without a mode of its own a physical range is mapped as a device's registers) */
++			me->_flags = (me->_flags & ~kIOMemoryBufferCacheMask) | (kIOWriteCombineCache << kIOMemoryBufferCacheShift);
++			return me;
++		}
++		me->release();                  /* (free() gives the run back) */
++		return NULL;
++	}
++	lck_mtx_lock(&gPoolLock);
++	(void) coral_pool_give(&gPool, range.address, bytes);
++	lck_mtx_unlock(&gPoolLock);
++	return NULL;
++}
++
++void
++CoralPoolMemory::free()
++{
++	const uint64_t at = fAt, bytes = fBytes;
++
++	IOGeneralMemoryDescriptor::free();
++	if (at != 0) {
++		lck_mtx_lock(&gPoolLock);
++		if (!coral_pool_give(&gPool, at, bytes)) {
++			IOLog("HakiosGPU: a run of the pool was given back twice: %#llx\n", at);
++		}
++		lck_mtx_unlock(&gPoolLock);
++	}
++}
++#endif
++
++static IOMemoryDescriptor *
++gpuMakeMemory(uint64_t size)
++{
++	IOMemoryDescriptor * memory = NULL;
++
++#if CORAL_GPU
++	memory = CoralPoolMemory::withSize(size);
++#endif
++	for (int attempt = 0; attempt < 2 && memory == NULL; attempt++) {
+ 		memory = IOBufferMemoryDescriptor::inTaskWithOptions(NULL, kIODirectionInOut |
+ 		    kIOMemoryPageable | (gGPUCached ? 0 : kIOMapWriteCombineCache), (vm_size_t) size, PAGE_SIZE);
+ 		if (memory != NULL && memory->prepare() != kIOReturnSuccess) {
+@@ -861,7 +982,7 @@
+ 		gSpareBytes += size;
+ 		IOLockUnlock(gGPULock);
+ 
+-		IOBufferMemoryDescriptor * memory = gpuMakeMemory(size);
++		IOMemoryDescriptor * memory = gpuMakeMemory(size);
+ 		uint64_t address = 0;
+ 		bool mapped = memory != NULL;
+ 
+@@ -1681,7 +1802,11 @@
+ 	struct gpu_kept * place = NULL;
+ 
+ 	if (gGPUKeep == 0 || size < GPU_KEEP_FROM || size > GPU_KEPT_BYTES / 4 || memory == NULL ||
+-	    (kernel == NULL && OSDynamicCast(IOBufferMemoryDescriptor, memory) == NULL)) {
++	    (kernel == NULL && OSDynamicCast(IOBufferMemoryDescriptor, memory) == NULL
++#if CORAL_GPU
++	    && OSDynamicCast(CoralPoolMemory, memory) == NULL
++#endif
++	    )) {
+ 		return false;
+ 	}
+ 	for (;;) {
+@@ -1701,7 +1826,9 @@
+ 		dropKept(oldest);
+ 	}
+ 	place->memory = memory;
+-	place->kernel = kernel != NULL ? kernel : (uint8_t *) OSDynamicCast(IOBufferMemoryDescriptor, memory)->getBytesNoCopy();
++	IOBufferMemoryDescriptor * own = OSDynamicCast(IOBufferMemoryDescriptor, memory);
++
++	place->kernel = kernel != NULL || own == NULL ? kernel : (uint8_t *) own->getBytesNoCopy();
+ 	place->address = address;
+ 	place->size = size;
+ 	place->flags = flags;
+@@ -1715,7 +1842,7 @@
+ {
+ 	uint64_t size = round_page_64(request->size), began = mach_absolute_time();
+ 	struct gpu_buffer * b;
+-	IOBufferMemoryDescriptor * memory;
++	IOMemoryDescriptor * memory;
+ 
+ 	if (size == 0 || size > GPU_BUFFER_MAX) {
+ 		return kIOReturnBadArgument;
+@@ -2488,6 +2615,10 @@
+ 		absolutetime_to_nanoseconds(gGPUStat.making, &making);
+ 		IOLog("HakiosGPU: buffers: %u made in %llu us each, %u kept ones given again (%llu MB kept)\n", gGPUStat.made,
+ 		    gGPUStat.made ? making / NSEC_PER_USEC / gGPUStat.made : 0, gGPUStat.given_again, fKeptBytes >> 20);
++#if CORAL_GPU
++		IOLog("HakiosGPU: %u MB of %u below iOS's memory in use, %u at most; spares: %u given, %u missed, %llu MB\n", gPool.taken / 64,
++		    CORAL_POOL_PAGES / 64, gPool.most / 64, gSpareGiven, gSpareMissed, gSpareBytes >> 20);
++#endif
+ 		IOLog("HakiosGPU: %u submissions in %llu ms: %u command buffers and %u buffers named, %llu KB out of the cache "
+ 		    "in %llu us a submission; the GPU worked %llu us on each of %u (%u under 0.1 ms, %u under 0.25, %u under 0.5, "
+ 		    "%u under 1, %u under 2, %u under 4, %u longer; %llu ms in all); %u waits of %llu us, %u over before they "
+diff --git a/drivers/board/backlight.c b/drivers/board/backlight.c
+--- a/drivers/board/backlight.c
++++ b/drivers/board/backlight.c
+@@ -76,6 +76,8 @@
+ 
+ #define say hakios_say
+ 
++static bool on_coral;                   /* the Pixel 4 XL: see dcs_send() */
++
+ /* ---- what differs between devices ----------------------------------------------------------------- */
+ 
+ enum bl_backend { BL_NONE, BL_DCS, BL_SOFT };
+@@ -141,6 +143,15 @@
+ 		profile.dispcc_core_gdscr = board->clocks.dispcc_mdss_gdscr;
+ 		profile.dispcc_ahb_cbcr = board->clocks.dispcc_mdss_ahb_cbcr;
+ 	}
++	if (board != NULL && strcmp(board->name, "coral") == 0) {
++		/* s6e3hc2 in the factory tree: 4 to 1023, two bytes, high one first; its end is the display driver's */
++		on_coral = true;
++		profile.backend = BL_DCS;
++		profile.raw_min = 4;
++		profile.raw_max = 1023;
++		profile.raw_restore = 0;
++		profile.bytes = 2;
++	}
+ 	if (!PE_parse_boot_argn("backlight", &mode, sizeof(mode))) {
+ 		mode = 0;
+ 	}
+@@ -170,7 +181,7 @@
+ 	 * A lowest number of 0 would make the slider's lowest a black panel (Darwin's lowest brightness is dim,
+ 	 * not dark: dark is the display off); one byte holds no more than 255.
+ 	 */
+-	if (profile.backend == BL_DCS && (profile.dsi == 0 || profile.dispcc == 0 || profile.gcc == 0 ||
++	if (profile.backend == BL_DCS && !on_coral && (profile.dsi == 0 || profile.dispcc == 0 || profile.gcc == 0 ||
+ 	    profile.raw_min == 0 || profile.raw_max <= profile.raw_min || (profile.bytes != 1 && profile.bytes != 2) ||
+ 	    (profile.bytes == 1 && profile.raw_max > 0xff))) {
+ 		say("backlight: %s: no complete DCS profile (DSI %#x, %u to %u, %u bytes): nothing done\n", profile.board,
+@@ -243,6 +254,12 @@
+ 
+ static vm_offset_t dsi, gcc, dispcc;
+ 
++/*
++ * Coral: a DSI controller of 2.0, whose command FIFO nobody has tried on this panel. The driver of the page flips sends the
++ * panel's commands by DMA (coral_scan.h) and has the clocks and the checks. False while the panel is not its own yet.
++ */
++extern bool coral_light_send(uint32_t raw);
++
+ /* (each write has reached the controller before the next line runs: a command follows its payload) */
+ #define HAKIOS_MMIO_SYNC
+ #include "mmio.h"
+@@ -307,6 +324,9 @@
+ {
+ 	uint32_t version, control;
+ 
++	if (on_coral) {
++		return true;
++	}
+ 	gcc = ml_io_map(profile.gcc, 0x80000);
+ 	dispcc = ml_io_map(profile.dispcc, 0x4000);
+ 	dsi = ml_io_map(profile.dsi, DSI_SIZE);
+@@ -377,6 +397,9 @@
+ 	bool sent, error;
+ 	uint64_t began = now_us();
+ 
++	if (on_coral) {
++		return coral_light_send(raw);
++	}
+ 	/* (`broken' is the caller's to look at: the run's end tries once more even so) */
+ 	if (n == 0 || !dsi_reachable(true)) {
+ 		return false;
+diff --git a/kernel/patches/series b/kernel/patches/series
+--- a/kernel/patches/series
++++ b/kernel/patches/series
+@@ -37,3 +37,6 @@
+ # Coral: the slow-frame recorder, on top of 0004 in the same two files (so no pattern of its own: kernel/export.sh would
+ # write its lines into 0004).
+ 0008-coral-hitch.patch          coral-hitch-has-no-files-of-its-own
++
++# Coral: a range of RAM below the kernel's for the GPU, and word of an app that comes to the front, on top of 0002 and 0006.
++0009-coral-memory-and-apps.patch        coral-memory-and-apps-has-no-files-of-its-own
+diff --git a/kernel/patches/0009-coral-memory-and-apps.patch b/kernel/patches/0009-coral-memory-and-apps.patch
+new file mode 100644
+--- /dev/null
++++ b/kernel/patches/0009-coral-memory-and-apps.patch
+@@ -0,0 +1,39 @@
++diff --git a/osfmk/arm/pmap/pmap.c b/osfmk/arm/pmap/pmap.c
++--- a/osfmk/arm/pmap/pmap.c
+++++ b/osfmk/arm/pmap/pmap.c
++@@ -134,6 +134,9 @@
++  * non-cacheable (see wimg_to_pte); set by a driver before it maps its DMA memory there */
++ extern pmap_paddr_t hakios_normal_nc_lo, hakios_normal_nc_hi;
++ pmap_paddr_t hakios_normal_nc_lo, hakios_normal_nc_hi;
+++/* Coral: a second such range that stays, for the GPU's buffers below the kernel's memory (BoardGPU.cpp) */
+++extern uint64_t coral_pool_lo, coral_pool_hi;
+++uint64_t coral_pool_lo, coral_pool_hi;
++ 
++ static bool alloc_asid(pmap_t pmap);
++ static void free_asid(pmap_t pmap);
++@@ -6039,7 +6042,8 @@
++ 		 * the loader's lowdma=) is RAM all the same, and must be Normal non-cacheable rather than
++ 		 * Device: the driver bzero()s and memcpy()s it, and DC ZVA or an unaligned access to Device
++ 		 * memory is an alignment fault (panic "Unaligned kernel data abort" in bzero). */
++-		if (is_dram_addr(pa) || (pa >= hakios_normal_nc_lo && pa < hakios_normal_nc_hi)) {
+++		if (is_dram_addr(pa) || (pa >= hakios_normal_nc_lo && pa < hakios_normal_nc_hi) ||
+++		    (pa >= coral_pool_lo && pa < coral_pool_hi)) {
++ 			pte = ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITECOMB);
++ 		} else {
++ #if HAS_FEAT_XS
++diff --git a/bsd/kern/kern_memorystatus.c b/bsd/kern/kern_memorystatus.c
++--- a/bsd/kern/kern_memorystatus.c
+++++ b/bsd/kern/kern_memorystatus.c
++@@ -3053,6 +3053,12 @@
++ 
++ 		KDBG(MEMSTAT_CODE(BSD_MEMSTAT_CHANGE_PRIORITY) | DBG_FUNC_NONE,
++ 		    proc_getpid(p), priority, p->p_memstat_effectivepriority);
+++		/* Coral: an app comes to the front, new or from the background (bsd/dev/board/coral_governor.h) */
+++		if (priority == JETSAM_PRIORITY_FOREGROUND && p->p_memstat_effectivepriority < JETSAM_PRIORITY_FOREGROUND &&
+++		    task_is_app(proc_task(p))) {
+++			extern void coral_app_front(void);
+++			coral_app_front();
+++		}
++ 		p->p_memstat_effectivepriority = priority;
++ 	}
++ 

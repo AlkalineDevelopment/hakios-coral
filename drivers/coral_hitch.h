@@ -14,6 +14,7 @@
 //   W tid pid name after blocked_for on woken_by_tid pid name
 //   S pid name tid how count pc lr ret...        M pages    K kernel stacks
 //   N tid name        P pid name slide header, then img LOAD PATH
+//   Q pid parent name Z the kernel's memory         E pid, the end of an answer
 #pragma once
 #include <sys/errno.h>
 #include <kern/kalloc.h>
@@ -54,6 +55,12 @@ extern void coral_hitch_kname(uint32_t, char *);
 extern unsigned int vm_page_free_count, vm_page_free_wanted, vm_page_free_wanted_privileged, vm_page_free_target;
 extern void coral_hitch_touch(void);
 extern void coral_hitch_swap(uint64_t now);
+#include <mach_debug/zone_info.h>
+#include <mach/vm_statistics.h>
+extern uint32_t vm_page_diagnose_estimate(void);
+extern kern_return_t vm_page_diagnose(struct mach_memory_info *, unsigned int, uint64_t, bool);
+extern unsigned int inuse_user_ptepages_count, inuse_kernel_ptepages_count, vm_page_wire_count;
+extern void hakios_memory_line(char *, size_t);
 
 #define LOG_BYTES       (1u << 20)
 #define DEPTH           20
@@ -679,6 +686,30 @@ h_all(int pid, uint64_t *st)
 	h_images(pid);
 }
 
+/* ---- where the kernel's own memory goes, by its own accounting (pid 65535) ---- */
+#define H_MEMORY        65535
+static void
+h_memory(void)
+{
+	const unsigned n = vm_page_diagnose_estimate();
+	mach_memory_info_t *info = kalloc_data(n * sizeof(*info), Z_WAITOK | Z_ZERO);
+	char line[512];
+	hakios_memory_line(line, sizeof(line));
+	h_put("Z %s", line);
+	h_put("Z page tables %u user and %u kernel pages, wired %u pages\n", inuse_user_ptepages_count, inuse_kernel_ptepages_count,
+	    vm_page_wire_count);
+	if (info != NULL && vm_page_diagnose(info, n, 0, false) == KERN_SUCCESS) {
+		for (unsigned i = 0; i < n; i++) {
+			if (info[i].size >= (1u << 20)) {
+				h_put("Z %llu KB flags %llx tag %u site %llx %.*s\n", info[i].size >> 10, info[i].flags, info[i].tag,
+				    (info[i].flags & VM_KERN_SITE_TYPE) == VM_KERN_SITE_KERNEL ? VM_KERNEL_UNSLIDE(info[i].site) : info[i].site,
+				    (int)sizeof(info[i].name) - 1, info[i].name);
+			}
+		}
+	}
+	kfree_data(info, n * sizeof(*info));
+}
+
 static void
 h_waiting(void)
 {
@@ -688,7 +719,9 @@ h_waiting(void)
 		return;
 	}
 	lck_mtx_lock(h_lock);
-	if (pid == 0) {
+	if (pid == H_MEMORY) {
+		h_memory();
+	} else if (pid == 0) {
 		h_len = 0;
 		h_log[0] = 0;
 		h_full = false;

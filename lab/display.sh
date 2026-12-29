@@ -17,6 +17,10 @@ git -C "$common" show "$COMMON_SHA:components/brightness/inject_backlight.c" > "
 # This file is identical at the pinned Cepheus and HakiOS revisions.
 [[ $(shasum -a 256 "$src" | cut -d' ' -f1) == e7144c0fc952a892190fb5e2c30873404e71a8d218fc7c04e0f07e20f3930ef0 ]]
 (cd "$work/display" && git apply --no-index "$repo/user/display.patch")
+# The slider and the switch of Auto-Brightness, for the kernel's backlight.
+light="$work/display/inject_brightness.c"
+git -C "$common" show "$COMMON_SHA:components/brightness/inject_brightness.c" > "$light"
+[[ $(shasum -a 256 "$light" | cut -d' ' -f1) == 3543859fe5b34e23ceb7f695451105f90ee0a80b7be27d6df0fc49bd4e38151a ]]
 if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then
     [[ ${CORAL_DATA:-0} == 1 && ${CORAL_DATA_INIT:-0} == 0 ]] || exit 2
     (cd "$work/display" && git apply --no-index "$repo/user/display-idle.patch")
@@ -54,13 +58,14 @@ while read -r library; do
     case $library in
         libcoral-display.dylib)
             # All SpringBoard code shares one library. See tools/inject.py.
-            sources=(-framework CoreFoundation -lobjc "$src")
+            sources=(-framework CoreFoundation -lobjc "$src" "$light")
             if [[ ${CORAL_DATA:-0} == 1 ]]; then sources+=(user/launch.m -framework Foundation); fi
             if [[ ${CORAL_LOCK:-0} == 1 ]]; then sources+=(user/springboard.m); fi
             component "$library" "${sources[@]}"
             if [[ ${CORAL_DATA:-0} == 1 ]]; then grep -F '_coral_launch_start' "$work/display/inits"; fi
             if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; fi ;;
-        libcoral-edr.dylib) component "$library" user/edr.c ;;
+        libcoral-edr.dylib) component "$library" -framework CoreFoundation -lobjc user/edr.c "$light" ;;
+        libcoral-light.dylib) component "$library" -framework CoreFoundation -lobjc "$light" ;;
         libcoral-wallpaper.dylib)
             component "$library" -framework Foundation -framework QuartzCore -framework CoreGraphics -lobjc user/wallpaper.m ;;
         libcoral-dictation.dylib)

@@ -18,7 +18,7 @@ static const struct { uint16_t ram,cache; } coral_ram_step[CORAL_RAM_STEPS]={
 enum {
     CORAL_RAM_CPU_MAX=6881,         // max_freq of cpu-llcc-ddr-bw
     CORAL_RAM_MOVING=2597,          // INTERACTION
-    CORAL_RAM_LAUNCH=6881,          // LAUNCH, here the first part of the boot
+    CORAL_RAM_LAUNCH=6881,          // LAUNCH, and the first part of the boot
     CORAL_RAM_IO_PERCENT=80,        // Traffic may fill this much of a step
     CORAL_RAM_AHEAD=250,            // Percent of a rise that is added on top
     CORAL_RAM_IDLE=500,             // Traffic that is not worth remembering

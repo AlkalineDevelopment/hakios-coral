@@ -22,7 +22,7 @@ enum {      // From the display block at 0x0ae00000
     PIPE_SIZE=0x00, PIPE_XY=0x08, PIPE_OUT=0x0c, PIPE_ADDRESS=0x14, PIPE_STRIDE=0x24, PIPE_REQUEST=0x108,
     PIPE_SCALER=0xa00, SCALER_MODE=0x04, SCALER_STEP=0x10, SCALER_PRELOAD=0x20, SCALER_SOURCE=0x40, SCALER_PHASE=0x90,
     INTF_LINES=0x294, INTF_LINE=0x2b0, INTF_AUTO=0x2b4,
-    DSI_CONTROL=0x04, DSI_DMA_CONTROL=0x3c, DSI_DMA_BASE=0x48, DSI_DMA_BYTES=0x4c, DSI_TRIGGERS=0x84,
+    DSI_CONTROL=0x04, DSI_STATUS=0x08, DSI_DMA_CONTROL=0x3c, DSI_DMA_BASE=0x48, DSI_DMA_BYTES=0x4c, DSI_TRIGGERS=0x84,
     DSI_DMA_START=0x90, DSI_INTERRUPTS=0x110,
     SCAN_BOTH=3,        // The flush bits of VIG0 and VIG1
 };
@@ -82,16 +82,17 @@ static inline enum coral_scan_code coral_scan_check(struct coral_scan *s,const s
     return SCAN_OK;
 }
 
-// The panel's own command for 90 Hz, 53 30 against 53 20 for 60. Nothing else
-// differs between the two timings in the factory tree. One packet by DMA from
-// the end of the reservation, beside the pictures, as ABL sends its own.
-static inline bool coral_scan_90hz(const struct coral_scan *s,volatile uint32_t *packet)
+// One command to the panel, a long write of up to four bytes, by DMA from the
+// end of the reservation, beside the pictures, as ABL sends its own.
+static inline bool coral_scan_command(const struct coral_scan *s,volatile uint32_t *packet,uint32_t data,unsigned bytes)
 {
     const struct coral_scan_io *io=s->io;
     uint32_t control=io->read(SCAN_DSI+DSI_CONTROL);
-    if (io->read(SCAN_DSI)>>24!=0x20 || (control&5)!=5) return false;
-    packet[0]=0xc0390002;           // Two bytes, long write, last packet
-    packet[1]=0xffff3053;
+    if (!bytes || bytes>4 || io->read(SCAN_DSI)>>24!=0x20 || (control&5)!=5) return false;
+    // Between two pictures, as Linux does. After 20 ms the controller sorts it out.
+    for (unsigned i=0;i<400 && (io->read(SCAN_DSI+DSI_STATUS)&4);i++) io->pause(50);
+    packet[0]=0xc0390000|bytes;     // Long write, last packet
+    packet[1]=bytes<4 ? data|~0u<<8*bytes : data;
     uint32_t dma=io->read(SCAN_DSI+DSI_DMA_CONTROL),triggers=io->read(SCAN_DSI+DSI_TRIGGERS);
     io->write(SCAN_DSI+DSI_INTERRUPTS,io->read(SCAN_DSI+DSI_INTERRUPTS)|1);
     io->write(SCAN_DSI+DSI_DMA_CONTROL,(dma&~(1u<<31|1u<<30|1u<<26))|1u<<28);
@@ -105,6 +106,20 @@ static inline bool coral_scan_90hz(const struct coral_scan *s,volatile uint32_t 
     io->write(SCAN_DSI+DSI_TRIGGERS,triggers);
     io->write(SCAN_DSI+DSI_DMA_CONTROL,dma);
     return done;
+}
+// 53 30 for 90 Hz against 53 20 for 60. Nothing else differs between the two
+// timings in the factory tree.
+static inline bool coral_scan_90hz(const struct coral_scan *s,volatile uint32_t *packet)
+{
+    return coral_scan_command(s,packet,0x3053,2);
+}
+// Brightness, high byte first: 4 to 1023 in the factory tree. 0 is black. The
+// panel's sunlight mode, 53 e0, is not used.
+enum { CORAL_LIGHT_MIN=4, CORAL_LIGHT_MAX=1023 };
+static inline bool coral_scan_light(const struct coral_scan *s,volatile uint32_t *packet,uint32_t raw)
+{
+    if (raw>CORAL_LIGHT_MAX) raw=CORAL_LIGHT_MAX;
+    return coral_scan_command(s,packet,0x51|(raw>>8)<<8|(raw&255)<<16,3);
 }
 
 // The shortest time between two starts that at least three agree with. A

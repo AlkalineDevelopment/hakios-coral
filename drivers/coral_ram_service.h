@@ -11,6 +11,7 @@ static uint32_t ram_state,ram_gpu;
 static vm_offset_t ram_meter_base;
 uint64_t coral_frame_at;            // Milliseconds since boot, from the presenter
 extern unsigned coral_lmh_ready(void);
+extern bool coral_app_starting(void);  // coral_governor.h
 
 uint32_t coral_ram_state(void);
 uint32_t coral_ram_state(void) { return __atomic_load_n(&ram_state,__ATOMIC_ACQUIRE); }
@@ -82,7 +83,7 @@ static void ram_worker(__unused void *arg,__unused wait_result_t result)
             if (!metered) printf("CORAL RAM meter does not answer, speeds follow the frames\n");
         }
         unsigned step=coral_ram_decide(&state,metered,peak,__atomic_load_n(&ram_gpu,__ATOMIC_ACQUIRE),
-                                       moving,now<CORAL_RAM_LAUNCH_MS);
+                                       moving,now<CORAL_RAM_LAUNCH_MS || coral_app_starting());
         if (step!=sent) {
             uint32_t address[3],data[3];
             coral_ram_message(&port,step,address,data);
