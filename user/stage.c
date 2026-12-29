@@ -273,6 +273,7 @@ static void fresh_var_version(void)
 #error "The lock screen profile requires Pixel Data"
 #endif
 #include "poster_store.h"
+#include "screen_cache.h"
 #endif
 // The private libraries of user/inject.list on the read-only first stage,
 // each for one program. Never replace an existing profile.
@@ -393,6 +394,7 @@ void start(void)
 #ifdef CORAL_LOCK
     default_wallpaper();
     poster_store();
+    screen_cache();
 #endif
 #endif
 #endif

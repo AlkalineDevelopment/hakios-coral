@@ -1,0 +1,58 @@
+diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
+index 42ab349..4b68dd6 100644
+--- a/drivers/iokit/BoardGPU.cpp
++++ b/drivers/iokit/BoardGPU.cpp
+@@ -381,6 +381,10 @@ gpuBlame(int pid, uint32_t fence)
+ 	gGPUGuiltyAt = now;
+ }
+ 
++#if CORAL_GPU
++static void gpuFreeWindowServer(void);
++#endif
++
+ static void
+ gpuStopped(const char * why)
+ {
+@@ -395,6 +399,11 @@ gpuStopped(const char * why)
+ 	} else if (guilty > 0) {
+ 		blameSay("HakiosGPU: hang blame: core stopped on pid %d fence %u\n", guilty, stuck);
+ 	}
++#if CORAL_GPU
++	if (gGPUReported) {
++		gpuFreeWindowServer();
++	}
++#endif
+ }
+ 
+ /* Wait for the 3D core to be done with submission `fence`; with the lock held, which is let go of while waiting. */
+@@ -983,6 +992,30 @@ OSDefineMetaClassAndStructors(HakiosGPUUserClient, IOUserClient);
+ static HakiosGPUUserClient * gGPUClients[GPU_CLIENTS];
+ 
+ #if CORAL_GPU
++/*
++ * Coral: the core has stopped for good and Metal's names are gone, but the window server that runs keeps its device and
++ * would show its last frame for ever. End it. launchd starts it again, and it then draws with the software renderer.
++ * Under gGPULock, as gpuBlame() is.
++ */
++static void
++gpuFreeWindowServer(void)
++{
++	for (unsigned i = 0; i < GPU_CLIENTS; i++) {
++		char name[32] = "";
++		const int pid = gGPUClients[i] != NULL ? gGPUClients[i]->pid() : 0;
++
++		if (pid <= 1) {
++			continue;
++		}
++		proc_name(pid, name, sizeof(name));
++		if (strcmp(name, "backboardd") == 0) {
++			blameSay("HakiosGPU: the GPU is off: %s[%d] starts again without it\n", name, pid);
++			proc_signal(pid, SIGKILL);
++			return;
++		}
++	}
++}
++
+ /*
+  * The memory made here for programs, all of it wired: what one may have and what all may have together is in
+  * coral_gpu_policy.h. With the lock held.

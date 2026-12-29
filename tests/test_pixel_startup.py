@@ -31,7 +31,8 @@ KERNEL = (b"coral_display\0CORAL DISPLAY PROFILE PASS\0SpringBoard\0PosterBoard\
 LOCK_FILES = (b"/Library/Wallpaper\0/Library/Wallpaper/DefaultWallpapers~iphone.plist\0CORAL WALLPAPER DEFAULT PASS\n\0"
               b"/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore\0"
               b"/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore.before-coral\0"
-              b"/private/var/.coral-poster\0CORAL POSTER STORE ASIDE\n\0")
+              b"/private/var/.coral-poster\0CORAL POSTER STORE ASIDE\n\0"
+              b"/x/Library/Caches/com.apple.MobileGestalt.plist\0CORAL SCREEN CACHE DROPPED\n\0")
 
 
 def libraries(lock=True):

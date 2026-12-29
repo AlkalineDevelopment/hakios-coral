@@ -290,7 +290,8 @@ def check_lock(root, stage, enabled):
     folder, name = WALLPAPER.encode().rsplit(b"/", 1)
     markers = (WALLPAPER.encode() + b"\0", folder + b"\0", name, b"CORAL WALLPAPER DEFAULT PASS",
                b"/PRBPosterExtensionDataStore\0", b"/PRBPosterExtensionDataStore.before-coral\0",
-               b"/private/var/.coral-poster\0", b"CORAL POSTER STORE ASIDE")
+               b"/private/var/.coral-poster\0", b"CORAL POSTER STORE ASIDE",
+               b"/Library/Caches/com.apple.MobileGestalt.plist\0", b"CORAL SCREEN CACHE DROPPED\n")
     if any(stage.count(m) != int(enabled) for m in markers):
         raise ValueError("Unexpected lock screen files in stage")
     if enabled and stage.count(wallpaper_defaults(root)) != 1:

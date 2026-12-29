@@ -251,7 +251,8 @@ static inline bool gpu_gates(struct coral_gpu *g,coral_db_read reg)
     // 4 KiB pages, eight of them before the banks, and no client of another
     // owner. CLIENTPD set would let every stream past translation.
     unsigned matches=s->idr0&255,banks=s->idr1&255;
-    if (matches<3 || matches>128 || banks<2 || (s->idr1&0xf0000000)!=0x20000000 || (s->scr0&1))
+    if (matches<3 || matches>128 || banks<2 || (s->idr1&0xf0000000)!=0x20000000 ||
+        (s->scr0&0x401)!=0x400)
         return gpu_fail(g,s->idr1);
     for (unsigned i=0;i<matches;i++) {
         uint32_t v=gpu_read(g,SMR_REG(i));
@@ -819,8 +820,10 @@ static inline void coral_gpu_park(struct coral_gpu *g)
     if (!g->cx || !coral_gpu_powered(gpu_read(g,CC_REG(0x106c)))) return;
     if (g->core && gpu_gx_on(g)) gpu_write(g,GPU_REG(CP_SQE),3);
     if (g->streams) {
-        gpu_write(g,SMR_REG(GPU_STREAM),0);
+        // Fault first, then stop matching. gpu_gates requires SCR0 to fault
+        // unmatched streams too.
         gpu_write(g,S2CR_REG(GPU_STREAM),STREAM_FAULTS);
+        gpu_write(g,SMR_REG(GPU_STREAM),0);
     }
     if (g->gmu) gpu_write(g,GMU_REG(GMU_RESET),1);
     if (g->streams) {

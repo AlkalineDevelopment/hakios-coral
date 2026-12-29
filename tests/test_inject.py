@@ -96,6 +96,14 @@ class PosterStore(unittest.TestCase):
             scratch.mkdir()
             subprocess.run([exe, scratch], check=True, stdout=subprocess.DEVNULL)
 
+    def test_screen_cache(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "test"
+            subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            "tests/screen_cache.c", "-o", exe], cwd=ROOT, check=True)
+            subprocess.run([exe], check=True, stdout=subprocess.DEVNULL)
+
 
 @unittest.skipUnless(sys.platform == "darwin", "needs the Objective-C runtime")
 class Libraries(unittest.TestCase):
