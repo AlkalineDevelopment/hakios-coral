@@ -159,6 +159,10 @@ def powerlog_preferences(root, watchdog_trial=False):
     return plistlib.dumps(disabled, fmt=plistlib.FMT_BINARY)
 
 
+# The rewrite switch is the only word that may stand between the two.
+POWERLOG_ARGS = rb"exec_log=PerfPowerServices (coral_rewrite=[01] )?exec_deny=PerfPowerServices,driverkitd "
+
+
 def check_powerlog(root, stage, image, enabled, watchdog_trial=False):
     marker = b"CORAL WD OVERLAY PASS" if watchdog_trial else b"CORAL POWERLOG PREFERENCES PASS"
     if (watchdog_trial and not enabled) or stage.count(WATCHDOG.encode()) != int(watchdog_trial):
@@ -171,7 +175,7 @@ def check_powerlog(root, stage, image, enabled, watchdog_trial=False):
         parent = target.rsplit(b"/", 1)[0]
         if (stage.count(parent + b"\0") != 1 + int(watchdog_trial) or
                 stage.count(powerlog_preferences(root, watchdog_trial)) != 1 or
-                b"exec_log=PerfPowerServices exec_deny=PerfPowerServices,driverkitd " not in image):
+                not re.search(POWERLOG_ARGS, image)):
             raise ValueError("PowerLog override or execution trace mismatch")
 
 

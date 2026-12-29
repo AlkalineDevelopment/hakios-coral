@@ -98,6 +98,14 @@ class PixelStartup(unittest.TestCase):
                      b"CORAL POWERLOG PREFERENCES PASS\n" + data)
             args = b" exec_log=PerfPowerServices exec_deny=PerfPowerServices,driverkitd "
             startup.check_powerlog(root, stage, args, True)
+            for word, good in ((b"coral_rewrite=1 ", True), (b"coral_rewrite=0 ", True),
+                               (b"coral_rewrite=2 ", False), (b"exec_deny=x ", False)):
+                line = args.replace(b"exec_deny", word + b"exec_deny", 1)
+                if good:
+                    startup.check_powerlog(root, stage, line, True)
+                else:
+                    with self.assertRaises(ValueError):
+                        startup.check_powerlog(root, stage, line, True)
             startup.check_powerlog(root, b"", b"", False)
             for bad, command, on in ((stage, args, False), (stage + data, args, True),
                                      (stage, b"", True), (b"", args, True),
