@@ -22,6 +22,7 @@ struct coral_port {
     uint32_t metadata;
     uint64_t doorbell_ticks,clear_ticks,cleared;
     unsigned used;
+    uint8_t lun;                // 0 but inside coral_units.h, for steps 0 to 3 and ranges
     bool initialized,measure;
     struct coral_map map;
 #endif
@@ -144,6 +145,9 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
     } else
 #endif
     p->report.step=step;
+#if CORAL_DSU
+    if (p->lun>7 || (p->lun && step>3)) return 25;
+#endif
     if (step>8 || (step>=4 && (p->report.last!=CORAL_UFS_LAST ||
         p->report.size!=GPT_BLOCK || p->report.matched!=15)) || !coral_queue_is(p,p->physical) || !coral_ready(p)) return 10;
 #if CORAL_DSU
@@ -156,6 +160,7 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
         coral_dma_clear(p);
     }
 #if CORAL_DSU
+    uc.command[2]=p->lun;
     if (p->used<(sentinel+1)*4) p->used=(sentinel+1)*4;
 #endif
     coral_dma_out(p->dma,&tr,sizeof(tr));
@@ -167,6 +172,9 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
     coral_dma_in(&uc,p->dma+256,sizeof(uc));
     bool valid;
 #if CORAL_DSU
+    // The checks below want zero there.
+    if (uc.command[2]!=p->lun) return 12;
+    uc.command[2]=0;
     if (range) valid=dsu_permitted(&tr,&uc,*range,cmd,data);
     else
 #endif
@@ -186,6 +194,12 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
         p->dma[sentinel]!=guard) return 14;
     coral_dma_in(&tr,p->dma,sizeof(tr));
     coral_dma_in(&uc,p->dma+256,sizeof(uc));
+#if CORAL_DSU
+    if (!(tr.status&255)) {
+        if (uc.response[2]!=p->lun) return 15;
+        uc.response[2]=0;
+    }
+#endif
     uint32_t rc=completion(&tr,&uc,step);
     if (!rc && step) {
 #if CORAL_DSU

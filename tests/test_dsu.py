@@ -101,6 +101,15 @@ class DsuTest(unittest.TestCase):
                 subprocess.run([*cmd, *profile], cwd=ROOT, check=True)
                 subprocess.run([exe], check=True)
 
+    def test_modem_partitions(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "units"
+            subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-std=c11", "-g", "-Wno-unused-function",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            "-Idrivers", "-Iloader", "-DCORAL_UFS_DRIVER=1", "-DCORAL_DSU=1",
+                            "loader/request.c", "loader/gpt.c", "tests/units.c", "-o", exe], cwd=ROOT, check=True)
+            subprocess.run([exe], check=True)
+
     def test_lane_change(self):
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "link"
