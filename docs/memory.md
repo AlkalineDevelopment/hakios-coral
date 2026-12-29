@@ -24,7 +24,7 @@ The stock Coral tree specifies four KGSL pools. Their initial requests amount to
 | 64 KiB | 256 | 16 | no |
 | 1 MiB | 32 | 32 | no |
 
-The Android 13 [KGSL allocation path](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/gpu/msm/kgsl_sharedmem.c) uses pages for normal user allocations with an MMU. Its [pool implementation](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/gpu/msm/kgsl_pool.c) obtains memory from the OS and can fall back to smaller allocations. A future native driver should map buffers on demand, track their owners, synchronize with the device and reclaim unused allocations. XNU here uses 16 KiB pages. Our driver will need its own allocation policy. Adreno acceleration remains off.
+The Android 13 [KGSL allocation path](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/gpu/msm/kgsl_sharedmem.c) uses pages for normal user allocations with an MMU. Its [pool implementation](https://android.googlesource.com/kernel/msm/+/refs/heads/android-msm-coral-4.14-android13/drivers/gpu/msm/kgsl_pool.c) obtains memory from the OS and can fall back to smaller allocations. A future native driver should map buffers on demand, track their owners, synchronize with the device and reclaim unused allocations. XNU here uses 16 KiB pages. Our driver will need its own allocation policy. Adreno acceleration remains off. The [GPU plan](gpu-port.md#memory) proposes 330 MiB from the lower bank, untested on the Pixel.
 
 ## Boot policy
 
