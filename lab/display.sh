@@ -21,6 +21,10 @@ git -C "$common" show "$COMMON_SHA:components/brightness/inject_backlight.c" > "
 light="$work/display/inject_brightness.c"
 git -C "$common" show "$COMMON_SHA:components/brightness/inject_brightness.c" > "$light"
 [[ $(shasum -a 256 "$light" | cut -d' ' -f1) == 3543859fe5b34e23ceb7f695451105f90ee0a80b7be27d6df0fc49bd4e38151a ]]
+(cd "$work/display" && git apply --no-index "$repo/user/brightness.patch")
+xcrun --sdk macosx clang -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -Dsysctlbyname=fake_sysctl -framework Foundation -lobjc "$light" tests/brightness.m -o "$work/display/test-brightness"
+"$work/display/test-brightness" 2>/dev/null
 if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then
     [[ ${CORAL_DATA:-0} == 1 && ${CORAL_DATA_INIT:-0} == 0 ]] || exit 2
     (cd "$work/display" && git apply --no-index "$repo/user/display-idle.patch")

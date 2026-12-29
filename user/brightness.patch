@@ -1,0 +1,48 @@
+--- a/inject_brightness.c
++++ b/inject_brightness.c
+@@ -110,4 +110,17 @@
+ }
+ 
++/*
++ * Coral: Auto-Brightness is the kernel's only once a sensor reports there. Until then its light is a fixed number, and the
++ * slider would creep along a curve instead of moving the panel at once.
++ */
++static bool
++has_sensor(void)
++{
++	char source[32] = "virtual";
++	size_t size = sizeof(source);
++
++	return sysctlbyname("hw.backlight.als", source, &size, NULL, 0) == 0 && strcmp(source, "virtual") != 0;
++}
++
+ /* What the kernel is told, for a property of ours (any other is not looked at). */
+ static void
+@@ -116,8 +129,12 @@
+ 	double number;
+ 
++	/* iOS 27's backboardd: {Brightness, Commit, CommitType}, and the level kept from the last run under a key of its own */
++	if (value != NULL && CFGetTypeID(value) == CFDictionaryGetTypeID()) {
++		value = CFDictionaryGetValue((CFDictionaryRef)value, CFSTR("Brightness"));
++	}
+ 	if (!number_of(value, &number)) {
+ 		return;
+ 	}
+-	if (key_is(key, CFSTR("DisplayBrightness"))) {
++	if (key_is(key, CFSTR("DisplayBrightness")) || key_is(key, CFSTR("DisplayInitialBrightness"))) {
+ 		/*
+ 		 * (kept to 0..1 as a double, before it is made an integer: one out of an int's range does not convert,
+@@ -129,5 +146,5 @@
+ 		number = number < 0.0 ? 0.0 : number > 1.0 ? 1.0 : number;
+ 		write_value("hw.backlight.level", (int)(number * 1000.0 + 0.5));
+-	} else if (key_is(key, CFSTR("DisplayBrightnessAuto"))) {
++	} else if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
+ 		write_value("hw.backlight.auto", number != 0.0);
+ 	}
+@@ -151,5 +168,5 @@
+ 		return CFNumberCreate(kCFAllocatorDefault, kCFNumberFloatType, &level);
+ 	}
+-	if (key_is(key, CFSTR("DisplayBrightnessAuto"))) {
++	if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
+ 		if (!read_value("hw.backlight.auto", &value)) {
+ 			return NULL;

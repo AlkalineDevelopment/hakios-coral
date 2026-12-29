@@ -35,26 +35,43 @@ static unsigned dsu_alloc_slabs(void)
 #ifndef CORAL_BENCH
 static thread_call_t dsu_reclaim;
 
+// The cache is for the start, where it saved a seventh of the time in reads.
+// iOS keeps the files it reads itself, so from then on the GiB is better off
+// with the programs. The first start of a new Data volume keeps it longer.
+#ifdef CORAL_DATA_INIT
+enum { DSU_CACHE_SECONDS=600 };
+#else
+enum { DSU_CACHE_SECONDS=100 };
+#endif
+static bool dsu_cache_over(void)
+{
+    uint64_t ns;
+    absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
+    return dsu_available_mib()<768 || ns/NSEC_PER_SEC>=DSU_CACHE_SECONDS;
+}
+
 static void dsu_low_memory(__unused thread_call_param_t a,__unused thread_call_param_t b)
 {
     // The controller never targets these buffers. Every caller has copied
     // its bytes before it gives up the disk mutex. Rebuild even the staging
     // pointers under that mutex, then release memory outside it, once.
     lck_mtx_lock(&coral_storage_lock);
-    bool detach=dsu_wide && dsu_available_mib()<768;
+    bool detach=dsu_wide && dsu_cache_over();
     if (detach) {
         dsu_select_cache(NULL);
         memset(dsu_probe.pending,0,sizeof(dsu_probe.pending));
         __atomic_store_n(&dsu_capacity,4,__ATOMIC_RELEASE);
     }
     lck_mtx_unlock(&coral_storage_lock);
-    if (detach) dsu_release_slabs();
+    if (!detach) return;
+    dsu_release_slabs();
+    printf("CORAL DSU cache given back, %u MB available\n",dsu_available_mib());
 }
 
 void coral_cache_pressure(void);
 void coral_cache_pressure(void)
 {
-    if (__atomic_load_n(&dsu_capacity,__ATOMIC_ACQUIRE)==1024 && dsu_available_mib()<768)
+    if (__atomic_load_n(&dsu_capacity,__ATOMIC_ACQUIRE)==1024 && dsu_cache_over())
         thread_call_enter(dsu_reclaim);
 }
 #endif

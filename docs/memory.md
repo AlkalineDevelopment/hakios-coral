@@ -59,6 +59,8 @@ GPU buffers were ordinary XNU pages, 212 MB of them after six minutes of use. Th
 
 `phone-usb memory` lists what the kernel itself holds, from 1 MiB up.
 
+Run 129 showed 1,485 MB wired, of which 1,024 MB were the [disk driver's cache](../drivers/coral_dsu_reserve.h) for the start and 151 MB page tables. The cache now goes back to iOS 100 s after power-on, 600 s with a new Data volume.
+
 ## Handset result
 
 [Run 25](gallery.md#both-ram-banks--run-25) confirmed the proposed geometry on this phone. ABL described 6,092 MiB including regions reserved for other uses. The 52 MiB address gap accounts for the difference from 6,144 MiB. The loader checks exact byte boundaries, even though the screen reports whole MiB.
