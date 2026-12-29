@@ -5215,6 +5215,12 @@ coral_modem_run(unsigned steps)
 
 	const unsigned lab = steps > 100 && steps <= 100 + CORAL_LAB_SCANS ? steps - 100 : 0;
 
+	/* "modem 111" and "modem 112": leave the network, and join it again at every speed or at the old ones only. */
+	if ((steps == 111 || steps == 112) && wcn3990_sta.published) {
+		coral_slow = steps == 112;
+		os_atomic_store(&coral_rejoin, true, release);
+		return true;
+	}
 	if (steps == 0 || (steps > WCN3990_STEPS && lab == 0) || board == NULL || strcmp(board->name, "coral") != 0 ||
 	    strcmp(board->soc, "sm8150") != 0 || board->ipc.ipcc == 0 || board->ipc.smem_size != SMEM_SIZE ||
 	    board->ipc.smem == 0 || board->ipc.smem_lock == 0 || board->ipc.aoss == 0 || board->rpmh.rsc == 0 ||

@@ -282,9 +282,28 @@ peer_lifecycle(void)
 	assert(wcn3990_peer_delete_response(response, sizeof(response), ap));
 }
 
+static void
+beacon_traffic_map(void)
+{
+	/* A name of two letters, then the map: bytes 2 and 3 of it, with stations 26 and 17. */
+	uint8_t frame[36 + 4 + 7] = { 0x80 };
+	static const uint8_t elements[] = { 0, 2, 'a', 'b', 5, 5, 0, 1, 2, 0x02, 0x04 };
+
+	memcpy(frame + 36, elements, sizeof(elements));
+	assert(wcn3990_beacon_waiting(frame, sizeof(frame), 17));
+	assert(wcn3990_beacon_waiting(frame, sizeof(frame), 26));
+	assert(wcn3990_beacon_waiting(frame, sizeof(frame), 26 | 0xc000));
+	assert(!wcn3990_beacon_waiting(frame, sizeof(frame), 25));
+	assert(!wcn3990_beacon_waiting(frame, sizeof(frame), 1));
+	assert(!wcn3990_beacon_waiting(frame, sizeof(frame), 32));
+	assert(!wcn3990_beacon_waiting(frame, sizeof(frame) - 1, 26));
+	assert(!wcn3990_beacon_waiting(frame, 0, 26));
+}
+
 int
 main(void)
 {
+	beacon_traffic_map();
 	auth_frames();
 	association_frames();
 	wmi_transport();

@@ -365,6 +365,20 @@ wcn3990_beacon_rssi(const uint8_t *frame, unsigned length, const uint8_t bssid[6
 	return true;
 }
 
+/* Coral: whether a beacon's traffic map says that the access point holds frames for this station. */
+static inline bool
+wcn3990_beacon_waiting(const uint8_t *frame, unsigned length, unsigned aid)
+{
+	for (unsigned at = 36; length >= 2 && at <= length - 2 && frame[at + 1] <= length - at - 2; at += 2u + frame[at + 1]) {
+		if (frame[at] == 5 && frame[at + 1] >= 4) {
+			const unsigned first = frame[at + 4] & 0xfeu, byte = (aid & 0x3fffu) / 8;
+
+			return byte >= first && byte - first < frame[at + 1] - 3u && (frame[at + 5 + byte - first] >> (aid & 7) & 1);
+		}
+	}
+	return false;
+}
+
 struct wcn3990_csa {
 	uint16_t frequency;
 	uint8_t count;

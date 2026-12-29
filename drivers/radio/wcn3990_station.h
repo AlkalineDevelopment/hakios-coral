@@ -11,10 +11,11 @@
 /* Coral: what becomes of data frames, for the log. Kinds and counts, never contents or addresses. */
 static struct {
 	uint32_t tx[8];                 /* by the firmware's word: 0 sent, 1 thrown away, 2 no answer, 3 put off */
-	uint32_t group, self, held, refused, kinds[32];
+	uint32_t group, self, held, refused, beacons, waiting, kinds[32];
 	unsigned said;
 	uint64_t next;
 } coral_link;
+static bool coral_rejoin;               /* leave the network once, for the lab */
 static unsigned coral_scan_frequency;   /* the last channel that the firmware said it went to, and when */
 static uint64_t coral_scan_heard;
 static void wcn3990_ap_htt_event(const uint8_t *p, unsigned size);
@@ -325,6 +326,10 @@ wcn3990_station_mgmt_rx(uint32_t id, const uint8_t *p, unsigned size)
 		return;
 	}
 	int16_t rssi;
+	if (wcn3990_beacon_rssi(frame, length, bss->bssid, snr, &rssi)) {
+		coral_link.beacons++;
+		coral_link.waiting += wcn3990_beacon_waiting(frame, length, wcn3990_auth.aid);
+	}
 	if (wcn3990_beacon_rssi(frame, length, bss->bssid, snr, &rssi) && rssi != bss->rssi) {
 		lck_spin_lock(&wcn3990_link_lock);
 		bss->rssi = rssi;
@@ -2533,9 +2538,10 @@ wcn3990_station_update_power_save(void)
 	uint8_t command[WCN3990_STA_POWER_SAVE_SIZE];
 	uint8_t vparam[WCN3990_STA_VDEV_SET_PARAM_SIZE];
 	uint8_t psparam[WCN3990_STA_PS_PARAM_SIZE];
-	unsigned need = enabled ? 3u : 2u;
 
-	if (wcn3990_ps_mode == (int)enabled || wcn3990_switch.frequency != 0 || wcn3990_dma.wmi_credits < need) {
+	if (wcn3990_ps_mode == (int)enabled || wcn3990_switch.frequency != 0 || wcn3990_dma.wmi_credits == 0) {
+		/* Coral: the donor asked for a credit per command and never holds more than one, so this was never sent.
+		 * Each command waits for its own. */
 		return;
 	}
 	now = now_us();
@@ -2661,9 +2667,9 @@ coral_link_report(void)
 	reports++;
 	coral_link.next = now_us() + (reports < 24 ? 5000000 : 60000000);
 	tell("WCN3990: link: out %u sent, %u thrown away, %u no answer, %u put off, %u other, busy %#x; in %u for all, %u for us, "
-	    "%u held back, %u refused; events peer map %u unmap %u addba %u delba %u tx %u in order %u offload %u\n", tx[0], tx[1],
+	    "%u held back, %u refused; %u of %u beacons say that frames wait for us; events peer map %u unmap %u addba %u delba %u tx %u in order %u offload %u\n", tx[0], tx[1],
 	    tx[2], tx[3], tx[4] + tx[5] + tx[6] + tx[7], wcn3990_dma.data_tx_busy, coral_link.group, coral_link.self,
-	    coral_link.held, coral_link.refused, k[3], k[4], k[5], k[6], k[7], k[WCN3990_HTT_RX_IN_ORDER], k[11]);
+	    coral_link.held, coral_link.refused, coral_link.waiting, coral_link.beacons, k[3], k[4], k[5], k[6], k[7], k[WCN3990_HTT_RX_IN_ORDER], k[11]);
 }
 
 static unsigned
@@ -2692,7 +2698,7 @@ wcn3990_station_idle_poll(void)
 		} else {
 			wcn3990_ap_tick_locked();
 			if (joined) {
-				if (wcn3990_auth.peers == 0 || wcn3990_dma.htt_rx_fault) {
+				if (wcn3990_auth.peers == 0 || wcn3990_dma.htt_rx_fault || os_atomic_xchg(&coral_rejoin, false, acq_rel)) {
 					lost = ECONNRESET;
 				} else {
 					lost = wcn3990_switch_channel();

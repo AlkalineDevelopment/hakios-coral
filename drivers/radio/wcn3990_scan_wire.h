@@ -130,6 +130,8 @@ wcn3990_channel_same_class(uint16_t freq, bool dfs)
 	return dfs ? wcn3990_dfs_channel(freq) : wcn3990_auth_channel(freq);
 }
 
+static bool coral_slow;                 /* the lab: join at the speeds of 802.11a and g only */
+
 static inline void
 wcn3990_bss_phy_parse(const struct hakios_sta_bss *bss, unsigned max_nss, struct wcn3990_bss_phy *phy)
 {
@@ -185,7 +187,7 @@ wcn3990_bss_phy_parse(const struct hakios_sta_bss *bss, unsigned max_nss, struct
 		offset += 2 + ie[1];
 	}
 	phy->qos = has_wmm;
-	if (!has_ht_cap || !has_ht_op) {
+	if (!has_ht_cap || !has_ht_op || coral_slow) {
 		return;
 	}
 	phy->ht = true;
