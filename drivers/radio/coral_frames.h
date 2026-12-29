@@ -67,7 +67,7 @@ coral_frame_words(char *out, size_t size, const uint8_t *f, size_t length, const
 	    udp == rest && coral_sum_right(coral_sum(pseudo, l4, rest)) ? "right" : "WRONG";
 	const unsigned from = (unsigned)l4[0] << 8 | l4[1], to = (unsigned)l4[2] << 8 | l4[3];
 
-	n += snprintf(out, size, "UDP %u to %u, sums %s and %s", from, to, sum, inner);
+	n += snprintf(out, size, "%sUDP %u to %u, sums %s and %s", ip[16] == 255 ? "" : ip[16] >= 224 ? "" : "for one address, ", from, to, sum, inner);
 	if ((from == 68 && to == 67) || (from == 67 && to == 68)) {
 		static const char *const kinds[] = { "?", "discover", "offer", "request", "decline", "ack", "nak", "release", "inform" };
 		unsigned kind = 0;

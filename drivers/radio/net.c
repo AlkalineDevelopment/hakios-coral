@@ -37,6 +37,7 @@
 
 #include "display_power.h"
 #include "coral_frames.h"
+#include "coral_offer.h"
 #include <sys/systm.h>
 
 extern void HakiosWLANStart(const char *interface, const uint8_t *address);
@@ -477,6 +478,13 @@ hakios_net_input_unit(unsigned unit, const uint8_t *frame, size_t length)
 	}
 	trace_frame("in ", frame, length, length);
 	coral_frame_say(n, "in", frame, length);
+	/* Coral: an access point sends a station's own words to all back to it as well. No Wi-Fi card passes them on. */
+	if (unit == 0 && length >= ETHER_HDR_LEN && (frame[0] & 1) && memcmp(frame + 6, n->link->address, ETHER_ADDR_LEN) == 0) {
+		return;
+	}
+	if (unit == 0) {
+		coral_offer_before(frame, length);
+	}
 	if (length < ETHER_HDR_LEN || length > HAKIOS_NET_FRAME_MAX || mbuf_allocpacket(MBUF_DONTWAIT, length, &chunks, &packet) != 0) {
 		n->count.dropped_in++;
 		return;
@@ -617,6 +625,9 @@ net_thread(void *parameter, __unused wait_result_t result)
 			work += n->link->poll();
 		}
 		quiet = work != 0 ? 0 : quiet + (quiet < 100);
+		if (n->unit == 0) {
+			coral_offer_after(n->ifp);
+		}
 
 		total = n->count.sent + n->count.received + n->count.dropped_out + n->count.dropped_in;
 		if (total != said && (n->link->poll_fast_us ? mach_absolute_time() >= next_report : tick % 8192 == 0)) {
