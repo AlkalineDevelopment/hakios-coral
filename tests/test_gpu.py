@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Check the Adreno survey's gates and tree comparison on the host.
+"""Check the Adreno survey's gates, the tree comparison and the driver on the host.
 
 The tree here is synthetic: names and numbers from Google's SM8150 v2 and floral
 sources, no Google file. Set CORAL_LAB to add the pinned libfdt and factory tree."""
 
 import copy
+import hashlib
 import os
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB = Path(os.environ.get("CORAL_LAB", "~/Developer/coral-lab")).expanduser().resolve()
+sys.path.insert(0, str(ROOT / "tools"))
+import gpu_firmware  # noqa: E402
+import gpu_kernel  # noqa: E402
 CORE, LEVELS, GMU, SMMU, STREAMS, ZAP, CLOCK, SWITCH, RPMH, POOL = (1 << i for i in range(10))
 
 # Every fixed reservation on this phone, from the base tree and the floral overrides.
@@ -237,6 +242,81 @@ class GpuTests(unittest.TestCase):
                 if word == "volatile uint32_t *)(base":
                     source = source.replace("const volatile uint32_t *)(base", "")
                 self.assertNotIn(word, source, name)
+
+    def test_driver_model(self):
+        """Every stage and failure, tables, addresses, messages, heat, limits and withdrawal."""
+        exe = self.dir / "core"
+        subprocess.run(["clang", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                        "-fno-sanitize-recover=all", ROOT / "tests/gpu_core.c", "-o", exe], check=True)
+        out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=120)
+        self.assertEqual(out.stdout, "GPU core PASS\n")
+
+    def test_firmware_layout(self):
+        def block(address, size, fill=b"\1"):
+            return struct.pack("<4I", address, size, 0, 0) + fill * size
+        good = block(0, 16) + block(0x43FE0, 16) + block(0x57000, 8)
+        self.assertEqual(gpu_firmware.gmu_blocks(good), [(0, 16), (0x43FE0, 16), (0x57000, 8)])
+        for bad in (b"", good[:-1], block(4, 8), good + block(0x80000, 4), good + block(0x3FFC, 8),
+                    good + block(0x43FFC, 8), good + block(0x10000, 6), good + struct.pack("<4I", 0, 0, 0, 0)):
+            with self.assertRaises((ValueError, struct.error)):
+                gpu_firmware.gmu_blocks(bad)
+
+        def meta(**k):
+            v = {"physical": 0x5000, "size": 8, "memory": 8, "flags": 0x8000007} | k
+            head = bytearray(52)
+            head[:5] = b"\x7fELF\x01"
+            struct.pack_into("<I", head, 0x1C, 52)
+            struct.pack_into("<HH", head, 0x2A, 32, 3)
+            return bytes(head) + struct.pack("<8I", *[0] * 8) + struct.pack("<8I", 0, 0, 0, 0, 0, 0, 2 << 24, 0) + \
+                struct.pack("<8I", 1, 0, 0, v["physical"], v["size"], v["memory"], v["flags"], 0)
+        gpu_firmware.zap_segment(meta(), bytes(8))
+        for bad in (meta(flags=7), meta(size=12), meta(memory=0x2004), meta(memory=4), meta(flags=0xA000007)):
+            with self.assertRaises(ValueError):
+                gpu_firmware.zap_segment(bad, bytes(8))
+
+    def test_pinned_firmware(self):
+        path = LAB / "private/google/gpu-fw"
+        if not path.is_dir():
+            self.skipTest("needs this phone's own firmware")
+        raw = gpu_firmware.load(path)
+        header = self.dir / "image.h"
+        gpu_firmware.write(raw, header)
+        source, exe = self.dir / "image.c", self.dir / "image"
+        source.write_text(f'#include <stdio.h>\n#include "{ROOT}/drivers/coral_gpu_core.h"\n#include "image.h"\n'
+                          "int main(void) { const struct coral_gpu_image *m=&coral_gpu_files;"
+                          "fwrite(m->gmu,1,m->gmu_bytes,stdout); fwrite(m->sqe,1,m->sqe_bytes,stdout);"
+                          "fwrite(m->zap_meta,1,m->zap_meta_bytes,stdout); fwrite(m->zap,1,m->zap_bytes,stdout); }")
+        subprocess.run(["clang", "-std=gnu11", source, "-o", exe], check=True)
+        out = subprocess.run([exe], check=True, capture_output=True).stdout
+        self.assertEqual(hashlib.sha256(out).digest(), hashlib.sha256(b"".join(raw.values())).digest())
+        for name in raw:
+            with tempfile.TemporaryDirectory() as d:
+                for other, data in raw.items():
+                    (Path(d) / other).write_bytes(data[:-1] + b"\0" if other == name and data[-1] else
+                                                  data[:-1] + b"\1" if other == name else data)
+                with self.assertRaisesRegex(ValueError, name.replace(".", r"\.")):
+                    gpu_firmware.load(Path(d))
+
+    def test_kernel_audit(self):
+        start = "0 <_hakios_drivers_init>:\n 0: bl 0x10 <_coral_startup_init>\n 4: bl 0x20 <_{}>\n 8: bl 0x30 <_{}>\n"
+        access = "0 <_rd>:\n 0: ldr w0, [x0]\n 4: ret\n0 <_wr>:\n 0: str w1, [x0]\n 4: ret\n"
+        calls = "0 <_core_read>:\n 0: bl 0x1 <_rd>\n0 <_core_write>:\n 0: bl 0x1 <_wr>\n"
+        gpu_kernel.check_order(start.format("coral_gpu_init", "coral_ufs_init"))
+        gpu_kernel.check_access(access + calls)
+        for a, b in (("coral_ufs_init", "coral_gpu_init"), ("coral_gpu_init", "other"), ("other", "coral_ufs_init")):
+            with self.assertRaises(ValueError):
+                gpu_kernel.check_order(start.format(a, b))
+        for bad in (access.replace("[x0]", "[x0], #4", 1), access.replace("ldr w0", "ldr x0"),
+                    access.replace("str w1, [x0]", "str w1, [x0, #8]"), access.replace("ldr", "ldrsw")):
+            with self.assertRaises(ValueError):
+                gpu_kernel.check_access(bad + calls)
+
+    def test_no_gpl_tables(self):
+        """The two Linux tables stay out, and so does the firmware."""
+        text = "".join((ROOT / "drivers" / f).read_text().lower() for f in
+                       ("coral_gpu_core.h", "coral_adreno.c", "coral_gpu_space.h", "coral_gpu_policy.h"))
+        for word in ("0x02222222", "0x13fc0000", "hwcg", "0x8aa8aa82"):
+            self.assertNotIn(word, text)
 
     def test_factory_tree(self):
         path = LAB / "private/google/coral10-fixture.dtb"
