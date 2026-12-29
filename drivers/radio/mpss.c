@@ -4,6 +4,8 @@
  *   - the modem's memory is 0x8dc00000, 180 MB, and its image comes from the partition modem_a
  *   - the firmware of the Wi-Fi's part is in the kernel (coral_wlan_image.h, tools/wlan_firmware.py)
  *   - after step 10 the modem must read back low power, or it is shut down again (coral_dms.h)
+ *   - in low power it stays on until the phone restarts. A stop took the phone with it (runs 158, 160, 161).
+ *     A later "modem N" goes on where the last one ended
  *
  * The Nabu integrated WLAN path (WCN3990 over MPSS) uses PAS, SMP2P, GLINK and QRTR.
  * On Nabu, wifi=1 runs wcn3990_step=18, through WLFW and an SNOC control probe.
@@ -4762,6 +4764,8 @@ step_link(void)
 	return glink.channel[CHANNEL_QRTR].open;
 }
 
+static bool keep;                       /* the DSP and the link stay up while the system runs */
+
 /* ---- step 10: QRTR ---------------------------------------------------------------------------------- */
 
 static bool
@@ -4784,7 +4788,8 @@ step_qrtr(void)
 	    "and sent %u datagrams\n", step, listen_seconds, qrtr_hellos ? "HELLO BOTH WAYS" : "NO HELLO FROM THE DSP", qrtr_peer,
 	    services, qrtr_lookups, qrtr_in, qrtr_out);
 	/* Coral: a step that fails shuts the modem down (steps_over()) */
-	return qrtr_hellos != 0 && dms_low_power();
+	keep = qrtr_hellos != 0 && dms_low_power();
+	return keep;
 }
 
 /* ---- the steps, and their end ----------------------------------------------------------------------- */
@@ -4924,8 +4929,6 @@ static bool (*const wlan_steps[])(void) = {
 };
 #define WCN3990_STEPS (10u + (uint32_t)(sizeof(wlan_steps) / sizeof(wlan_steps[0])))
 
-static bool keep;                       /* the DSP and the link stay up while the system runs (modem_keep, modem=1) */
-
 static bool
 steps_over(uint32_t done)
 {
@@ -4942,7 +4945,7 @@ steps_over(uint32_t done)
 		lck_mtx_unlock(&dsp_lock);
 		return true;
 	}
-	if (dsp_started && wcn3990_mode_attempted) {
+	if (dsp_started && wcn3990_mode_attempted && !dms_quiet) {
 		bool off = wcn3990_set_mode(WCN3990_OFF);
 		if (!off && wcn3990_msa_attempted) {
 			tell("WCN3990: keeping MSS services and DSP memory after WLAN_MODE off failed\n");
@@ -4950,10 +4953,12 @@ steps_over(uint32_t done)
 			return false;
 		}
 	}
-	qmi_handle_release(&wcn3990_daemon_qmi);
-	qmi_handle_release(&wcn3990_qmi);
-	if (dsp_started && done == last_step && keep) {
-		printf("mpss: THE MODEM STAYS ON while the system runs%s\n", link_runs ? ", and the link with it" : "");
+	if (!dms_quiet || done != last_step) {
+		qmi_handle_release(&wcn3990_daemon_qmi);
+		qmi_handle_release(&wcn3990_qmi);
+	}
+	if (dsp_started && (done == last_step || dms_quiet) && keep) {
+		tell("modem: stays on, in low power, after step %u\n", done);
 	} else if (dsp_started) {
 		stopped = dsp_shutdown("the steps are over");
 	}
@@ -5009,12 +5014,15 @@ hakios_mpss_quiesce(void)
 	dsp_shutdown("the kernel is on its way back to the loader");
 }
 
+static uint32_t steps_done;             /* since the modem started */
+static bool steps_failed;
+
 static void
 run_steps(void)
 {
-	uint32_t done = 0;
+	uint32_t done = dsp_started ? steps_done : 0;
 
-	for (step = 1; step <= last_step; step++) {
+	for (step = done + 1; step <= last_step; step++) {
 		bool (*run)(void) = step > 10 ? wlan_steps[step - 11] : steps[step - 1];
 
 		tell("WCN3990: step %u begin\n", step);
@@ -5037,6 +5045,8 @@ run_steps(void)
 		done = step;
 	}
 	image_forget();
+	steps_done = done;
+	steps_failed = done != last_step;
 	step = done;
 	new_from = WCN3990_STEPS + 1;
 	bool stopped = steps_over(done);
@@ -5172,7 +5182,11 @@ coral_modem_run(unsigned steps)
 	if (!os_atomic_cmpxchg(&modem_busy, false, true, acquire)) {
 		return false;
 	}
-	if (dsp_started || link_runs || wcn3990_msa_attempted) {
+	/* On with a modem that is up, quiet and has failed nothing. Else only from the beginning. */
+	const bool on = dsp_started && link_runs && dms_quiet && !modem_gave_up && !steps_failed && steps > steps_done &&
+	    !wcn3990_sta.published;
+
+	if (!on && (dsp_started || link_runs || wcn3990_msa_attempted)) {
 		os_atomic_store(&modem_busy, false, release);
 		return false;
 	}
