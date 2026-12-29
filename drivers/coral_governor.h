@@ -9,6 +9,8 @@ extern unsigned coral_lmh_references(void);
 extern bool coral_idle_ticks(unsigned logical,uint64_t *ticks);
 static uint64_t coral_governor_at;
 static unsigned coral_cooling_input;
+// One writer. The panel samples these counters without touching the hardware.
+static unsigned coral_die_recovered,coral_die_missing,coral_limit_low_mhz[2];
 enum { CORAL_INPUT_VALID=1u<<6, CORAL_LOAD_SAMPLES=20000/CORAL_UP_US };
 
 static bool coral_controlled(void)
@@ -43,8 +45,20 @@ static bool coral_governor_live(void)
 static int32_t coral_read_tsens(unsigned controller,unsigned channel)
 {
     const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[controller]+0xa0+4*channel);
-    uint32_t raw=*reg;
-    return raw==UINT32_MAX ? TH_NONE : th_tsens_tenths(raw);
+    // Match coral's tsens2xxx_get_temp fast path. Only retry a missing
+    // VALID bit. Never use an unconfirmed sample to authorize a boost.
+    for (unsigned attempt=0;attempt<3;attempt++) {
+        uint32_t raw=*reg;
+        if (raw==UINT32_MAX) break;
+        int32_t t=th_tsens_tenths(raw);
+        if (t!=TH_NONE) {
+            if (attempt) __atomic_add_fetch(&coral_die_recovered,1,__ATOMIC_RELAXED);
+            return t;
+        }
+        if (raw&TSENS_VALID) break;
+    }
+    __atomic_add_fetch(&coral_die_missing,1,__ATOMIC_RELAXED);
+    return TH_NONE;
 }
 
 struct coral_mitigation {
@@ -104,7 +118,15 @@ static void coral_mitigate(struct coral_mitigation *m,unsigned pending)
     unsigned rates=0,limit[2];
     for (unsigned g=0;g<2;g++) {
         limit[g]=coral_lmh_khz(coral_clock_domains[g][CORAL_LMH_LIMIT/4]);
-        rates|=((limit[g]+500)/1000)<<(16*g);
+        unsigned mhz=(limit[g]+500)/1000;
+        rates|=mhz<<(16*g);
+        // The live limit can recover before the next panel swap. Retain
+        // only nonzero restrictions observed during active mitigation.
+        if ((pending&(1u<<g)) && limit[g] && !coral_lmh_recovered(g,limit[g])) {
+            unsigned old=__atomic_load_n(&coral_limit_low_mhz[g],__ATOMIC_RELAXED);
+            if (!old || mhz<old)
+                __atomic_store_n(&coral_limit_low_mhz[g],mhz,__ATOMIC_RELAXED);
+        }
         if ((pending&m->pending&(1u<<g)) && coral_lmh_recovered(g,limit[g])) {
             coral_lmh_rearm(g);
             pending&=~(1u<<g);

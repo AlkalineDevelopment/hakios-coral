@@ -382,11 +382,22 @@ static void check_progress(void)
     assert(!strcmp(text.row[12],"D25328 G22200 R8270"));
     s.lmh=(struct coral_lmh_report){.status=CORAL_LMH_READY,.events={3,5},
         .thermal=(2<<16)|(64<<8)|64,.rate=(2419u<<16)|1786};
+    s.seconds=120;
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[12],"LMH 1786/2419 ISO40"));
-    s.seconds=110;
+    s.seconds=130;
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[12],"IRQ 3/5 HI2 SV40"));
+    s.seconds=140;
+    s.die_recovered=612;
+    s.die_missing=2;
+    s.limit_low_mhz[1]=1402;
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[12],"T612/2 L0/1402"));
+    s.die_recovered=s.die_missing=UINT32_MAX;
+    s.limit_low_mhz[0]=1766;
+    coral_bar_format(&text,&s);
+    assert(!strcmp(text.row[12],"T999999/999999 L1766/1402"));
     s.lmh.status=CORAL_LMH_IRQ1;
     s.lmh.error=-12;
     coral_bar_format(&text,&s);

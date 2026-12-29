@@ -211,9 +211,14 @@ For any shadow model, estimated hit rate is `1 − fills/N`. Compare candidate f
 | `WAIT S T D P` | Decimal block hints for the first thread sampled in SpringBoard, thermalmonitord, Data Migrator and the wrapper. 2 means Mach receive, 10 user lock, 98 unknown wait and 99 unavailable. Zero can also mean no matching task. |
 | `L…/… V B` | Cumulative RAM mount and writer lock acquisition times in ms, valid TSENS channels and battery °C. |
 | `DIE M A/B F` | Current hottest die reading, peak, peak source and reductions due to invalid inputs. Amber sensor rows indicate an invalid observation. |
-| `D G R` | Model fills for 4 MiB direct and 1 GiB eight-way caches, then actual repeat fills. Shares a row with storage wait percentiles and the two LMH readings, rotating every ten seconds. |
+| `D G R` | Model fills for 4 MiB direct and 1 GiB eight-way caches, then actual repeat fills. Shares a row with storage wait percentiles and thermal details, rotating every ten seconds. |
 | `LMH …/… ISO` | Limit registers in MHz and physical CPU isolation mask. A register sampled outside a mitigation event can reflect an idle request. |
 | `IRQ …/… HI SV` | Controller interrupt counts, two-bit HIGH/LOW observation and hex HAL severe CPU mask. |
+| `T…/… L…/…` | Fast sensor reads recovered by a retry and reads still missing, each displayed up to 999999. The last pair gives the lowest observed nonzero limit in MHz below each controller's maximum during mitigation. Zero means none captured. |
+
+Run 100 showed the instantaneous limits, interrupt counts and input cuts. The additional `T…/… L…/…` row was added afterward. The minimum can include a ceiling requested for PoP memory temperature. It does not measure delivered CPU frequency. One missed input can affect several requests and an input cut can have a different cause, so the sensor and clock counters need not agree.
+
+The fast governor now follows the three consecutive status reads in [Google's TSENS driver](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#294) when the valid bit is missing. XNU requires a valid sample even if all three invalid values agree. Failed bus reads and implausible temperatures go directly to the existing fail-safe path. The separate one-second display sampler has its own retries.
 
 The [run 98 photograph](photos/ufs-launchservices-98.png) predates the continuously visible die and battery fields. `LOCK MS` then showed the same two acquisition times and both storage rows appeared together.
 

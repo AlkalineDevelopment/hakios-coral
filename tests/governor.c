@@ -25,7 +25,16 @@ static unsigned attached,masked,detached,fail_irq,fail_start,fail_ref,fail_threa
 static unsigned off,reset,step,recommended,starts,fcap,fail_cap;
 static void (*entry)(void *,int);
 static void (*interrupts[2])(void *,uint32_t);
-static int th_tsens_tenths(uint32_t raw) { return (int)raw; }
+#define TSENS_VALID (1u<<21)
+// Let the simulated sensor publish a new status between volatile reads.
+static unsigned reads,ready_after;
+static int th_tsens_tenths(uint32_t raw)
+{
+    if (++reads==ready_after) sensor[0][49]=TSENS_VALID|851;
+    if (!(raw&TSENS_VALID)) return TH_NONE;
+    int t=(int32_t)(raw<<20)>>20;
+    return t < -400 || t > 1500 ? TH_NONE : t;
+}
 static void coral_thermal_off(void) { ++off; }
 static void psci_system_reset(void) { ++reset; }
 static uint64_t mach_absolute_time(void) { return time_now; }
@@ -122,10 +131,33 @@ static void setup(void)
     }
     for (unsigned c=0;c<2;c++) {
         coral_tm[c]=(uintptr_t)sensor[c];
-        for (unsigned ch=0;ch<16;ch++) sensor[c][40+ch]=500;
+        for (unsigned ch=0;ch<16;ch++) sensor[c][40+ch]=TSENS_VALID|500;
     }
     coral_cooling_input=CORAL_INPUT_VALID;
     coral_healthy_at=time_now;
+}
+
+static void check_fast_reads(void)
+{
+    for (unsigned missing=0;missing<=3;missing++) {
+        sensor[0][49]=missing ? 500 : TSENS_VALID|851;
+        reads=coral_die_recovered=coral_die_missing=0;
+        ready_after=missing;
+        assert(coral_read_tsens(0,9)==(missing==3 ? TH_NONE : 851));
+        assert(reads==(missing==3 ? 3 : missing+1));
+        assert(coral_die_recovered==(missing==1 || missing==2));
+        assert(coral_die_missing==(missing==3));
+    }
+    // Implausible temperatures and a failed MMIO read are never retried.
+    reads=0;
+    ready_after=1;
+    sensor[0][49]=TSENS_VALID|1600;
+    assert(coral_read_tsens(0,9)==TH_NONE && reads==1);
+    sensor[0][49]=UINT32_MAX;
+    assert(coral_read_tsens(0,9)==TH_NONE && reads==1);
+    assert(coral_die_missing==3 && !coral_die_recovered);
+    sensor[0][49]=TSENS_VALID|500;
+    ready_after=reads=coral_die_missing=0;
 }
 
 static void check_error(unsigned status)
@@ -159,16 +191,18 @@ static void thread_block(int action)
     switch (++step) {
     case 2:
         assert(a==17 && b==16 && c==19 && coral_governor_live());
-        sensor[0][49]=800; // A9. No private reset or half-speed limit.
+        sensor[0][49]=TSENS_VALID|800; // A9. No private reset or half-speed limit.
         break;
     case 22:
         assert(a==17 && b==16 && c==19);
+        assert(!coral_limit_low_mhz[0] && !coral_limit_low_mhz[1]);
         regs[1][CORAL_LMH_LIMIT/4]=73;
         interrupts[1](NULL,65);
         assert(masked==2);
         break;
     case 23:
         assert(a==17 && b==6 && c==5 && !ack[1]);
+        assert(!coral_limit_low_mhz[0] && coral_limit_low_mhz[1]==1402);
         assert(coral_lmh_snapshot().events[1]==1);
         regs[1][CORAL_LMH_LIMIT/4]=126;
         break;
@@ -178,6 +212,7 @@ static void thread_block(int action)
         break;
     case 63:
         assert(!masked && ack[1]==0xff && c==19);
+        assert(coral_limit_low_mhz[1]==1402);
         coral_cooling_input=CORAL_INPUT_VALID|63;
         break;
     case 64:
@@ -187,20 +222,20 @@ static void thread_block(int action)
     case 65:
         assert(!a && !b && !c && !coral_governor_live());
         coral_cooling_input=CORAL_INPUT_VALID;
-        sensor[0][49]=1100;
+        sensor[0][49]=TSENS_VALID|1100;
         break;
     case 83:
         assert(recommended==253 && (coral_lmh_snapshot().thermal&255)==64);
-        sensor[0][49]=1001;
+        sensor[0][49]=TSENS_VALID|1001;
         break;
     case 103:
         assert(recommended==253);
-        sensor[0][49]=1000;
-        sensor[1][43]=950;
+        sensor[0][49]=TSENS_VALID|1000;
+        sensor[1][43]=TSENS_VALID|950;
         break;
     case 123:
         assert(recommended==255 && fcap==2323200 && b==15 && c==14);
-        sensor[1][43]=949;
+        sensor[1][43]=TSENS_VALID|949;
         break;
     case 143:
         assert(fcap==UINT32_MAX && b==16 && c==19);
@@ -208,12 +243,12 @@ static void thread_block(int action)
         break;
     case 163:
         assert(!a && !b && !c && !coral_governor_live());
-        sensor[0][49]=640;
+        sensor[0][49]=TSENS_VALID|640;
         break;
     case 183:
         assert(coral_governor_live());
         fail_cap=1;
-        sensor[1][43]=950;
+        sensor[1][43]=TSENS_VALID|950;
         break;
     case 203:
         assert(!coral_governor_live() && !a && !b && !c);
@@ -227,6 +262,7 @@ static void thread_block(int action)
 int main(void)
 {
     setup();
+    check_fast_reads();
     fail_start=CORAL_LMH_TOPOLOGY;
     check_error(CORAL_LMH_TOPOLOGY);
     assert(!starts);

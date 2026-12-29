@@ -18,6 +18,7 @@ struct coral_bar_sample {
     const char *bundle;
     uint64_t skin,die,cell;
     struct coral_lmh_report lmh;
+    unsigned die_recovered,die_missing,limit_low_mhz[2];
     unsigned peak_channel,input_cuts;
     unsigned fcc,wait_sb,wait_tm,wait_pl,wait_dm,mount_ms,writer_ms;
     bool display_enabled;
@@ -79,7 +80,7 @@ static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral
         else snprintf(out->row[11],size,"DIE UNAVAILABLE F%u",s->input_cuts);
         // Keep temperatures visible. Share the storage detail row with
         // the hardware constraint registers, IRQ counts and isolation mask.
-        unsigned slot=(s->seconds/10)%(s->lmh.status ? 4 : 2);
+        unsigned slot=(s->seconds/10)%(s->lmh.status ? 5 : 2);
         if (!slot)
             snprintf(out->row[12],size,"D%u G%u R%u",c->direct,f[7],c->repeats);
         if (slot==2)
@@ -88,6 +89,11 @@ static inline void coral_bar_cache(struct coral_bar_text *out,const struct coral
         if (slot==3)
             snprintf(out->row[12],size,"IRQ %u/%u HI%u SV%02X",s->lmh.events[0],
                      s->lmh.events[1],(s->lmh.thermal>>16)&3,(s->lmh.thermal>>8)&255);
+        if (slot==4)
+            snprintf(out->row[12],size,"T%u/%u L%u/%u",
+                     s->die_recovered>999999 ? 999999 : s->die_recovered,
+                     s->die_missing>999999 ? 999999 : s->die_missing,
+                     s->limit_low_mhz[0],s->limit_low_mhz[1]);
         if (s->lmh.status>CORAL_LMH_READY) {
             out->sensor_error=true;
             snprintf(out->row[12],size,"LMH E%u RC%d",s->lmh.status,s->lmh.error);
