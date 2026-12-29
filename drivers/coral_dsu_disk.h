@@ -110,6 +110,18 @@ static unsigned dsu_find(void)
 }
 #endif
 
+#ifdef CORAL_REWRITE
+#if !defined(CORAL_DATA) || defined(CORAL_BENCH)
+#error "Only the Data profiles may change the code they read"
+#endif
+#include "coral_rewrite.h"
+#include "coral_rewrite_data.h"
+static const struct coral_rewrite_table dsu_rewrite_table={
+    .code=coral_code_runs,.patch=coral_patch_runs,.data=(const uint8_t *)coral_patch_data,
+    .runs=sizeof(coral_code_runs)/sizeof(coral_code_runs[0]),
+    .patches=sizeof(coral_patch_runs)/sizeof(coral_patch_runs[0]),.bytes=sizeof(coral_patch_data)
+};
+#endif
 #include "coral_dsu_reads.h"
 #ifdef CORAL_NATIVE
 #include "coral_dsu_reserve.h"
@@ -182,6 +194,46 @@ static bool dsu_prepare_disk(void)
 #endif
     port.report.result=rc;
     return coral_release(&port,saved);
+}
+
+#ifdef CORAL_REWRITE
+static unsigned dsu_rewrite_start(void)
+{
+    uint32_t wanted=2;
+    uint8_t index[32];
+    bool on,found=PE_parse_boot_argn("coral_rewrite",&wanted,sizeof(wanted));
+    dsu_hash((const uint8_t *)coral_hashes,sizeof(coral_hashes),index);
+    unsigned rc=coral_rewrite_admit(found,wanted,index,coral_rewrite_index,&dsu_rewrite_table,DSU_BYTES,&on);
+    if (rc || !on) return rc;
+    // The identity reads can remain in the small cache without the queue test.
+    dsu_select_cache(NULL);
+    __atomic_store_n(&dsu_rewriting,true,__ATOMIC_RELEASE);
+    return 0;
+}
+
+static int coral_rewrite_status SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    uint32_t on=dsu_available && __atomic_load_n(&dsu_rewriting,__ATOMIC_ACQUIRE);
+    return SYSCTL_OUT(req,&on,sizeof(on));
+}
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_rewrite, CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+    NULL,0,coral_rewrite_status,"I","System code is rewritten for ARMv8.2 as it is read");
+#endif
+
+// Completed fills for the display. Zero ticks also means switched off.
+void coral_dsu_rewrites(bool *on,unsigned *groups,uint64_t *words,uint64_t *ticks);
+void coral_dsu_rewrites(bool *on,unsigned *groups,uint64_t *words,uint64_t *ticks)
+{
+    *on=false;
+    *groups=0;
+    *words=*ticks=0;
+#ifdef CORAL_REWRITE
+    *on=__atomic_load_n(&dsu_rewriting,__ATOMIC_ACQUIRE);
+    *groups=__atomic_load_n(&dsu_rewrite_groups,__ATOMIC_RELAXED);
+    *words=__atomic_load_n(&dsu_rewrite_words,__ATOMIC_RELAXED);
+    *ticks=__atomic_load_n(&dsu_rewrite_ticks,__ATOMIC_RELAXED);
+#endif
 }
 
 static int dsu_open(dev_t dev,int flags,__unused int type,__unused proc_t p)
@@ -303,6 +355,11 @@ static void dsu_register(void)
     memset(port.pair,0,sizeof(port.pair));
     memset(port.backup,0,sizeof(port.backup));
     if (!ok) return;
+#ifdef CORAL_REWRITE
+    // Data keeps its owner record, which names the original digests.
+    port.report.result=dsu_rewrite_start();
+    if (port.report.result) return;
+#endif
     port.report.result=35;
     int b=bdevsw_add(-1,&dsu_blocks);
     if (b<0) return;

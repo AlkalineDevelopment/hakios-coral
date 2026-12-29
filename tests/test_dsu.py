@@ -96,8 +96,10 @@ class DsuTest(unittest.TestCase):
                    "loader/request.c", "loader/gpt.c", "tests/ufs_queue.c", "-o", exe]
             if sys.platform != "darwin":
                 cmd.append("-lcrypto")
-            subprocess.run(cmd, cwd=ROOT, check=True)
-            subprocess.run([exe], check=True)
+            # The Data profiles add the rewrite. The rest must not change.
+            for profile in ([], ["-DCORAL_REWRITE"]):
+                subprocess.run([*cmd, *profile], cwd=ROOT, check=True)
+                subprocess.run([exe], check=True)
 
     def test_read_only_mapping_and_commands(self):
         with tempfile.TemporaryDirectory() as td:
