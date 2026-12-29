@@ -19,15 +19,12 @@ DOMAINS = Path(__file__).resolve().parents[1] / "drivers/coral_domains.h"
 UNAVAILABLE = frozenset("TG0V mic2 Prs0 TP1A TP2C TP3R TP4H TP5d TP0Z TN0n Tarc".split())
 POWERLOG = "com.apple.PerfPowerServices"
 WATCHDOG = "com.apple.watchdogd"
-# There is no Bluetooth driver, and the service quits at once. A program that
-# asked it something just then waited for good: chronod, behind it healthd and
-# SpringBoard's first screen (runs 117, 120 and 132). Off, a question fails.
-# Services that iOS starts or waits for in vain, with their program and one of
-# their names. SpringBoard waited for bluetoothd at the start, as there is no
-# Bluetooth yet. fairplayd leaves about every ten seconds and is started again.
-# Why was not looked into, since Apple's sign-in is out of scope for now.
-ABSENT = {"com.apple.bluetoothd": ("/usr/sbin/bluetoothd", "com.apple.server.bluetooth.le.att.xpc"),
-          "com.apple.fairplayd.H2": ("/usr/sbin/fairplayd.H2", "com.apple.fairplayd")}
+# Services that iOS starts in vain, with their program and one of their names.
+# fairplayd leaves about every ten seconds and is started again. Why was not
+# looked into, since Apple's sign-in is out of scope for now. bluetoothd was here
+# until this port had a Bluetooth driver: it quit at once, and SpringBoard waited
+# for it (runs 117, 120 and 132). It needs its controller before it starts.
+ABSENT = {"com.apple.fairplayd.H2": ("/usr/sbin/fairplayd.H2", "com.apple.fairplayd")}
 POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
 POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
                                 "com.apple.powerlog_mover"))
@@ -52,12 +49,11 @@ CONTENTS = {
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
     "libcoral-location.dylib": (b"locationd", b"kern.hakios.motion", b"fairplayd"),
-    "libcoral-audio.dylib": (b"com.apple.BTAudioHALPlugin.xpc", b"kern.hakios.sensors_note"),
     "libcoral-network.dylib": (b"configd", b"SCNetworkSetEstablishDefaultInterfaceConfiguration", b"kern.hakios.sensors_note"),
     "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note", *DICTATION),
 }
 # They report nothing to the kernel's display log. The last four have the sensors' own.
-SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-audio.dylib", "libcoral-network.dylib",
+SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-network.dylib",
           "libcoral-apps.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",

@@ -43,6 +43,8 @@ static const char *rf_clock_name;
 static uint32_t uart_rate = 7372800;
 static uint32_t saved_clock_select;
 static unsigned uart_baud = 115200;
+/* Coral: what the configuration tells the part to speak after a reset. As in Linux: 0 is 115200 baud, 14 is 3000000. */
+static uint8_t nvm_baud;
 static uint8_t local_address[6];
 enum {
 	CHEROKEE_OPER_BAUD = 3000000,
@@ -1205,7 +1207,7 @@ prepare_nvm_segment(uint8_t *payload, uint32_t start, unsigned length, const str
 		uint32_t at = start + i;
 
 		if (nvm->baud && at == nvm->baud) {
-			payload[i] = 0;
+			payload[i] = nvm_baud;
 		}
 		if (W->wcn3990 && nvm->hci && at == nvm->hci) {
 			payload[i] &= ~0x80u;
@@ -1376,14 +1378,14 @@ firmware(void)
 	return true;
 }
 
+static bool cherokee_verified(void);
+
 /* Linux qca_set_speed holds RTS inactive while the old-rate command drains
  * and the controller changes rate. Arm RX at the new rate before releasing RTS. */
 static bool
-cherokee_operating_speed(unsigned sampling)
+cherokee_operating_speed(unsigned sampling, bool rom)
 {
 	static const uint8_t set_rate[] = { 1, 0x48, 0xfc, 1, 0x0e };
-	static const uint8_t read_version[] = { 1, 1, 0x10, 0 };
-	uint8_t event[258];
 	unsigned clock = CHEROKEE_OPER_CLOCK;
 	unsigned index = 0;
 
@@ -1451,6 +1453,22 @@ cherokee_operating_speed(unsigned sampling)
 		}
 	}
 	wr(SE(0x2ac), 0);
+
+	/* Coral: before it has its firmware the part is asked for what it answered at the slow rate. */
+	if (rom) {
+		static const uint8_t getver[] = { 1, 0, 0xfc, 1, 0x19 };
+
+		return transmit(getver, sizeof(getver)) && wait_event(true);
+	}
+	return cherokee_verified();
+}
+
+/* The part's own version, asked for in the standard way: it runs its firmware and is understood. */
+static bool
+cherokee_verified(void)
+{
+	static const uint8_t read_version[] = { 1, 1, 0x10, 0 };
+	uint8_t event[258];
 
 	if (!transmit(read_version, sizeof(read_version))) {
 		return false;
@@ -1700,21 +1718,57 @@ bt_mode(void)
 	return mode == 0 || mode == -1 ? mode : 2;
 }
 
+/*
+ * Coral: from power to firmware. `fast`: the part goes to 3000000 baud before its firmware, as in Linux, which takes about
+ * a second in place of twenty. bluetoothd then finds it at once, and nothing in iOS waits for the answer.
+ */
+static bool
+cherokee_start(unsigned sampling, bool fast)
+{
+	static const uint8_t getver[] = { 1, 0, 0xfc, 1, 0x19 };
+
+	if (!nabu_uart_loopback(sampling) || !uart_init_tx(sampling, false, 2400, 0) || !uart_pins_on() || !power_on()) {
+		return false;
+	}
+	hakios_say("bt-uart: Cherokee UART power pulses (2400 then 115200 baud)\n");
+	if (!cherokee_pulse(0xc0, 2400)) {
+		return false;
+	}
+	sleep_ms(10);
+	if (!uart_init_tx(sampling, false, 115200, 0) || !cherokee_pulse(0xfc, 115200)) {
+		return false;
+	}
+	sleep_ms(100);
+	if (!uart_stop_rx() || !uart_init(sampling, true, 115200, 0)) {
+		return false;
+	}
+	hakios_say("bt-uart: CTS_N=%u RFR_N=%u (0 = asserted)\n", gpio_get(W->uart_pins[0]), gpio_get(W->uart_pins[1]));
+	if (!transmit(getver, sizeof(getver)) || !wait_event(true)) {
+		uart_state("no answer after Cherokee power pulses");
+		return false;
+	}
+	if (fast && !cherokee_operating_speed(sampling, true)) {
+		return false;
+	}
+	nvm_baud = uart_baud == CHEROKEE_OPER_BAUD ? 14 : 0;
+	bluetooth_address(local_address);
+	if (!firmware()) {
+		hakios_say("bt-uart: the firmware was not taken\n");
+		return false;
+	}
+	hakios_say("bt-uart: identification complete; the firmware taken at %u baud\n", uart_baud);
+	return uart_baud == CHEROKEE_OPER_BAUD ? cherokee_verified() : cherokee_operating_speed(sampling, false);
+}
+
 static void
 bt_thread(__unused void *arg, __unused wait_result_t result)
 {
 	const struct hakios_board *b = hakios_board();
-	int mode = bt_mode(), fw = 1;
-	unsigned sampling = 0;
-	static const uint8_t reset[] = { 1, 3, 0x0c, 0 };
-	static const uint8_t getver[] = { 1, 0, 0xfc, 1, 0x19 };
+	const int mode = bt_mode();
+	bool up = false;
 
-	if (!W->qca6390 && !W->wcn3990) {
-		/* bt_fw=0 runs the controller from ROM on other Qualcomm boards. */
-		PE_parse_boot_argn("bt_fw", &fw, sizeof(fw));
-	}
-	/* Coral: after the disks and the screen, and before Wi-Fi asks for the same rails (mpss.c waits). */
-	sleep_ms(4000);
+	/* Before iOS's own programs, and before Wi-Fi asks for the same rails (mpss.c waits). */
+	sleep_ms(200);
 	if (!coral_buses_for_bluetooth()) {
 		hakios_say("bt-uart: no buses\n");
 		goto done;
@@ -1729,101 +1783,24 @@ bt_thread(__unused void *arg, __unused wait_result_t result)
 		hakios_say("bt-uart: mapping failed\n");
 		goto done;
 	}
-	if (!inspect() || mode == -1) {
+	for (unsigned attempt = 0; attempt < 2 && !up; attempt++) {
+		if (!inspect() || mode == -1) {
+			goto done;
+		}
+		up = clocks_on() && (engine_looked_at || engine_ready()) &&
+		    cherokee_start(rd(wrapper + 4) >= 0x20050000 ? 16 : 32, attempt == 0);
+		if (!up) {
+			hakios_say("bt-uart: attempt %u failed; powering down\n", attempt + 1);
+			bt_cleanup();
+			uart_rate = 7372800;
+			uart_baud = 115200;
+			sleep_ms(200);
+		}
+	}
+	if (!up) {
 		goto done;
 	}
-	if (!clocks_on() || (!engine_looked_at && !engine_ready())) {
-		goto failed;
-	}
-	if (W->wcn3990) {
-		sampling = rd(wrapper + 4) >= 0x20050000 ? 16 : 32;
-
-		if (nabu_cherokee()) {
-			if (!nabu_uart_loopback(sampling) || !uart_init_tx(sampling, false, 2400, 0) || !uart_pins_on() || !power_on()) {
-				goto failed;
-			}
-		} else if (!power_on() || !uart_pins_on() || !uart_init_tx(sampling, false, 2400, 0)) {
-			goto failed;
-		}
-		hakios_say("bt-uart: Cherokee UART power pulses (2400 then 115200 baud)\n");
-		if (!cherokee_pulse(0xc0, 2400)) {
-			goto failed;
-		}
-		sleep_ms(10);
-		if (!uart_init_tx(sampling, false, 115200, 0) || !cherokee_pulse(0xfc, 115200)) {
-			goto failed;
-		}
-		sleep_ms(100);
-		if (!uart_stop_rx() || !uart_init(sampling, true, 115200, 0)) {
-			goto failed;
-		}
-		hakios_say("bt-uart: Cherokee RX armed with RFR open\n");
-		hakios_say("bt-uart: CTS_N=%u RFR_N=%u (0 = asserted)\n",
-		    gpio_get(W->uart_pins[0]), gpio_get(W->uart_pins[1]));
-		hakios_say("bt-uart: sending Qualcomm EDL_PATCH_GETVER\n");
-		if (!transmit(getver, sizeof(getver)) || !wait_event(true)) {
-			uart_state("no answer after Cherokee power pulses");
-			goto failed;
-		}
-		hakios_say("bt-uart: Cherokee GETVER reply received\n");
-	} else {
-		static const struct { unsigned sampling; bool flow; } ways[] = { { 16, true }, { 16, false }, { 32, true }, { 32, false } };
-		bool answered = false;
-		bool version_first = W->qca6390;
-
-		if (!power_on() || !uart_pins_on()) {
-			goto failed;
-		}
-		hakios_say("bt-uart: QUP HW version %#x\n", rd(wrapper + 4));
-		for (unsigned w = 0; w < sizeof(ways) / sizeof(ways[0]) && !answered; w++) {
-			if (w > 0 && !uart_stop_rx()) {
-				goto failed;
-			}
-			if (!uart_init(ways[w].sampling, ways[w].flow, 115200, UART_LOOPBACK_RX_TX | UART_LOOPBACK_CTS_RTS)) {
-				goto failed;
-			}
-			uart_state("after setup");
-			if (!uart_loopback(false)) {
-				goto failed;
-			}
-			hakios_say("bt-uart: sending %s\n", version_first ? "Qualcomm EDL_PATCH_GETVER" : "HCI_Reset");
-			answered = version_first ? transmit(getver, sizeof(getver)) && wait_event(true) :
-			    transmit(reset, sizeof(reset)) && wait_event(false);
-			uart_state(answered ? "answered" : "no answer");
-		}
-		if (!answered) {
-			goto failed;
-		}
-	}
-	if (!W->qca6390 && !W->wcn3990) {
-		hakios_say("bt-uart: sending Qualcomm EDL_PATCH_GETVER\n");
-		if (!transmit(getver, sizeof(getver)) || !wait_event(true)) {
-			goto failed;
-		}
-	}
-	if (mode == 2 && W->qca6390 && (W->rampatch == NULL || W->nvm == NULL)) {
-		hakios_say("bt-uart: QCA6390 needs both rampatch and NVM\n");
-		goto failed;
-	}
-	if (mode == 2 && (W->rampatch != NULL || W->wcn3990) && fw) {
-		bluetooth_address(local_address);
-		if (!firmware()) {
-			hakios_say("bt-uart: the firmware was not taken\n");
-			goto failed;
-		}
-		hakios_say("bt-uart: identification complete; the firmware taken\n");
-		if (nabu_cherokee() && !cherokee_operating_speed(sampling)) {
-			goto failed;
-		}
-		qualcomm_uart.firmware_loaded = nabu_cherokee();
-	} else {
-		qualcomm_uart.firmware_loaded = false;
-		hakios_say("bt-uart: identification complete; no firmware downloaded%s\n", mode != 2 ? "" : W->rampatch == NULL ?
-		    " (bluetooth { } names none: the controller runs its ROM)" : " (bt_fw=0)");
-		if (mode == 2) {
-			bluetooth_address(local_address);
-		}
-	}
+	qualcomm_uart.firmware_loaded = true;
 	if (mode == 2) {
 		memcpy(qualcomm_uart.address, local_address, sizeof(local_address));
 		qualcomm_uart.baud = uart_baud;

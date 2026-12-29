@@ -5209,7 +5209,7 @@ bool coral_modem_run(unsigned steps);
  * Coral: Wi-Fi starts by itself, before the lock screen is there. The steps are those of the cable. What fails is in the
  * log, and the phone goes on without Wi-Fi. coral_wifi=0 leaves it to the cable. iOS's own switch works on the radio later.
  */
-#define CORAL_WIFI_AFTER_S 20u
+#define CORAL_WIFI_AFTER_S 5u
 
 static void
 wifi_by_itself(__unused void *parameter, __unused wait_result_t result)

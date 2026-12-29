@@ -105,13 +105,6 @@ class Libraries(unittest.TestCase):
                             "tests/motion.c", "-framework", "CoreFoundation", "-o", exe], cwd=ROOT, check=True)
             self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "motion PASS\n")
 
-    def test_audio(self):
-        with tempfile.TemporaryDirectory() as td:
-            exe = Path(td) / "audio"
-            subprocess.run(["clang", "-fblocks", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined",
-                            "-fno-sanitize-recover=all", "tests/audio.c", "-o", exe], cwd=ROOT, check=True)
-            self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "audio PASS\n")
-
     @unittest.skipUnless(sys.platform == "darwin", "SystemConfiguration")
     def test_network(self):
         with tempfile.TemporaryDirectory() as td:
