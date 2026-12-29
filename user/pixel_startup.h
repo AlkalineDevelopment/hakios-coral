@@ -2,6 +2,12 @@
 // Local to the direct UFS first stage. Never replace preferences on reuse.
 #pragma once
 #include "pixel_startup.inc"
+#define LAUNCHD_DB "/private/var/db/com.apple.xpc.launchd"
+#ifdef CORAL_WD_TRIAL
+#if !defined(CORAL_DATA) || !defined(CORAL_POWERLOG_OFF) || !defined(CORAL_ACTIVE_CLOCKS)
+#error "Temporary watchdog comparison requires Pixel Data, PowerLog and clock controls"
+#endif
+#endif
 
 #define APP_COUNT (sizeof(pixel_apps)/sizeof(pixel_apps[0]))
 _Static_assert(APP_COUNT==50 && APP_COUNT<=64,"staged apps must fit the APFS alias table");
@@ -40,6 +46,9 @@ static void fresh_file(const char *path,const unsigned char *data,unsigned size,
 {
     long fd=syscall6(SYS_open,(long)path,0xa01,0600,0,0,0);
     if (fd<0) stop(path,fd);
+#ifdef CORAL_WD_TRIAL
+    if (data==pixel_powerlog && !trial_ramfs(LAUNCHD_DB,fd)) stop("override fd",-5);
+#endif
     long n=syscall6(SYS_write,fd,(long)data,size,0,0,0);
     if (n!=size || syscall6(SYS_close,fd,0,0,0,0,0)) stop("write RAM file",n<0 ? n : -5);
     long err=syscall6(16,(long)path,uid,uid,0,0,0);
@@ -68,21 +77,31 @@ static void pixel_preferences(void)
     fresh_file(THERMAL "/N104AP-Info.plist",pixel_thermal,sizeof(pixel_thermal),0444,0);
     if ((err=syscall6(15,(long)THERMAL,0555,0,0,0,0))) stop("thermal permissions",err);
 #undef THERMAL
+#ifdef CORAL_WD_TRIAL
+    // Preserve lower lookups (including config) on the existing Data
+    // volume. A new file created on this RAM mount goes away on reboot.
+    if (data_fresh) stop("watchdog trial needs existing Data",-22);
+    err=syscall6(167,(long)"ramfs",(long)LAUNCHD_DB,0x20 /* MNT_UNION */,0,0,0);
+    if (err || !trial_ramfs(LAUNCHD_DB,-1)) stop("launchd RAM mount",err ? err : -5);
+    fresh_file(LAUNCHD_DB "/disabled.plist",pixel_powerlog,sizeof(pixel_powerlog),0644,0);
+    if (!trial_ramfs(LAUNCHD_DB,-1)) stop("launchd mount lost",-5);
+    say("CORAL WD OVERLAY PASS\n");
+#endif
 #ifdef CORAL_DATA
     if (!data_fresh) return;
 #endif
-#ifdef CORAL_SETUP_DONE
+#if defined(CORAL_SETUP_DONE) && !defined(CORAL_WD_TRIAL)
     fresh_file("/private/var/mobile/Library/Preferences/com.apple.purplebuddy.plist",
                pixel_setup,sizeof(pixel_setup),0600,501);
     say("CORAL SETUP PREFERENCES PASS\n");
 #endif
-#ifdef CORAL_POWERLOG_OFF
+#if defined(CORAL_POWERLOG_OFF) && !defined(CORAL_WD_TRIAL)
 #if !defined(CORAL_DISPLAY) || !defined(CORAL_SETUP_DONE) || defined(CORAL_CURRENT_VAR) || defined(CORAL_MIGRATION_SEED)
 #error "PowerLog comparison requires fresh display trace"
 #endif
     // The restore already supplies this parent on the fresh RAM mount.
     // Confirm creation only. launchd decides whether to apply the override.
-    fresh_file("/private/var/db/com.apple.xpc.launchd/disabled.plist",
+    fresh_file(LAUNCHD_DB "/disabled.plist",
                pixel_powerlog,sizeof(pixel_powerlog),0644,0);
     say("CORAL POWERLOG PREFERENCES PASS\n");
 #endif

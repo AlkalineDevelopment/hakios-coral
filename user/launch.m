@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Observe only this process, on the existing phone-only SpringBoard path.
-// Never pause the main thread, invoke a UI method, or acknowledge a watchdog.
+// No explicit suspend or UI calls. XNU briefly stops the thread for
+// thread_get_state. The separate CPU ledger needs no stack reads.
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
@@ -46,6 +47,8 @@ static void sample(void *unused)
         s.error=thread_get_state(main_port,ARM_THREAD_STATE64,(thread_state_t)&state,&count);
         if (!s.error && count==ARM_THREAD_STATE64_COUNT) {
             frame(&s,arm_thread_state64_get_pc(state));
+            // Without this flag the first word can be a return address.
+            if (s.frames) s.flags|=CORAL_LAUNCH_PC;
             frame(&s,arm_thread_state64_get_lr(state));
             uintptr_t fp=arm_thread_state64_get_fp(state);
             // A running thread can move. Validate and copy only one frame
@@ -84,6 +87,12 @@ __attribute__((constructor)) static void coral_launch_start(void)
     }
     cache=(uintptr_t)_dyld_get_shared_cache_range(&span);
     if (cache && span) flags|=CORAL_LAUNCH_CACHE;
+    // Identify the main thread even if the utility queue starts late.
+    // Index zero carries no stack and makes no call to thread_get_state.
+    if (main_tid) {
+        struct coral_launch_sample start={.version=1,.flags=flags,.main_tid=main_tid};
+        (void)sysctlbyname(CORAL_LAUNCH_LOG,NULL,NULL,&start,sizeof(start));
+    }
     @autoreleasepool {
         NSNotificationCenter *nc=[NSNotificationCenter defaultCenter];
         [nc addObserverForName:@"UIApplicationDidFinishLaunchingNotification"

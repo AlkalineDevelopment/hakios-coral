@@ -158,10 +158,36 @@ void coral_reply_end(thread_t self,mach_msg_return_t result)
     }
 }
 
+// The scheduler's runnable timer includes actual CPU time and time on
+// the run queue. Take a consistent nonblocking read of just the main
+// thread, using the lock order of XNU task_info. Never hold the spin
+// lock across the per-CPU tally or wait for a busy processor.
+static void coral_main_budget(task_t task,thread_t th,uint64_t tid,
+                              struct coral_charge_view *charge)
+{
+    uint64_t ready=0,now=0;
+    struct recount_times_mach times={0};
+    bool valid=false;
+    spl_t x=splsched();
+    if (simple_lock_try(&th->sched_lock,&thread_lck_grp)) {
+        now=mach_absolute_time();
+        times=recount_thread_times(th);
+        ready=timer_grab(&th->runnable_timer);
+        uint64_t since=th->runnable_timer.tstamp;
+        valid=!(th->state&TH_RUN) || (since && since<=now);
+        if (valid && (th->state&TH_RUN)) ready+=now-since;
+        thread_unlock(th);
+    }
+    splx(x);
+    if (now) coral_charge_read(task->task_uniqueid,tid,now,ready,
+                               times.rtm_user,times.rtm_system,valid,charge);
+}
+
 // Rank special replies ahead of ordinary receives, which include parked
 // event loops. Scan every thread once, without stopping the task. Age is
 // time since deschedule. It is not time inside a particular user method.
-void coral_wait_detail(task_t t,uint64_t out[3],struct coral_focus *focus,unsigned main_tid)
+void coral_wait_detail(task_t t,uint64_t out[3],struct coral_focus *focus,unsigned main_tid,
+                       struct coral_charge_view *charge)
 {
     if (!t || !task_lock_try(t)) return;
     uint64_t now=mach_absolute_time(),longest=0,chosen=0,reply=0;
@@ -171,7 +197,10 @@ void coral_wait_detail(task_t t,uint64_t out[3],struct coral_focus *focus,unsign
     queue_iterate(&t->threads,th,thread_t,task_threads) {
         unsigned state=os_atomic_load(&th->state,relaxed);
         uint64_t tid=thread_tid(th);
-        if (main_tid && main_tid==tid) focus->main_seen=1;
+        if (main_tid && main_tid==tid) {
+            focus->main_seen=1;
+            if (charge) coral_main_budget(t,th,tid,charge);
+        }
         if (!(state&TH_WAIT)) { if (state&TH_RUN) ++runnable; continue; }
         ++waiting;
         unsigned hint=thread_get_block_hint(th);

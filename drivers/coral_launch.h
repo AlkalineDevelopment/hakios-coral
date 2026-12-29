@@ -6,7 +6,7 @@
 #define CORAL_LAUNCH_LOG "kern.hakios.coral_launch"
 enum {
     CORAL_LAUNCH_MAIN=1, CORAL_LAUNCH_FINISHED=2, CORAL_LAUNCH_ACTIVE=4,
-    CORAL_LAUNCH_CACHE=8, CORAL_LAUNCH_DEPTH=18
+    CORAL_LAUNCH_CACHE=8, CORAL_LAUNCH_PC=16, CORAL_LAUNCH_DEPTH=18
 };
 struct coral_launch_sample {
     unsigned version,flags,turns,index,error,frames,main_tid;

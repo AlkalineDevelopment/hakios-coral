@@ -18,6 +18,7 @@
 #include <machine/machine_routines.h>
 #include <console/video_console.h>
 #include "kernel.h"
+#include "coral_ufs_profile.h"
 #include "coral_boot_log.h"
 #include "coral_return.h"
 #include "coral_heartbeat.h"
@@ -28,7 +29,6 @@
 #include "coral_gauge.h"
 #include "coral_hid_temp.h"
 #include "coral_tsens.h"
-#include "coral_ufs_profile.h"
 #include "coral_thermal_guard.h"
 
 #define WIDTH 1440u
@@ -91,6 +91,7 @@ extern void coral_thermal_off(void);
 #include "coral_launch.h"
 #include "coral_flow.h"
 static struct coral_launch_sample coral_launch_live,coral_launch_copy;
+static uint64_t coral_launch_at;
 static unsigned coral_launch_pid,coral_var_bits,coral_sb_reason;
 static void coral_capture_exit(unsigned pid,bool spring);
 #endif
@@ -739,6 +740,10 @@ static int coral_task(proc_t proc, void *arg)
 {
     struct coral_tasks *tasks=arg;
     const char *name=proc_best_name(proc);
+#ifdef CORAL_WD_TRIAL
+    if (!strcmp(name,"watchdogd"))
+        __atomic_fetch_or(&coral_seen,CORAL_WD_OBSERVED,__ATOMIC_RELEASE);
+#endif
     tasks->total++;
     unsigned setup=coral_setup_task(name),services=coral_service_mask(name);
     tasks->setup|=setup;
@@ -1292,9 +1297,13 @@ static int coral_launch_write SYSCTL_HANDLER_ARGS
     if (!req->newptr || req->newlen!=sizeof(s) || req->oldptr) return EINVAL;
     int error=SYSCTL_IN(req,&s,sizeof(s));
     if (error) return error;
-    if (s.version!=1 || s.frames>CORAL_LAUNCH_DEPTH || s.flags>15 || !s.index) return EINVAL;
+    if (s.version!=1 || s.frames>CORAL_LAUNCH_DEPTH || s.flags>31 ||
+        ((s.flags&CORAL_LAUNCH_PC) && !s.frames)) return EINVAL;
+    if (!s.index && (s.frames || !(s.flags&CORAL_LAUNCH_MAIN) || !s.main_tid ||
+        s.main_tid!=thread_tid(current_thread()))) return EINVAL;
     lck_mtx_lock(&coral_view_lock);
     coral_launch_live=s;
+    coral_launch_at=mach_absolute_time();
     coral_launch_pid=(unsigned)proc_pid(req->p);
     lck_mtx_unlock(&coral_view_lock);
     return 0;

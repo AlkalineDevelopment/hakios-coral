@@ -27,6 +27,18 @@ struct mount64 {
 };
 _Static_assert(sizeof(struct mount64)==2168, "Darwin statfs64");
 
+#ifdef CORAL_WD_TRIAL
+// Check the mount before creating anything, then check the open fd
+// before the first write. Never put the comparison plist on APFS.
+int trial_ramfs(const char *path,long fd)
+{
+    struct mount64 m;
+    long err=fd<0 ? syscall6(345 /* statfs64 */,(long)path,(long)&m,0,0,0,0) :
+                    syscall6(346 /* fstatfs64 */,fd,(long)&m,0,0,0,0);
+    return !err && (m.fields[2]&0x20) && same(m.type,"ramfs") && same(m.path,path);
+}
+#endif
+
 static void report_volumes(unsigned step, unsigned error)
 {
     say("CORAL VOLUMES stage="); say_number(step);

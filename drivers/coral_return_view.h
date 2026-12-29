@@ -139,7 +139,12 @@ static void coral_end_services(volatile uint32_t *fb,const struct coral_end_view
     const struct coral_ufs_view *s=&v->u;
     const struct coral_service_health *h=&s->health;
     char a[56],b[40];
+#ifdef CORAL_WD_TRIAL
+    snprintf(b,sizeof(b),"%s",s->seen&CORAL_WD_OBSERVED ? "WD SEEN" :
+             s->seen&CORAL_WD_VOLATILE ? "WD TRIAL" : "WD PENDING");
+#else
     snprintf(b,sizeof(b),"%u BEATS",s->beats);
+#endif
     coral_section(fb,884,"UI / WATCHDOG",b);
     snprintf(a,sizeof(a),"SB %u  BB %u",s->springboard,s->backboard);
     snprintf(b,sizeof(b),"F%u",v->swaps);

@@ -142,7 +142,12 @@ static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view 
                    pids[i] ? b : "--",pids[i] ? MINT : MUTED);
     }
     snprintf(a,sizeof(a),"PROCESSES %u",s->processes);
+#ifdef CORAL_WD_TRIAL
+    snprintf(b,sizeof(b),"%s",s->seen&CORAL_WD_OBSERVED ? "WD SEEN" :
+             s->seen&CORAL_WD_VOLATILE ? "WD TRIAL" : "WD PENDING");
+#else
     snprintf(b,sizeof(b),"WD BEATS %u",s->beats);
+#endif
     coral_pair(fb,1236,650,8,a,b,s->beats ? MINT : CORAL_SUBTLE);
     unsigned dm=coral_setup_state(s->setup,1);
     coral_pair(fb,1314,720,8,"DATA MIGRATOR",dm==2 ? "ACTIVE" : dm ? "SEEN" : "--",

@@ -13,6 +13,9 @@ struct volume_result {
 int run_vmstat(struct volume_result *v);
 #endif
 void volume_error(long error) __attribute__((noreturn));
+#ifdef CORAL_WD_TRIAL
+int trial_ramfs(const char *path,long fd);
+#endif
 #ifdef CORAL_FULL_DISK
 void check_volumes(void);
 #else

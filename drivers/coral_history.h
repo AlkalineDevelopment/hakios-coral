@@ -26,6 +26,54 @@ static void coral_flow_line(char line[32],const char *tag,const struct coral_flo
     snprintf(line,32,"%s %u/%u/%u M%u",tag,f->calls,f->timeouts,f->other,f->max_ms);
 }
 
+static uint64_t coral_kernel_line(char line[32],const char *name,const struct coral_charge *v)
+{
+    const uint64_t *k=v->kernel;
+    uint64_t total=k[CORAL_EMU_K]+k[CORAL_SVC_K]+k[CORAL_VM_K]+k[CORAL_OTHER_K];
+    if (total) snprintf(line,32,"%s E%u S%u V%u O%u",name,
+        coral_core_pct(k[CORAL_EMU_K],total),coral_core_pct(k[CORAL_SVC_K],total),
+        coral_core_pct(k[CORAL_VM_K],total),coral_core_pct(k[CORAL_OTHER_K],total));
+    else snprintf(line,32,"%s --",name);
+    return total;
+}
+
+// The regular SB row below the stack remains a short interval. The
+// main thread's scheduler and user/system clocks cover the whole window.
+// Cause shares and event rates cover only the labelled sample seconds.
+static void coral_budget_lines(char (*rows)[32],const struct coral_charge_view *v)
+{
+    uint64_t ns=0,sample_ns=0,dt=v->elapsed;
+    absolutetime_to_nanoseconds(dt,&ns);
+    absolutetime_to_nanoseconds(v->sampled,&sample_ns);
+    if (ns<NSEC_PER_SEC || sample_ns<NSEC_PER_MSEC) return;
+    coral_kernel_line(rows[9],"SBK",&v->process);
+    uint64_t mt=coral_kernel_line(rows[10],"MTK",&v->main);
+    snprintf(rows[8],32,"CPU %uS SAMPLE %uS",(unsigned)(ns/NSEC_PER_SEC),
+        (unsigned)(sample_ns/NSEC_PER_SEC));
+    uint64_t ran=v->user+v->system;
+    if (ran>dt+dt/100) {
+        snprintf(rows[11],32,"MAIN SAMPLE SKEW");
+    } else {
+        if (ran>dt) ran=dt;
+        unsigned u=coral_core_pct(v->user,dt),k=coral_core_pct(v->system,dt);
+        // The scheduler timer and CPU snapshots are read independently.
+        // Do not attribute an inconsistent sample to a blocked thread.
+        if (v->have_ready && v->ready<=dt+dt/100 && ran<=v->ready+dt/100) {
+            uint64_t ready=MIN(dt,MAX(ran,v->ready));
+            snprintf(rows[11],32,"MAIN U%u K%u R%u W%u",u,k,
+                coral_core_pct(ready-ran,dt),coral_core_pct(dt-ready,dt));
+        } else snprintf(rows[11],32,"MAIN U%u K%u R-- W--",u,k);
+    }
+    uint64_t on=v->main.user+mt;
+    if (mt<=v->system && v->main.user<=v->user && on && ran>on) {
+        snprintf(rows[12],32,"MT K ON%u OFF%u",coral_core_pct(mt,on),
+            coral_core_pct(v->system-mt,v->user+v->system-on));
+    } else snprintf(rows[12],32,"MT K ON-- OFF--");
+    uint64_t ms=sample_ns/NSEC_PER_MSEC;
+    snprintf(rows[13],32,"EMU K/S SB%u MT%u",(unsigned)(v->process.handled/ms),
+        (unsigned)(v->main.handled/ms));
+}
+
 static void coral_history_collect(const struct coral_bar_sample *s,unsigned pl)
 {
     static unsigned next;
@@ -45,7 +93,13 @@ static void coral_history_collect(const struct coral_bar_sample *s,unsigned pl)
     const struct coral_server_rate *ls=&r->task[CORAL_LS];
     struct coral_flow_total flow[FLOW_COUNT];
     coral_flow_read(flow);
+#ifdef CORAL_WD_TRIAL
+    snprintf(a[0],32,"TRACE %uS %s F%u",s->seconds,
+             s->seen&CORAL_WD_OBSERVED ? "WD SEEN" :
+             s->seen&CORAL_WD_VOLATILE ? "WD TRIAL" : "WD ?",s->swaps);
+#else
     snprintf(a[0],32,"TRACE %uS WD%u F%u",s->seconds,s->beats,s->swaps);
+#endif
     snprintf(a[1],32,"SB%u BB%u %uS F%u",s->sb,s->bb,s->seconds,s->swaps);
     if (var) snprintf(a[2],32,"V%u%u%u%u DM%u PL%u X%u",(var>>6)&3,(var>>4)&3,
                       (var>>2)&3,var&3,s->dm,pl,s->exits);
@@ -78,6 +132,14 @@ static void coral_history_collect(const struct coral_bar_sample *s,unsigned pl)
     coral_flow_line(a[11],"IX LS",&flow[FLOW_IX_LS]);
     coral_flow_line(a[12],"PL MI",&flow[FLOW_PL_MI]);
     coral_flow_line(a[13],"PL IX",&flow[FLOW_PL_IX]);
+    // Give installation the complete page while a wrapper is running.
+    // A single earlier install or a parked installd must not hide the
+    // CPU totals for the rest of startup.
+    bool install=r->task[CORAL_MI].pid || r->task[CORAL_IX].pid ||
+        lock->lock_thread || flow[FLOW_MI_LS].calls || flow[FLOW_IX_LS].calls ||
+        flow[FLOW_PL_MI].calls || flow[FLOW_PL_IX].calls;
+    if (!pl && (!install || coral_tick%3!=1))
+        coral_budget_lines(a,&coral_sb_budget);
     snprintf(b[0],32,"XB%u PK%u IX%u B%u",r->task[CORAL_SPLASH].pid,r->task[CORAL_PASS].pid,
              r->task[CORAL_IX].pid,__atomic_load_n(&coral_bundles_seen,__ATOMIC_RELAXED));
     coral_flow_line(b[1],"PL XB",&flow[FLOW_PL_XB]);
@@ -87,7 +149,9 @@ static void coral_history_collect(const struct coral_bar_sample *s,unsigned pl)
     const struct coral_focus *main=&coral_focus_now[CORAL_SPRING];
     const struct coral_launch_sample *m=&coral_launch_copy;
     if (s->sb && coral_launch_sample_pid==s->sb && m->index) {
-        snprintf(b[5],32,"MAIN %X Q%u N%u E%u",m->flags,m->turns,m->index,m->error);
+        snprintf(b[5],32,"MAIN %X Q%u N%u E%u A%u",m->flags,m->turns,m->index,m->error,coral_launch_age);
+        if (strlen(b[5])>25)
+            snprintf(b[5],32,"MAIN %X Q%u N%u E%u",m->flags,m->turns,m->index,m->error);
         if (main->main_seen==2) snprintf(b[6],32,"H%u C%u P%u W%uS",main->main_hint,main->main_code,
                                         main->main_peer,main->main_age);
         else snprintf(b[6],32,"MAIN %s T%u",main->main_seen ? "RUN" : "--",m->main_tid);

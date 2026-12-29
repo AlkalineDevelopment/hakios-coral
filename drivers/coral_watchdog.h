@@ -248,7 +248,19 @@ static void coral_watchdog_start(void)
 #endif
     CoralWatch::initial=CONFIG_VIRTIO_BLK ? 1800u : (seconds ? seconds : 3600u);
     IOService *parent=IOService::getResourceService();
+#ifdef CORAL_WD_TRIAL
+#if !CORAL_DSU || !defined(CORAL_DATA) || defined(CORAL_DATA_INIT) || CONFIG_VIRTIO_BLK
+#error "Watchdog comparison requires existing physical Pixel Data"
+#endif
+    // Match the Mi 9 UI demo. Never publish the timer if the matching
+    // daemon is excluded by the temporary launchd preference. Keep PMU
+    // boot-stage reporting. Sensor and charging supervision are separate.
+    if (!parent || !coral_publish_watch_service(OSTypeAlloc(CoralBootStage),parent))
+        printf("CORAL BOOT STAGE registration failed\n");
+    printf("CORAL TRIAL NO IOWATCHDOG\n");
+#else
     if (!parent || !coral_publish_watch_service(OSTypeAlloc(CoralBootStage),parent) ||
         !coral_publish_watch_service(OSTypeAlloc(IOWatchdog),parent))
         printf("CORAL WATCHDOG registration failed\n");
+#endif
 }

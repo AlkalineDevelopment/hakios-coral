@@ -81,7 +81,8 @@ case "$kind" in
                     grep -aFq 'CORAL VAR ' "$fw/test/$kind-stage.apfs"
                     xcrun nm "$kernel" > "$work/coral-symbols"
                     for sym in coral_store_open coral_flow_savers coral_ulock_note coral_flow_read \
-                            coral_history_page coral_history_available coral_launch_write coral_sb_reason; do
+                            coral_history_page coral_history_available coral_launch_write coral_sb_reason \
+                            coral_charge_read coral_cause_tags coral_charge_target; do
                         grep -q " _${sym}$" "$work/coral-symbols"
                     done
                 fi
@@ -94,6 +95,12 @@ case "$kind" in
                options+=(--powerlog-off) ;;
             *) exit 2 ;;
         esac
+        if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then
+            [[ ${CORAL_DATA:-0} == 1 && ${CORAL_DATA_INIT:-0} == 0 &&
+               ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_BAR_LOG:-0} == 1 ]] || exit 2
+            grep -q ' _lookup_traverse_union$' "$work/coral-symbols"
+            options+=(--watchdog-trial)
+        fi
         python3 -B tools/pixel_startup.py "$fw/mounted/root" "$fw/test/$kind-stage.apfs" \
             --audit "$lab/artifacts/xnu-dsu" "$lab/artifacts/$kind/Image" \
             ${options[@]+"${options[@]}"}

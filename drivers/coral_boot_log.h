@@ -117,6 +117,7 @@ enum coral_boot_event {
     CORAL_MIGRATION_SEEDED = 65536u, CORAL_DISPLAY_CONFIGURED = 131072u,
     CORAL_POWERLOG_WRITTEN = 262144u, CORAL_POWERLOG_ATTEMPT = 524288u,
     CORAL_DATA_NEW = 1048576u, CORAL_DATA_REUSED = 2097152u,
+    CORAL_WD_VOLATILE = 4194304u, CORAL_WD_OBSERVED = 8388608u,
 };
 
 static inline const char *coral_shutdown_label(unsigned seen)
@@ -458,6 +459,9 @@ static inline bool coral_line_has(const char *line, const char *word)
 
 static inline unsigned coral_boot_event_for(const char *line)
 {
+#ifdef CORAL_WD_TRIAL
+    if (!strcmp(line,"CORAL WD OVERLAY PASS")) return CORAL_WD_VOLATILE;
+#endif
     if (!strcmp(line,"CORAL POWERLOG PREFERENCES PASS")) return CORAL_POWERLOG_WRITTEN;
     if (!strcmp(line,"CORAL DATA REMOUNT PASS")) return CORAL_DATA_NEW;
     if (!strcmp(line,"CORAL DATA REOPEN PASS")) return CORAL_DATA_REUSED;

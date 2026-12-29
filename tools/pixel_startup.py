@@ -14,6 +14,7 @@ DOMAINS = Path(__file__).resolve().parents[1] / "drivers/coral_domains.h"
 # No synthetic events, stale values or watchdog substitutions for these.
 UNAVAILABLE = frozenset("TG0V mic2 Prs0 TP1A TP2C TP3R TP4H TP5d TP0Z TN0n Tarc".split())
 POWERLOG = "com.apple.PerfPowerServices"
+WATCHDOG = "com.apple.watchdogd"
 POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
 POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
                                 "com.apple.powerlog_mover"))
@@ -102,8 +103,8 @@ def array(name, data):
     return "\n".join(text) + "\n};\n"
 
 
-def powerlog_preferences(root):
-    """Fixed, one-job comparison on a new RAM volume. No changes to the cache."""
+def powerlog_preferences(root, watchdog_trial=False):
+    """Check the stock job definitions. The optional second job is RAM-only."""
     target = root / POWERLOG_PATH.lstrip("/")
     if (not target.parent.is_dir() or target.parent.is_symlink() or
             target.exists() or target.is_symlink()):
@@ -123,23 +124,37 @@ def powerlog_preferences(root):
             set(job.get("MachServices", {})) != POWERLOG_ENDPOINTS or
             any(v is not True for v in job["MachServices"].values())):
         raise ValueError("Unexpected PowerLog job or policy")
-    return plistlib.dumps({POWERLOG: True}, fmt=plistlib.FMT_BINARY)
+    disabled = {POWERLOG: True}
+    if watchdog_trial:
+        wd = jobs[f"/System/Library/LaunchDaemons/{WATCHDOG}.plist"]
+        rules = policy["Version4"]["Daemon"]["Override"][WATCHDOG]
+        trigger = wd["LaunchEvents"]["com.apple.iokit.matching"]["com.apple.driver.watchdog"]
+        if (wd.get("Label") != WATCHDOG or wd.get("ProgramArguments") != ["/usr/libexec/watchdogd"]
+                or trigger.get("IOProviderClass") != "IOWatchdog"
+                or wd.get("DisableAllowed", True) is not True or rules.get("DisableAllowed", True) is not True
+                or sum(j.get("Label") == WATCHDOG for j in jobs.values()) != 1):
+            raise ValueError("Unexpected watchdog job or policy")
+        disabled[WATCHDOG] = True
+    return plistlib.dumps(disabled, fmt=plistlib.FMT_BINARY)
 
 
-def check_powerlog(root, stage, image, enabled):
-    marker = b"CORAL POWERLOG PREFERENCES PASS"
+def check_powerlog(root, stage, image, enabled, watchdog_trial=False):
+    marker = b"CORAL WD OVERLAY PASS" if watchdog_trial else b"CORAL POWERLOG PREFERENCES PASS"
+    if (watchdog_trial and not enabled) or stage.count(WATCHDOG.encode()) != int(watchdog_trial):
+        raise ValueError("Unexpected watchdog preference")
     target = POWERLOG_PATH.encode()
     if any(stage.count(k) != int(enabled) for k in (target + b"\0", b"disabled.plist", marker,
                                                     POWERLOG.encode())):
         raise ValueError("Unexpected PowerLog preference markers")
     if enabled:
         parent = target.rsplit(b"/", 1)[0]
-        if (stage.count(parent + b"\0") != 1 or stage.count(powerlog_preferences(root)) != 1 or
+        if (stage.count(parent + b"\0") != 1 + int(watchdog_trial) or
+                stage.count(powerlog_preferences(root, watchdog_trial)) != 1 or
                 b"exec_log=PerfPowerServices exec_deny=PerfPowerServices,driverkitd " not in image):
             raise ValueError("PowerLog override or execution trace mismatch")
 
 
-def generate(root, header, setup_done, powerlog_off=False):
+def generate(root, header, setup_done, powerlog_off=False, watchdog_trial=False):
     folder = root / "System/Library/ThermalMonitor"
     config = folder / "N104AP-Info.plist"
     if config.is_symlink() or list(folder.iterdir()) != [config]:
@@ -148,10 +163,12 @@ def generate(root, header, setup_done, powerlog_off=False):
     apps = aliases(root)
     if powerlog_off and not setup_done:
         raise ValueError("PowerLog comparison requires Setup preferences")
-    override = powerlog_preferences(root) if powerlog_off else None
+    if watchdog_trial and not powerlog_off:
+        raise ValueError("Trial requires existing Pixel Data profile")
+    override = powerlog_preferences(root, watchdog_trial) if powerlog_off else None
     with header.open("x") as f:
         f.write(array("pixel_thermal", profile))
-        if setup_done:
+        if setup_done and not watchdog_trial:
             f.write(array("pixel_setup", setup_preferences()))
         if override:
             f.write(array("pixel_powerlog", override))
@@ -205,7 +222,7 @@ def check_display(stage, kernel, library):
 
 
 def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False,
-          display_library=None, powerlog_off=False):
+          display_library=None, powerlog_off=False, watchdog_trial=False):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
@@ -215,7 +232,13 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
     check_display(stage, kernel, display_library)
     if powerlog_off and display_library is None:
         raise ValueError("PowerLog comparison requires the display trace")
-    check_powerlog(root, stage, image, powerlog_off)
+    check_powerlog(root, stage, image, powerlog_off, watchdog_trial)
+    if ((b"CORAL TRIAL NO IOWATCHDOG" in kernel) != watchdog_trial or
+            (b"CORAL WD OVERLAY PASS" in stage) != watchdog_trial or
+            (b"CORAL WD OVERLAY PASS" in kernel) != watchdog_trial or
+            (watchdog_trial and (b"CORAL WATCHDOG registration failed" in kernel or
+                                 b"CORAL POWERLOG PREFERENCES PASS" in stage))):
+        raise ValueError("Watchdog kernel and first stage disagree")
     for marker in (b"CORAL HOST UUID PASS", b"CORAL HOST UUID UNAVAILABLE"):
         if stage.count(marker) != 1:
             raise ValueError("Missing Pixel host UUID probe")
@@ -234,9 +257,9 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
     if stage.count(apps) != 1:
         raise ValueError("Wrong staged application aliases")
     for marker in (b"CORAL SETUP PREFERENCES PASS", b"com.apple.purplebuddy.plist", b"SetupDone"):
-        if stage.count(marker) != int(setup_done):
+        if stage.count(marker) != int(setup_done and not watchdog_trial):
             raise ValueError("Wrong Setup option in stage")
-    if setup_done:
+    if setup_done and not watchdog_trial:
         pos = stage.rfind(b"bplist00", 0, stage.index(b"SetupDone"))
         expected = setup_preferences()
         prefs = plistlib.loads(stage[pos:pos+len(expected)])
@@ -249,7 +272,7 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
             raise ValueError("Setup date exceeds boot calendar")
     print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, "
           f"current_var={current}, migration_seed={migration_seed}, display={display_library is not None}, "
-          f"powerlog_off={powerlog_off}")
+          f"powerlog_off={powerlog_off}, watchdog_trial={watchdog_trial}")
 
 
 if __name__ == "__main__":
@@ -258,6 +281,7 @@ if __name__ == "__main__":
     parser.add_argument("output_or_stage", type=Path)
     parser.add_argument("--setup-done", action="store_true")
     parser.add_argument("--powerlog-off", action="store_true", help="compare a RAM-only PowerLog override")
+    parser.add_argument("--watchdog-trial", action="store_true", help="temporary launchd and driver comparison")
     parser.add_argument("--current-var", action="store_true", help="require the fresh build marker during audit")
     parser.add_argument("--migration-seed", action="store_true", help="require a synthetic Mi 9 result during audit")
     parser.add_argument("--display-library", type=Path, help="audit the signed component read from the stage")
@@ -267,8 +291,9 @@ if __name__ == "__main__":
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
               args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime),
               args.current_var, args.migration_seed,
-              args.display_library.read_bytes() if args.display_library else None, args.powerlog_off)
+              args.display_library.read_bytes() if args.display_library else None, args.powerlog_off,
+              args.watchdog_trial)
     else:
         if args.current_var or args.migration_seed or args.display_library:
             parser.error("volume checks require --audit")
-        generate(args.root, args.output_or_stage, args.setup_done, args.powerlog_off)
+        generate(args.root, args.output_or_stage, args.setup_done, args.powerlog_off, args.watchdog_trial)

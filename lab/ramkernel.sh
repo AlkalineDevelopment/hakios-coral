@@ -83,6 +83,11 @@ if [[ ${1:-ram} == dsu ]]; then
                 "$stage/coral_migration_ids.h" --manifests "$stage/coral_manifest_ids.h"
             if [[ ${CORAL_DATA:-0} == 1 ]]; then
                 echo '#define CORAL_DATA 1' >> "$stage/coral_ufs_profile.h"
+                if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then
+                    [[ ${CORAL_DATA_INIT:-0} == 0 && ${CORAL_ACTIVE_CLOCKS:-0} == 1 &&
+                       ${CORAL_BAR_LOG:-0} == 1 ]] || exit 2
+                    echo '#define CORAL_WD_TRIAL 1' >> "$stage/coral_ufs_profile.h"
+                fi
                 if [[ ${CORAL_DATA_INIT:-0} == 1 ]]; then
                     echo '#define CORAL_DATA_INIT 1' >> "$stage/coral_ufs_profile.h"
                 fi
