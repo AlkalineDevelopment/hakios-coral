@@ -981,22 +981,6 @@ coral_buses_on(void)
 	return error == NULL;
 }
 
-/* Bluetooth's registers lie behind the same buses, and it may come first (bt_uart.c). Asking twice does no harm. */
-bool coral_buses_for_bluetooth(void);
-bool
-coral_buses_for_bluetooth(void)
-{
-	const struct hakios_board *board = hakios_board();
-	bool on;
-
-	lck_mtx_lock(&dsp_lock);
-	rsc.phys = board->rpmh.rsc;
-	cmd_db_phys = board->rpmh.cmd_db;
-	on = coral_buses_on();
-	lck_mtx_unlock(&dsp_lock);
-	return on;
-}
-
 /* The two rails at that level (Linux's proxy request), or given back (level 0). True: RPMh has said done. */
 static bool
 rails(uint32_t level)
@@ -5238,6 +5222,22 @@ wifi_by_itself(__unused void *parameter, __unused wait_result_t result)
 	/* Refused only while the cable's request runs, or after it. */
 	tell("modem: Wi-Fi by itself: %s\n", coral_modem_run(WCN3990_STEPS) ? "begins" : "not begun");
 	thread_terminate(current_thread());
+}
+
+/* Bluetooth's registers lie behind the same buses, and it may come first (bt_uart.c). Asking twice does no harm. */
+bool coral_buses_for_bluetooth(void);
+bool
+coral_buses_for_bluetooth(void)
+{
+	const struct hakios_board *board = hakios_board();
+	bool on;
+
+	lck_mtx_lock(&dsp_lock);
+	rsc.phys = board->rpmh.rsc;
+	cmd_db_phys = board->rpmh.cmd_db;
+	on = coral_buses_on();
+	lck_mtx_unlock(&dsp_lock);
+	return on;
 }
 
 extern void hakios_bt_uart_init(void);
