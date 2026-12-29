@@ -34,11 +34,11 @@ CONTENTS = {
     "libcoral-edr.dylib": (b"backboardd", b"/System/Library/PrivateFrameworks/libEDR.framework/libEDR",
                            b"EDRServerStartService", b"EDRServerAddMainDisplay"),
     "libcoral-poster.dylib": (b"PosterBoard", b"com.apple.MercuryPoster",
-                              b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs",
+                              b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs", b"kern.hakios.coral_metal",
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
 }
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
-        b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.bootargs")
+        b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal")
 IDLE = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
 
 
