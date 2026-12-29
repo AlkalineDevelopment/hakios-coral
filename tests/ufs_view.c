@@ -452,7 +452,7 @@ static void check_progress(void)
     assert(!memcmp(panel+1500*WIDTH,clean+1500*WIDTH,(HEIGHT-1500)*PITCH));
     s.servers=(struct coral_server_report){
         .enabled=true,.idle_valid=true,.busy={317,65},.apps=264,.extensions=601,.opens=1521,
-        .task={{81,125,100,true},{0},{90,0,0,false},{96,0,0,true}},.ls_exits=1};
+        .task={{81,125,100,0,true},{0},{90,0,0,0,false},{96,0,0,0,true}},.ls_exits=1};
     coral_bar_format(&text,&s);
     nboxes=0;
     memcpy(panel,clean,sizeof(panel));

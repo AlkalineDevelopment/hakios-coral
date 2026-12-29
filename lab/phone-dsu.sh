@@ -40,11 +40,10 @@ if [[ $CORAL_DATA == 1 ]]; then
         -DCORAL_UFS_DRIVER=1 -DCORAL_DSU=1 -Idrivers -Iloader tests/data_bounds.c loader/request.c \
         -o "$a/test-data-bounds"
     "$a/test-data-bounds"
-else
-    python3 -B tests/test_storage.py -v
-    python3 -B tests/test_dsu.py -v
-    if [[ $kind == dsu-startup ]]; then python3 -B tests/test_pixel_startup.py -v; fi
 fi
+python3 -B tests/test_storage.py -v
+python3 -B tests/test_dsu.py -v
+if [[ $kind == dsu-startup ]]; then python3 -B tests/test_pixel_startup.py -v; fi
 bash lab/ramkernel.sh dsu
 bash lab/ios-stage.sh "$kind" 24B156 8
 bash lab/arm64.sh "$kind"
