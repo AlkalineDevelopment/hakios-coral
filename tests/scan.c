@@ -10,7 +10,7 @@
 
 static uint32_t reg[0x98000/4],live[2][8];
 static uint64_t clock_ns,period=16700000;
-static bool dead_flush,dead_dsi,stuck_dsi,opened,wants_open,wants_low;
+static bool dead_flush,dead_dsi,stuck_dsi;
 static unsigned light;
 static unsigned changes;
 static uint32_t packet[2];
@@ -49,14 +49,7 @@ static void wr(uint32_t off,uint32_t v)
     if (off==SCAN_DSI+DSI_DMA_START && !dead_dsi) {
         assert(reg[(SCAN_DSI+DSI_DMA_BASE)/4]==CORAL_SCAN_FB+SCAN_COMMAND && reg[(SCAN_DSI+DSI_DMA_BYTES)/4]==8);
         assert(!(reg[(SCAN_DSI+DSI_STATUS)/4]&4) || stuck_dsi);
-        assert(!(reg[(SCAN_DSI+DSI_DMA_CONTROL)/4]>>26&1)==!wants_low);
-        if (packet[0]==0xc0390002) {
-            assert(packet[1]==0xffff3053 || packet[1]==0xffff2053);
-            if (opened || !wants_open) period=packet[1]&0x1000 ? 11150000 : 16700000;
-        } else if ((packet[1]&255)==0xf0) {
-            assert(packet[0]==0xc0390003 && (packet[1]==0xff5a5af0 || packet[1]==0xffa5a5f0));
-            opened=packet[1]==0xff5a5af0;
-        }
+        if (packet[0]==0xc0390002) { assert(packet[1]==0xffff3053 || packet[1]==0xffff2053); period=packet[1]&0x1000 ? 11150000 : 16700000; }
         else {
             assert(packet[0]==0xc0390003 && (packet[1]&0xff0000ff)==0xff000051);
             light=(packet[1]>>8&255)<<8|(packet[1]>>16&255);
@@ -137,18 +130,10 @@ int main(void)
 
     // 60 Hz as found, 90 after the command, and every DSI register back.
     assert(coral_scan_measure(&s) && near(s.period,16700000));
-    assert(coral_scan_rate(&s,packet,true,SCAN_BARE) && coral_scan_measure(&s) && near(s.period,11150000));
-    assert(coral_scan_rate(&s,packet,false,SCAN_BARE) && coral_scan_measure(&s) && near(s.period,16700000));
-    // A panel that listens only while its settings are open. They are closed after.
-    wants_open=true;
-    assert(coral_scan_rate(&s,packet,true,SCAN_BARE) && period==16700000);
-    assert(coral_scan_rate(&s,packet,true,SCAN_OPENED) && period==11150000 && !opened);
-    wants_low=true;
-    assert(coral_scan_rate(&s,packet,false,SCAN_OPENED_LOW) && period==16700000 && !opened);
-    assert(reg[(SCAN_DSI+DSI_DMA_CONTROL)/4]==1u<<26 && reg[(SCAN_DSI+DSI_TRIGGERS)/4]==0x32);
-    wants_open=wants_low=false;
+    assert(coral_scan_rate(&s,packet,true) && coral_scan_measure(&s) && near(s.period,11150000));
+    assert(coral_scan_rate(&s,packet,false) && coral_scan_measure(&s) && near(s.period,16700000));
     // Told another period, the next start is right from the first look on.
-    assert(coral_scan_rate(&s,packet,true,SCAN_BARE));
+    assert(coral_scan_rate(&s,packet,true));
     s.period=11150000;
     nap(20000);
     for (unsigned i=0;i<20;i++) {
@@ -164,7 +149,7 @@ int main(void)
     stuck_dsi=true; reg[(SCAN_DSI+DSI_STATUS)/4]=4;
     assert(coral_scan_light(&s,packet,77) && light==77);            // Never idle: sent all the same
     stuck_dsi=false;
-    assert(!coral_scan_command(&s,packet,0,0,false) && !coral_scan_command(&s,packet,0,5,false));
+    assert(!coral_scan_command(&s,packet,0,0) && !coral_scan_command(&s,packet,0,5));
     for (unsigned i=0;i<200;i++) {
         uint64_t at=clock_ns,next=coral_scan_next(&s,at),off=next%period;
         assert(next>at && next<=at+period+period/50 && (off<period/40 || off>period-period/40));
@@ -198,8 +183,8 @@ int main(void)
     dead_flush=true;
     assert(!coral_scan_back(&s) && s.late==1);
     dead_dsi=true;
-    assert(!coral_scan_rate(&s,packet,true,SCAN_BARE));
+    assert(!coral_scan_rate(&s,packet,true));
     reg[(SCAN_DSI+DSI_CONTROL)/4]=1;
-    assert(!coral_scan_rate(&s,packet,true,SCAN_BARE));
+    assert(!coral_scan_rate(&s,packet,true));
     puts("scan PASS");
 }
