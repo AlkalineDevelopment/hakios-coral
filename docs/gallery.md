@@ -493,3 +493,9 @@ The horizontal band across the middle is a reflection. The two controls at the b
 | <img src="photos/ufs-hid-published-107.png" width="310" alt="Pixel showing T-01 K-01 U7 P0 with SpringBoard 31 and backboardd 65."> | <img src="photos/ufs-hid-live-107.png" width="310" alt="The Pixel input row changes to T+0F K+0F U7 P0 in green."> |
 
 The two plus signs on the [input row](touch.md#live-input-row) mean a reader opened each device, received a queue descriptor and registered for notifications. [Run 107](hardware.md#2026-12-29--run-107--two-live-input-services) distinguished those checks from a physical action changing what appears on screen.
+
+| Last input row at 228.9 s | iOS controls at 229.9 s |
+| :---: | :---: |
+| <img src="photos/ufs-hid-last-107.png" width="310" alt="Both readers are still connected, with SpringBoard 31 and backboardd 65 on the last UFS screen."> | <img src="photos/ufs-hid-screen-107.png" width="310" alt="A white Home indicator and circled information button at the bottom of the Pixel display one second later."> |
+
+The camera caught the change in consecutive frames. The counters stop when the compositor takes over. They cannot confirm the result of an input after that point.

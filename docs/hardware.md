@@ -1638,5 +1638,10 @@ Fastboot accepted [7297ddc](https://github.com/AlkalineDevelopment/hakios-coral/
 | [48.5](photos/ufs-hid-published-107.png) | SpringBoard 31 and backboardd 65. `T-01 K-01 U7 P0` shows both devices published and all three keys available. |
 | 56.6 | `T-07 K-07` confirms that readers opened both services and requested their queue descriptors. |
 | [60.6](photos/ufs-hid-live-107.png) | `T+0F K+0F U7 P0` confirms a current reader and notification port for each service. No events had been enqueued at this sample. |
+| 211.8 | Setup PID 342 led the CPU sample. The same SpringBoard 31 and backboardd 65 were still running. |
+| 226.9 | Observer second 205. The trace recorded 83 completed special replies, zero timeouts, zero other receive errors and a maximum of 460 ms. |
+| [228.9](photos/ufs-hid-last-107.png) | Final diagnostic screen. `T+0F K+0F U7 P0`, UFS code 0, LMH OK, 28 valid SoC readings. `SU1` means Setup had been seen earlier and was absent from this sample. It gives no exit reason. |
+| [229.9](photos/ufs-hid-screen-107.png) | A Home indicator and circled information control appeared. The UFS overlay retired on presentation. |
+| 350.4 | Both controls were still visible 120.5 seconds later. The prior run went dark after about 66 seconds. |
 
-Temporary image SHA-256 `affd338cde320fc2bde3969d2a766a833bb5e878bc77311471cf0d2451f701a7`.
+Temporary image SHA-256 `affd338cde320fc2bde3969d2a766a833bb5e878bc77311471cf0d2451f701a7`. The four artifact hashes matched after the first frame.

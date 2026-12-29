@@ -2,7 +2,9 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
 
-**The Pixel displayed the first iOS Setup controls at 3 min 40 s.** [Run 106](docs/gallery.md#first-setup-controls--run-106) reused writable Data and temporarily omitted the iOS service watchdog. The original SpringBoard survived both previous kill times. A Home indicator and circled information button appeared for about 66 seconds before the screen went dark. **Touch response, the lock screen and the Home Screen remain unverified.** See the [physical measurements](docs/boot-performance.md#kernel-time-on-the-first-setup-screen) and the [supervised comparison](docs/gallery.md#inside-springboard-startup--run-105).
+**The Pixel displayed the Home indicator and information button on two physical boots.** [Run 106](docs/gallery.md#first-setup-controls--run-106) reached them in 3 min 40 s. [Run 107](docs/gallery.md#two-live-input-services--run-107) reached them in 3 min 50 s with both the touchscreen and side keys connected to iOS event readers. The controls stayed visible for at least two minutes. Neither photo proves a gesture or key press reached an app. **The lock screen and Home Screen remain unverified.**
+
+Both runs reused writable Data and temporarily omitted the iOS service watchdog. See the [physical measurements](docs/boot-performance.md#kernel-time-on-the-first-setup-screen) and the [supervised comparison](docs/gallery.md#inside-springboard-startup--run-105).
 
 The [direct boot](docs/dsu.md) uses a read-only 14.4 GiB System image and a separate 2 GiB Android DSU allocation for Data. **The Data profiles write to storage even though the boot image is temporary.** Android stays the default and DSU stays disabled.
 
