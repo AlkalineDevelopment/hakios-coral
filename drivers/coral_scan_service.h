@@ -2,11 +2,13 @@
 // Included by coral_startup.h, which owns the panel. The window server's
 // presenter is the only one that flips. See coral_scan.h.
 #pragma once
+#include <arm/pmap_public.h>
 #include "coral_scan.h"
 
 // The tail of the display's reservation, behind ABL's picture: three frames,
 // the DSI packet and the USB device's 16 KiB. Normal memory without a cache.
-// The two bounds are read while a mapping is made and belong to the disk.
+// The two bounds are read while a mapping is made. The GPU driver takes them
+// first and requires them empty, then the disk for good. Zero until then.
 extern pmap_paddr_t hakios_normal_nc_lo,hakios_normal_nc_hi;
 enum { CORAL_ROOM_BYTES=CORAL_SCAN_ROOM-SCAN_FIRST, CORAL_ROOM_USB=SCAN_COMMAND+0x4000 };
 _Static_assert(CORAL_ROOM_USB+0x4000<=CORAL_SCAN_ROOM && SCAN_FIRST%16384==0,"display reservation");
@@ -15,7 +17,7 @@ static vm_offset_t coral_room(void)
 {
     static vm_offset_t room;
     lck_mtx_lock(&coral_room_lock);
-    if (!room && PAGE_SIZE==16384) {
+    if (!room && PAGE_SIZE==16384 && hakios_normal_nc_lo && hakios_normal_nc_hi) {
         pmap_paddr_t lo=hakios_normal_nc_lo,hi=hakios_normal_nc_hi;
         hakios_normal_nc_lo=CORAL_SCAN_FB+SCAN_FIRST;
         hakios_normal_nc_hi=CORAL_SCAN_FB+CORAL_SCAN_ROOM;

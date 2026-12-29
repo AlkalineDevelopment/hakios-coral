@@ -4,7 +4,7 @@
 // holds the cable can read the kernel log and restart the phone.
 #pragma once
 #include <sys/msgbuf.h>
-#include <sys/mount_internal.h>
+#include <sys/sysproto.h>
 #include "coral_usb.h"
 
 static vm_offset_t coral_usb_regs,coral_usb_smmu;
@@ -96,7 +96,7 @@ static unsigned link_begin(void)
 static void link_worker(__unused void *arg,__unused wait_result_t r)
 {
     // After the disks, touch and the first checks of the start.
-    while (panel_now()<12000000000ull) delay_for_interval(200,NSEC_PER_MSEC);
+    while (panel_now()<12000000000ull || (!coral_room() && panel_now()<60000000000ull)) delay_for_interval(200,NSEC_PER_MSEC);
     unsigned code=link_begin();
     __atomic_store_n(&coral_usb_code,code,__ATOMIC_RELEASE);
     printf("CORAL USB %s, code %u\n",code ? "off" : "ready",code);
