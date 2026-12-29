@@ -456,18 +456,25 @@ diff --git a/drivers/board/backlight.c b/drivers/board/backlight.c
 diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
 --- a/drivers/board/fastrpc.c
 +++ b/drivers/board/fastrpc.c
-@@ -152,8 +152,8 @@
+@@ -152,9 +152,14 @@
  #define SMMU_FSR_ALL            0xc00001fe
  #define PTE                     (3ull | 1ull << 6 | 2ull << 8 | 1ull << 10 | 1ull << 11)       /* as board/sound.c's */
  
 -#define FRPC_STREAM             0x1803
 -#define FRPC_STREAM_BITS        (3ull << 32)    /* the stream's low bits (0x1803 & 0xf), where the DSP takes them from */
+-#define FRPC_ADDRESSES          0x40000000ull   /* where our memory is in the stream's space */
 +#define FRPC_STREAM             0x5a1           /* Coral: qcom,msm_fastrpc_compute_cb13, "sdsprpc-smd" */
-+#define FRPC_STREAM_BITS        (1ull << 32)    /* the stream's low bits (0x1803 & 0xf), where the DSP takes them from */
- #define FRPC_ADDRESSES          0x40000000ull   /* where our memory is in the stream's space */
++/*
++ * Coral: SM8150's sensor processor reaches memory only through a window of its context bank, bank N at N << 32 plus
++ * 0x80000000 to 0xf8000000, and the SMMU sees the whole address. Linux needs the same (omarchy-mobile-coral, "real IOVAs in
++ * the context-bank window"). Anywhere else its sensor program dies at the first message (run 142).
++ */
++#define FRPC_STREAM_BITS        0ull
++#define FRPC_ADDRESSES          0x180000000ull  /* where our memory is in the stream's space */
  #define POOL_PAGES              1024            /* 4 MB: the calls' arguments, and what the DSP asks for */
  #define CALL_BYTES              (512 * 1024)    /* the first of it: one call's arguments at a time */
-@@ -476,8 +476,105 @@
+ 
+@@ -476,8 +481,105 @@
  static char *manifest;                  /* /fw/sensors/manifest: a path a line, relative to /fw/sensors/ */
  static uint64_t manifest_size;
  
@@ -574,7 +581,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  	const uint8_t *data;            /* a file's bytes, whole */
  	uint64_t size, at;              /* its size and our place in it; a directory's: the place in the manifest */
  	char path[160];                 /* a directory's, with its slash */
-@@ -528,6 +625,14 @@
+@@ -528,6 +630,14 @@
  {
  	size_t n = strlen(dir);
  
@@ -589,7 +596,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  	for (const char *line = manifest; line != NULL && line < manifest + manifest_size;) {
  		if (strncmp(line, dir, n) == 0) {
  			return true;
-@@ -634,8 +739,13 @@
+@@ -634,13 +744,95 @@
  		if (fd >= FILES || !files[fd].used || files[fd].dir || out_length[0] < 8 || out_length[1] < size) {
  			return AEE_EBADPARM;
  		}
@@ -604,10 +611,10 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  		files[fd].at += n;
  		memcpy(out[0], &n, 4);
  		n = n < size;
-@@ -643,6 +753,83 @@
+ 		memcpy(out[0] + 4, &n, 4);
  		reads++;
- 		return 0;
- 	}
++		return 0;
++	}
 +	case 5: {       /* fwrite: {fd, size}, the bytes -> {written, eof} */
 +		uint32_t n = in->n > 1 ? in->b[1].length : 0;
 +
@@ -683,12 +690,10 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
 +			old->used = false;
 +		}
 +		strlcpy(f->path, ours, sizeof(f->path));
-+		return 0;
-+	}
+ 		return 0;
+ 	}
  	case 9: {       /* fseek: {fd, offset, whence} */
- 		int32_t offset = (int32_t)word(in, 4);
- 		uint32_t whence = word(in, 8);
-@@ -652,6 +839,9 @@
+@@ -652,6 +844,9 @@
  		if (fd >= FILES || !files[fd].used || files[fd].dir) {
  			return AEE_EBADPARM;
  		}
@@ -698,7 +703,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  		to = (whence == 0 ? 0 : whence == 1 ? (int64_t)files[fd].at : (int64_t)files[fd].size) + offset;
  		if (to < 0 || whence > 2) {
  			return AEE_EBADPARM;
-@@ -667,6 +857,27 @@
+@@ -667,6 +862,27 @@
  			return AEE_EBADPARM;
  		}
  		opens++;
@@ -726,7 +731,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  		if (mode[0] == 'w' || mode[0] == 'a' || strchr(mode, '+') != NULL) {
  			refusals++;
  			tell("fastrpc: the DSP opens \"%s\" to write (\"%s\"): refused, files are read only here\n", theirs, mode);
-@@ -750,7 +961,25 @@
+@@ -750,7 +966,25 @@
  			size_t k;
  
  			if (files[dir].at >= manifest_size) {
@@ -753,7 +758,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  				break;
  			}
  			end = memchr(line, '\n', (size_t)(manifest_size - files[dir].at));
-@@ -801,7 +1030,10 @@
+@@ -801,7 +1035,10 @@
  			return AEE_EFAILED;
  		}
  		bzero(out[0], 96);
@@ -765,7 +770,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  			hakios_adsp_fw_free(data, size);
  			mode_bits = 0100444;
  		} else {
-@@ -958,6 +1190,8 @@
+@@ -958,6 +1195,8 @@
  	} else if (handle == 1 && method == 4 && count == 2) {  /* fread: {read, eof}, the bytes */
  		sizes[0] = 8;
  		sizes[1] = word(in, 4);
@@ -774,7 +779,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  	} else if (handle == 1 && (method == 19) && count == 1) {
  		sizes[0] = 4;
  	} else if (handle == 1 && method == 26 && count == 1) {
-@@ -974,7 +1208,7 @@
+@@ -974,7 +1213,7 @@
  	return sizes[1] <= 64 * 1024;
  }
  
@@ -783,7 +788,7 @@ diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
  #define NEXT_OUT                (68 * 1024)     /* the most our answer's output buffers take, packed */
  
  static void
-@@ -1109,7 +1343,8 @@
+@@ -1109,7 +1348,8 @@
  		    handle_out == 1 ? apps_std(method, &in, out, out_length) :
  		    handle_out == 2 ? apps_mem(method, &in, out, out_length) : AEE_EUNSUPPORTED;
  		packed_length = pack(out_packed, NEXT_OUT, out, out_length, count_out);
