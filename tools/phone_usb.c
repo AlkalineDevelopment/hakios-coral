@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The Mac's end of drivers/coral_usb.h. Build:
 //   clang -O2 -framework IOKit -framework CoreFoundation tools/phone_usb.c -o phone-usb
-// phone-usb status | log | restart | record MS | frames | stacks PID | memory. Control requests only,
+// phone-usb status | log | restart | record MS | frames | stacks PID | memory | modem N. Control requests only,
 // no driver. record 25 notes why frames come 25 ms late, record 0 stops it.
 // stacks 0 is for a start that hangs: the programs and where SpringBoard and
 // backboardd wait. stacks PID adds another program to it. memory lists what
-// the kernel itself holds, from 1 MiB up.
+// the kernel itself holds, from 1 MiB up. modem N performs the first N steps of
+// drivers/radio/mpss.c: 2 only reads the firmware, 10 has it answer, 21 scans.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
@@ -55,10 +56,10 @@ int main(int argc,char **argv)
 {
     static char data[USB_LOG_MOST];
     const char *what=argc>=2 ? argv[1] : "";
-    bool record=argc==3 && !strcmp(what,"record");
+    bool record=argc==3 && !strcmp(what,"record"),modem=argc==3 && !strcmp(what,"modem");
     bool memory=argc==2 && !strcmp(what,"memory"),stacks=memory || (argc==3 && !strcmp(what,"stacks"));
-    if (!record && !stacks && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames")))) {
-        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS|stacks PID|memory\n");
+    if (!record && !stacks && !modem && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames")))) {
+        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS|stacks PID|memory|modem N\n");
         return 2;
     }
     IOUSBDeviceInterface182 **d=find();
@@ -81,6 +82,8 @@ int main(int argc,char **argv)
         if (n>0) fwrite(data,1,(size_t)n,stdout);
         for (uint32_t at=1;n>0 && (n=ask(d,0xc0,CORAL_USB_FRAMES,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
             fwrite(data,1,(size_t)n,stdout);
+    } else if (modem) {
+        n=ask(d,0x40,CORAL_USB_MODEM,(uint16_t)atoi(argv[2]),0,NULL,0);
     } else if (record) {
         n=ask(d,0x40,CORAL_USB_RECORD,(uint16_t)atoi(argv[2]),0,NULL,0);
     } else {

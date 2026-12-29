@@ -759,15 +759,12 @@ out_file:
 static bool
 wcn3990_download_board(void)
 {
-	const char *board = "bd_k82g.bin";
+	const char *board = "bdwlan-coral.bin";         /* Coral: tools/wlan_firmware.py */
 	char hwc[16] = { 0 };
 	char override[65] = { 0 };
 	char path[sizeof("image/") + sizeof(override)];
 	bool found;
 
-	if (PE_parse_boot_arg_str("androidboot.hwc", hwc, sizeof(hwc)) && strcmp(hwc, "CHINA") == 0) {
-		board = "bd_k82c.bin";
-	}
 	if (PE_parse_boot_arg_str("wifi_bdf", override, sizeof(override))) {
 		size_t length = strlen(override);
 		size_t valid = 0;

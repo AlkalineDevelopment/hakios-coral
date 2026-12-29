@@ -1126,17 +1126,10 @@ wcn3990_scan_log(void)
 {
 	for (unsigned i = 0; i < wcn3990_sta.count; i++) {
 		const struct hakios_sta_bss *bss = &wcn3990_sta.bss[i];
-		char ssid[33];
-		for (unsigned j = 0; j < bss->ssid_length; j++) {
-			uint8_t c = bss->ssid[j];
-			ssid[j] = c >= 32 && c <= 126 ? (char)c : '.';
-		}
-		ssid[bss->ssid_length] = 0;
 		unsigned frequency = bss->frequency;
 		unsigned channel = frequency < 3000 ? (frequency - 2407) / 5 : (frequency - 5000) / 5;
-		tell("WCN3990: scan found SSID=\"%s\" BSSID=%02x:%02x:%02x:%02x:%02x:%02x channel=%u (%u MHz) RSSI=%d dBm\n",
-		    bss->ssid_length ? ssid : "<hidden>", bss->bssid[0], bss->bssid[1], bss->bssid[2], bss->bssid[3],
-		    bss->bssid[4], bss->bssid[5], channel, frequency, bss->rssi);
+		tell("WCN3990: scan found a network%s on channel %u (%u MHz), %d dBm\n",
+		    bss->ssid_length ? "" : " without a name", channel, frequency, bss->rssi);         /* Coral: no names or addresses */
 	}
 }
 

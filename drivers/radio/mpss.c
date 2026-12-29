@@ -1,4 +1,10 @@
 /*
+ * Coral (Pixel 4 XL): iPadOS-nabu's driver with this phone's numbers from Google's device tree.
+ *   - nothing starts by itself: "phone-usb modem N" performs steps 1 to N
+ *   - the modem's memory is 0x8dc00000, 180 MB, and its image comes from the partition modem_a
+ *   - the firmware of the Wi-Fi's part is in the kernel (coral_wlan_image.h, tools/wlan_firmware.py)
+ *   - after step 10 the modem must read back low power, or it is shut down again (coral_dms.h)
+ *
  * The Nabu integrated WLAN path (WCN3990 over MPSS) uses PAS, SMP2P, GLINK and QRTR.
  * On Nabu, wifi=1 runs wcn3990_step=18, through WLFW and an SNOC control probe.
  *
@@ -1030,8 +1036,8 @@ step_survey(void)
 #define MPSS_MEMORY_DEFAULT     0x8b800000u
 static uint32_t mpss_memory = MPSS_MEMORY_DEFAULT;
 static uint32_t mpss_memory_size = 0x0f600000u;
-#define NABU_MPSS_MEMORY        0x8e000000u
-#define NABU_MPSS_MEMORY_SIZE   0x09600000u
+#define CORAL_MPSS_MEMORY       0x8dc00000u     /* modem_region */
+#define CORAL_MPSS_MEMORY_SIZE  0x0b400000u
 #define PAS_MPSS_DEFAULT        4
 static uint32_t pas_mpss = PAS_MPSS_DEFAULT;
 
@@ -1099,9 +1105,37 @@ root_file(const char *name, uint64_t *size)
 	return vnode_firmware(wcn3990_fw_root, name, size, 0);
 }
 
+#include "coral_wlan_image.h"
+#include "fwpart.c"                     /* (no line of its own in the kernel's list of files) */
+
+/* Coral: Google keeps these on the vendor partition. A copy, since the caller gives it back. */
+static const uint8_t *
+wlan_file(const char *name, uint64_t *size)
+{
+	const char *plain = strncmp(name, "image/", 6) == 0 ? name + 6 : name;
+
+	for (unsigned i = 0; i < sizeof(coral_wlan_files) / sizeof(coral_wlan_files[0]); i++) {
+		if (coral_wlan_files[i].bytes != 0 && strcmp(plain, coral_wlan_files[i].name) == 0) {
+			uint8_t *data = kalloc_data(coral_wlan_files[i].bytes, Z_WAITOK);
+
+			if (data != NULL) {
+				memcpy(data, coral_wlan_image + coral_wlan_files[i].at, coral_wlan_files[i].bytes);
+				*size = coral_wlan_files[i].bytes;
+			}
+			return data;
+		}
+	}
+	return NULL;
+}
+
 static const uint8_t *
 service_firmware(const char *name, uint64_t *size)
 {
+	const uint8_t *built_in = wlan_file(name, size);
+
+	if (built_in != NULL) {
+		return built_in;
+	}
 	const uint8_t *data = wcn3990_fw_partition != NULL ? root_file(name, size) :
 	    vnode_firmware(wcn3990_fw_root, name, size, VNODE_LOOKUP_NOFOLLOW_ANY);
 
@@ -1287,7 +1321,7 @@ step_firmware(void)
 			return true;
 		}
 		tell("WCN3990: unusable signed firmware on %s\n", wcn3990_fw_partition);
-		wcn3990_fw_partition = hakios_fwpart_find("modem.mdt", last_step >= 9 ? "wlanmdsp.mbn" : NULL,
+		wcn3990_fw_partition = hakios_fwpart_find("modem.mdt", NULL,
 		    wcn3990_fw_partition);
 	} while (wcn3990_fw_partition != NULL);
 	wcn3990_fw_root = NULL;
@@ -2935,6 +2969,8 @@ hakios_mpss_qrtr(void)
 	return glink.channel[CHANNEL_QRTR].open ? &qrtr_ops : NULL;
 }
 
+#include "coral_dms.h"
+
 /* ---- the link's thread ----------------------------------------------------------------------------- */
 
 static volatile bool link_wanted, link_runs;
@@ -3071,7 +3107,7 @@ link_stop(void)
 #define RMTFS_VERSION           1
 #define RMTFS_INSTANCE          0
 #define RMTFS_SECTOR            512
-#define RMTFS_NABU_SIZE         0x300000u       /* stock rmtfs_sharedmem: dynamic, with guards */
+#define RMTFS_NABU_SIZE         0x200000u       /* Coral: rmtfs_sharedmem, dynamic, with guards */
 #define RMTFS_OPEN              1
 #define RMTFS_CLOSE             2
 #define RMTFS_RW_IOVEC          3
@@ -4698,7 +4734,8 @@ step_qrtr(void)
 	printf("mpss: %u: after %u s: %s; the DSP is node %u and has told of %u services; it looked for %u of ours; QRTR received %u "
 	    "and sent %u datagrams\n", step, listen_seconds, qrtr_hellos ? "HELLO BOTH WAYS" : "NO HELLO FROM THE DSP", qrtr_peer,
 	    services, qrtr_lookups, qrtr_in, qrtr_out);
-	return qrtr_hellos != 0;
+	/* Coral: a step that fails shuts the modem down (steps_over()) */
+	return qrtr_hellos != 0 && dms_low_power();
 }
 
 /* ---- the steps, and their end ----------------------------------------------------------------------- */
@@ -5023,7 +5060,7 @@ wait_for_wcn3990_root(void)
 static bool
 wait_for_image(void)
 {
-	wcn3990_fw_partition = hakios_fwpart_find("modem.mdt", last_step >= 9 ? "wlanmdsp.mbn" : NULL, NULL);
+	wcn3990_fw_partition = hakios_fwpart_find("modem.mdt", NULL, NULL);
 	if (wcn3990_fw_partition != NULL) {
 		wcn3990_fw_root = HAKIOS_FWPART_IMAGE;
 		tell("WCN3990: using firmware from %s\n", wcn3990_fw_root);
@@ -5042,6 +5079,8 @@ wait_for_image(void)
 	return false;
 }
 
+static bool modem_busy;
+
 /* modem_step=N: the steps once the root is there, then back to the loader if modem_return=1 says so. */
 static void
 steps_thread(__unused void *parameter, __unused wait_result_t result)
@@ -5054,53 +5093,55 @@ steps_thread(__unused void *parameter, __unused wait_result_t result)
 	} else {
 		run_steps();
 	}
+	os_atomic_store(&modem_busy, false, release);
 	thread_terminate(current_thread());
 }
 
-/* Called while the system starts (bsd/dev/board/input.c), after the Wi-Fi's start has been set going. */
+/* Coral: the list of drivers calls it, and nothing starts here. */
 void
 hakios_mpss_init(void)
 {
-	uint32_t on = 0;
-	thread_t thread;
-	const struct hakios_board *board = hakios_board();
-	bool nabu = board != NULL && strcmp(board->name, "nabu") == 0 && strcmp(board->soc, "sm8150") == 0;
+}
 
-	/* Nabu supports scanning by default. An explicit step or wifi=0 overrides it. */
-	if (nabu && !PE_parse_boot_argn("wcn3990_step", &last_step, sizeof(last_step)) &&
-	    (!PE_parse_boot_argn("wifi", &on, sizeof(on)) || on == 1)) {
-		last_step = WCN3990_STEPS;
-		tell("WCN3990: starting Nabu WLAN (step %u)\n", last_step);
+/*
+ * Steps 1 to N, asked for over the cable (coral_usb_service.h). One run at a time, and none
+ * while the modem is up. False: refused.
+ */
+bool coral_modem_run(unsigned steps);
+bool
+coral_modem_run(unsigned steps)
+{
+	const struct hakios_board *board = hakios_board();
+	thread_t thread;
+
+	if (steps == 0 || steps > WCN3990_STEPS || board == NULL || strcmp(board->name, "coral") != 0 ||
+	    strcmp(board->soc, "sm8150") != 0 || board->ipc.ipcc == 0 || board->ipc.smem_size != SMEM_SIZE ||
+	    board->ipc.smem == 0 || board->ipc.smem_lock == 0 || board->ipc.aoss == 0 || board->rpmh.rsc == 0 ||
+	    board->rpmh.cmd_db == 0 || board->rpmh.cmd_db_size != CMD_DB_SIZE || board->rpmh.tcs_offset == 0) {
+		return false;
 	}
-	if (last_step != 0) {
-		if (!nabu || board->ipc.apcs == 0 || board->ipc.smem_size != SMEM_SIZE ||
-		    board->ipc.smem == 0 || board->ipc.smem_lock == 0 || board->ipc.aoss == 0 ||
-		    board->rpmh.rsc == 0 || board->rpmh.cmd_db == 0 || board->rpmh.cmd_db_size != CMD_DB_SIZE ||
-		    board->rpmh.tcs_offset == 0) {
-			tell("WCN3990: requires Nabu's SM8150 APCS, SMEM and RPMh resources\n");
-			return;
-		}
-		if (option("qca6390_step")) {
-			tell("WCN3990: disable qca6390_step to run the integrated WLAN diagnostic\n");
-			return;
-		}
-		mpss_memory = NABU_MPSS_MEMORY;
-		mpss_memory_size = NABU_MPSS_MEMORY_SIZE;
-		smem_phys = board->ipc.smem;
-		smem_lock.phys = board->ipc.smem_lock;
-		apcs.phys = board->ipc.apcs;
-		aoss.phys = board->ipc.aoss;
-		rsc.phys = board->rpmh.rsc;
-		cmd_db_phys = board->rpmh.cmd_db;
-		last_step = MIN(last_step, WCN3990_STEPS);
-		pause_ms = 0;
-		tell("WCN3990: MSS PAS %u reservation %#x+%#x, SMEM %#x, APCS %#x\n",
-		    pas_mpss, mpss_memory, mpss_memory_size, smem_phys, apcs.phys);
-		if (kernel_thread_start(steps_thread, NULL, &thread) != KERN_SUCCESS) {
-			tell("WCN3990: cannot start the MSS worker\n");
-			return;
-		}
-		thread_deallocate(thread);
-		return;
+	if (!os_atomic_cmpxchg(&modem_busy, false, true, acquire)) {
+		return false;
 	}
+	if (dsp_started || link_runs || wcn3990_msa_attempted) {
+		os_atomic_store(&modem_busy, false, release);
+		return false;
+	}
+	last_step = steps;
+	mpss_memory = CORAL_MPSS_MEMORY;
+	mpss_memory_size = CORAL_MPSS_MEMORY_SIZE;
+	smem_phys = board->ipc.smem;
+	smem_lock.phys = board->ipc.smem_lock;
+	apcs.phys = board->ipc.ipcc + 0xc;
+	aoss.phys = board->ipc.aoss;
+	rsc.phys = board->rpmh.rsc;
+	cmd_db_phys = board->rpmh.cmd_db;
+	pause_ms = 0;
+	tell("modem: steps 1 to %u, image %u, memory %#x+%#x\n", last_step, pas_mpss, mpss_memory, mpss_memory_size);
+	if (kernel_thread_start(steps_thread, NULL, &thread) != KERN_SUCCESS) {
+		os_atomic_store(&modem_busy, false, release);
+		return false;
+	}
+	thread_deallocate(thread);
+	return true;
 }

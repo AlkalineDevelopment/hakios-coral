@@ -1,0 +1,14 @@
+diff --git a/kernel/lib.sh b/kernel/lib.sh
+--- a/kernel/lib.sh
++++ b/kernel/lib.sh
+@@ -35,6 +35,10 @@
+ if [ -n "${CORAL_DRIVERS:-}" ]; then
+     OVERLAY_PLACES+=("$CORAL_DRIVERS:bsd/dev/board")
+ fi
++# The radios' drivers come last: a file of a name that is there already takes its place.
++if [ -n "${CORAL_RADIO_FILES:-}" ]; then
++    OVERLAY_PLACES+=("$CORAL_RADIO_FILES/board:bsd/dev/board" "$CORAL_RADIO_FILES/include:bsd/sys/board")
++fi
+ 
+ # overlay_view DIR: every file of the overlay at its path in the kernel's tree, as a link to the repository's file
+ # (DIR/bsd/dev/board/thermal.c, DIR/bsd/sys/board/input.h, ...): what the host's tests compile the kernel's files in,

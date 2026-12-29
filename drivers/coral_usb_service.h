@@ -71,10 +71,17 @@ static void link_restart(void)
     coral_guard_reset("USB RESTART");
 }
 
+// drivers/radio/mpss.c. Nothing there runs before this is asked for.
+#if CORAL_RADIO
+extern bool coral_modem_run(unsigned steps);
+#else
+#define coral_modem_run NULL
+#endif
+
 static unsigned link_begin(void)
 {
     static const struct coral_usb_io io={link_read,link_write,link_pause,link_text,link_log,
-                                            coral_hitch_read,coral_hitch_control,coral_hitch_waiting};
+                                            coral_hitch_read,coral_hitch_control,coral_hitch_waiting,coral_modem_run};
     vm_offset_t gcc=ml_io_map(0x00100000,0x90000),room=coral_room();
     if (!gcc || !room) return 2;
     // Without its power domain and these two clocks no register answers.

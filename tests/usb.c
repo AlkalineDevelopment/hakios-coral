@@ -53,7 +53,10 @@ static unsigned logs(char *out,unsigned room,uint32_t from)
     memcpy(out,logtext+from,n);
     return n;
 }
-static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record,stacks};
+static unsigned steps;
+static bool modem(unsigned n) { if (!n || n>21) return false; steps=n; return true; }
+static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record,stacks,modem};
+static const struct coral_usb_io plain={rd,wr,nap,text,logs,frames,record,stacks,NULL};
 static struct coral_usb u;
 
 // One finished transfer of the kind the host's next step needs.
@@ -131,6 +134,13 @@ int main(void)
         assert(!memcmp(b,logtext+at,(size_t)n));
     }
     assert(at==sizeof(logtext));
+    // The modem: only an allowed number of steps, without data, and only where it is built in.
+    assert(ask(0x40,CORAL_USB_MODEM,0,0,0,NULL)==-1 && ask(0x40,CORAL_USB_MODEM,22,0,0,NULL)==-1);
+    assert(ask(0x40,CORAL_USB_MODEM,2,1,0,NULL)==-1 && ask(0xc0,CORAL_USB_MODEM,2,0,8,b)==-1 && !steps);
+    assert(ask(0x40,CORAL_USB_MODEM,2,0,0,NULL)==0 && steps==2);
+    u.io=&plain;
+    assert(ask(0x40,CORAL_USB_MODEM,2,0,0,NULL)==-1);
+    u.io=&io;
     // Only the exact words restart, and only once the Mac has its answer.
     assert(ask(0x40,CORAL_USB_RESTART,0,0,0,NULL)==-1 && ask(0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,0,0,NULL)==-1);
     assert(ask(0xc0,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,8,b)==-1 && !u.leaving && !u.restart);

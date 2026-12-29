@@ -75,6 +75,10 @@ export CORAL_METER=${CORAL_METER:-0}
 export CORAL_USB=${CORAL_USB:-0}
 [[ $CORAL_USB == 0 || ($CORAL_USB == 1 && $CORAL_DATA == 1) ]] ||
     { echo "CORAL_USB must be 0, or 1 with a data profile" >&2; exit 2; }
+# 1 builds in the modem's and the Wi-Fi's driver. It starts only when asked over USB.
+export CORAL_RADIO=${CORAL_RADIO:-0}
+[[ $CORAL_RADIO == 0 || ($CORAL_RADIO == 1 && $CORAL_SENSORS == 1 && $CORAL_USB == 1) ]] ||
+    { echo "CORAL_RADIO must be 0, or 1 with the sensors and USB" >&2; exit 2; }
 # The panel's refresh, 90 or 60.
 export CORAL_HZ=${CORAL_HZ:-90}
 [[ $CORAL_HZ == 60 || $CORAL_HZ == 90 ]] || { echo "CORAL_HZ must be 60 or 90" >&2; exit 2; }

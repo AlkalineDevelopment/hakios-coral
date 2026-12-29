@@ -711,8 +711,8 @@ wcn3990_ce_wmi(void)
 		tell("WCN3990: malformed WMI READY (%u bytes)\n", size);
 		return false;
 	}
-	tell("WCN3990: WMI READY status=%#x MAC=%02x:%02x:%02x:%02x:%02x:%02x firmware build=%#x ABI revision=%u\n",
-	    status, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], service.build, revision);
+	tell("WCN3990: WMI READY status=%#x, an address of its own: %s, firmware build=%#x ABI revision=%u\n",
+	    status, !(mac[0] & 1) && (mac[0] | mac[1] | mac[2]) != 0 ? "yes" : "no", service.build, revision);
 	memcpy(wcn3990_dma.ready_mac, mac, sizeof(mac));
 	return status == 0;
 }

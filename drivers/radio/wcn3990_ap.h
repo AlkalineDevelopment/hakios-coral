@@ -526,8 +526,7 @@ wcn3990_ap_handle_mgmt(const uint8_t *frame, unsigned length)
 			c->state = WCN3990_AP_STA_EAPOL_M1;
 			c->last_seen_us = now_us();
 			wcn3990_ap_send_m1(c);
-			tell("WCN3990: SoftAP client %02x:%02x:%02x:%02x:%02x:%02x associated (aid=%u)\n",
-			    c->mac[0], c->mac[1], c->mac[2], c->mac[3], c->mac[4], c->mac[5], c->aid);
+			tell("WCN3990: SoftAP client associated (aid=%u)\n", c->aid);
 		} else if (c != NULL) {
 			wcn3990_ap_drop_client(c);
 		}
@@ -536,8 +535,7 @@ wcn3990_ap_handle_mgmt(const uint8_t *frame, unsigned length)
 	if (wcn3990_ap_parse_deauth_disassoc(frame, length, wcn3990_ap.ap_mac, src)) {
 		struct wcn3990_ap_client *c = wcn3990_ap_find_client(src);
 		if (c != NULL) {
-			tell("WCN3990: SoftAP client %02x:%02x:%02x:%02x:%02x:%02x disconnected\n",
-			    src[0], src[1], src[2], src[3], src[4], src[5]);
+			tell("WCN3990: SoftAP client disconnected\n");
 			wcn3990_ap_drop_client(c);
 		}
 		return;
@@ -621,8 +619,7 @@ wcn3990_ap_handle_eapol(const uint8_t *frame, unsigned size)
 					c->state = WCN3990_AP_STA_AUTHORIZED;
 					c->authorized = true;
 					c->eapol_deadline_us = 0u;
-					tell("WCN3990: SoftAP client %02x:%02x:%02x:%02x:%02x:%02x authorized\n",
-					    c->mac[0], c->mac[1], c->mac[2], c->mac[3], c->mac[4], c->mac[5]);
+					tell("WCN3990: SoftAP client authorized\n");
 				}
 			}
 		}
@@ -1059,9 +1056,7 @@ wcn3990_ap_start(const struct hakios_ap_config *cfg)
 	} else {
 		hakios_net_link_state_unit(2u, true);
 	}
-	tell("WCN3990: SoftAP started SSID=\"%.*s\" ch=%u (%u MHz) BSSID=%02x:%02x:%02x:%02x:%02x:%02x\n",
-	    (int)cfg->ssid_len, (const char *)cfg->ssid, channel, freq,
-	    ap_mac[0], ap_mac[1], ap_mac[2], ap_mac[3], ap_mac[4], ap_mac[5]);
+	tell("WCN3990: SoftAP started, ch=%u (%u MHz)\n", channel, freq);
 	return 0;
 
 fail:

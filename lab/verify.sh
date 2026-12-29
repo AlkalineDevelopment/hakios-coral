@@ -177,6 +177,10 @@ case "$kind" in
             1) grep -aFq 'CORAL USB restart' "$kernel"; flags+=(-DCORAL_USB) ;;
             *) echo "CORAL_USB must be 0 or 1" >&2; exit 2 ;;
         esac
+        case ${CORAL_RADIO:-0} in
+            0) if grep -aFq 'IN LOW POWER, the cellular side' "$kernel"; then echo "Unexpected radio driver" >&2; exit 1; fi ;;
+            1) grep -aFq 'IN LOW POWER, the cellular side' "$kernel" && grep -aFq 'wlanmdsp.mbn' "$kernel" ;;
+        esac
         case ${CORAL_GPU:-0} in
             0) if grep -aFq 'CORAL GPU READY' "$kernel"; then echo "Unexpected GPU driver" >&2; exit 1; fi ;;
             1) flags+=(-DCORAL_GPU)

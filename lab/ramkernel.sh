@@ -156,6 +156,20 @@ else
     printf '%s\n' 'static const struct { const char *name; uint32_t at,bytes; } coral_slpi_files[]={{"",0,0}};' \
         'static const uint8_t coral_slpi_image[1];' > "$stage/coral_slpi_image.h"
 fi
+# The modem's and the Wi-Fi's driver takes the place of HakiOS's files of the same names.
+[[ ${CORAL_RADIO:-0} == 0 || (${CORAL_RADIO} == 1 && ${CORAL_SENSORS:-0} == 1 && ${CORAL_USB:-0} == 1) ]] ||
+    { echo "CORAL_RADIO must be 0, or 1 with the sensors and USB" >&2; exit 2; }
+echo "#define CORAL_RADIO ${CORAL_RADIO:-0}" >> "$stage/coral_ufs_profile.h"
+if [[ ${CORAL_RADIO:-0} == 1 ]]; then
+    radio=$(mktemp -d "$lab/coral-radio.XXXXXX")
+    trap 'rm -rf "$stage" "$radio"' EXIT
+    mkdir "$radio/board" "$radio/include"
+    cp "$repo"/drivers/radio/*.[ch] "$radio/board/"
+    cp "$repo"/drivers/radio/include/*.h "$radio/include/"
+    python3 -B "$repo/tools/wlan_firmware.py" "$radio/board/coral_wlan_image.h" \
+        "$lab/private/google/vendor-image/radio" "$lab/artifacts/coral-wlan.bin"
+    export CORAL_RADIO_FILES="../${radio##*/}"
+fi
 sed '/#include "layout.h"/d' "$repo/loader/pixels.h" > "$stage/coral_glyphs.h"
 export HAKIOS_DEVICES="$repo"
 virtio=0
@@ -201,6 +215,10 @@ cmp "$XNU_SRC/iokit/Kernel/MiniIOMobileFramebuffer.cpp" drivers/iokit/MiniIOMobi
 cmp "$XNU_SRC/osfmk/arm64/loader_return.c" arch/arm64/kernel/loader_return.c
 cmp "$XNU_SRC/osfmk/arm64/gic_v3_irq.c" arch/arm64/kernel/gic_v3_irq.c
 for src in "$stage"/*.[ch]; do cmp "$XNU_SRC/bsd/dev/board/${src##*/}" "$src"; done
+if [[ ${CORAL_RADIO:-0} == 1 ]]; then
+    for src in "$radio"/board/*.[ch]; do cmp "$XNU_SRC/bsd/dev/board/${src##*/}" "$src"; done
+    for src in "$radio"/include/*.h; do cmp "$XNU_SRC/bsd/sys/board/${src##*/}" "$src"; done
+fi
 for src in buttons.c input.c drivers.c; do cmp "$XNU_SRC/bsd/dev/board/$src" "drivers/board/$src"; done
 for key in QCOM_SPMI QCOM_BUTTONS; do
     grep -qx "#define CONFIG_$key 1" "$XNU_SRC/bsd/dev/board/kconfig.h"

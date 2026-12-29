@@ -138,6 +138,10 @@ elif [[ $mode != probe ]]; then
                 0) if grep -aFq 'CORAL USB restart' "$kernel"; then echo "Refusing a USB kernel without CORAL_USB=1" >&2; exit 1; fi ;;
                 1) grep -aFq 'CORAL USB restart' "$kernel"; flags+=(-DCORAL_USB) ;;
             esac
+            case ${CORAL_RADIO:-0} in
+                0) if grep -aFq 'IN LOW POWER, the cellular side' "$kernel"; then echo "Unexpected radio driver" >&2; exit 1; fi ;;
+                1) grep -aFq 'IN LOW POWER, the cellular side' "$kernel" && grep -aFq 'wlanmdsp.mbn' "$kernel" ;;
+            esac
             if [[ ${CORAL_GPU:-0} == 1 ]]; then
                 # Programs besides backboardd that get a Metal device. None yet. A space
                 # would end the boot argument.

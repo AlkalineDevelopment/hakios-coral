@@ -276,13 +276,14 @@ trace_frame(const char *way, const uint8_t *frame, size_t length, size_t whole)
 	}
 	said++;
 	if (type == ETHERTYPE_IP) {
-		printf("net: %s %zu bytes: IPv4 %s %u.%u.%u.%u:%u -> %u.%u.%u.%u:%u%s\n", way, whole, ip[9] == IPPROTO_TCP ? "TCP" :
-		    ip[9] == IPPROTO_UDP ? "UDP" : ip[9] == IPPROTO_ICMP ? "ICMP" : "protocol?", ip[12], ip[13], ip[14], ip[15],
-		    ports ? l4[0] << 8 | l4[1] : 0, ip[16], ip[17], ip[18], ip[19], ports ? l4[2] << 8 | l4[3] : 0,
+		/* Coral: who talks to whom stays out of the log */
+		printf("net: %s %zu bytes: IPv4 %s %u -> %u%s\n", way, whole, ip[9] == IPPROTO_TCP ? "TCP" :
+		    ip[9] == IPPROTO_UDP ? "UDP" : ip[9] == IPPROTO_ICMP ? "ICMP" : "protocol?",
+		    ports ? l4[0] << 8 | l4[1] : 0, ports ? l4[2] << 8 | l4[3] : 0,
 		    ip[9] == IPPROTO_TCP && ports && l4 + 14 <= end ? (l4[13] & 2 ? " SYN" : l4[13] & 1 ? " FIN" : l4[13] & 4 ? " RST" : "") : "");
 	} else {
-		printf("net: %s %zu bytes: %s (type %#x) to %02x:%02x:%02x:%02x:%02x:%02x\n", way, whole, type == ETHERTYPE_ARP ? "ARP" :
-		    type == ETHERTYPE_IPV6 ? "IPv6" : "?", type, frame[0], frame[1], frame[2], frame[3], frame[4], frame[5]);
+		printf("net: %s %zu bytes: %s (type %#x)\n", way, whole, type == ETHERTYPE_ARP ? "ARP" :
+		    type == ETHERTYPE_IPV6 ? "IPv6" : "?", type);
 	}
 }
 
@@ -691,8 +692,7 @@ hakios_net_attach(const struct hakios_net_link *link)
 		    n->up ? IFNET_LQM_THRESH_GOOD : IFNET_LQM_THRESH_OFF);
 		HakiosWLANStart(uniqueid + 7, address);
 	} else {
-		printf("net: en%u attached on %s, address %02x:%02x:%02x:%02x:%02x:%02x, link %s\n", unit, link->name, address[0],
-		    address[1], address[2], address[3], address[4], address[5], n->up ? "up" : "down");
+		printf("net: en%u attached on %s, link %s\n", unit, link->name, n->up ? "up" : "down");
 	}
 	if (kernel_thread_start(net_thread, n, &thread) == KERN_SUCCESS) {
 		thread_deallocate(thread);
