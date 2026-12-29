@@ -19,6 +19,9 @@ static const struct coral_words words[]={
     {0x1a876250c,1,{0x374812a0},{0xd503201f}}, // the gyroscope alone, started, stopped and asked for
     {0x1a874daf0,1,{0x374809e0},{0xd503201f}},
     {0x1a877a9a4,1,{0x37480d60},{0xd503201f}},
+    // DeviceMotionUseThrottledInterval on: 20 ms for a reading of the gyroscope, as in
+    // locationd. The sensor gives 52 a second, and with 5 ms each a turn counted for a quarter.
+    {0x1a8774c18,1,{0x39404108},{0x52800028}},
 };
 enum { WORDS=sizeof(words)/sizeof(*words) };
 static const struct compass_code compass={0x1e4c5d380,0x1a88d3eac,0x1a88d0ab8,0x6db63bef,0xa9ba6ffc,false};
