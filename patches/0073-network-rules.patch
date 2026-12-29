@@ -6,27 +6,103 @@ diff --git a/kernel/patches/series b/kernel/patches/series
  # Coral: a range of RAM below the kernel's for the GPU, and word of an app that comes to the front, on top of 0002 and 0006.
  0009-coral-memory-and-apps.patch        coral-memory-and-apps-has-no-files-of-its-own
 +
-+# Coral: Apple's programs keep the network with a library of ours beside them.
++# Coral: iOS's network rules are noted and refuse nothing.
 +0010-coral-network-rules.patch  coral-network-rules-has-no-files-of-its-own
 diff --git a/kernel/patches/0010-coral-network-rules.patch b/kernel/patches/0010-coral-network-rules.patch
 new file mode 100644
 --- /dev/null
 +++ b/kernel/patches/0010-coral-network-rules.patch
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,93 @@
 +diff --git a/bsd/net/necp.c b/bsd/net/necp.c
 +--- a/bsd/net/necp.c
 ++++ b/bsd/net/necp.c
-+@@ -998,7 +998,12 @@
++@@ -994,6 +994,33 @@
++ 	.fo_drain    = fo_no_drain,
++ 	.fo_kqfilter = fo_no_kqfilter,
++ };
+++
+++/*
+++ * Coral: refusals are noted and not carried out. One of iOS's own rules kept the offers of an address from configd
+++ * (runs 170 and 171), so the phone joined a network and never got onto it. The owner of the phone wants no protection
+++ * from this. Rules, processes and conditions only, no addresses.
+++ */
+++static void
+++coral_necp_note(const char *what, pid_t pid, const struct necp_kernel_socket_policy *rule)
+++{
+++	static u_int32_t said;
+++	char who[MAXCOMLEN + 1] = "?";
+++
+++	if (os_atomic_load(&said, relaxed) >= 80 || os_atomic_inc_orig(&said, relaxed) >= 80) {
+++		return;
+++	}
+++	if (pid > 0) {
+++		proc_name(pid, who, sizeof(who));
+++	}
+++	if (rule == NULL) {
+++		printf("NECP: let through, %s: %s (%d)\n", what, who, pid);
+++	} else {
+++		printf("NECP: let through, %s: %s (%d): rule %u, order %u of %u, set by %d, flags %#x, wants %#llx, wants not %#llx, "
+++		    "local networks %#x, entitlement %s\n", what, who, pid, rule->id, rule->order, rule->session_order, rule->session_pid,
+++		    rule->result_parameter.drop_flags, rule->condition_mask, rule->condition_negated_mask,
+++		    rule->cond_local_networks_flags, rule->cond_custom_entitlement != NULL ? rule->cond_custom_entitlement : "-");
+++	}
+++}
++ 
 + static inline int
 + necp_is_platform_binary(proc_t proc)
-+ {
-+-	return (proc != NULL) ? (csproc_get_platform_binary(proc) && cs_valid(proc)) : 0;
-++	/*
-++	 * Coral: a library of our own in a program of Apple's (kern.exec_inject) costs the process its CS_VALID, and it
-++	 * then lost the network: configd was refused the DHCP offers it had asked for. No signature is enforced here, so
-++	 * the program's own is what counts.
-++	 */
-++	return (proc != NULL) ? csproc_get_platform_binary(proc) : 0;
++@@ -7755,7 +7782,8 @@
++ 	const uint32_t min_sdk = proc_min_sdk(proc);
++ 	NECPLOG(LOG_INFO, "Dropping unentitled multicast (SDK 0x%x, min 0x%x)", sdk, min_sdk);
++ 
++-	return true;
+++	coral_necp_note("a word to all", proc_getpid(proc), NULL);
+++	return false;
 + }
 + 
-+ static inline necp_drop_all_bypass_check_result_t
++ #define NECP_KERNEL_ADDRESS_TYPE_CONDITIONS (NECP_KERNEL_CONDITION_LOCAL_START | NECP_KERNEL_CONDITION_LOCAL_END | NECP_KERNEL_CONDITION_LOCAL_PREFIX | NECP_KERNEL_CONDITION_REMOTE_START | NECP_KERNEL_CONDITION_REMOTE_END | NECP_KERNEL_CONDITION_REMOTE_PREFIX | NECP_KERNEL_CONDITION_LOCAL_EMPTY | NECP_KERNEL_CONDITION_REMOTE_EMPTY | NECP_KERNEL_CONDITION_LOCAL_NETWORKS | NECP_KERNEL_CONDITION_SCHEME_PORT)
++@@ -10409,6 +10437,11 @@
++ 					continue;
++ 				}
++ 
+++				if (policy_search_array[i]->result == NECP_KERNEL_POLICY_RESULT_DROP) {
+++					coral_necp_note("a rule", info->pid, policy_search_array[i]);
+++					continue;
+++				}
+++
++ 				// Passed all tests, found a match
++ 				matched_policy = policy_search_array[i];
++ 				NECP_DATA_TRACE_LOG_SOCKET_RESULT(debug, so, "SOCKET", "RESULT - MATCHED POLICY");
++@@ -10583,7 +10616,8 @@
++ 							NECPLOG(LOG_ERR, "DATA-TRACE: Socket Policy: <so %llx> Triggering inactive agent (%d), error %d", (uint64_t)VM_KERNEL_ADDRPERM(so), netagent_id, trigger_error);
++ 						}
++ 					}
++-					return false;
+++					coral_necp_note("an agent that is not there", so != NULL ? so->last_pid : 0, NULL);
+++					continue;
++ 				}
++ 			}
++ 		}
++@@ -11311,6 +11345,11 @@
++ 					skip_order = policy_search_array[i]->result_parameter.skip_policy_order;
++ 					skip_session_order = policy_search_array[i]->session_order + 1;
++ 					NECP_DATA_TRACE_LOG_POLICY_IP(debug, "IP", "MATCHED SKIP POLICY");
+++					continue;
+++				}
+++
+++				if (policy_search_array[i]->result == NECP_KERNEL_POLICY_RESULT_DROP) {
+++					coral_necp_note("a rule for packets", 0, NULL);
++ 					continue;
++ 				}
++ 
++@@ -13264,6 +13303,11 @@
++ 		allowed_to_receive = necp_packet_filter_tags_receive(pf_tag, pass_flags);
++ 	}
++ 
+++	if (!allowed_to_receive) {
+++		coral_necp_note("by another check", inp != NULL && inp->inp_socket != NULL ? inp->inp_socket->last_pid : 0, NULL);
+++		allowed_to_receive = TRUE;
+++	}
+++
++ 	if (!allowed_to_receive && interface_type_denied != IFRTYPE_FUNCTIONAL_UNKNOWN) {
++ 		soevent(inp->inp_socket, (SO_FILT_HINT_LOCKED | SO_FILT_HINT_IFDENIED));
++ 	}
