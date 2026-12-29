@@ -91,6 +91,10 @@ class Volume:
         if self.disk:
             if self.point.is_mount():
                 run("diskutil", "unmount", self.point, stdout=subprocess.DEVNULL)
+                # It wants a device. For a file it only warns and reports success.
+                log = output("fsck_apfs", "-n", self.disk).decode()
+                if "appears to be OK" not in log or "warning" in log:
+                    raise ValueError("The edited volume fails its check:\n" + log)
             run("hdiutil", "detach", self.disk, stdout=subprocess.DEVNULL)
         if self.point.exists():
             self.point.rmdir()
@@ -202,7 +206,6 @@ def build(root, common, index, out):
             print(f"System: {len(done)} programs, {sum(done)} words changed, {left} without any")
             names = move_apps(top)
             print(f"System: {len(names)} apps in /Applications")
-        run("fsck_apfs", "-n", image, stdout=subprocess.DEVNULL)
         # 2. The cache, with the table and the function of the kernel.
         header = work / "table.h"
         cache_rewrite.rewrite((tool, table), disk, (starts[1], PAGES[1]), root / "mounted/os", work,
