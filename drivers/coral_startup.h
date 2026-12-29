@@ -261,6 +261,7 @@ void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS])
 }
 static uint64_t coral_sensor_start;
 static thread_call_t coral_monitor;
+#include "coral_guard_reset.h"
 #include "coral_skin_adc.h"
 #include <kern/processor.h>
 #include "coral_lmh_smc.h"
@@ -291,22 +292,6 @@ static void coral_sample_clocks(void)
     }
 }
 
-// Independent of the console and of user space. A dead sampling thread
-// or incomplete set of inputs must not leave a phone running unattended.
-static void coral_sensor_check(__unused thread_call_param_t a,__unused thread_call_param_t b)
-{
-    uint64_t last=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
-    uint64_t worker=__atomic_load_n(&coral_governor_at,__ATOMIC_ACQUIRE);
-    uint64_t now=mach_absolute_time();
-    if (!coral_sample_current(last ? last : coral_sensor_start,now,coral_sensor_limit) ||
-        !coral_sample_current(worker ? worker : coral_sensor_start,now,coral_sensor_limit)) {
-        psci_system_reset();
-        return;
-    }
-    uint64_t deadline;
-    clock_interval_to_deadline(1,NSEC_PER_SEC,&deadline);
-    thread_call_enter_delayed(coral_monitor,deadline);
-}
 #endif
 
 bool coral_digitizer_allowed(void)
@@ -398,39 +383,15 @@ void coral_startup_miss(uint64_t block)
     __atomic_fetch_add(&coral_misses,1,__ATOMIC_RELEASE);
 }
 
-// Only mapped on verified Coral hardware. Read the TSENS 2.x measurement
-// windows, never SROT, trips, interrupt status or CPU frequency controls.
-// The Android thermal zones describe 16 inputs in TM0 and 12 in TM1.
+#include "coral_sensor_poll.h"
+
 static void coral_sample_temperature(void)
 {
     if (!coral_tm[0] || !coral_tm[1]) return;
-    int32_t hot=TH_NONE;
-    int32_t tm0[16],tm1[12];
-    unsigned count=0,which=0;
-    // Google's tsens2xxx.c takes up to three readings. Revisit only
-    // missing inputs after a short pause. Require a real VALID bit even
-    // if consecutive invalid samples happen to have identical values.
-    for (unsigned pass=0;pass<3 && count<28;++pass) {
-        if (pass) delay_for_interval(1,NSEC_PER_MSEC);
-        for (unsigned ch=0;ch<28;++ch) {
-            unsigned c=ch/16,i=ch%16;
-            int32_t *t=c ? &tm1[i] : &tm0[i];
-            if (pass && *t!=TH_NONE) continue;
-            const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[c]+0xa0+4*i);
-            uint32_t raw=*reg;
-            *t=raw==UINT32_MAX ? TH_NONE : th_tsens_tenths(raw);
-            if (*t==TH_NONE) continue;
-            count++;
-            if (*t>hot) {
-                hot=*t;
-                which=ch;
-            }
-        }
-    }
-    if (coral_guarded) {
-        struct coral_die d=coral_die_update(0,tm0,tm1[11]);
-        if (d.shutdown) { coral_thermal_off(); return; }
-    }
+    struct coral_tsens_scan scan;
+    if (!coral_scan_tsens(&scan)) { coral_thermal_off(); return; }
+    const int32_t *tm0=scan.tm0,*tm1=scan.tm1,hot=scan.hot;
+    const unsigned count=scan.count,which=scan.which;
     // One writer. The panic path only loads the last completed sample.
     static int32_t peak=TH_NONE;
     if (hot>peak) {
@@ -485,36 +446,6 @@ static void coral_temperature_row(volatile uint32_t *fb)
 #endif
     fill(fb,SIDE,52,WIDTH-2*SIDE,60,DARK);
     label(fb,SIDE,55,strlen(line)>29 ? 6 : 7,count ? WHITE : AMBER,line);
-}
-
-// The sampler is the sole owner of SE7. All motion on the bus ends
-// before publishing data to the I/O Registry. Stop on the first failure.
-static int coral_cell100;
-static unsigned coral_cell_mv;
-
-static void coral_sample_gauge(void)
-{
-    static unsigned samples;
-    if (!coral_gauge_enabled) return;
-    struct coral_gauge_sample sample;
-    coral_vote_lock();
-    unsigned code=coral_gauge_poll(&coral_gauge,&sample);
-    coral_vote_unlock();
-    if (coral_guarded && !code) {
-        coral_cell100=sample.centigrade100;
-        coral_cell_mv=sample.mv;
-        if (coral_cell_trip(coral_cell100)) { coral_thermal_off(); return; }
-    }
-    bool published=coral_gauge_publish(code==FG_OK,sample.centigrade100,
-                                       sample.mv,sample.percent);
-    if (!code && !published) code=FG_RESTORE+1;
-    coral_temp_publish(CORAL_CELL_TEMP,code==FG_OK,sample.centigrade100);
-    if (code) coral_gauge_enabled=false;
-    else ++samples;
-    uint64_t record=(uint64_t)code<<56 | (uint64_t)samples<<40 |
-        (uint64_t)(sample.detail&0xffffu)<<24 | (uint64_t)(sample.mv&0x1fffu)<<11 |
-        (uint64_t)((int16_t)(sample.centigrade100/10)&0x7ff);
-    __atomic_store_n(&coral_battery,record,__ATOMIC_RELEASE);
 }
 
 static void coral_gauge_row(volatile uint32_t *fb, unsigned y)
@@ -582,6 +513,10 @@ static bool coral_draw_exit(bool timer, const char *log, const struct coral_retu
     const char *reason=coral_final_label(timer,log,length,info && info->panic,coral_watchdog_failure());
     const char *shutdown=coral_shutdown_label(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE));
     if (shutdown && !strcmp(reason,"XNU RETURN")) reason=shutdown;
+#if CORAL_DSU
+    const char *guard=__atomic_load_n(&coral_guard_reason,__ATOMIC_ACQUIRE);
+    if (guard) reason=guard;
+#endif
 #if CORAL_DSU
     // The old decoder relies on fixed page-grid positions for sparse images.
     if (!__atomic_load_n(&coral_misses,__ATOMIC_ACQUIRE)) {
@@ -815,6 +750,7 @@ void coral_dsu_cache(struct coral_cache_sample *sample);
 uint64_t coral_dsu_timing(void);
 uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_batches(void);
+uint64_t coral_dsu_link(void);
 bool coral_dsu_arm_digest(void);
 unsigned coral_job_state(void);
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
@@ -843,7 +779,7 @@ static struct coral_ufs_view coral_ufs_snapshot(const struct coral_tasks *tasks,
         .invalid=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED),
         .products=coral_temp_activity(1),.clock_mode=coral_clock_mode,
         .storage=coral_dsu_progress(),.io=coral_dsu_timing(),.sweep=coral_dsu_sweep(),
-        .batches=coral_dsu_batches(),.exit_text=last_exit,
+        .batches=coral_dsu_batches(),.link=coral_dsu_link(),.exit_text=last_exit,
         .arm_digest=coral_dsu_arm_digest(),
         .health={.thermal=tasks->thermal,.migrator=tasks->migrator}
     };
@@ -1392,21 +1328,8 @@ static void coral_sensors(void *arg, wait_result_t result)
         uint64_t deadline;
         clock_interval_to_deadline(1,NSEC_PER_SEC,&deadline);
         coral_sample_temperature();
-        if (battery) coral_sample_gauge();
 #if CORAL_DSU
-        bool valid=coral_gauge_enabled && coral_cell_mv &&
-            coral_tsens_count(__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE))==28;
-        if (coral_controlled()) {
-            if (coral_gauge_enabled && coral_cell_mv)
-                skin_poll(battery,coral_cell100,coral_cell_mv);
-            valid=valid && !skin_error && !fcc_error && fcc_observer && fcc_control;
-            __atomic_store_n(&coral_cooling_input,valid ? CORAL_INPUT_VALID|skin_flags : 0,
-                             __ATOMIC_RELEASE);
-        }
-        if (coral_guarded && valid && battery) {
-            __atomic_store_n(&coral_healthy_at,mach_absolute_time(),__ATOMIC_RELEASE);
-            coral_governor_start();
-        }
+        coral_sensor_tick(battery);
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
         if (battery) {
             extern void coral_cache_pressure(void);
@@ -1414,6 +1337,8 @@ static void coral_sensors(void *arg, wait_result_t result)
         }
 #endif
         coral_sample_clocks();
+#else
+        if (battery) coral_sample_gauge();
 #endif
         battery=!battery;
         clock_delay_until(deadline);
@@ -1442,7 +1367,8 @@ static void coral_sensors_init(void)
     if (PE_parse_boot_argn("coral_guard",&guard,sizeof(guard)) && guard==1) {
         if (!coral_gauge_enabled) return;
         coral_monitor=thread_call_allocate(coral_sensor_check,NULL);
-        if (!coral_monitor) return;
+        coral_guard_call=thread_call_allocate(coral_guard_fire,NULL);
+        if (!coral_monitor || !coral_guard_call) return;
         coral_sensor_start=mach_absolute_time();
         clock_interval_to_absolutetime_interval(6,NSEC_PER_SEC,&coral_sensor_limit);
         coral_guarded=true;

@@ -56,6 +56,15 @@ static void dsu_publish(void)
     __atomic_store_n(&dsu_progress,value,__ATOMIC_RELEASE);
 }
 
+// The link before (high word) and after startup. Without a readout the low
+// word is zero and the high word is link_note. All zero if never tried.
+static uint64_t dsu_link;
+uint64_t coral_dsu_link(void);
+uint64_t coral_dsu_link(void)
+{
+    return __atomic_load_n(&dsu_link,__ATOMIC_ACQUIRE);
+}
+
 static uint8_t dsu_window[DSU_TABLE_ROOM],dsu_sector[DSU_CHUNK];
 static struct coral_map dsu_candidate;
 
@@ -139,6 +148,23 @@ uint64_t coral_dsu_batches(void)
     return __atomic_load_n(&dsu_batch_report,__ATOMIC_ACQUIRE);
 }
 
+// CORAL_UFS_LINK: 0 leaves the UIC registers alone, 1 only reads the link,
+// 2 also takes up a second idle lane. Before any map, digest or Data access.
+static unsigned dsu_link_start(void)
+{
+#if CORAL_UFS_LINK
+    struct coral_ufs_report *s=&port.report;
+    unsigned rc=coral_link_setup(&port,CORAL_UFS_LINK==2);
+    uint32_t was=s->link ? s->link_was : s->link_note;
+    __atomic_store_n(&dsu_link,(uint64_t)was<<32 | s->link,__ATOMIC_RELEASE);
+    printf("CORAL UFS LINK was=%08x now=%08x note=%u code=%u us=%u hcs=%x is=%x\n",
+           s->link_was,s->link,s->link_note,rc,s->link_us,s->hc_status,s->hc_events);
+    return rc;
+#else
+    return 0;
+#endif
+}
+
 static bool dsu_prepare_disk(void)
 {
     dsu_select_cache(NULL);
@@ -148,7 +174,8 @@ static bool dsu_prepare_disk(void)
     struct coral_ufs_report *s=&port.report;
     unsigned rc=27;
     if (s->matched==15 && s->mirrors==1 && s->slots==15 && s->data_first==2482176 &&
-        s->data_last==31209466 && s->usable_last==s->data_last && s->backup_gap==4) {
+        s->data_last==31209466 && s->usable_last==s->data_last && s->backup_gap==4 &&
+        !(rc=dsu_link_start())) {
 #ifdef CORAL_DATA
         rc=coral_live_maps();
         s->extents=port.map.n;

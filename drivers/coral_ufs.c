@@ -97,6 +97,15 @@ static void coral_ring_reads(struct coral_port *p,uint32_t mask)
     p->regs[HC_DB/4]=mask;
     coral_fence();
 }
+#if CORAL_UFS_LINK
+#include "coral_ufs_link.h"
+static void coral_link_store(struct coral_port *p,unsigned off,uint32_t value)
+{
+    coral_fence();
+    p->regs[off/4]=value;
+    coral_fence();
+}
+#endif
 #endif
 
 static int coral_ufs_status SYSCTL_HANDLER_ARGS

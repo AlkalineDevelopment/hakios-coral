@@ -92,11 +92,13 @@ static void test_digest_choice(void)
 }
 
 enum fault { GOOD,BAD_CDB,BAD_PRDT,BAD_RESPONSE,FOREIGN,STUCK,GUARD,WRONG_TAG,
-             SHORT_READ,BAD_STATUS,DATA_ERROR,LOST,ERROR_CODE,WRONG_LUN };
+             SHORT_READ,BAD_STATUS,DATA_ERROR,LOST,ERROR_CODE,WRONG_LUN,
+             DESCHEDULED,SLOW };
 static enum fault fault;
 static _Alignas(16384) uint32_t dma[CORAL_POOL/4];
 static uint32_t regs[64], rings, last_mask;
-static uint64_t ticks;
+static uint64_t ticks,rung;
+static bool polled;
 #define R(r) regs[(r)/4]
 
 static void model_data(void *dst,unsigned group)
@@ -138,10 +140,18 @@ static void finish_slot(unsigned slot)
     coral_dma_out(dma+cmd/4,&uc,sizeof(uc));
 }
 
+static void finish_all(void)
+{
+    for (unsigned n=0;n<32;n++) if (R(HC_DB)&(1u<<n)) finish_slot(n);
+    R(HC_DB)=0;
+}
+
 static uint32_t coral_reg(struct coral_port *p,unsigned off)
 {
     assert(p==&port && off<sizeof(regs) && off%4==0);
-    if (off==HC_DB && R(HC_DB) && fault!=STUCK && fault!=FOREIGN) {
+    if (off==HC_DB && R(HC_DB)) polled=true;
+    if (fault==SLOW && ticks-rung>=3*19200000u) finish_all();
+    if (off==HC_DB && R(HC_DB) && fault!=STUCK && fault!=FOREIGN && fault<DESCHEDULED) {
         unsigned n=31u-(unsigned)__builtin_clz(R(HC_DB));
         finish_slot(n); // intentionally finish the last command first
         R(HC_DB)&=~(1u<<n);
@@ -158,6 +168,7 @@ static void coral_ring_reads(struct coral_port *p,uint32_t mask)
     R(HC_DB)=mask;
     if (fault==LOST) R(HC_LIST)=ORIGINAL;
     if (fault==FOREIGN) R(HC_DB)|=1;
+    rung=ticks;
     ticks+=40000;
 }
 
@@ -168,12 +179,22 @@ static void coral_fence(void)
     if (fault==BAD_PRDT) dma[640+256]^=4;
     if (fault==BAD_RESPONSE) dma[640+128]^=1;
 }
-static uint64_t coral_ticks(void) {return ticks+=fault==STUCK ? 10000000 : 100;}
+static uint64_t coral_ticks(void)
+{
+    // The poller loses its CPU for nine seconds between a busy doorbell and
+    // the clock. The controller finishes everything in the meantime.
+    if (fault==DESCHEDULED && polled && R(HC_DB)) {
+        finish_all();
+        ticks+=9*19200000ull;
+    }
+    return ticks+=fault==STUCK || fault==SLOW ? 10000000 : 100;
+}
 static void coral_ring_slot_zero(struct coral_port *p)
 {
     assert(p==&port && R(HC_LIST)==WORK && !R(HC_DB));
     ++rings;
     R(HC_DB)=1;
+    rung=ticks;
     ticks+=40000;
 }
 static void coral_run_queue(struct coral_port *p,uint32_t run)
@@ -197,6 +218,7 @@ static void reset(void)
     memset(&dsu_probe,0,sizeof(dsu_probe));
     ticks=0;
     rings=0;
+    polled=false;
     fault=GOOD;
     port.dma=dma;
     port.physical=WORK;
@@ -438,12 +460,43 @@ static void test_wide(void)
         assert(!dsu_cache[i].tag && dsu_cache[i].bytes==dsu_small[i]);
 }
 
+// Neither a preempted poller nor a slow flash read may disable storage. A
+// doorbell that is still set after five seconds must, and keeps its pages.
+static void test_waits(void)
+{
+    const enum fault ok[]={DESCHEDULED,SLOW};
+    for (unsigned i=0;i<2;i++) for (unsigned n=1;n<=CORAL_QMAX;n+=30) {
+        reset();
+        fault=ok[i];
+        dsu_depth=n;
+        port.report.result=dsu_demand(70,n*DSU_CHUNK);
+        assert(!port.report.result && port.report.verified==n && rings==1);
+        assert(!R(HC_DB) && coral_release(&port,ORIGINAL) && R(HC_LIST)==ORIGINAL);
+        uint32_t saved;
+        assert(coral_acquire(&port,&saved) && coral_release(&port,saved));
+    }
+    for (unsigned n=1;n<=CORAL_QMAX;n+=30) {
+        reset();
+        fault=STUCK;
+        dsu_depth=n;
+        port.report.result=dsu_demand(70,n*DSU_CHUNK);
+        assert(port.report.result==13 && ticks-rung>=5*19200000u && ticks-rung<6*19200000u);
+        uint32_t mask=n==1 ? 1u : UINT32_MAX-1;
+        assert(port.report.issued==mask && port.report.pending==mask && port.report.hc_status==0x10f);
+        assert(!coral_release(&port,ORIGINAL) && R(HC_LIST)==WORK && R(HC_RUN)==1);
+        uint32_t saved;
+        assert(!coral_acquire(&port,&saved) && port.report.result==13);
+    }
+    dsu_batch_peak=dsu_extra_groups=0;
+}
+
 int main(void)
 {
     (void)dsu_geometry;
     (void)dsu_parse_table;
     (void)coral_ufs_read;
     test_digest_choice();
+    test_waits();
     test_wide();
     unsigned g[CORAL_QMAX];
     for (unsigned i=0;i<CORAL_QMAX;++i) g[i]=80+i*7;

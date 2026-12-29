@@ -83,7 +83,8 @@ static inline unsigned coral_fcc_ceiling(unsigned level,int cell100,unsigned mv)
 }
 
 // Call under the SPMI lock. Only a stable initial value can be lowered.
-// Never retry a write with an unknown outcome or report an unverified change.
+// A second pass is safe. It reads the register first, so a write whose
+// result was lost is settled before another one. Never raise a setting.
 struct coral_fcc_bus {
     bool (*read_limit)(uint8_t *value);
     bool (*lower_limit)(uint8_t value);
@@ -126,30 +127,70 @@ struct coral_adc_bus {
     void (*pause)(void);
 };
 
+// The previous owner's selector, held from the first write until it reads
+// back again. An attempt that stops in between leaves the loan active.
+struct coral_skin_loan {
+    uint8_t saved[5],config[5];
+    bool active;
+};
+
+static inline unsigned coral_skin_return(const struct coral_adc_bus *bus,struct coral_skin_loan *loan)
+{
+    uint8_t status,check[5];
+    if (!bus->read(8,&status,1) || (status&2)) return SKIN_RESTORE;
+    for (unsigned i=5;i>0;i--) {
+        unsigned j=i-1;
+        if (loan->config[j]!=loan->saved[j] && !bus->write(0x42+j,loan->saved[j])) return SKIN_RESTORE;
+    }
+    if (!bus->read(0x42,check,5)) return SKIN_RESTORE;
+    for (unsigned i=0;i<5;i++) if (check[i]!=loan->saved[i]) return SKIN_RESTORE;
+    loan->active=false;
+    return SKIN_OK;
+}
+
 // No interrupt programming or thermal-monitor changes. Control belongs
 // only to this ADC's user peripheral. Save the selector and restore the
 // previous idle settings after completion, including on bad readings.
-static inline unsigned coral_skin_sample(const struct coral_adc_bus *bus,unsigned *code,int *mc)
+static inline unsigned coral_skin_sample(const struct coral_adc_bus *bus,struct coral_skin_loan *loan,
+                                         unsigned *code,int *mc)
 {
-    uint8_t saved[5],check[5],status,raw[2];
+    uint8_t check[5],status,raw[2];
+    unsigned result;
     *code=0;
     if (!bus->read(8,&status,1)) return SKIN_READ;
     if (status&2) return SKIN_BUSY;
-    if (!bus->read(0x42,saved,5)) return SKIN_READ;
-    uint8_t config[5]={(uint8_t)((saved[0]&0x83)|0x18),(uint8_t)(saved[1]&0xf8),
-                       0x4e,(uint8_t)((saved[3]&0xf0)|2),(uint8_t)(saved[4]|0x80)};
-    unsigned result=SKIN_CONFIG;
+    if (loan->active) {
+        // The conversion of an interrupted attempt is over. Every byte must
+        // be ours or the owner's. The ADC may clear its own enable bit.
+        if (!bus->read(0x42,check,5)) return SKIN_READ;
+        for (unsigned i=0;i<5;i++) {
+            unsigned mask=i==4 ? 0x7f : 0xff;
+            if (((check[i]^loan->saved[i])&mask) && ((check[i]^loan->config[i])&mask))
+                return SKIN_CHANGED;
+        }
+        if ((result=coral_skin_return(bus,loan))) return result;
+    }
+    if (!bus->read(0x42,loan->saved,5)) return SKIN_READ;
+    const uint8_t *saved=loan->saved;
+    uint8_t *config=loan->config;
+    config[0]=(uint8_t)((saved[0]&0x83)|0x18);
+    config[1]=(uint8_t)(saved[1]&0xf8);
+    config[2]=0x4e;
+    config[3]=(uint8_t)((saved[3]&0xf0)|2);
+    config[4]=(uint8_t)(saved[4]|0x80);
+    loan->active=true;
+    result=SKIN_CONFIG;
     for (unsigned i=0;i<5;i++)
         if (config[i]!=saved[i] && !bus->write(0x42+i,config[i])) goto restore;
     if (!bus->read(0x42,check,5)) goto restore;
     for (unsigned i=0;i<5;i++) if (check[i]!=config[i]) goto restore;
     if (!bus->write(0x47,0x80)) return SKIN_REQUEST;
+    // A lost status read costs one poll, not the conversion.
     for (unsigned poll=0;poll<10;poll++) {
         bus->pause();
-        if (!bus->read(8,&status,1)) return SKIN_READ;
+        if (!bus->read(8,&status,1)) continue;
         if (status&0x80) return SKIN_READ;
-        if ((status&3)!=1) continue;
-        if (!bus->read(0x42,check,5)) return SKIN_READ;
+        if ((status&3)!=1 || !bus->read(0x42,check,5)) continue;
         for (unsigned i=0;i<4;i++) if (check[i]!=config[i]) return SKIN_CHANGED;
         result=SKIN_READ;
         if (bus->read(0x50,raw,2)) {
@@ -159,25 +200,31 @@ static inline unsigned coral_skin_sample(const struct coral_adc_bus *bus,unsigne
         goto restore;
     }
     return SKIN_TIMEOUT;
-restore:
-    if (!bus->read(8,&status,1) || (status&2)) return SKIN_RESTORE;
-    for (unsigned i=5;i>0;i--) {
-        unsigned j=i-1;
-        if (config[j]!=saved[j] && !bus->write(0x42+j,saved[j])) return SKIN_RESTORE;
-    }
-    if (!bus->read(0x42,check,5)) return SKIN_RESTORE;
-    for (unsigned i=0;i<5;i++) if (check[i]!=saved[i]) return SKIN_RESTORE;
-    return result;
+restore:;
+    unsigned rc=coral_skin_return(bus,loan);
+    return rc ? rc : result;
 }
 
-// BUSY is detected before this driver touches the selector. A foreign
-// conversion can finish between polls. Never retry an ambiguous command,
-// timeout, ownership loss or failed restoration as if it were an idle ADC.
-static inline unsigned coral_skin_next(const struct coral_adc_bus *bus,unsigned previous,
-                                       unsigned *raw,int *mc)
+// Wrong hardware, a lost selector and an impossible temperature are final.
+// The rest can pass. coral_skin_sample never starts a conversion over one
+// still in flight and gives a borrowed selector back before anything else.
+static inline bool coral_skin_transient(unsigned error)
+{
+    return error==SKIN_BUSY || error==SKIN_READ || error==SKIN_CONFIG ||
+        error==SKIN_REQUEST || error==SKIN_TIMEOUT || error==SKIN_RESTORE;
+}
+
+// One failed reading is repeated after a wait longer than a conversion.
+// Only a second failure is reported. The next second starts afresh.
+enum { CORAL_SKIN_RETRY_MS=20 };
+static inline unsigned coral_skin_next(const struct coral_adc_bus *bus,struct coral_skin_loan *loan,
+                                       unsigned previous,unsigned *raw,int *mc)
 {
     *raw=0;
     *mc=0;
-    if (previous!=SKIN_OK && previous!=SKIN_BUSY) return previous;
-    return coral_skin_sample(bus,raw,mc);
+    if (previous!=SKIN_OK && !coral_skin_transient(previous)) return previous;
+    unsigned result=coral_skin_sample(bus,loan,raw,mc);
+    if (!coral_skin_transient(result)) return result;
+    for (unsigned i=0;i<CORAL_SKIN_RETRY_MS;i++) bus->pause();
+    return coral_skin_sample(bus,loan,raw,mc);
 }

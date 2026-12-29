@@ -136,7 +136,7 @@ The [profile generator](../tools/pixel_startup.py) accepts only the pinned 24B15
 
 `HX` covers the first 16 products and `HY` the other ten. Each row shows published, opened and successfully read bit masks. A full row indicates at least one read from each source. It does not prove that a particular client remains healthy.
 
-The [thermal guard](cpu-thermal.md) requires a fresh reading from all 28 SoC channels, the battery and the skin sensor. It also requires the charger path, both LMH controllers and a live clock worker. A missing input lowers requests immediately. Six seconds without a healthy sample or worker heartbeat requests a restart. Watchdogd remains active. These checks run independently of the display. A hardware hang can also stall the guard.
+The [thermal guard](cpu-thermal.md) requires a fresh reading from all 28 SoC channels, the battery and the skin sensor. It also requires the charger path, both LMH controllers and a live clock worker. An input that is [missing twice](cpu-thermal.md#failed-readings) lowers requests. Six seconds without a healthy sample or worker heartbeat requests a restart. Watchdogd remains active. These checks run independently of the display. A hardware hang can also stall the guard.
 
 ### Job list verification
 
@@ -175,6 +175,26 @@ The camera shows microseconds per 64 KiB in `Q1`, `Q4` and `Q31`. These transfer
 The [driver](../drivers/coral_dsu_reads.h) maps each 64 KiB group into one of 64 cache lines. Groups 4 MiB apart share a line. The active request now reserves its cache hits before adding any waiting reads. The batch also preserves waiting hits regardless of slot order. Evictions required by the active request are still allowed. The [controller test](../tests/ufs_queue.c) covers both conflicts at every index with depths 4 and 31. In these deliberately conflicting cases the requests took four commands instead of six, or three instead of five. These counts do not predict the frequency of conflicts on a phone.
 
 A waiting request publishes its starting group and the length of its range, capped at eight groups. File reads in this APFS build are at most 128 KiB and span up to three groups when unaligned. The queue considers all first groups before subsequent ones and records service per group. In a host test with ten non-overlapping 128 KiB requests, the driver submitted 20 commands in one batch at depth 31 or five batches at depth 4. The original single-group hints took ten batches at either depth. The digest count stayed at 20.
+
+### UFS lanes
+
+**Not yet run on the Pixel.** The [device tree check](../loader/layout.c) requires two wired lanes per direction. The Q31 result of about 149 µs per 64 KiB matches the one-lane rate that [Project Relish](https://github.com/project-relish/ProjectRelish) measured on another SM8150 phone, whose bootloader leaves the second lane idle. Coral's own link state has never been read.
+
+The Data profiles read the [live UniPro state](../drivers/coral_ufs_link.h) once, after both GPT copies match and before any allocation map, digest or Data access. The console replaces `TEST` in the transfer table with the lanes and gear. `L1-2 G3B` means one lane at first, two now, high-speed gear 3, series B. The final report shows the same label beside `UFS`. `kern.hakios.coral_ufs` and the kernel log carry the raw word described in the [report header](../drivers/coral_ufs_report.h).
+
+If exactly one lane is active each way and both ends report two connected, the driver stages two lanes and writes the existing power mode back, which applies them. It never writes a gear, series or different mode. It reads everything again and continues only on an exact match. The queue is idle throughout and every wait is limited to one second. Unknown modes, an armed auto-hibernate timer, an older fatal event or a refused read leave the link as it was and set `link_note`. If there was nothing to read, the console shows that number as `LINK N1` for auto-hibernate or `LINK N3` for a refused read.
+
+| UFS code | Lane change stopped because |
+| --- | --- |
+| 120 | A UIC command never completed, or the controller left its idle state. |
+| 121 | The controller or device refused a new attribute value. |
+| 122 | No power mode result arrived. |
+| 123 | The change was rejected, or a fatal link event followed it. |
+| 124 | The readback differs from the requested state. |
+
+After any of these the link is uncertain. Neither disk is registered, the queue stays quarantined until reset and the mount fails with the code on screen. Turn the change off with `CORAL_UFS_LINK=1 bash lab/phone-dsu.sh data-trace` (read only) or `CORAL_UFS_LINK=0` (no UIC access at all). Other profiles default to 0. `CORAL_UFS_LINK=2 bash lab/phone-dsu.sh bench` builds the read-only comparison, whose screen shows only the effect on Q1, Q4 and Q31. The [host model](../tests/ufs_link.c) covers success, two lanes already active, one connected lane, and a refusal, timeout or wrong readback at every command. It cannot show that this PHY accepts the change.
+
+A transfer wait ends after five seconds, always on a doorbell read taken after the deadline. A preempted poller therefore cannot report a finished command as a timeout. A doorbell that is still set gives code 13 and the same quarantine.
 
 ### CPU clocks and cooling
 

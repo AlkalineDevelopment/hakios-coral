@@ -142,6 +142,11 @@ int main(void)
     reset(); scl_bad=1; check(FG_SETUP);
     reset(); fail_mux=1; check(FG_MUX); assert(!geni.commands);
     reset(); geni.dev.away=true; check(FG_READ);
+    // Every failure leaves the bus ready for the sampler's second look.
+    geni.dev.away=false; check(FG_OK); assert(sample.mv==4000);
+    reset(); geni.dev.holds=true; check(FG_READ);
+    geni.dev.holds=false; waited=0; check(FG_OK);
+    reset(); lines[0]=0; check(FG_LINES); lines[0]=1; check(FG_OK);
     reset(); geni.short_by=1; check(FG_READ);
     reset(); geni.short_by=2; check(FG_READ);
     reset(); geni.bad_last=3; check(FG_READ);

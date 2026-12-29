@@ -256,7 +256,12 @@ static void coral_end_hardware(volatile uint32_t *fb,const struct coral_end_view
 
     unsigned status=(unsigned)(s->storage>>32),t=(unsigned)s->io&0xfffff;
     snprintf(b,sizeof(b),"CODE %u",status);
-    coral_section(fb,2690,"UFS / 64K",s->storage ? b : "--");
+    memcpy(a,"UFS / 64K",10);
+    if (s->link) {
+        memcpy(a,"UFS ",4);
+        (void)coral_link_label(a+4,s->link);
+    }
+    coral_section(fb,2690,a,s->storage ? b : "--");
     snprintf(a,sizeof(a),"%u GROUPS",(unsigned)s->storage);
     snprintf(b,sizeof(b),"LOCK %u.%uS",t/10,t%10);
     coral_pair(fb,2772,640,8,a,b,status ? AMBER : WHITE);

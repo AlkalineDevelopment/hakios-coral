@@ -26,6 +26,10 @@ if [[ $kind == dsu || $kind == dsu-startup ]]; then
         kernel="$lab/artifacts/xnu-bench"
     fi
     python3 -B tools/ufs_timer.py "$kernel"
+    # The kernel must match the requested link profile in both directions.
+    if [[ ${CORAL_UFS_LINK:-0} == 0 ]]; then
+        if grep -aFq 'CORAL UFS LINK' "$kernel"; then echo "Unexpected UFS link code" >&2; exit 1; fi
+    else grep -aFq 'CORAL UFS LINK' "$kernel"; fi
 fi
 case "$kind" in
     xnu) flags=(-DCORAL_XNU) ;;

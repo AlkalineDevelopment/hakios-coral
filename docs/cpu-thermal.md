@@ -42,9 +42,25 @@ The [skin and charging thresholds](boot-performance.md#cpu-skin-and-charging) co
 4. The [interrupt handler](../drivers/coral_lmh_irq.h) masks the asserted line. SPI 32 and 33 route to GIC IDs 64 and 65 through [the PDC](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/irqchip/qcom/pdc.c#255). The worker reads the low ten bits at OSM offset 0x704 in 19.2 MHz units. It [polls for recovery](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/qcom/msm_lmh_dcvs.c#208) every 10 ms, then acknowledges the controller and unmasks the line. The second controller must cover CPU 7's maximum.
 5. The first stage requires a healthy supervisor before handing off to iOS. The [stock memory-temperature vote](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/qcom/msm_lmh_dcvs.c#378) is sent only on a change. The port releases only a vote it previously installed. A failed request prevents further boosts. The separate stale-input guard and service watchdog remain enabled. Full startup has no elapsed-time restart.
 
+## Failed readings
+
+**Host-tested only. Not yet run on the Pixel.** One failed reading neither slows nor restarts the phone. The driver waits, looks again and acts only if that also fails. The last valid ceilings stay in force during the wait. LMH, CPU isolation and the shutdown temperatures never wait.
+
+| Input | Second look | After two failures |
+| --- | --- | --- |
+| CPU, GPU and memory TSENS in the [governor](../drivers/coral_governor.h) | The next 10 ms poll. An LMH interrupt in between does not count | Lowest clocks until a complete poll |
+| All 28 TSENS in the [sampler](../drivers/coral_sensor_poll.h) | 20 ms after the three quick reads | Lowest clocks until the next second |
+| [Skin ADC](../drivers/coral_skin.h), including a busy converter | 20 ms. A borrowed selector goes back first. No request starts over a running conversion | Same |
+| Battery gauge | 20 ms, with the shared bus lock released | Same, for up to two seconds. The battery service is withdrawn |
+| [Charger](../drivers/coral_skin_adc.h) limit | 10 ms, starting with a new read | Restart, as before |
+
+These remain final on the first occurrence: an implausible skin or battery temperature, a changed ADC owner, a gauge pin or clock vote that could not be put back, and missing mappings. A TSENS input that reports a valid but implausible value gets no second look.
+
+The limit of six seconds without a healthy sample is unchanged. With a battery reading every two seconds, about two later samples can still save the boot. Before a guard restart the terminal report shows the first failed input for two seconds, for example `GUARD BAT E12 D6`, `GUARD SKIN E4`, `GUARD FCC E2`, `GUARD TSENS 27/28`, `GUARD NO GOVERNOR` or `GUARD NO SAMPLES`. The codes match the live rows. A separate timer performs the restart even if drawing never returns. If the panel is not available, the restart follows at once.
+
 ## Verification
 
-Run `python3 -B tests/test_map.py -v` with the Coral lab inputs. The tests use the factory overlay with the two memory banks previously observed on the Pixel. They cover [SCM message layout and failure injection](../tests/lmh.c), [clock and charging boundaries](../tests/osm.c), [RPMh completion and quarantine](../tests/lmh_power.c) and [the worker with simulated hardware](../tests/governor.c). [Package verification](dsu.md#performance-profile) checks the host-built stage, kernel, loader and boot image.
+Run `python3 -B tests/test_map.py -v` with the Coral lab inputs. The tests use the factory overlay with the two memory banks previously observed on the Pixel. They cover [SCM message layout and failure injection](../tests/lmh.c), [clock and charging boundaries](../tests/osm.c), [RPMh completion and quarantine](../tests/lmh_power.c) and [the worker with simulated hardware](../tests/governor.c). `python3 -B tests/test_sensors.py -v` needs no lab inputs. It drops every single skin and charger transfer in turn, and covers [passing, repeated and permanent failures](../tests/sensors.c) of each input and the restart path. [Package verification](dsu.md#performance-profile) checks the host-built stage, kernel, loader and boot image.
 
 Run 100 showed [all 28 inputs and LMH OK](photos/ufs-lmh-100.png), continued past the earlier 80 °C cutoff, and showed [204 interrupts on controller 1](photos/ufs-lmh-irq-100.png) by 297 seconds. The highest displayed temperature was 84.9 °C on A8. The observer samples more slowly than the governor. The interrupt count alone cannot establish the cause of each event or the clock speed the cores reached under a constraint.
 

@@ -99,6 +99,31 @@ class DsuTest(unittest.TestCase):
             subprocess.run(cmd, cwd=ROOT, check=True)
             subprocess.run([exe], check=True)
 
+    def test_lane_change(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "link"
+            subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-std=c11", "-g",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            "-Idrivers", "-Iloader", "-DCORAL_UFS_DRIVER=1", "-DCORAL_DSU=1",
+                            "loader/request.c", "loader/gpt.c", "tests/ufs_link.c", "-o", exe],
+                           cwd=ROOT, check=True)
+            subprocess.run([exe], check=True)
+
+    @unittest.skipUnless(sys.platform == "darwin", "CommonCrypto model")
+    def test_data_disk_waits(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "data"
+            # The template is private. Only its two declarations matter here.
+            (Path(td) / "coral_var_image.h").write_text(
+                "static const struct { unsigned page,count,offset; } coral_var_seed[]={{0,1,0}};\n"
+                "static const uint8_t coral_var_image[4096];\n")
+            subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-std=gnu11", "-g",
+                            "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                            "-Idrivers", "-Iloader", f"-I{td}", "-DCORAL_UFS_DRIVER=1",
+                            "-DCORAL_DSU=1", "loader/request.c", "loader/gpt.c",
+                            "tests/ufs_data.c", "-o", exe], cwd=ROOT, check=True)
+            subprocess.run([exe], check=True)
+
     def test_read_only_mapping_and_commands(self):
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "test"

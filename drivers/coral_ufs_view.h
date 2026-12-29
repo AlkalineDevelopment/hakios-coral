@@ -6,7 +6,7 @@
 #include "coral_thermal_guard.h"
 
 struct coral_ufs_view {
-    uint64_t storage,io,sweep,batches,battery,temperature,products;
+    uint64_t storage,io,sweep,batches,link,battery,temperature,products;
     unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard,mac;
     unsigned touch_hid,key_hid;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
@@ -241,6 +241,24 @@ static void coral_thermal_rows(volatile uint32_t *fb,const struct coral_ufs_view
         (s->skin>>60) || (s->fcc>>24) ? AMBER : CORAL_SUBTLE);
 }
 
+// Active lanes and the slower gear, for example L1-2 G3B after a change.
+// One digit per field. Unequal directions show the smaller count. Without
+// a readout the high word is the link_note that explains why.
+static bool coral_link_label(char out[16],uint64_t link)
+{
+    unsigned now=(unsigned)link,was=(unsigned)(link>>32);
+    if (!now) {
+        if (was) snprintf(out,16,"LINK N%u",was);
+        return false;
+    }
+    unsigned a=now&7,b=(now>>3)&7,c=was&7,d=(was>>3)&7,g=(now>>18)&7,h=(now>>21)&7;
+    unsigned lanes=a<b ? a : b,prior=c<d ? c : d,gear=g<h ? g : h;
+    char series="-AB-"[(now>>24)&3];
+    if (was && prior!=lanes) snprintf(out,16,"L%u-%u G%u%c",prior,lanes,gear,series);
+    else snprintf(out,16,"L%u G%u%c",lanes,gear,series);
+    return lanes==2;
+}
+
 static void coral_disk_rows(volatile uint32_t *fb,const struct coral_ufs_view *s)
 {
     char a[40],b[40];
@@ -257,7 +275,9 @@ static void coral_disk_rows(volatile uint32_t *fb,const struct coral_ufs_view *s
     snprintf(a,sizeof(a),"DEPTH %u",q ? (unsigned)(q>>48) : 1);
     snprintf(b,sizeof(b),"MAX BATCH %u",(unsigned)(s->batches>>32));
     coral_pair(fb,2318,570,8,a,b,WHITE);
-    label(fb,SIDE,2426,7,CORAL_SUBTLE,"TEST");
+    memcpy(a,"TEST",5);
+    bool wide=coral_link_label(a,s->link);
+    coral_cell(fb,SIDE,2426,380,7,false,!s->link ? CORAL_SUBTLE : wide ? MINT : AMBER,a);
     label(fb,SIDE,2502,8,WHITE,"US/64K");
     static const char *const depths[]={"Q1","Q4","Q31"};
     for (unsigned i=0;i<3;++i) {

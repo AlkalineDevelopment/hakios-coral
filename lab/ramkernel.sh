@@ -74,6 +74,8 @@ fi
 if [[ ${1:-ram} == dsu ]]; then
     echo '#define CORAL_DSU 1' >> "$stage/coral_ufs_profile.h"
     echo '#define CORAL_DSU_SHA2 1' >> "$stage/coral_ufs_profile.h"
+    [[ ${CORAL_UFS_LINK:-0} == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
+    echo "#define CORAL_UFS_LINK ${CORAL_UFS_LINK:-0}" >> "$stage/coral_ufs_profile.h"
     python3 -B "$repo/tools/dsu_trust.py" "$lab/private/apple/24B156" "$stage/coral_job_pin.h"
     python3 -B "$repo/tools/dsu_index.py" "$lab/private/apple/24B156" "$stage/coral_index.h"
     if [[ ${CORAL_NATIVE:-0} == 1 ]]; then
