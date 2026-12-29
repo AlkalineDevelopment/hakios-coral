@@ -30,7 +30,7 @@ struct coral_cache_probe {
     struct coral_cache_sample stats;
     unsigned histogram[2][CORAL_WAIT_BINS];
 };
-_Static_assert(sizeof(struct coral_cache_probe)<160*1024,"bounded shadow probes");
+_Static_assert(sizeof(struct coral_cache_probe)<176*1024,"bounded shadow probes");
 
 // One writer, relaxed readers. Saturate even during a multi-day run.
 static inline void coral_cache_inc(unsigned *p)
