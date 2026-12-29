@@ -443,3 +443,11 @@ Both screens show LaunchServices migration with 275 extension manifests opened. 
 | <img src="photos/ufs-ls-save-103.png" width="310" alt="The bar shows 264 apps, 601 extensions and two database creates and replacements with no tracked error."> | <img src="photos/ufs-after-ls-103.png" width="310" alt="The bar shows SystemAppMigrator in wrapper 715 with one previous wrapper exit and zero recorded failures."> |
 
 The [phone trace](hardware.md#2026-12-29--run-103--reopening-data) showed why the first wrapper appeared idle. LaunchServices did the registration work and reported two successful creates and two replacements of names ending in `.csstore` on Data. The next wrapper started with SpringBoard and backboardd still present. These frames show migration progress. A repeat boot would be needed to verify that iOS reuses the saved databases.
+
+## SpringBoard migration · runs 94 and 103
+
+| Pixel 4 XL · run 94 at 74 min 39 s | Pixel 4 XL · run 103 at 38 min 9 s |
+| :---: | :---: |
+| <img src="photos/ufs-plateau-94.png" width="310" alt="Full startup bar with one migration wrapper exit and zero failed exits."> | <img src="photos/ufs-sbmigrator-103.png" width="310" alt="Partly filled startup bar with two clean wrapper exits, 75 database replacements and the SpringBoard migrator open."> |
+
+The earlier boot still showed one wrapper exit when the bar looked full. Run 103 already had two clean exits with part of the bar left to fill. The [exit counters](boot-performance.md#after-the-first-database-save) give a better comparison than bar length. `BND 49 SPRINGBOARD` identifies the migration bundle. The lock screen had yet to appear.

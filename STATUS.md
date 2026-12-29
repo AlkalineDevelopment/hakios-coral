@@ -2,6 +2,8 @@
 
 ## 2026-12-29 UTC
 
+[Run 103](docs/gallery.md#springboard-migration--runs-94-and-103) recorded two clean migration wrapper exits by 38 minutes and 3 seconds. The third wrapper opened the SpringBoard and MobileSafari migration bundles. The iOS startup bar was still visible.
+
 [LaunchServices on run 103](docs/gallery.md#launchservices-database-writes--run-103) reached 264 app and 601 extension manifests. The observer recorded two successful database creates and replacements on Data. The first wrapper exited with no recorded failure. SystemAppMigrator and MobileSlideShow followed.
 
 [Run 103](docs/gallery.md#apfs-writeback--runs-102-and-103) reopened the same APFS Data volume after a power-button restart. With the [writeback correction](docs/dsu.md#file-writeback), the first observation of 264 distinct app manifest opens came at 139.3 seconds. Cumulative Data writes at that point were 77 MiB compared with 1,690 MiB on the first boot.

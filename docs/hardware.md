@@ -1384,7 +1384,7 @@ The [last bar photo and panic report](gallery.md#springboard-watchdog-panic--run
 
 | Sample (s) | Presentations | Watchdog beats | Verified 64 KiB groups | Wrapper exits | Failed exits | SpringBoard PID |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 4,479 | 3,821 | 444 | 76,571 | 1 | 0 | 31 |
+| [4,479](photos/ufs-plateau-94.png) | 3,821 | 444 | 76,571 | 1 | 0 | 31 |
 | 5,076 | 3,822 | 503 | 77,429 | 2 | 0 | 31 |
 | 5,454 | 3,832 | 542 | 88,412 | 5 | 1 | 2,887 |
 
@@ -1556,5 +1556,14 @@ Fastboot accepted the temporary 24B156 image at 01:20:04.820 UTC. The Pixel used
 | 1,494.3 | First observed successful LaunchServices create and replacement of a name ending in `.csstore`. |
 | [1,506.3](photos/ufs-ls-save-103.png) | Two creates and two replacements, zero tracked errors. Wrapper 170 had used 0.9 CPU seconds over 1,431 seconds. SpringBoard's selected wait was now a special reply linked to backboardd PID 66. |
 | [1,518.4](photos/ufs-after-ls-103.png) | One wrapper exit with no observed failure. Wrapper 715 opened SystemAppMigrator. SpringBoard 33, backboardd 66 and Data Migrator 120 retained their PIDs. |
+| 1,582.6 | Wrapper 715 recorded a 23.7-second receive linked to PID 719. Earlier samples identified the peer as `ASSETS719`. The wrapper's last recorded bundle was MobileSlideShow. |
+| 1,815.5 | 26 database creates, 26 replacements, zero tracked errors. A SpringBoard thread showed a receive linked to backboardd for 307 seconds. |
+| 2,016.2 | 52 creates and 52 replacements. Wrapper 715 had accumulated 125.8 CPU seconds in 502 seconds. See the [interval measurements](boot-performance.md#after-the-first-database-save). |
+| 2,176.7 | 74 creates and 74 replacements. The selected wrapper thread showed syscall 515 with a wait age of 25 seconds. |
+| 2,243.0–2,249.0 | The SpringBoard receive linked to backboardd reached 735 seconds. The next readable sample showed an unlinked Mach wait aged 741 seconds. A change in the peer label does not establish a reply. |
+| [2,269.1](photos/ufs-install-wait-103.png) | Wrapper 715 showed a 117-second wait. Its CPU time held at 169.4 seconds. The retained minimum LMH ceiling on the performance cluster was 2,189 MHz. |
+| 2,273.1–2,283.1 | The selected wait changed to a receive linked to `INSTAL726`. The database counters reached 75 creates and 75 replacements. Second wrapper exit, zero recorded failures. |
+| [2,289.2](photos/ufs-sbmigrator-103.png) | Data Migrator 120 had a reply link to wrapper 1118. The wrapper opened the SpringBoard migrator. SpringBoard itself still had PID 33. |
+| 2,305.2 | The same wrapper opened the MobileSafari migrator. The startup bar remained on screen. |
 
 Temporary boot image SHA-256 `1272ae03a6a9286ef5f33ca90e307b43f0993d1a56e69cbb4b55d37f25178996`.

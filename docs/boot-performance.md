@@ -49,7 +49,15 @@ The [inventory](../tools/migration_ids.py) covers 264 apps, 275 plug-ins inside 
 
 The local 24B156 InstalledContentLibrary gives a reason to expect a gap. The built-in enumeration in `ICLWorkspace` passes option 2 to `MILaunchServicesDatabaseGatherer`. Its scan mask is `0x8fa`. In `MIFilesystemScanner`, bit 4 enables the framework scan and bit 11 enables the subsequent ExtensionKit scan. The former checks both `PlugIns` and `Extensions` under frameworks. Applying the same bundle checks as the inventory found 330 and 4 additional eligible bundles respectively under System's public and private frameworks. Eligibility does not establish which bundles iOS selected.
 
-On run 103, from 717.5 to 902.2 seconds, the manifest counters stayed at `A264 E275 N3705` while ordinary LaunchServices writes rose from 12,232 to 19,671 KiB. The service can still be doing work when every tracked count is stationary. The trace cannot identify an individual registration call or prove a completed database save from byte counts.
+On run 103 the interval from 275 to 276 distinct extension manifests lasted 429.6 seconds. LaunchServices used at least one core in 82 of 86 distinct readable samples. System and Data controller times grew by 0.5 and 1.1 seconds respectively. During the first part of the gap, from 717.5 to 902.2 seconds, the counts held at `A264 E275 N3705` while ordinary LaunchServices writes rose from 12,232 to 19,671 KiB. All 601 tracked extensions had been opened by 1,484.3 seconds. The trace cannot assign the gap to a particular registration call.
+
+### After the first database save
+
+Between 1,518.4 and 2,016.2 seconds on [run 103](hardware.md#2026-12-29--run-103--reopening-data), wrapper 715 gained 122.9 CPU seconds in 497.8 seconds of elapsed time. LaunchServices wrote another 509,324 KiB and the observer counted 50 more database creates and 50 more replacements. Multiple saves can concern the same app. Data writes grew by 1,822 MiB and the driver completed 14,480 flushes. The [APFS commit path](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/fs/apfs/apfs_w.c#L1284-L1314) flushes around a checkpoint superblock. Data held the controller for another 72.3 seconds and System for 7.8 seconds. CPU activity and storage can overlap.
+
+The [next long wait](photos/ufs-install-wait-103.png) showed syscall 515, `ulock_wait`. In the local 24B156 SystemAppMigrator the installation group has a deadline of 40 seconds times the number of pending installations. Its libdispatch group wait can reach this syscall. The last observed wait age was 117 seconds. The following sample showed a receive linked to PID 726. No stack, pending count or timeout result was captured, so the duration cannot identify the caller.
+
+The [two photos](gallery.md#springboard-migration--runs-94-and-103) compare the same [wrapper exit counter](../drivers/coral_startup.h#L213-L218). Run 94 still had one exit at 4,479 XNU seconds. Run 103 had two clean exits by 2,283.1 seconds from fastboot acceptance. Both the software and Data state changed between runs. This establishes earlier progress by count. It cannot isolate the effect of a single change or predict the first interactive frame.
 
 ## Real cache and lock measurements
 
