@@ -64,7 +64,7 @@ static unsigned coral_var_submit(unsigned page,unsigned n,const uint8_t *src)
     uint64_t start=coral_ticks();
     coral_ring_slot_zero(&port);
     ++port.report.commands;
-    while (coral_reg(&port,HC_DB)&1) if (coral_ticks()-start>=19200000u*5) return 13;
+    if (coral_doorbell_wait(&port,1,start)) return 13;
     coral_fence();
     port.doorbell_ticks+=coral_ticks()-start;
     if (!coral_queue_is(&port,port.physical) || !coral_ready(&port) ||

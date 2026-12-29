@@ -102,6 +102,29 @@ static void coral_dma_in(void *to,const volatile uint32_t *from,unsigned bytes)
     }
 }
 
+// The caller holds a mutex but stays preemptible. Read the clock before the
+// doorbell on every pass. The last doorbell read then always follows the
+// deadline, and a poller that lost its CPU still sees a finished command.
+// Flash housekeeping can stall a read. Nonzero means the controller still
+// owns the slots. Inline, so the linked timer audit sees each clock read.
+#define CORAL_UFS_LIMIT (5u*19200000u)
+static inline __attribute__((always_inline)) uint32_t
+coral_doorbell_wait(struct coral_port *p,uint32_t mask,uint64_t start)
+{
+    bool late;
+    uint32_t db;
+    do {
+        late=coral_ticks()-start>=CORAL_UFS_LIMIT;
+        db=coral_reg(p,HC_DB);
+        if (!db) return 0;
+    } while (!late && !(db&~mask));
+    p->report.issued=mask;
+    p->report.pending=db;
+    p->report.hc_status=coral_reg(p,HC_HCS);
+    p->report.hc_events=coral_reg(p,HC_IS);
+    return db;
+}
+
 static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *output
 #if CORAL_DSU
                                ,const struct dsu_location *range
@@ -154,8 +177,7 @@ static uint32_t coral_transfer(struct coral_port *p,unsigned step,uint8_t *outpu
     uint64_t start=coral_ticks();
     coral_ring_slot_zero(p);
     p->report.commands++;
-    while (coral_reg(p,HC_DB)&1)
-        if (coral_ticks()-start>=19200000u) return 13;
+    if (coral_doorbell_wait(p,1,start)) return 13;
     coral_fence();
 #if CORAL_DSU
     if (range) p->doorbell_ticks+=coral_ticks()-start;

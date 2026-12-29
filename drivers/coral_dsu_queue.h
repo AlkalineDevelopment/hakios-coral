@@ -76,16 +76,7 @@ static unsigned coral_queue_read(struct coral_port *p,const unsigned *groups,uns
     coral_ring_reads(p,mask);
     p->report.commands+=n;
     // Slots may finish in any order. Never reuse a slot on timeout.
-    for (;;) {
-        uint32_t db=coral_reg(p,HC_DB);
-        if (!db) break;
-        if ((db&~mask) || coral_ticks()-start>=19200000u) {
-            p->report.pending=db;
-            p->report.hc_status=coral_reg(p,HC_HCS);
-            p->report.hc_events=coral_reg(p,HC_IS);
-            return 13;
-        }
-    }
+    if (coral_doorbell_wait(p,mask,start)) return 13;
     coral_fence();
     p->doorbell_ticks+=coral_ticks()-start;
     if (!coral_queue_is(p,p->physical) || !coral_ready(p)) return 40;
