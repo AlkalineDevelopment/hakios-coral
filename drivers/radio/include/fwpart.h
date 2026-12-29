@@ -12,4 +12,7 @@ const char *hakios_fwpart_find(const char *name, const char *also, const char *a
 /* Read a path relative to /image. The caller gives a successful result back with kfree_data. */
 const uint8_t *hakios_fwpart_read(const char *partition, const char *name, uint64_t limit, uint64_t *size);
 
+/* Coral: drivers/coral_ufs.c. Read only, and only the six partitions of the modem. */
+int hakios_ufs_read_partition_exact(const char *name, uint64_t offset, uint8_t *dst, uint64_t len, uint64_t *bytes);
+
 #endif

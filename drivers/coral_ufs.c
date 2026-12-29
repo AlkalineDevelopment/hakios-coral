@@ -131,6 +131,56 @@ static int coral_close(__unused dev_t dev,__unused int flags,__unused int type,_
 
 #if CORAL_DSU
 #include "coral_dsu_disk.h"
+#if CORAL_RADIO
+#define primary coral_gpt_primary
+#define partitions coral_gpt_partitions
+#include "coral_units.h"
+#undef primary
+#undef partitions
+// For drivers/radio: the modem's partitions by name. Up to 1 MiB in one turn, so
+// that the system's own reads get between. A length of zero only asks the size.
+int hakios_ufs_read_partition_exact(const char *name,uint64_t offset,uint8_t *dst,uint64_t len,uint64_t *bytes);
+int hakios_ufs_read_partition_exact(const char *name,uint64_t offset,uint8_t *dst,uint64_t len,uint64_t *bytes)
+{
+    static struct coral_units units;
+    static bool stopped;
+    const int part=coral_part_index(name);
+    uint32_t saved,rc=0;
+    int err=0;
+    if (part<0) return ENOENT;
+    for (bool first=true;!err && (first || len);first=false) {
+        lck_mtx_lock(&coral_storage_lock);
+        if (!dsu_available || stopped || port.report.result) err=ENXIO;
+        else if (!units.scanned || len) {
+            if (!coral_acquire(&port,&saved)) err=EIO;
+            else {
+                if (!units.scanned) {
+                    rc=coral_units_scan(&port,&units);
+                    printf("CORAL MODEM PARTITIONS units %02x, code %x/%x, pages %u %u %u %u %u %u\n",units.seen,rc,units.refused,
+                           units.part[0].blocks,units.part[1].blocks,units.part[2].blocks,units.part[3].blocks,
+                           units.part[4].blocks,units.part[5].blocks);
+                }
+                for (unsigned i=0;i<16 && len && !rc;i++) {
+                    uint32_t done;
+                    rc=coral_unit_read(&port,&units,part,offset,dst,len>CORAL_UNIT_CHUNK ? CORAL_UNIT_CHUNK : (uint32_t)len,&done);
+                    offset+=done;
+                    dst+=done;
+                    len-=done;
+                }
+                // Only a command that never ended makes the disk itself unsafe.
+                if (rc==13) port.report.result=rc;
+                stopped=rc!=0 && rc!=27;
+                if (!coral_release(&port,saved) || rc) err=rc==27 ? EINVAL : EIO;
+            }
+        }
+        if (!err && !units.part[part].blocks) err=ENOENT;
+        if (!err && bytes) *bytes=(uint64_t)units.part[part].blocks*GPT_BLOCK;
+        lck_mtx_unlock(&coral_storage_lock);
+    }
+    if (rc && rc!=27) printf("CORAL MODEM PARTITIONS stopped, code %x\n",rc);
+    return err;
+}
+#endif
 #else
 static bool coral_reader(dev_t dev)
 {

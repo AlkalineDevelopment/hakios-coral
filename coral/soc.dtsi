@@ -20,6 +20,8 @@
         smem-size = <0x200000>;
         smem-lock = <0x01f43000>;
     };
+    // The IOMMU in front of memory. The Wi-Fi is its stream 0x640.
+    smmu { apps = <0x15000000>; };
     rpmh {
         cmd-db = <0x85f20000>;
         cmd-db-size = <0x20000>;
