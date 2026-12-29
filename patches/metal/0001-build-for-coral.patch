@@ -1,0 +1,26 @@
+diff --git a/components/metal/plugin/plugin/HakiosMetalCA.m b/components/metal/plugin/plugin/HakiosMetalCA.m
+index 177a7ac..afb37a7 100644
+--- a/components/metal/plugin/plugin/HakiosMetalCA.m
++++ b/components/metal/plugin/plugin/HakiosMetalCA.m
+@@ -3010,7 +3010,10 @@ extern id native_bridge_metal_open(const char *loader, const char *cache, uint64
+  * And faceunlockd, Face ID's engine (components/faceid/faceunlockd.m): Vision's CoreImage wants a Metal device for
+  * the face rectangles and the faceprint; without one the lock screen's face unlock and Settings' enrolment have none.
+  */
++/* (a tree that has not seen them work yet names its own: -DHM_SHOWN=...) */
++#ifndef HM_SHOWN
+ #define HM_SHOWN        "iconservicesagent,Weather,Maps,PosterBoard,AegirPoster,MercuryPosterExtension,WidgetRenderer_Default,faceunlockd"
++#endif
+ 
+ /* whether this process is the window server, the client the CoreAnimation-only parts of this plug-in were made for */
+ static bool
+diff --git a/components/metal/plugin/src/fake_gpu.cpp b/components/metal/plugin/src/fake_gpu.cpp
+index 9dd2352..87ddc93 100644
+--- a/components/metal/plugin/src/fake_gpu.cpp
++++ b/components/metal/plugin/src/fake_gpu.cpp
+@@ -1,5 +1,6 @@
+ #include "hakios-metal/fake_gpu.hpp"
+ 
++#include <algorithm>
+ #include <cerrno>
+ #include <cmath>
+ #include <chrono>

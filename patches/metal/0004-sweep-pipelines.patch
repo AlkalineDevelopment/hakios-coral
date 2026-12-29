@@ -1,0 +1,112 @@
+diff --git a/components/metal/plugin/tools/sweep.cpp b/components/metal/plugin/tools/sweep.cpp
+index ee5d700..4937879 100644
+--- a/components/metal/plugin/tools/sweep.cpp
++++ b/components/metal/plugin/tools/sweep.cpp
+@@ -15,7 +15,9 @@
+ //     the plug-in's "specialise:" lines give it); -c: a function constant's value, as a pipeline supplies it (with
+ //     IR3_SHADER_DEBUG=disasm the listing of one specialisation is what comes out); -k: the bytes of a constant
+ //     buffer known at compile time, as the plug-in specialises an uber shader for what its buffer holds (with -f:
+-//     the compile timed, and the words it came to)
++//     the compile timed, and the words it came to); -p: a fragment function as a pipeline compiles it, after each number
++//     of device buffers that a vertex function of its library has (the two stages share one table of them, and the stage
++//     cache keeps the function by that number: with HAKIOS_METAL_CACHE set the run fills a seed for the phone)
+ //   sweep -a MODULE.air [-c ...] [-k ...] [-l NAME=FILE]: one fragment function's module as it is (LLVM's 0x0B17C0DE wrapper),
+ //     compiled once and timed -- a module no metallib holds, as tools/airdump.py takes it out of a run's log
+ //
+@@ -33,6 +35,7 @@
+ #include <deque>
+ #include <fstream>
+ #include <map>
++#include <set>
+ #include <string>
+ #include <thread>
+ #include <vector>
+@@ -51,7 +54,7 @@ KnownBuffer gKnown;
+ bool gHaveKnown = false;
+ std::vector<KnownBuffer> gMoreKnown;   // (-a with -k more than once: each compiled in turn, as one pipeline's specialisations)
+ 
+-bool compileApart(bool kernel, const uint8_t* bc, uint64_t len, std::string* why) {
++bool compileApart(bool kernel, const uint8_t* bc, uint64_t len, std::string* why, uint32_t iboBase = 0, uint32_t* ssbos = nullptr) {
+     int fds[2];
+     if (pipe(fds) != 0) {
+         *why = "no pipe";
+@@ -68,7 +71,14 @@ bool compileApart(bool kernel, const uint8_t* bc, uint64_t len, std::string* why
+         KernelStageInput guess;
+         const bool guessed = kernel && guessStageInput(bc, len, 30, &guess);
+         StageInScope stageIn(guessed ? &guess : nullptr);
+-        bool ok = kernel ? compileAir(bc, len, &w, gConstants) != nullptr : compileStage(bc, len, &w, gConstants) != nullptr;
++        bool ok;
++        if (kernel) {
++            ok = compileAir(bc, len, &w, gConstants) != nullptr;
++        } else {
++            auto st = compileStage(bc, len, &w, gConstants, iboBase);
++            ok = st != nullptr;
++            if (ok) w = std::to_string(st->stage.k.numSsbos);
++        }
+         std::string msg = std::string(ok ? "OK\n" : "NO\n") + w;
+         (void)!write(fds[1], msg.data(), msg.size());
+         _exit(0);
+@@ -81,7 +91,10 @@ bool compileApart(bool kernel, const uint8_t* bc, uint64_t len, std::string* why
+     close(fds[0]);
+     int status = 0;
+     waitpid(pid, &status, 0);
+-    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && out.rfind("OK\n", 0) == 0) return true;
++    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && out.rfind("OK\n", 0) == 0) {
++        if (ssbos != nullptr) *ssbos = uint32_t(std::strtoul(out.c_str() + 3, nullptr, 10));
++        return true;
++    }
+     if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && out.rfind("NO\n", 0) == 0) {
+         *why = out.substr(3);
+         return false;
+@@ -172,6 +185,7 @@ int threadsCompare(const std::vector<Compiled>& fns, unsigned threads) {
+ 
+ int main(int argc, char** argv) {
+     bool verbose = false;
++    bool pipelines = false;   // -p
+     bool reflect = false;   // -R: with -f, the function's arguments as pipeline reflection lists them
+     unsigned threads = 0;
+     std::vector<Compiled> compiled;
+@@ -185,6 +199,8 @@ int main(int argc, char** argv) {
+         }
+         if (std::strcmp(argv[i], "-v") == 0) {
+             verbose = true;
++        } else if (std::strcmp(argv[i], "-p") == 0) {
++            pipelines = true;
+         } else if (std::strcmp(argv[i], "-j") == 0 && i + 1 < argc) {
+             threads = unsigned(std::atoi(argv[++i]));
+         } else if (std::strcmp(argv[i], "-f") == 0 && i + 1 < argc) {
+@@ -234,7 +250,7 @@ int main(int argc, char** argv) {
+         }
+     }
+     if (files.empty() && air.empty()) {
+-        std::fprintf(stderr, "usage: sweep [-v] [-j THREADS] LIBRARY.metallib...\n");
++        std::fprintf(stderr, "usage: sweep [-v] [-p] [-j THREADS] LIBRARY.metallib...\n");
+         return 2;
+     }
+     if (!hasCompiler()) {
+@@ -309,6 +325,15 @@ int main(int argc, char** argv) {
+             }
+         }
+         LinkedScope libraryScope(visible);
++        std::set<uint32_t> bases = {0};
++        for (const MetalFunction& f : lib.functions()) {
++            const uint8_t* bc = nullptr;
++            uint64_t len = 0;
++            uint32_t ssbos = 0;
++            std::string why;
++            if (pipelines && f.type == MetalFunction::kVertex && lib.bitcode(f, &bc, &len) && compileApart(false, bc, len, &why, 0, &ssbos))
++                bases.insert(ssbos);
++        }
+         for (const MetalFunction& f : lib.functions()) {
+             int t = f.type == MetalFunction::kVertex ? 0 : f.type == MetalFunction::kFragment ? 1 : f.type == MetalFunction::kKernel ? 2 : -1;
+             if (t < 0) continue;
+@@ -370,6 +395,9 @@ int main(int argc, char** argv) {
+                         ok = compileAir(bc, len, &why, gConstants) != nullptr;
+                     } else {
+                         ok = compileApart(t == 2, bc, len, &why);
++                        for (uint32_t base : bases) {
++                            if (ok && t == 1 && base != 0) ok = compileApart(false, bc, len, &why, base);
++                        }
+                     }
+                 }
+             }

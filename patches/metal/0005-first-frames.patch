@@ -1,0 +1,40 @@
+diff --git a/components/metal/plugin/plugin/HakiosMetalCA.m b/components/metal/plugin/plugin/HakiosMetalCA.m
+index afb37a7..f418c4e 100644
+--- a/components/metal/plugin/plugin/HakiosMetalCA.m
++++ b/components/metal/plugin/plugin/HakiosMetalCA.m
+@@ -8702,10 +8702,35 @@ - (void)enqueue
+ 	hm_print("timeline: made %.1f committed %.1f done %.1f gpu %.2f\n", created * 1e3, committed * 1e3, completed * 1e3, gpu * 1e3);
+ }
+ 
++/*
++ * A tree's first process may leave this file before it lets a boot use Metal (user/metal.h of the Pixel 4 XL port), and
++ * draw the next boot on the processor when the file is still there: a frame that hangs the GPU, and the phone with it,
++ * then does so once and not at every boot. The window server takes the file away when the GPU has finished this many of
++ * its command buffers. Where there is no such file nothing happens.
++ */
++#define HM_TRIAL         HM_CACHE_DIR "/trial"
++#define HM_TRIAL_BUFFERS 240
++
++static void
++hm_trial(hakios_metal_cb *cb)
++{
++	static unsigned done;
++
++	if (!hm_window_server() || __atomic_load_n(&done, __ATOMIC_RELAXED) >= HM_TRIAL_BUFFERS ||
++	    hakios_metal_cb_status(cb) != HAKIOS_METAL_COMPLETED) {
++		return;
++	}
++	if (__atomic_add_fetch(&done, 1, __ATOMIC_RELAXED) == HM_TRIAL_BUFFERS && unlink(HM_TRIAL) == 0) {
++		hm_print("%u command buffers done: the next boot may use Metal too\n", HM_TRIAL_BUFFERS);
++	}
++}
++
+ static void
+ hm_completed(hakios_metal_cb *cb, void *context)
+ {
+ 	HakiosMetalCommandBuffer *self = (HakiosMetalCommandBuffer *)context;
++
++	hm_trial(cb);
+ 	const BOOL needTime = hm_fps_on() || hm_timeline_on() || hm_touch_lat_on();
+ 	const double now = needTime ? hm_now() : 0.0;
+ 
