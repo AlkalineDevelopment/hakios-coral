@@ -114,7 +114,7 @@ dms_low_power(void)
 		tell("modem: no way to ask for low power\n");
 		return false;
 	}
-	while (now_us() - began < 20 * 1000000ull && !dms_quiet) {
+	while (now_us() - began < 20 * 1000000ull && !dms_quiet && !modem_gave_up) {
 		if (dms_port_number == 0) {
 			sleep_ms(20);
 			continue;

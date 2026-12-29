@@ -1756,6 +1756,12 @@ out:
 
 static void glink_reset(void);
 
+/*
+ * Coral: this phone's device tree names no size, and Android's driver then takes 8 KB (msm-4.14, ipa_i.h). The
+ * modem asserts the size: with nabu's 0x9000 it gave up 0.6 s after its first word (run 158).
+ */
+#define CORAL_IPA_ITEM          0x2000
+
 static bool
 step_our_item(void)
 {
@@ -1844,8 +1850,8 @@ step_our_item(void)
 		if (ipa_item != 0) {
 			if (smem_item(ipa_item, &ipa_size) != 0) {
 				printf("mpss: %u: the IPA's item %u is there already (%u bytes)\n", step, ipa_item, ipa_size);
-			} else if (our_item_make(partition, ipa_item, 0x9000)) {
-				tell("mpss: %u: THE IPA'S ITEM %u MADE, 0x9000 bytes, zeroed (the modem's filter tables go there)\n", step, ipa_item);
+			} else if (our_item_make(partition, ipa_item, CORAL_IPA_ITEM)) {
+				tell("mpss: %u: THE IPA'S ITEM %u MADE, %#x bytes, zeroed (the modem's filter tables go there)\n", step, ipa_item, CORAL_IPA_ITEM);
 			} else {
 				printf("mpss: %u: the IPA's item %u could not be made\n", step, ipa_item);
 			}
@@ -2969,6 +2975,7 @@ hakios_mpss_qrtr(void)
 	return glink.channel[CHANNEL_QRTR].open ? &qrtr_ops : NULL;
 }
 
+static volatile bool modem_gave_up;     /* since the link came up */
 #include "coral_dms.h"
 
 /* ---- the link's thread ----------------------------------------------------------------------------- */
@@ -2982,6 +2989,8 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
 	struct smp2p words, last;
 	struct glink_packet *packet;
 	bool gave_up = false, active = true;
+
+	modem_gave_up = false;
 
 	bzero(&last, sizeof(last));
 	dsp_words(&last);
@@ -2998,7 +3007,7 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
 			last = words;
 			dsp_listen(&words);
 			if ((dsp_state(&words) & DSP_FATAL) && !gave_up) {
-				gave_up = true;
+				gave_up = modem_gave_up = true;
 				printf("mpss: link: THE MODEM SAYS IT HAS GIVEN UP (\"slave-kernel\" = %#x)\n", dsp_state(&words));
 				show_crash_reason();
 			}

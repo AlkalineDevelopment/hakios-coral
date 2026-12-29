@@ -29,9 +29,10 @@ static int qrtr_send(struct hakios_qrtr_port *,uint32_t,uint32_t,const void *,si
 static uint64_t now_us(void) { return us; }
 static void sleep_ms(unsigned ms);
 
+static bool modem_gave_up;
 #include "../../drivers/radio/coral_dms.h"
 
-enum model { GOOD,SETTLES,LIES,REFUSES,SILENT,LATE,ABSENT,GOES,ALREADY,SHORT };
+enum model { GOOD,SETTLES,LIES,REFUSES,SILENT,LATE,ABSENT,GOES,ALREADY,SHORT,DIES };
 static enum model model;
 static uint32_t mode;
 static unsigned sets;
@@ -69,6 +70,7 @@ static int qrtr_send(struct hakios_qrtr_port *p,uint32_t node,uint32_t port,cons
 static void sleep_ms(unsigned ms)
 {
     us+=ms*1000u;
+    if (model==DIES && us>600000) modem_gave_up=true;
     if (model!=ABSENT && !dms_port_number && us>2500000 && model!=GOES) served(NULL,true,2,1,1,3,77);
     if (model==GOES && us==2500000) { served(NULL,true,2,1,1,3,77); served(NULL,false,2,1,1,3,77); }
     if (due && us>=due) {
@@ -82,17 +84,19 @@ int main(void)
 {
     static const struct { enum model m; bool ok; unsigned most; } cases[]={
         {GOOD,true,1},{SETTLES,true,9},{ALREADY,true,0},{LATE,true,9},{LIES,false,99},{REFUSES,false,99},
-        {SILENT,false,99},{ABSENT,false,0},{GOES,false,0},{SHORT,false,99}
+        {SILENT,false,99},{ABSENT,false,0},{GOES,false,0},{SHORT,false,99},{DIES,false,0}
     };
     for (unsigned i=0;i<sizeof(cases)/sizeof(*cases);i++) {
         model=cases[i].m;
         mode=model==ALREADY ? 6 : 3;
         us=due=0;
+        modem_gave_up=false;
         sets=0;
         dms_node=dms_port_number=0;
         const bool ok=dms_low_power();
         assert(ok==cases[i].ok && dms_quiet==ok && sets<=cases[i].most && us<30000000);
         if (ok) assert(mode==1 || mode==6);
+        if (model==DIES) assert(us<1000000);                    // No use waiting for it
     }
     assert(us<30000000);
     puts("PASS low power only when the modem reads it back");
