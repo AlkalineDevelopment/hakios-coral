@@ -435,3 +435,11 @@ After a manual restart the phone showed [DATA REOPEN](photos/ufs-reopen-103.png)
 | <img src="photos/ufs-writes-102.png" width="310" alt="First boot on APFS Data with 80,937 MiB written and 439.3 seconds of Data controller time"> | <img src="photos/ufs-writeback-103.png" width="310" alt="Reopened Data with 309 MiB written and 15.7 seconds of Data controller time"> |
 
 Both screens show LaunchServices migration with 275 extension manifests opened. The [interval comparison](boot-performance.md#sustained-writes-after-275-extension-opens) isolates the period of high write traffic from the initial volume creation.
+
+## LaunchServices database writes · run 103
+
+| Pixel 4 XL · LaunchServices at 1,506.3 s | Same boot · SystemAppMigrator at 1,518.4 s |
+| :---: | :---: |
+| <img src="photos/ufs-ls-save-103.png" width="310" alt="The bar shows 264 apps, 601 extensions and two database creates and replacements with no tracked error."> | <img src="photos/ufs-after-ls-103.png" width="310" alt="The bar shows SystemAppMigrator in wrapper 715 with one previous wrapper exit and zero recorded failures."> |
+
+The [phone trace](hardware.md#2026-12-29--run-103--reopening-data) showed why the first wrapper appeared idle. LaunchServices did the registration work and reported two successful creates and two replacements of names ending in `.csstore` on Data. The next wrapper started with SpringBoard and backboardd still present. These frames show migration progress. A repeat boot would be needed to verify that iOS reuses the saved databases.

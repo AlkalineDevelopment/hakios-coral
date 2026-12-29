@@ -1550,5 +1550,11 @@ Fastboot accepted the temporary 24B156 image at 01:20:04.820 UTC. The Pixel used
 | [737.6](photos/ufs-thermal-return-103.png) | Thermalmonitord PID 463 appeared. SpringBoard, backboardd, Data Migrator, the wrapper and LaunchServices kept the same PIDs. |
 | 902.2 | LaunchServices had written 19,671 KiB. Its latest sample showed 198% of one core. Data had transferred 296 MiB of writes and held the controller for 15.3 seconds. |
 | [1,030.6](photos/ufs-writeback-103.png) | Data had written 309 MiB in total with 2,580 flushes, no reported error and 15.7 seconds of controller occupancy. The two UI processes and the LaunchServices wrapper retained their original PIDs. See [matched windows](boot-performance.md#sustained-writes-after-275-extension-opens). |
+| [1,141.1](photos/ufs-ext-103.png) | The extension count reached 276. At least one tracked built-in ExtensionKit manifest had been opened. Between 275 and 276, 429.6 seconds elapsed, System controller time grew by 0.5 seconds and Data controller time by 1.1 seconds. LaunchServices used at least one CPU in 82 of 86 distinct readable samples. |
+| 1,337.8–1,410.0 | PID 463 entered a thermal receive linked to itself about 600 seconds after its first appearance. The displayed wait age reached 66 seconds. The service reappeared as PID 662. The extension count went from 442 to 517 across the transition. |
+| 1,484.3 | All 264 app and 601 extension manifests in the inventory had been opened. |
+| 1,494.3 | First observed successful LaunchServices create and replacement of a name ending in `.csstore`. |
+| [1,506.3](photos/ufs-ls-save-103.png) | Two creates and two replacements, zero tracked errors. Wrapper 170 had used 0.9 CPU seconds over 1,431 seconds. SpringBoard's selected wait was now a special reply linked to backboardd PID 66. |
+| [1,518.4](photos/ufs-after-ls-103.png) | One wrapper exit with no observed failure. Wrapper 715 opened SystemAppMigrator. SpringBoard 33, backboardd 66 and Data Migrator 120 retained their PIDs. |
 
 Temporary boot image SHA-256 `1272ae03a6a9286ef5f33ca90e307b43f0993d1a56e69cbb4b55d37f25178996`.

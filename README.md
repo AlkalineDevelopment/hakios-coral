@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
 
-**The Pixel now reopens writable APFS Data across reboots.** [Run 102](docs/gallery.md#writable-apfs-data--run-102) created the volume. After a manual reset, [run 103](docs/gallery.md#apfs-writeback--runs-102-and-103) read its marker, started SpringBoard and backboardd, and reached the iOS bar in 73 seconds. The [service trace](docs/dsu.md#service-counters-below-the-bar) showed LaunchServices working while the migration wrapper waited. An interactive lock screen remains unconfirmed.
+**The Pixel reopened writable APFS Data and advanced past LaunchServices migration.** After a manual reset, [run 103](docs/gallery.md#apfs-writeback--runs-102-and-103) read the existing marker, started SpringBoard and backboardd, and reached the iOS bar in 73 seconds. At about 25 minutes the phone [recorded database saves and moved to later migration jobs](docs/gallery.md#launchservices-database-writes--run-103). An interactive lock screen and reuse of those databases on a later boot remain unconfirmed.
 
 The [direct boot](docs/dsu.md) uses a read-only 14.4 GiB System image and a separate 2 GiB Android DSU allocation for Data. **The Data profiles write to storage even though the boot image is temporary.** Android stays the default and DSU stays disabled.
 
