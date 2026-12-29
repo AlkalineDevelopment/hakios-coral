@@ -36,6 +36,7 @@
 #include "hotspot_nat.h"
 
 #include "display_power.h"
+#include "coral_frames.h"
 #include <sys/systm.h>
 
 extern void HakiosWLANStart(const char *interface, const uint8_t *address);
@@ -237,6 +238,23 @@ SYSCTL_PROC(_kern_hakios, OID_AUTO, wifi_link_up, CTLTYPE_INT | CTLFLAG_RD | CTL
 #define NAMES_MAX       3000
 static uint32_t net_trace, net_names;
 
+/* Coral: the first frames after the link comes up, in words. No addresses. */
+#define CORAL_FRAMES 70
+static uint32_t coral_frames_said = CORAL_FRAMES;
+
+static void
+coral_frame_say(const struct net_if *n, const char *way, const uint8_t *frame, size_t length)
+{
+	char words[200];
+
+	if (os_atomic_load(&coral_frames_said, relaxed) >= CORAL_FRAMES ||
+	    os_atomic_inc_orig(&coral_frames_said, relaxed) >= CORAL_FRAMES) {
+		return;
+	}
+	coral_frame_words(words, sizeof(words), frame, length, n->link->address);
+	printf("net: en%u %s %s\n", n->unit, way, words);
+}
+
 static void
 trace_frame(const char *way, const uint8_t *frame, size_t length, size_t whole)
 {
@@ -323,6 +341,13 @@ net_output(ifnet_t ifp, mbuf_t packet)
 			}
 		}
 		lck_mtx_lock(&n->tx_lock);
+		if (os_atomic_load(&coral_frames_said, relaxed) < CORAL_FRAMES) {
+			static uint8_t copy[HAKIOS_NET_FRAME_MAX];
+
+			if (n->unit == 0 && mbuf_copydata(packet, 0, length, copy) == 0) {
+				coral_frame_say(n, "out", copy, length);
+			}
+		}
 		sent = n->link->transmit(packet, length);
 		lck_mtx_unlock(&n->tx_lock);
 	}
@@ -451,6 +476,7 @@ hakios_net_input_unit(unsigned unit, const uint8_t *frame, size_t length)
 		}
 	}
 	trace_frame("in ", frame, length, length);
+	coral_frame_say(n, "in", frame, length);
 	if (length < ETHER_HDR_LEN || length > HAKIOS_NET_FRAME_MAX || mbuf_allocpacket(MBUF_DONTWAIT, length, &chunks, &packet) != 0) {
 		n->count.dropped_in++;
 		return;
@@ -553,6 +579,14 @@ hakios_net_link_state_unit(unsigned unit, bool up)
 		return;
 	}
 	n->up = up;
+	if (up && unit == 0) {
+		uint8_t used[ETHER_ADDR_LEN] = { 0 };
+		const errno_t copied = ifnet_lladdr_copy_bytes(n->ifp, used, sizeof(used));
+
+		os_atomic_store(&coral_frames_said, 0, relaxed);
+		printf("net: en0 is known to iOS by %s address (%d)\n",
+		    copied == 0 && memcmp(used, n->link->address, sizeof(used)) == 0 ? "the radio's" : "ANOTHER", copied);
+	}
 	ifnet_set_link_quality(n->ifp, up ? IFNET_LQM_THRESH_GOOD : IFNET_LQM_THRESH_OFF);
 	int error = dlil_post_msg(n->ifp, KEV_DL_SUBCLASS, up ? KEV_DL_LINK_ON : KEV_DL_LINK_OFF, NULL, 0, FALSE);
 	static unsigned logged;

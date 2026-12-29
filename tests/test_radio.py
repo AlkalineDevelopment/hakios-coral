@@ -33,6 +33,9 @@ class RadioTests(unittest.TestCase):
     def test_country(self):
         self.assertIn("PASS the country", self.run_c("country_test", "-Wextra", "-Werror"))
 
+    def test_frame_words(self):
+        self.assertIn("frame words tests passed", self.run_c("coral_frames_test", "-Wextra", "-Werror"))
+
     def test_wire_formats(self):
         """iPadOS-nabu's own tests, on this copy of its driver."""
         for name in ("ap", "mlme", "scan", "wpa"):
