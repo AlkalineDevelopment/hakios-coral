@@ -1,0 +1,25 @@
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -36,4 +36,5 @@ extern void hakios_imu_init(void);              /* bsd/dev/board/imu.c */
+ extern void hakios_rtc_init(void);              /* bsd/dev/board/rtc.c */
+ extern void coral_ufs_init(void);
++extern void coral_gpu_init(void);               /* bsd/dev/board/coral_adreno.c */
+ extern void coral_fts_init(void);               /* bsd/dev/board/coral_fts.c */
+ 
+@@ -84,4 +85,5 @@ hakios_drivers_init(void)
+ 	/* the processor */
+ 	coral_startup_init();
++	coral_gpu_init();               /* the whole GPU test, before a disk exists that a hang could tear */
+ 	coral_ufs_init();
+ 	if (CONFIG_QCOM_SCMI_PERF) {
+diff --git a/kernel/patches/0001-build.patch b/kernel/patches/0001-build.patch
+--- a/kernel/patches/0001-build.patch
++++ b/kernel/patches/0001-build.patch
+@@ -116,5 +116,5 @@ diff --git a/bsd/conf/files b/bsd/conf/files
+ +bsd/dev/board/ddr.c	standard
+ +bsd/dev/board/bench.c	standard
+-+bsd/dev/board/adreno.c	standard
+++bsd/dev/board/coral_adreno.c	standard
+ +bsd/dev/board/audio.c	standard
+ +bsd/dev/board/virtio_sound.c	standard

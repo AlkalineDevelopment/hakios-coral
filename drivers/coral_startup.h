@@ -88,6 +88,15 @@ extern void coral_thermal_off(void);
 #include "coral_service_health.h"
 #include "coral_bar.h"
 #include "coral_return_view.h"
+#if CORAL_GPU
+#include "coral_gpu_view.h"
+void coral_gpu_view_copy(struct coral_gpu_view *out);
+void coral_gpu_heat_input(bool valid,int hottest);
+void coral_gpu_exit(const char *name);
+void coral_gpu_paint(void);
+void coral_secure_lock(void);
+void coral_secure_unlock(void);
+#endif
 #ifdef CORAL_DATA
 #include "coral_launch.h"
 #include "coral_flow.h"
@@ -191,6 +200,9 @@ void coral_process_exit(proc_t proc,int rv);
 void coral_process_exit(proc_t proc,int rv)
 {
 #if CORAL_DSU
+#if CORAL_GPU
+    coral_gpu_exit(proc_best_name(proc));
+#endif
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
     const char *name=proc_best_name(proc);
 #ifdef CORAL_DATA
@@ -593,6 +605,49 @@ bool coral_trial_finished(void)
     return __atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE);
 }
 
+#if CORAL_GPU
+// Two rows at most. The second is the number behind a failed step.
+static void coral_gpu_rows(volatile uint32_t *fb,unsigned y)
+{
+    struct coral_gpu_view v={0};
+    char line[CORAL_GPU_LINE];
+    coral_gpu_view_copy(&v);
+    bool warn=coral_gpu_line(line,&v);
+    if (!line[0]) return;
+    fill(fb,SIDE,y,WIDTH-2*SIDE,56,DARK);
+    label(fb,SIDE,y,8,warn ? AMBER : MINT,line);
+    coral_gpu_detail(line,&v);
+    if (!line[0]) return;
+    fill(fb,SIDE,y+64,WIDTH-2*SIDE,42,DARK);
+    label(fb,SIDE,y+64,6,AMBER,line);
+}
+
+// The step is on the panel before its first register access. Until the live
+// view has taken over, XNU's own text console shows the printed line.
+void coral_gpu_paint(void)
+{
+    if (!__atomic_load_n(&coral_cleared,__ATOMIC_ACQUIRE)) return;
+    lck_mtx_lock(&coral_view_lock);
+    if (__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) &&
+        !__atomic_load_n(&coral_graphics,__ATOMIC_ACQUIRE) &&
+        coral_panel_ready() && coral_panel_enter(&coral_panel_users)) {
+        coral_gpu_rows((volatile uint32_t *)vinfo.v_baseaddr,CORAL_GPU_ROW);
+        __asm__ volatile("dsb sy" ::: "memory");
+        coral_panel_leave(&coral_panel_users);
+    }
+    lck_mtx_unlock(&coral_view_lock);
+}
+
+// Over the finished copy of a frame, for a minute after Metal was withdrawn.
+static void coral_gpu_notice(void)
+{
+    struct coral_gpu_view v={0};
+    coral_gpu_view_copy(&v);
+    if (v.withdrawn_at && v.now-v.withdrawn_at<CORAL_GPU_NOTICE_MS && coral_panel_ready())
+        coral_gpu_rows((volatile uint32_t *)vinfo.v_baseaddr,280);
+}
+#endif
+
 bool coral_present_begin(void)
 {
     return coral_panel_enter(&coral_panel_users);
@@ -612,7 +667,13 @@ void coral_present_done(void)
             lck_mtx_unlock(&coral_view_lock);
             if (!coral_bar_draw((volatile uint32_t *)vinfo.v_baseaddr,&sample))
                 retired=true;
+#if CORAL_GPU
+            else coral_gpu_rows((volatile uint32_t *)vinfo.v_baseaddr,280);
+#endif
         }
+#if CORAL_GPU
+        coral_gpu_notice();
+#endif
 #endif
     }
     coral_panel_leave(&coral_panel_users);
@@ -847,6 +908,13 @@ static void coral_ufs_end(volatile uint32_t *fb,bool timer,const char *reason,
     if (coral_bar_log) coral_dsu_cache(&v.cache);
     coral_end_detail(&v,log,info,vm_kernel_stext,vm_kernel_etext,debugger_panic_caller);
     coral_draw_end_view(fb,&v);
+#if CORAL_GPU
+    struct coral_gpu_view gpu={0};
+    char line[CORAL_GPU_LINE];
+    coral_gpu_view_copy(&gpu);
+    bool warn=coral_gpu_line(line,&gpu);
+    label(fb,SIDE,2994,6,warn ? AMBER : MINT,line);
+#endif
 }
 #endif
 
@@ -1169,6 +1237,9 @@ static void coral_refresh(struct coral_tasks tasks)
 #else
         coral_live_ufs(fb,&tasks,sec,seen,setup,last_exit);
 #endif
+#if CORAL_GPU
+        coral_gpu_rows(fb,CORAL_GPU_ROW);
+#endif
 #else
         coral_temperature_row(fb);
         coral_gauge_row(fb,2640);
@@ -1207,6 +1278,17 @@ static void coral_view(void *arg, wait_result_t result)
         delay_for_interval(2,NSEC_PER_SEC);
         if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) break;
         struct coral_tasks tasks={0};
+#if CORAL_GPU
+        // An access that is never answered stops one processor. Nothing is
+        // mounted yet, so the others may restart the phone.
+        struct coral_gpu_view gpu={0};
+        coral_gpu_view_copy(&gpu);
+        if (coral_gpu_stuck(&gpu)) {
+            char text[24];
+            snprintf(text,sizeof(text),"GPU STUCK AT %u",gpu.step);
+            coral_guard_reset(text);
+        }
+#endif
 #ifdef CORAL_DATA
         coral_activity_begin();
 #endif

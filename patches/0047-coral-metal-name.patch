@@ -1,0 +1,91 @@
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -37,4 +37,10 @@ extern "C" {
+ extern struct vc_info vinfo;            /* the boot framebuffer, as the text console knows it */
+ void coral_startup_close(void);
++#include "../../bsd/dev/board/coral_ufs_profile.h"
++#if CORAL_GPU
++uint32_t HakiosGPUClientFence(int pid);         /* BoardGPU.cpp */
++void HakiosGPUWaitFence(uint32_t fence, uint64_t milliseconds);
++bool MiniIOMobileFramebufferMetal(bool named);  /* below, for bsd/dev/board/coral_adreno.c */
++#endif
+ bool coral_present_begin(void);
+ void coral_present_done(void);
+@@ -525,4 +531,7 @@ public:
+ 	MiniIOSurface * fSwapSurfaces[SWAP_QUEUE][SWAP_LAYERS]; /* ... their surfaces, held from SwapEnd on: their maker may let go of them */
+ 	uint32_t        fSwapFresh[SWAP_QUEUE];         /* ... and the layers each one gave anew (its own SWAP_LAYERS_SET) */
++#if CORAL_GPU
++	uint32_t        fSwapFence[SWAP_QUEUE];         /* ... and the last work its program had given the GPU by then */
++#endif
+ 	/*
+ 	 * The layers as they stand. A swap gives the layers it sets and takes away those it clears; the others stay as the
+@@ -2272,4 +2281,7 @@ IOMobileFramebuffer::present(const uint8_t * swap)
+ 		hakios_tl("tl: s %u at %llu\n", swapWord(swap, SWAP_ID), micros(now));
+ 	}
++#if CORAL_GPU
++	const uint32_t fence = HakiosGPUClientFence(proc_selfpid());
++#endif
+ 	IOLockLock(fSwapLock);
+ 	fStatSwapsLate += fSwapTime != 0 && now - fSwapTime > period && now - fSwapTime < pause;
+@@ -2319,4 +2331,7 @@ IOMobileFramebuffer::present(const uint8_t * swap)
+ 	}
+ 	fSwapFresh[slot] = set & ~cleared;
++#if CORAL_GPU
++	fSwapFence[slot] = fence;
++#endif
+ 	for (unsigned layer = 0; layer < SWAP_LAYERS; layer++) {
+ 		uint32_t sid = swapWord(fSwap[slot], SWAP_SURFACE(layer));
+@@ -2350,5 +2365,12 @@ IOMobileFramebuffer::presenter(void)
+ 		memcpy(surfaces, fSwapSurfaces[fSwapFirst], sizeof(surfaces));
+ 		fShowFresh = fSwapFresh[fSwapFirst];
++#if CORAL_GPU
++		const uint32_t fence = fSwapFence[fSwapFirst];
++#endif
+ 		IOLockUnlock(fSwapLock);
++#if CORAL_GPU
++		/* all the program had drawn when it swapped, whether or not a submission named the surface as written */
++		HakiosGPUWaitFence(fence, SWAP_GPU_MS);
++#endif
+ 		if (!bound) {
+ 			bound = true;           /* (at the first frame: every core is up by then) */
+@@ -3458,4 +3480,30 @@ IOAcceleratorES::setProperties(OSObject * properties)
+ }
+ 
++#if CORAL_GPU
++/*
++ * The two names appear once the kernel's own GPU test has passed, before launchd, and go again when the window server
++ * keeps dying with them. Programs started after that draw with the software renderer. The class is the plug-in's of the
++ * Mi 9 Cepheus tree.
++ */
++#undef kAcceleratorPluginClassName
++#define kAcceleratorPluginClassName    "HakiosMetalDevice"
++static IOAcceleratorES * gAccelerator;
++
++extern "C" bool
++MiniIOMobileFramebufferMetal(bool named)
++{
++	if (gAccelerator == NULL) {
++		return false;
++	}
++	if (named && gAccelerator->setProperty(kAcceleratorPluginClassNameKey, kAcceleratorPluginClassName) &&
++	    gAccelerator->setProperty(kAcceleratorPluginNameKey, kAcceleratorPluginName)) {
++		return true;
++	}
++	gAccelerator->removeProperty(kAcceleratorPluginNameKey);
++	gAccelerator->removeProperty(kAcceleratorPluginClassNameKey);
++	return !named;
++}
++#endif
++
+ static void
+ publishAccelerator(IOService * provider)
+@@ -3481,4 +3529,8 @@ publishAccelerator(IOService * provider)
+ 		}
+ 		accelerator->registerService();
++#if CORAL_GPU
++		accelerator->retain();
++		gAccelerator = accelerator;
++#endif
+ 	}
+ 	OSSafeReleaseNULL(accelerator);
