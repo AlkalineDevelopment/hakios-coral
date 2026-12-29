@@ -18,21 +18,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  	[HAKIOS_MOTION_PICKUP] = { "pickup", "pick-up gesture", true },
  };
  
-@@ -107,7 +108,13 @@
- 	struct hakios_motion_ring ring;
- } ssc;
- 
-+/* the last reading of the light, and whether the hub was asked again since (it tells of a change of a tenth or so) */
-+#define LIGHT_AGAIN_NS          5000000000ull
-+static volatile uint64_t light_at;
-+static volatile bool light_asked;
-+
- static void say_raw(unsigned s, uint32_t message, const uint8_t *data, size_t length);
-+static uint64_t now_ns(void);
- 
- /* A sample into the latest and into the ring. With ssc_lock held. */
- static uint32_t
-@@ -194,6 +201,22 @@
+@@ -194,6 +195,22 @@
  	return (bits & 0x80000000u) ? -value : value;
  }
  
@@ -55,21 +41,16 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  static const char *
  sign_of(long long v)
  {
-@@ -669,7 +692,12 @@
+@@ -669,7 +686,7 @@
  	if (s == HAKIOS_MOTION_LIGHT) {
  		long long millilux = milli(v[0]);
  
 -		hakios_als_report(millilux < 0 ? 0 : millilux > 0xffffffffll ? 0xffffffffu : (uint32_t)millilux, "stk3a5x");
-+		if (count > 2 && count <= 40) {
-+			tell("ssc: light %u: %s%lld.%03d lux%s\n", count, MILLI(v[0]), light_asked ? " (asked again)" : "");
-+		}
-+		light_asked = false;
-+		light_at = now_ns();
 +		hakios_als_report(millilux < 0 ? 0 : millilux > 0xffffffffll ? 0xffffffffu : (uint32_t)millilux, "tmd3702v");
  	}
  	if (count <= 2 && s == HAKIOS_MOTION_PROXIMITY) {
  		tell("ssc: proximity %u: %s (reading %u)\n", count, v[0] ? "near" : "far", v[1]);
-@@ -711,6 +739,22 @@
+@@ -711,6 +728,22 @@
  	lck_mtx_unlock(&ssc_lock);
  	if (count <= 8) {
  		tell("ssc: the %s fired (%u)\n", kinds[s].name, count);
@@ -92,7 +73,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  	}
  }
  
-@@ -780,6 +824,8 @@
+@@ -780,6 +813,8 @@
  			ssc.events++;
  			if (low == SSC_LOOKUP_ID && high == SSC_LOOKUP_ID && message == EVENT_LOOKUP && body != NULL) {
  				lookup_event(body, body_length);
@@ -101,19 +82,7 @@ diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
  			} else if ((s = sensor_of(low, high)) >= 0 && body != NULL) {
  				if (s == HAKIOS_MOTION_PICKUP && message != EVENT_CONFIG && message != EVENT_ATTRIBUTES && message != 1022) {
  					gesture_event((unsigned)s, (uint32_t)message, hub_time, body, body_length);
-@@ -967,6 +1013,11 @@
- 			}
- 		}
- 		follow_wanted(&active);
-+		if ((active & 1u << HAKIOS_MOTION_LIGHT) && light_at != 0 && now_ns() - light_at > LIGHT_AGAIN_NS && ssc.peer != 0) {
-+			light_asked = true;
-+			light_at = now_ns();
-+			ask_stream(HAKIOS_MOTION_LIGHT, 0);
-+		}
- 		if (last_said == 0 || now_ns() - last_said > 60000000000ull) {
- 			say_state(last_said == 0 ? "the first word" : "now");
- 			last_said = now_ns();
-@@ -1077,9 +1128,40 @@
+@@ -1077,9 +1112,40 @@
  	error = SYSCTL_OUT(req, r, sizeof(*r));
  	kfree_data(r, sizeof(*r));
  	return error;
