@@ -12,7 +12,7 @@ static unsigned coral_cooling_input;
 // One writer. The panel samples these counters without touching the hardware.
 static unsigned coral_die_recovered,coral_die_missing,coral_limit_low_mhz[2];
 // Milliseconds since boot of the last touch report, and of the last frame.
-static uint64_t coral_touch_ms;
+extern uint64_t coral_touch_ms;
 extern uint64_t coral_frame_at;
 static uint64_t coral_ms_now(void)
 {

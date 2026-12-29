@@ -62,6 +62,9 @@ static void policy(void)
     assert(coral_ram_step[coral_ram_decide(&r,true,100,0,false,true)].ram==6881);
     for (unsigned i=0;i+1<CORAL_RAM_HOLD;i++) assert(r.step==coral_ram_decide(&r,true,100,0,false,false) && r.step==9);
     assert(coral_ram_decide(&r,true,100,0,false,false)==0);
+    // A frame, a touch, neither, and a clock read just before either.
+    assert(!coral_ram_lively(1000,0,0) && !coral_ram_lively(1000,750,0) && !coral_ram_lively(1000,0,750));
+    assert(coral_ram_lively(1000,751,0) && coral_ram_lively(1000,0,751) && coral_ram_lively(1000,1001,0) && coral_ram_lively(1000,5,1000));
     // Frames alone hold Google's INTERACTION step.
     assert(coral_ram_step[coral_ram_decide(&r,true,300,0,true,false)].ram==2597);
     // A burst runs ahead of what was measured, but not past the step for it.

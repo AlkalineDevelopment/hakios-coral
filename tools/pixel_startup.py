@@ -22,7 +22,12 @@ WATCHDOG = "com.apple.watchdogd"
 # There is no Bluetooth driver, and the service quits at once. A program that
 # asked it something just then waited for good: chronod, behind it healthd and
 # SpringBoard's first screen (runs 117, 120 and 132). Off, a question fails.
-BLUETOOTH = "com.apple.bluetoothd"
+# Services that iOS starts or waits for in vain, with their program and one of
+# their names. SpringBoard waited for bluetoothd at the start, as there is no
+# Bluetooth yet. fairplayd leaves about every ten seconds and is started again.
+# Why was not looked into, since Apple's sign-in is out of scope for now.
+ABSENT = {"com.apple.bluetoothd": ("/usr/sbin/bluetoothd", "com.apple.server.bluetooth.le.att.xpc"),
+          "com.apple.fairplayd.H2": ("/usr/sbin/fairplayd.H2", "com.apple.fairplayd")}
 POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
 POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
                                 "com.apple.powerlog_mover"))
@@ -178,14 +183,15 @@ def powerlog_preferences(root, watchdog_trial=False):
                 or sum(j.get("Label") == WATCHDOG for j in jobs.values()) != 1):
             raise ValueError("Unexpected watchdog job or policy")
         disabled[WATCHDOG] = True
-        bt = jobs[f"/System/Library/LaunchDaemons/{BLUETOOTH}.plist"]
-        rules = policy["Version4"]["Daemon"]["Override"].get(BLUETOOTH, {})
-        if (bt.get("Label") != BLUETOOTH or bt.get("ProgramArguments") != ["/usr/sbin/bluetoothd"]
-                or "com.apple.server.bluetooth.le.att.xpc" not in bt.get("MachServices", {})
-                or bt.get("DisableAllowed", True) is not True or rules.get("DisableAllowed", True) is not True
-                or sum(j.get("Label") == BLUETOOTH for j in jobs.values()) != 1):
-            raise ValueError("Unexpected Bluetooth job or policy")
-        disabled[BLUETOOTH] = True
+        for label, (program, service) in ABSENT.items():
+            job = jobs[f"/System/Library/LaunchDaemons/{label}.plist"]
+            rules = policy["Version4"]["Daemon"]["Override"].get(label, {})
+            if (job.get("Label") != label or program not in (job.get("Program"), *job.get("ProgramArguments", [])[:1])
+                    or service not in job.get("MachServices", {})
+                    or job.get("DisableAllowed", True) is not True or rules.get("DisableAllowed", True) is not True
+                    or sum(j.get("Label") == label for j in jobs.values()) != 1):
+                raise ValueError(f"Unexpected job or policy: {label}")
+            disabled[label] = True
     return plistlib.dumps(disabled, fmt=plistlib.FMT_BINARY)
 
 
@@ -195,8 +201,8 @@ POWERLOG_ARGS = rb"exec_log=PerfPowerServices (coral_rewrite=[01] )?exec_deny=Pe
 
 def check_powerlog(root, stage, image, enabled, watchdog_trial=False):
     marker = b"CORAL WD OVERLAY PASS" if watchdog_trial else b"CORAL POWERLOG PREFERENCES PASS"
-    if (watchdog_trial and not enabled) or any(stage.count(k.encode()) != int(watchdog_trial) for k in (WATCHDOG, BLUETOOTH)):
-        raise ValueError("Unexpected watchdog or Bluetooth preference")
+    if (watchdog_trial and not enabled) or any(stage.count(k.encode()) != int(watchdog_trial) for k in (WATCHDOG, *ABSENT)):
+        raise ValueError("Unexpected watchdog or service preference")
     target = POWERLOG_PATH.encode()
     if any(stage.count(k) != int(enabled) for k in (target + b"\0", b"disabled.plist", marker,
                                                     POWERLOG.encode())):

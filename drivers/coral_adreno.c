@@ -31,6 +31,7 @@ void coral_gpu_init(void);
 #include "mmio.h"
 #include "coral_gpu_core.h"
 #include "coral_gpu_policy.h"
+#include "coral_ram.h"
 #include "coral_gpu_image.h"
 #include "coral_gpu_view.h"
 
@@ -43,6 +44,7 @@ extern bool board_gpu_tick(bool (*tick)(void));
 extern bool MiniIOMobileFramebufferMetal(bool named);
 extern void coral_gpu_paint(void);
 extern uint64_t coral_frame_at;                  // Milliseconds, the last frame of the window server
+extern uint64_t coral_touch_ms;                  // And the last touch
 extern void coral_ram_gpu(unsigned level,unsigned bin);
 unsigned coral_gpu_busy;                         // Percent of the last tick
 
@@ -485,8 +487,9 @@ static bool speed_tick(void)
     unsigned ceiling=heat_fresh() ? gpu_ceiling() : 1;
     if (!ceiling) ceiling=1;
     unsigned want=coral_gpu_pick(&load,khz,core.level,ceiling,busy);
-    uint64_t frame=__atomic_load_n(&coral_frame_at,__ATOMIC_RELAXED);
-    unsigned floor=stuck ? ceiling : frame && at-frame<CORAL_GPU_MOVING_MS ? CORAL_GPU_MOVING : 1;
+    bool lively=coral_ram_lively(at,__atomic_load_n(&coral_frame_at,__ATOMIC_RELAXED),
+                                 __atomic_load_n(&coral_touch_ms,__ATOMIC_RELAXED));
+    unsigned floor=stuck ? ceiling : lively ? CORAL_GPU_MOVING : 1;
     if (floor>ceiling) floor=ceiling;
     if (want<floor) want=floor;
     if (want!=core.level && !deaf) {

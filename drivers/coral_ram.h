@@ -26,6 +26,16 @@ enum {
     CORAL_RAM_MOVING_MS=250, CORAL_RAM_LAUNCH_MS=90000,
 };
 
+// Something moves, or is about to: a frame or a touch in the last quarter of a
+// second. Before the touch counted, the first frame of a scroll was drawn at the
+// speeds of a phone at rest, 38 ms of GPU work instead of 6. Another thread may
+// have written either time after `now` was read.
+static inline bool coral_ram_lively(uint64_t now,uint64_t frame,uint64_t touch)
+{
+    uint64_t last=frame>touch ? frame : touch;
+    return last && (last>=now || now-last<CORAL_RAM_MOVING_MS);
+}
+
 static inline unsigned coral_ram_index(unsigned mib)
 {
     unsigned i=0;

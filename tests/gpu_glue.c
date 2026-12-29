@@ -138,7 +138,7 @@ void hakios_gpu_stop(void);
 void HakiosGPUStop(void) { hakios_gpu_stop(); }
 bool MiniIOMobileFramebufferMetal(bool named) { metal=named; return true; }
 void coral_gpu_paint(void) { ++painted; }
-uint64_t coral_frame_at;
+uint64_t coral_frame_at,coral_touch_ms;
 static unsigned ram_level,ram_bin;
 void coral_ram_gpu(unsigned level,unsigned bin) { ram_level=level; ram_bin=bin; }
 bool coral_gpu_hung(void);
@@ -160,7 +160,7 @@ static void fresh(void)
     power_on();
     memset(&core,0,sizeof(core)); memset(&space,0,sizeof(space)); memset(&heat,0,sizeof(heat));
     memset(&load,0,sizeof(load)); memset(&deaths,0,sizeof(deaths)); memset(&view,0,sizeof(view));
-    heat_at=moved_at=outer_at=coral_frame_at=0;
+    heat_at=moved_at=outer_at=coral_frame_at=coral_touch_ms=0;
     split=(struct coral_gpu_split){0};
     outer=CORAL_GPU_TOP;
     moved=recoveries=0;
@@ -243,12 +243,17 @@ int main(void)
     run(50);
     assert(!coral_gpu_held());
 
-    // The skin rules lower the same ceiling, and only frames raise the floor.
+    // The skin rules lower the same ceiling, and only a frame or a touch raises the floor.
     run(6000);
     assert(look().ceiling==585 && look().mhz==257);
     coral_frame_at=now_ms();
     run(100);
     assert(look().mhz==427);
+    run(6000);
+    assert(look().mhz==257);
+    coral_touch_ms=now_ms();
+    run(20);
+    assert(look().mhz==427);        // Before the first frame
     coral_gpu_skin_input(true,1u<<3|1u<<4,47500,500,480);
     coral_frame_at=now_ms();
     run(50);

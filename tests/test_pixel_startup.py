@@ -197,8 +197,8 @@ class PixelStartup(unittest.TestCase):
                         startup.POWERLOG_ENDPOINTS, True))),
                     (startup.WATCHDOG, "libexec/watchdogd", dict(LaunchEvents={"com.apple.iokit.matching": {
                         "com.apple.driver.watchdog": {"IOProviderClass": "IOWatchdog"}}})),
-                    (startup.BLUETOOTH, "sbin/bluetoothd", dict(MachServices={
-                        "com.apple.server.bluetooth.le.att.xpc": True}))):
+                    *((label, program.removeprefix("/usr/"), dict(MachServices={service: True}))
+                      for label, (program, service) in startup.ABSENT.items())):
                 jobs[f"/System/Library/LaunchDaemons/{label}.plist"] = dict(
                     Label=label, ProgramArguments=["/usr/" + program], **extra)
                 rules[label] = {}

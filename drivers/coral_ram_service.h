@@ -10,6 +10,7 @@
 static uint32_t ram_state,ram_gpu;
 static vm_offset_t ram_meter_base;
 uint64_t coral_frame_at;            // Milliseconds since boot, from the presenter
+uint64_t coral_touch_ms;            // And of the last touch report
 extern unsigned coral_lmh_ready(void);
 extern bool coral_app_starting(void);  // coral_governor.h
 
@@ -74,11 +75,12 @@ static void ram_worker(__unused void *arg,__unused wait_result_t result)
         ft_wait(CORAL_RAM_POLL_MS);
         unsigned peak=0;
         uint64_t now=ram_ms(),frame=__atomic_load_n(&coral_frame_at,__ATOMIC_RELAXED);
-        bool moving=frame && now-frame<CORAL_RAM_MOVING_MS;
+        bool drawing=coral_ram_lively(now,frame,0);
+        bool moving=drawing || coral_ram_lively(now,0,__atomic_load_n(&coral_touch_ms,__ATOMIC_RELAXED));
         if (metered) {
             metered=coral_ram_meter_read(&meter,&peak);
             // Frames without any traffic at all: the meter does not count.
-            quiet=moving && !peak ? quiet+1 : 0;
+            quiet=drawing && !peak ? quiet+1 : 0;
             if (quiet>=50) metered=false;
             if (!metered) printf("CORAL RAM meter does not answer, speeds follow the frames\n");
         }
