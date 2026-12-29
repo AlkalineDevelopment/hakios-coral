@@ -91,6 +91,8 @@ extern void coral_thermal_off(void);
 #ifdef CORAL_DATA
 #include "coral_launch.h"
 #include "coral_flow.h"
+#include "coral_emulation.h"
+void coral_dsu_rewrites(bool *on,unsigned *groups,uint64_t *words,uint64_t *ticks);
 static struct coral_launch_sample coral_launch_live,coral_launch_copy;
 static uint64_t coral_launch_at;
 static unsigned coral_launch_pid,coral_var_bits,coral_sb_reason;

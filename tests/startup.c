@@ -14,6 +14,7 @@
 #include "../drivers/coral_thermal_guard.h"
 #include "../drivers/coral_osm.h"
 #include "../drivers/coral_io_stats.h"
+#include "../drivers/coral_emulation.h"
 
 static void test_large_report(void)
 {
@@ -93,6 +94,41 @@ static void test_boot_measurements(void)
     assert((n&0xfffff)==10 && ((n>>20)&255)==50 && ((n>>28)&255)==10 &&
            ((n>>36)&255)==70 && n>>44==4);
     assert(!coral_io_pct(1,0) && !coral_io_pct(2,1));
+}
+
+static void test_emulation(void)
+{
+    static struct coral_emu_bank bank[CORAL_EMU_CPUS];
+    assert(sizeof(bank)==8*128 && !((uintptr_t)bank%128));
+    for (unsigned i=0;i<16;i++) for (unsigned k=0;k<=CORAL_EMU_KINDS;k++)
+        for (unsigned n=0;n<=k;n++) coral_emu_count(bank,i,k);
+    struct coral_emu_sample last={0},now={.ns=5000000000};
+    coral_emu_sum(bank,now.total);
+    for (unsigned k=0;k<CORAL_EMU_KINDS;k++) assert(now.total[k]==16*(k+1));
+    char rows[4][32];
+    // The first sample has no interval, so it must not show boot totals.
+    coral_emu_rows(rows,&last,&now);
+    assert(!strcmp(rows[0],"RET0 BR0 BL0") && !strcmp(rows[2],"RC0 JS0 SB0"));
+    now.ns+=2000000000;
+    now.total[CORAL_EMU_RET]+=2400000;
+    now.total[CORAL_EMU_BR]+=19998;
+    now.total[CORAL_EMU_BLR]+=20000;
+    now.total[CORAL_EMU_LDRA]+=1;
+    now.total[CORAL_EMU_JS]+=14;
+    coral_emu_rows(rows,&last,&now);
+    assert(!strcmp(rows[0],"RET1200K BR9999 BL10K") && !strcmp(rows[1],"PAC0 GA0 LD0") &&
+           !strcmp(rows[2],"RC0 JS7 SB0"));
+    now.ns+=1000000;
+    for (unsigned k=0;k<CORAL_EMU_KINDS;k++) now.total[k]+=UINT64_MAX/2000000;
+    coral_emu_rows(rows,&last,&now);
+    assert(!strcmp(rows[0],"RET9999K BR9999K BL9999K"));
+    coral_rewrite_row(rows[3],true,UINT32_MAX,UINT64_MAX,UINT64_MAX);
+    assert(!strcmp(rows[3],"RW G999999 W9999M 99999MS"));
+    for (unsigned i=0;i<4;i++) assert(strlen(rows[i])<=25);
+    coral_rewrite_row(rows[3],true,12,2999999,19200*31);
+    assert(!strcmp(rows[3],"RW G12 W2M 31MS"));
+    coral_rewrite_row(rows[3],false,0,0,0);
+    assert(!strcmp(rows[3],"REWRITE OFF"));
 }
 
 static void test_iohid_temperature(void)
@@ -393,6 +429,7 @@ int main(void)
     coral_log_sample(logs,"SpringBoard",true,false,65534);
     for (unsigned i=0;i<4;i++) assert(!coral_log_pending(logs,(i&2)!=0,(i&1)!=0));
     test_iohid_temperature();
+    test_emulation();
     assert(coral_setup_task("com.apple.datamigrator")==1);
     assert(coral_setup_task("Setup")==2 && coral_setup_task("PreBoard")==4);
     assert(!coral_setup_task("SetupHelper") && !coral_setup_task("SpringBoard"));
