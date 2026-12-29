@@ -36,7 +36,7 @@ static int th_tsens_tenths(uint32_t raw)
     return t < -400 || t > 1500 ? TH_NONE : t;
 }
 static void coral_thermal_off(void) { ++off; }
-static void psci_system_reset(void) { ++reset; }
+static void coral_guard_reset(const char *why) { assert(!strncmp(why,"GUARD CLOCK ",12)); ++reset; }
 static uint64_t mach_absolute_time(void) { return time_now; }
 static void clock_interval_to_absolutetime_interval(unsigned n,unsigned unit,uint64_t *v)
 { *v=(uint64_t)n*unit; }
@@ -143,18 +143,22 @@ static void check_fast_reads(void)
         sensor[0][49]=missing ? 500 : TSENS_VALID|851;
         reads=coral_die_recovered=coral_die_missing=0;
         ready_after=missing;
-        assert(coral_read_tsens(0,9)==(missing==3 ? TH_NONE : 851));
+        unsigned faults=0;
+        assert(coral_read_tsens(0,9,&faults)==(missing==3 ? TH_NONE : 851));
+        assert(faults==(missing==3 ? CORAL_DIE_MISSED : 0));
         assert(reads==(missing==3 ? 3 : missing+1));
         assert(coral_die_recovered==(missing==1 || missing==2));
         assert(coral_die_missing==(missing==3));
     }
     // Implausible temperatures and a failed MMIO read are never retried.
+    unsigned faults=0;
     reads=0;
     ready_after=1;
     sensor[0][49]=TSENS_VALID|1600;
-    assert(coral_read_tsens(0,9)==TH_NONE && reads==1);
+    assert(coral_read_tsens(0,9,&faults)==TH_NONE && reads==1 && faults==CORAL_DIE_NONSENSE);
     sensor[0][49]=UINT32_MAX;
-    assert(coral_read_tsens(0,9)==TH_NONE && reads==1);
+    faults=0;
+    assert(coral_read_tsens(0,9,&faults)==TH_NONE && reads==1 && faults==CORAL_DIE_MISSED);
     assert(coral_die_missing==3 && !coral_die_recovered);
     sensor[0][49]=TSENS_VALID|500;
     ready_after=reads=coral_die_missing=0;
@@ -171,12 +175,62 @@ static void check_error(unsigned status)
     assert(n==starts);
 }
 
+// Follow the ten millisecond polls. One missed reading holds the ceilings
+// until the next poll, a second one drops them. Nonsense never waits.
+static bool grace;
+static unsigned stage,polled,drops;
+static uint64_t missed_at;
+static void check_grace(unsigned a,unsigned b,unsigned c)
+{
+    uint32_t *a9=&sensor[0][49];
+    bool full=a==17 && b==16 && c==19,none=!a && !b && !c,live=coral_governor_live();
+    assert(!reset && !off && ++step<2000);
+    if (reads==polled) {
+        // Between the first and the second attempt nothing may change.
+        if (stage==5) assert(full && live);
+        if (stage==11) assert(a==17 && b==6 && c==5 && live);
+        return;
+    }
+    polled=reads;
+    switch (++stage) {
+    case 1:                                     // nothing valid to hold yet
+        assert(none && !live); *a9=TSENS_VALID|500; break;
+    case 2: assert(full); drops=coral_input_drops; *a9=500; break;
+    case 3:
+        assert(full && live && !(coral_lmh_snapshot().thermal>>28));
+        *a9=TSENS_VALID|500; break;
+    case 4: assert(full && live && drops==coral_input_drops); *a9=UINT32_MAX; break;
+    case 5: assert(full && live); missed_at=time_now; break;
+    case 6:
+        assert(none && !live && coral_input_drops==drops+1 && time_now-missed_at<=11000000);
+        *a9=TSENS_VALID|500; break;
+    case 7: assert(full && live); *a9=TSENS_VALID|1600; break;
+    case 8: assert(none && !live); *a9=TSENS_VALID|500; break;
+    case 9: assert(full && live); *a9=500; break;
+    case 10:                                    // an interrupt is not a retry
+        assert(full && live);
+        missed_at=time_now;
+        regs[1][CORAL_LMH_LIMIT/4]=73;
+        interrupts[1](NULL,65); break;
+    case 11: assert(a==17 && b==6 && c==5 && live && time_now-missed_at<=1000000); break;
+    case 12:
+        assert(none && !live && time_now-missed_at>=9500000 && time_now-missed_at<=11000000);
+        regs[1][CORAL_LMH_LIMIT/4]=148;
+        *a9=TSENS_VALID|1100; break;
+    case 13: assert(recommended==253 && a==17); *a9=500; break;
+    case 14: assert(recommended==253 && a==17 && live); break;
+    case 15: assert(recommended==253 && none && !live); coral_finished=true; break;
+    default: assert(0);
+    }
+}
+
 static void thread_block(int action)
 {
     assert(action==THREAD_CONTINUE_NULL);
     assert(deadline-time_now==(coral_clock_mode==2 ? 500000 : 10000000));
     time_now=deadline;
     unsigned a=coral_clock_steps[0].level,b=coral_clock_steps[1].level,c=coral_clock_steps[2].level;
+    if (grace) { check_grace(a,b,c); return; }
     if (coral_clock_mode==3) {
         assert(!b && !c && !off && !reset && coral_governor_live());
         switch (++step) {
@@ -241,21 +295,24 @@ static void thread_block(int action)
         assert(fcap==UINT32_MAX && b==16 && c==19);
         sensor[0][49]=UINT32_MAX;
         break;
-    case 163:
+    case 163:                               // the first miss still holds
+        assert(a==17 && b==16 && c==19 && coral_governor_live());
+        break;
+    case 183:
         assert(!a && !b && !c && !coral_governor_live());
         sensor[0][49]=TSENS_VALID|640;
         break;
-    case 183:
+    case 203:
         assert(coral_governor_live());
         fail_cap=1;
         sensor[1][43]=TSENS_VALID|950;
         break;
-    case 203:
+    case 223:
         assert(!coral_governor_live() && !a && !b && !c);
         assert(coral_lmh_snapshot().status==CORAL_LMH_FREQ_CAP && coral_lmh_snapshot().error==-4);
         coral_finished=true;
         break;
-    default: assert(step<204);
+    default: assert(step<224);
     }
 }
 
@@ -299,6 +356,18 @@ int main(void)
     coral_governor_start();
     assert(entry && !coral_governor_live());
     entry(NULL,0);
-    assert(step==203 && coral_reductions && coral_input_drops);
+    assert(step==223 && coral_reductions && coral_input_drops);
+    coral_finished=false;
+    grace=true;
+    step=attached=coral_lmh_status=fail_cap=0;
+    masked=coral_lmh_pending=0;
+    coral_governor_at=0;
+    entry=NULL;
+    setup();
+    sensor[0][49]=500;
+    polled=reads;
+    coral_governor_start();
+    entry(NULL,0);
+    assert(stage==15);
     puts("PASS Coral governor, LMH interrupt recovery, thermal clocks, live guard and faults");
 }

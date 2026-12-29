@@ -42,7 +42,11 @@ static bool coral_governor_live(void)
         coral_sample_current(at,mach_absolute_time(),coral_sensor_limit/2);
 }
 
-static int32_t coral_read_tsens(unsigned controller,unsigned channel)
+// A missing reading can be repeated. An implausible one with VALID set is
+// an answer and never waits.
+enum { CORAL_DIE_MISSED=1,CORAL_DIE_NONSENSE=2 };
+
+static int32_t coral_read_tsens(unsigned controller,unsigned channel,unsigned *faults)
 {
     const volatile uint32_t *reg=(const volatile uint32_t *)(coral_tm[controller]+0xa0+4*channel);
     // Match coral's tsens2xxx_get_temp fast path. Only retry a missing
@@ -55,9 +59,14 @@ static int32_t coral_read_tsens(unsigned controller,unsigned channel)
             if (attempt) __atomic_add_fetch(&coral_die_recovered,1,__ATOMIC_RELAXED);
             return t;
         }
-        if (raw&TSENS_VALID) break;
+        if (raw&TSENS_VALID) {
+            __atomic_add_fetch(&coral_die_missing,1,__ATOMIC_RELAXED);
+            *faults|=CORAL_DIE_NONSENSE;
+            return TH_NONE;
+        }
     }
     __atomic_add_fetch(&coral_die_missing,1,__ATOMIC_RELAXED);
+    *faults|=CORAL_DIE_MISSED;
     return TH_NONE;
 }
 
@@ -65,22 +74,32 @@ struct coral_mitigation {
     struct coral_die die;
     unsigned active,pending,step[2],limit[3],applied;
     int previous;
+    uint64_t missed;    // start of the poll that first missed an input
     bool valid;
 };
 
+// Only a retry at least one poll later turns a missed input into a failed
+// one. Until then the last valid ceilings hold. Nothing is held before the
+// first complete sample. A poll for an interrupt comes too soon to count.
+static bool coral_die_valid(struct coral_mitigation *m,unsigned faults,uint64_t now,uint64_t retry)
+{
+    if (!faults) { m->missed=0; return true; }
+    if (!m->missed) m->missed=now;
+    return m->valid && !(faults&CORAL_DIE_NONSENSE) && now-m->missed<retry;
+}
+
 // Sample the CPU channels independently from the diagnostic display.
 // Poll the two OSM limit registers on Google's 10 ms mitigation interval.
-static void coral_mitigate(struct coral_mitigation *m,unsigned pending)
+static void coral_mitigate(struct coral_mitigation *m,unsigned pending,uint64_t now,uint64_t retry)
 {
     int32_t tm[16]={0};
-    bool valid=true;
+    unsigned faults=0;
     for (unsigned i=0;i<12;i++) {
         unsigned ch=i<4 ? i+1 : i+3;
-        tm[ch]=coral_read_tsens(0,ch);
-        if (tm[ch]==TH_NONE) valid=false;
+        tm[ch]=coral_read_tsens(0,ch,&faults);
     }
-    tm[15]=coral_read_tsens(0,15);
-    int gpu=coral_read_tsens(1,11),pop=coral_read_tsens(1,3);
+    tm[15]=coral_read_tsens(0,15,&faults);
+    int gpu=coral_read_tsens(1,11,&faults),pop=coral_read_tsens(1,3,&faults);
     struct coral_die d=coral_die_update(m->die.tripped,tm,gpu);
     if (d.shutdown) { m->valid=false; coral_thermal_off(); return; }
     d.isolated=coral_isolate(m->die.isolated,d.isolated);
@@ -88,7 +107,7 @@ static void coral_mitigate(struct coral_mitigation *m,unsigned pending)
         sched_perfcontrol_update_recommended_cores_reason(
             coral_logical_mask(255u^d.isolated),REASON_CLPC_SYSTEM,0);
     m->die=d;
-    m->valid=valid && tm[15]!=TH_NONE && gpu!=TH_NONE && pop!=TH_NONE;
+    m->valid=coral_die_valid(m,faults,now,retry);
     m->active=coral_lmh_active(m->active,tm);
     if (pop!=TH_NONE) {
         for (unsigned g=1;g<3;g++) {
@@ -158,7 +177,7 @@ static void coral_governor(void *arg,wait_result_t result)
         if (__atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)!=CORAL_LMH_READY) {
             cooling.valid=false;
         } else if (!checked || start-checked>=thermal || (pending&~cooling.pending)) {
-            coral_mitigate(&cooling,pending);
+            coral_mitigate(&cooling,pending,start,thermal);
             checked=start;
         }
         struct coral_load_sample sample={0};
@@ -189,7 +208,9 @@ static void coral_governor(void *arg,wait_result_t result)
             if (cap<s->level) cut=true;
             bool changed=row!=s->level;
             if (!coral_clock_vote(s,coral_clock_domains[g],g,row)) {
-                psci_system_reset();
+                char text[24];
+                snprintf(text,sizeof(text),"GUARD CLOCK %u",g);
+                coral_guard_reset(text);
                 thread_terminate(current_thread());
                 return;
             }
