@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The loop as Spotlight has it: every message asks again at once.
+// The loop as every search field has it: every message asks again at once.
 #import <Foundation/Foundation.h>
 #include <assert.h>
 static unsigned heard;

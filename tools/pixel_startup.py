@@ -37,6 +37,7 @@ WALLPAPER = "/Library/Wallpaper/DefaultWallpapers~iphone.plist"
 STRIPE = {"wallpaperIdentifier": 7370, "collectionIdentifier": "2939274C-F444-4AA8-806E-6E3FAFBA79B1"}
 # Selectors and names each library has to contain. An entry in inject.list
 # without a row here cannot pass the audit.
+DICTATION = (b"AFDictationConnection", b"_tellSpeechDelegateAvailabilityChanged")
 CONTENTS = {
     "libcoral-display.dylib": (b"BLSHOSDisplayInterface",
                                b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:",
@@ -45,21 +46,20 @@ CONTENTS = {
     "libcoral-edr.dylib": (b"backboardd", b"/System/Library/PrivateFrameworks/libEDR.framework/libEDR",
                            b"EDRServerStartService", b"EDRServerAddMainDisplay", b"BrightnessSystemClient", b"hw.backlight.level",
                            b"kern.hakios.motion_ring", b"kern.hakios.sensors_wanted"),
-    "libcoral-light.dylib": (b"BrightnessSystemClient", b"DisplayBrightness", b"hw.backlight.level", b"hw.backlight.auto"),
+    "libcoral-light.dylib": (b"BrightnessSystemClient", b"DisplayBrightness", b"hw.backlight.level", b"hw.backlight.auto", *DICTATION),
     "libcoral-poster.dylib": (b"PosterBoard", b"com.apple.MercuryPoster",
                               b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs", b"kern.hakios.coral_metal",
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
-    "libcoral-dictation.dylib": (b"Spotlight", b"AFDictationConnection", b"_tellSpeechDelegateAvailabilityChanged"),
     "libcoral-location.dylib": (b"locationd", b"kern.hakios.motion", b"fairplayd"),
     "libcoral-audio.dylib": (b"com.apple.BTAudioHALPlugin.xpc", b"kern.hakios.sensors_note"),
-    "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note"),
+    "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note", *DICTATION),
 }
 # They report nothing to the kernel's display log. The last three have the sensors' own.
 SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-audio.dylib", "libcoral-apps.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",
-        b"SBHClockApplicationIconImageView", b"sweepsSecondHand", b"kern.hakios.sensors_note")
+        b"SBHClockApplicationIconImageView", b"sweepsSecondHand", b"kern.hakios.sensors_note", *DICTATION)
 IDLE = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
 
 

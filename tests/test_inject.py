@@ -91,7 +91,7 @@ class Libraries(unittest.TestCase):
 
     def test_dictation(self):
         with tempfile.TemporaryDirectory() as td:
-            exe = Path(td) / "Spotlight"
+            exe = Path(td) / "dictation"
             subprocess.run(["clang", "-fblocks", "-Wall", "-Wextra", "-Werror", "-O1", "-DCORAL_DICTATION_TEST",
                             "-DCORAL_DISPLAY_COMPONENT", "-Idrivers", "-fsanitize=address,undefined",
                             "-fno-sanitize-recover=all", "tests/dictation.m", *MAC, "-o", exe], cwd=ROOT, check=True)
