@@ -639,6 +639,72 @@ h_record(uint64_t from, uint64_t to)
 	lck_mtx_unlock(h_lock);
 }
 
+/* ---- a program that waits for good draws no frame: every thread's stack when the Mac asks ---- */
+#define WAIT_THREADS    64
+#define WAIT_DEPTH      40
+static uint32_t h_stacks;                       /* 0, or 1 + the pid asked for (pid 0: the list of programs and the two of the screen) */
+
+static int
+h_list(proc_t p, __unused void *arg)
+{
+	char nb[40];
+	const int pid = proc_pid(p);
+	h_put("Q %d %d %s\n", pid, proc_ppid(p), h_name(pid, nb, sizeof(nb)));
+	return PROC_RETURNED;
+}
+
+static void
+h_all(int pid, uint64_t *st)
+{
+	uint32_t tids[WAIT_THREADS];
+	char how[WAIT_THREADS], nb[40];
+	task_t t = h_task(pid);
+	if (t == TASK_NULL) {
+		h_put("Q %d gone\n", pid);
+		return;
+	}
+	const int nt = coral_hitch_stacks(t, UINT32_MAX, st, tids, how, WAIT_THREADS, WAIT_DEPTH);
+	hs_klen = coral_hitch_blocked(t, UINT32_MAX, hs_k, KTEXT);
+	task_deallocate(t);
+	h_put("%s", hs_klen > 0 ? hs_k : "");
+	hs_k[0] = 0;
+	hs_klen = 0;
+	for (int k = 0; k < nt; k++) {
+		h_put("S %d %s %u %c 1", pid, h_name(pid, nb, sizeof(nb)), tids[k], how[k]);
+		for (int d = 0; d < WAIT_DEPTH && (st[k * WAIT_DEPTH + d] & VA_MASK) != 0; d++) {
+			h_put(" %llx", st[k * WAIT_DEPTH + d] & VA_MASK);
+		}
+		h_put("\n");
+	}
+	h_images(pid);
+}
+
+static void
+h_waiting(void)
+{
+	const int pid = (int)__atomic_exchange_n(&h_stacks, 0, __ATOMIC_ACQ_REL) - 1;
+	uint64_t *st = pid < 0 ? NULL : kalloc_data(WAIT_THREADS * WAIT_DEPTH * sizeof(*st), Z_WAITOK | Z_ZERO);
+	if (st == NULL) {
+		return;
+	}
+	lck_mtx_lock(h_lock);
+	if (pid == 0) {
+		h_len = 0;
+		h_log[0] = 0;
+		h_full = false;
+		h_nnamed = 0;
+		proc_iterate(PROC_ALLPROCLIST, h_find, NULL, NULL, NULL);
+		proc_iterate(PROC_ALLPROCLIST, h_list, NULL, NULL, NULL);
+		h_all(h_sb, st);
+		h_all(h_bb, st);
+	} else {
+		h_all(pid, st);
+	}
+	h_put("E %d\n", pid);
+	lck_mtx_unlock(h_lock);
+	kfree_data(st, WAIT_THREADS * WAIT_DEPTH * sizeof(*st));
+}
+
 static void
 h_thread_main(__unused void *arg, __unused wait_result_t wr)
 {
@@ -646,6 +712,7 @@ h_thread_main(__unused void *arg, __unused wait_result_t wr)
 	nanoseconds_to_absolutetime(3000ull * NSEC_PER_MSEC, &near);
 	nanoseconds_to_absolutetime(1000ull * NSEC_PER_MSEC, &find);
 	for (;;) {
+		h_waiting();
 		if (!coral_hitch_on) {
 			hq_get = hq_put;
 			h_wait_ms(500);
@@ -743,6 +810,17 @@ static bool coral_hitch_control(unsigned ms)
 	h_ms = ms;
 	lck_mtx_unlock(h_lock);
 	__atomic_store_n(&coral_hitch_on, 1, __ATOMIC_RELEASE);
+	thread_wakeup((event_t)&h_chan);
+	return true;
+}
+// 0: the programs, and the stacks of SpringBoard and backboardd. Else one
+// program's, after what is there. The answer comes with the frames.
+static bool coral_hitch_waiting(unsigned pid)
+{
+	if (h_start() != 0) {
+		return false;
+	}
+	__atomic_store_n(&h_stacks, pid + 1, __ATOMIC_RELEASE);
 	thread_wakeup((event_t)&h_chan);
 	return true;
 }

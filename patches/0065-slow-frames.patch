@@ -101,7 +101,7 @@ new file mode 100644
 ++		if (nt >= max_threads) {
 ++			break;
 ++		}
-++		if (!is_main && tid != swap_tid && !runs) {
+++		if (!is_main && swap_tid != UINT32_MAX && tid != swap_tid && !runs) {
 ++			continue;
 ++		}
 ++		arm_saved_state_t *ss = find_user_regs(thread);

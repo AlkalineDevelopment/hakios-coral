@@ -18,7 +18,8 @@ enum { DEP_CONFIG=1, DEP_RESOURCE=2, DEP_STALL=4, DEP_START=6, DEP_NEW=9, DEP_AC
 enum { TRB_SETUP=2<<4, TRB_STATUS2=3<<4, TRB_STATUS3=4<<4, TRB_DATA=5<<4 };
 // Vendor requests to the device. The restart carries two words that no
 // stray request has.
-enum { CORAL_USB_TEXT=1, CORAL_USB_LOG=2, CORAL_USB_RESTART=3, CORAL_USB_FRAMES=4, CORAL_USB_RECORD=5, CORAL_USB_WORD1=0x4f43, CORAL_USB_WORD2=0x4c41 };
+enum { CORAL_USB_TEXT=1, CORAL_USB_LOG=2, CORAL_USB_RESTART=3, CORAL_USB_FRAMES=4, CORAL_USB_RECORD=5, CORAL_USB_STACKS=6,
+       CORAL_USB_WORD1=0x4f43, CORAL_USB_WORD2=0x4c41 };
 
 struct coral_usb_io {
     uint32_t (*read)(uint32_t off);
@@ -28,6 +29,7 @@ struct coral_usb_io {
     unsigned (*log)(char *out,unsigned room,uint32_t from);
     unsigned (*frames)(char *out,unsigned room,uint32_t from);  // The slow-frame records
     bool (*record)(unsigned ms);                                // 0 stops them
+    bool (*stacks)(unsigned pid);                               // Read with the frames
 };
 struct coral_usb {
     const struct coral_usb_io *io;
@@ -104,6 +106,7 @@ static inline void usb_request(struct coral_usb *u)
         else if (in && what==CORAL_USB_LOG) n=u->io->log((char *)(uintptr_t)d,room,(uint32_t)index<<16|value);
         else if (in && what==CORAL_USB_FRAMES) n=u->io->frames((char *)(uintptr_t)d,room,(uint32_t)index<<16|value);
         else if (!in && what==CORAL_USB_RECORD && !length && !index) ok=u->io->record(value);
+        else if (!in && what==CORAL_USB_STACKS && !length && !index) ok=u->io->stacks(value);
         else if (!in && what==CORAL_USB_RESTART && !length && value==CORAL_USB_WORD1 && index==CORAL_USB_WORD2) u->leaving=true;
         else ok=false;
     } else if (type&0x60) ok=false;

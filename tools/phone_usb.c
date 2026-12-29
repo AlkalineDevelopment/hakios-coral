@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The Mac's end of drivers/coral_usb.h. Build:
 //   clang -O2 -framework IOKit -framework CoreFoundation tools/phone_usb.c -o phone-usb
-// phone-usb status | log | restart | record MS | frames. Control requests only,
+// phone-usb status | log | restart | record MS | frames | stacks PID. Control requests only,
 // no driver. record 25 notes why frames come 25 ms late, record 0 stops it.
+// stacks 0 is for a start that hangs: the programs and where SpringBoard and
+// backboardd wait. stacks PID adds another program to it.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
@@ -10,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "../drivers/coral_usb.h"
 
 static IOUSBDeviceInterface182 **find(void)
@@ -52,8 +55,9 @@ int main(int argc,char **argv)
     static char data[USB_LOG_MOST];
     const char *what=argc>=2 ? argv[1] : "";
     bool record=argc==3 && !strcmp(what,"record");
-    if (!record && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames")))) {
-        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS\n");
+    bool stacks=argc==3 && !strcmp(what,"stacks");
+    if (!record && !stacks && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames")))) {
+        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS|stacks PID\n");
         return 2;
     }
     IOUSBDeviceInterface182 **d=find();
@@ -67,7 +71,11 @@ int main(int argc,char **argv)
     } else if (!strcmp(what,"log")) {
         for (uint32_t at=0;(n=ask(d,0xc0,CORAL_USB_LOG,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
             fwrite(data,1,(size_t)n,stdout);
-    } else if (!strcmp(what,"frames")) {
+    } else if (!strcmp(what,"frames") || stacks) {
+        if (stacks) {
+            if (ask(d,0x40,CORAL_USB_STACKS,(uint16_t)atoi(argv[2]),0,NULL,0)<0) fprintf(stderr,"The phone refused\n");
+            sleep(2);
+        }
         n=ask(d,0xc0,CORAL_USB_FRAMES,0,0,data,512);
         if (n>0) fwrite(data,1,(size_t)n,stdout);
         for (uint32_t at=1;n>0 && (n=ask(d,0xc0,CORAL_USB_FRAMES,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
