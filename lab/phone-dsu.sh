@@ -7,14 +7,14 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
 export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
-export CORAL_BENCH=0 CORAL_NATIVE=0 CORAL_DATA=0 CORAL_DATA_INIT=0 CORAL_WD_TRIAL=0
+export CORAL_BENCH=0 CORAL_NATIVE=0 CORAL_DATA=0 CORAL_DATA_INIT=0 CORAL_WD_TRIAL=0 CORAL_LOCK=0
 # The one build switch for iOS's screen. CORAL_SCREEN=native restores 1440 x 3040 at 3.
 export CORAL_SCREEN=${CORAL_SCREEN:-iphone}
 case $CORAL_SCREEN in iphone|native) ;; *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;; esac
 case "${1:-read}" in
     data-init|data-trace|data-no-watchdog)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1
-        CORAL_BAR_LOG=1; CORAL_POWERLOG_OFF=1; CORAL_DISPLAY=1; CORAL_NATIVE=1; CORAL_DATA=1
+        CORAL_BAR_LOG=1; CORAL_POWERLOG_OFF=1; CORAL_DISPLAY=1; CORAL_NATIVE=1; CORAL_DATA=1; CORAL_LOCK=1
         if [[ $1 == data-init ]]; then CORAL_DATA_INIT=1; fi
         if [[ $1 == data-no-watchdog ]]; then CORAL_WD_TRIAL=1; fi ;;
     read) kind=dsu ;;
@@ -46,7 +46,10 @@ if [[ $CORAL_DATA == 1 ]]; then
 fi
 python3 -B tests/test_storage.py -v
 python3 -B tests/test_dsu.py -v
-if [[ $kind == dsu-startup ]]; then python3 -B tests/test_pixel_startup.py -v; fi
+if [[ $kind == dsu-startup ]]; then
+    python3 -B tests/test_pixel_startup.py -v
+    HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B tests/test_screen.py -v
+fi
 bash lab/ramkernel.sh dsu
 bash lab/ios-stage.sh "$kind" 24B156 8
 bash lab/arm64.sh "$kind"

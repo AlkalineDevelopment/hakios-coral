@@ -1,0 +1,7 @@
+# Private libraries on the first stage and the one program that loads each.
+# LIBRARY              PROGRAM      PROFILE  INITIALIZERS
+# "display" is in every profile with a display component, "lock" only in the
+# Data profiles that go on to the lock screen. See tools/inject.py.
+libcoral-display.dylib SpringBoard  display  _backlight_init
+libcoral-edr.dylib     backboardd   lock     _coral_edr_start
+libcoral-poster.dylib  PosterBoard  lock     _coral_poster_start

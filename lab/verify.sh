@@ -55,6 +55,11 @@ case "$kind" in
             --stage "$fw/test/$kind-stage.apfs" --unit "$lab/private/coral.unit"
         cmp "$work/target_profile.h" "$lab/artifacts/$kind/target_profile.h"
         options=()
+        case ${CORAL_SCREEN:-iphone} in
+            iphone) ;;
+            native) options+=(--native-screen) ;;
+            *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;;
+        esac
         case ${CORAL_SETUP_DONE:-0} in
             0) ;;
             1) options+=(--setup-done) ;;
@@ -75,9 +80,25 @@ case "$kind" in
             0) ;;
             1)
                 [[ ${CORAL_BAR_LOG:-0} == 1 && ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_QUEUE_TEST:-0} == 1 ]]
-                lib="$work/libcoral-display.dylib"
-                python3 -B "$common/tools/apfs/apfs.py" cat "$fw/test/$kind-stage.apfs" /libcoral-display.dylib > "$lib"
-                codesign --verify --strict "$lib"
+                lock=()
+                case ${CORAL_LOCK:-0} in
+                    0) ;;
+                    1) [[ ${CORAL_DATA:-0} == 1 ]] || exit 2
+                       lock+=(--lock) ;;
+                    *) echo "CORAL_LOCK must be 0 or 1" >&2; exit 2 ;;
+                esac
+                mkdir "$work/libraries"
+                python3 -B tools/inject.py ${lock[@]+"${lock[@]}"} --libraries > "$work/library-list"
+                while read -r library; do
+                    lib="$work/libraries/$library"
+                    python3 -B "$common/tools/apfs/apfs.py" cat "$fw/test/$kind-stage.apfs" "/$library" > "$lib"
+                    codesign --verify --strict "$lib"
+                    python3 -B tools/inject.py ${lock[@]+"${lock[@]}"} --initializers "$library" > "$work/initializers"
+                    xcrun dyld_info -inits "$lib" > "$work/inits"
+                    while read -r sym; do grep -F "$sym" "$work/inits"; done < "$work/initializers"
+                done < "$work/library-list"
+                lib="$work/libraries/libcoral-display.dylib"
+                if [[ ${CORAL_LOCK:-0} == 1 ]]; then xcrun dyld_info -inits "$lib" | grep -F '_coral_lock_start'; fi
                 if [[ ${CORAL_DATA:-0} == 1 ]]; then
                     xcrun dyld_info -inits "$lib" | grep -F '_coral_launch_start'
                     grep -aFq 'kern.hakios.coral_launch' "$lib"
@@ -93,7 +114,7 @@ case "$kind" in
                     grep -aFq 'Coral FTM5 touchscreen' "$kernel"
                     grep -aFq 'Coral side and volume keys' "$kernel"
                 fi
-                options+=(--display-library "$lib") ;;
+                options+=(--libraries "$work/libraries" ${lock[@]+"${lock[@]}"}) ;;
             *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
         esac
         case ${CORAL_POWERLOG_OFF:-0} in
@@ -116,6 +137,7 @@ case "$kind" in
             -fno-sanitize-recover=all -I"$work" tests/job_cache.cpp -o "$work/job-cache"
         "$work/job-cache" "$fw/mounted/root/System/Library/xpc/launchd.plist"{,.sig}
         flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work")
+        if [[ ${CORAL_SCREEN:-iphone} == native ]]; then flags+=(-DCORAL_NATIVE_SCREEN); fi
         case ${CORAL_ACTIVE_CLOCKS:-0} in
             0) ;;
             1) flags+=(-DCORAL_ACTIVE_CLOCKS) ;;

@@ -8,6 +8,8 @@ from pathlib import Path
 import plistlib
 import re
 
+import inject
+
 PROFILE = "97a06e1025ceabee2cacc3bd9481bb5fa2101d4dbd481c4044446df22f5c5581"
 DOMAINS = Path(__file__).resolve().parents[1] / "drivers/coral_domains.h"
 # The ten unavailable iPhone sources from run 81 plus optional Tarc.
@@ -18,6 +20,25 @@ WATCHDOG = "com.apple.watchdogd"
 POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
 POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
                                 "com.apple.powerlog_mover"))
+WALLPAPER = "/Library/Wallpaper/DefaultWallpapers~iphone.plist"
+# Stripe Yellow, six CoreAnimation shapes for any screen class. The same
+# choice as Cepheus mkimage26.py default_wallpaper, see NOTICE.md.
+STRIPE = {"wallpaperIdentifier": 7370, "collectionIdentifier": "2939274C-F444-4AA8-806E-6E3FAFBA79B1"}
+# Selectors and names each library has to contain. An entry in inject.list
+# without a row here cannot pass the audit.
+CONTENTS = {
+    "libcoral-display.dylib": (b"BLSHOSDisplayInterface",
+                               b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:",
+                               b"didCompleteTransitionToDisplayMode:withError:"),
+    "libcoral-edr.dylib": (b"backboardd", b"/System/Library/PrivateFrameworks/libEDR.framework/libEDR",
+                           b"EDRServerStartService", b"EDRServerAddMainDisplay"),
+    "libcoral-poster.dylib": (b"PosterBoard", b"com.apple.MercuryPoster",
+                              b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs",
+                              b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
+}
+LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
+        b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.bootargs")
+IDLE = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
 
 
 def domain_names():
@@ -154,7 +175,7 @@ def check_powerlog(root, stage, image, enabled, watchdog_trial=False):
             raise ValueError("PowerLog override or execution trace mismatch")
 
 
-def generate(root, header, setup_done, powerlog_off=False, watchdog_trial=False):
+def generate(root, header, setup_done, powerlog_off=False, watchdog_trial=False, lock=False):
     folder = root / "System/Library/ThermalMonitor"
     config = folder / "N104AP-Info.plist"
     if config.is_symlink() or list(folder.iterdir()) != [config]:
@@ -165,19 +186,26 @@ def generate(root, header, setup_done, powerlog_off=False, watchdog_trial=False)
         raise ValueError("PowerLog comparison requires Setup preferences")
     if watchdog_trial and not powerlog_off:
         raise ValueError("Trial requires existing Pixel Data profile")
+    if lock and not powerlog_off:
+        raise ValueError("Lock screen files require the Pixel Data profile")
     override = powerlog_preferences(root, watchdog_trial) if powerlog_off else None
+    wallpaper = wallpaper_defaults(root) if lock else None
     with header.open("x") as f:
         f.write(array("pixel_thermal", profile))
         if setup_done and not watchdog_trial:
             f.write(array("pixel_setup", setup_preferences()))
         if override:
             f.write(array("pixel_powerlog", override))
+        if wallpaper:
+            f.write(array("pixel_wallpaper", wallpaper))
         # No pointers or linker fixups in the freestanding first process.
         f.write("static const char pixel_apps[][96]={\n")
         for name in apps:
             f.write(f'    "{name}",\n')
         f.write("};\n")
-    print(f"Pixel thermal profile, 26 measured products, {len(apps)} app aliases, setup_done={setup_done}")
+    if lock and not any((root / "Library/Wallpaper").rglob("*7370*")):
+        print("NOTE: no file name with 7370 below /Library/Wallpaper. Confirm where this restore keeps Stripe Yellow")
+    print(f"Pixel thermal profile, 26 measured products, {len(apps)} app aliases, setup_done={setup_done}, lock={lock}")
 
 
 def check_volume_version(stage, current, migration_seed=False):
@@ -196,43 +224,96 @@ def check_volume_version(stage, current, migration_seed=False):
         raise ValueError("Unexpected fresh volume version or migration result")
 
 
-def check_display(stage, kernel, library, extend_idle=False):
-    """The optional display component has exactly one consumer in the stage."""
-    name = b"/private/preboot/libcoral-display.dylib"
-    profile = name + b" SpringBoard\0"
+def check_display(stage, kernel, libraries, lock=False, extend_idle=False):
+    """Exactly the listed libraries, each with its one program, and nothing else."""
     log = b"kern.hakios.coral_display\0"
-    markers = (profile, b"CORAL DISPLAY PROFILE PASS", b"kern.exec_inject\0", log)
-    if library is None:
-        if extend_idle or name in stage or any(m in stage for m in markers):
+    marker = b"CORAL DISPLAY PROFILE PASS"
+    folder = inject.FOLDER.encode()
+    named = set(re.findall(re.escape(folder) + rb"lib[^\0 ;]*", stage))
+    if libraries is None:
+        if lock or extend_idle or named or any(m in stage for m in (marker, b"kern.exec_inject\0", log)):
             raise ValueError("Unexpected display component")
         return
-    if any(stage.count(m) != 1 for m in markers) or stage.count(name + b" ") != 1:
-        raise ValueError("Expected a SpringBoard-only display profile")
+    entries = inject.selected(lock)
+    profile = inject.profile(entries).encode() + b"\0"
+    if set(libraries) != {x.library for x in entries} or named != {folder + x.library.encode() for x in entries}:
+        raise ValueError("Missing or extra inserted library")
+    if (any(stage.count(m) != 1 for m in (profile, marker, b"kern.exec_inject\0"))
+            or stage.count(log) != len(entries)
+            or any(stage.count(folder + x.library.encode() + b" ") != 1 for x in entries)):
+        raise ValueError("Expected one program for each inserted library")
     # Mach-O 64, arm64e, MH_DYLIB. Check the code retrieved from APFS,
     # independent of the compiler output and the signed job list.
-    if not library.startswith(bytes.fromhex("cffaedfe 0c000001 02000080 06000000")):
-        raise ValueError("Expected an arm64e display library")
-    required = (name + b"\0", log, b"BLSHOSDisplayInterface\0",
-                b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:\0",
-                b"didCompleteTransitionToDisplayMode:withError:\0")
-    idle = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
-    if (stage.count(library) != 1 or any(m not in library for m in required)
-            or any((token in library) != extend_idle for token in idle)
-            or b"hw.backlight.power" in library
-            or b"coral_display\0" not in kernel or b"CORAL DISPLAY PROFILE PASS" not in kernel):
+    magic = bytes.fromhex("cffaedfe 0c000001 02000080 06000000")
+    if stage.count(magic) != len(entries):
+        raise ValueError("Unlisted arm64e library in the stage")
+    for entry in entries:
+        library = libraries[entry.library]
+        if not library.startswith(magic):
+            raise ValueError("Expected an arm64e display library")
+        wanted = CONTENTS[entry.library]
+        if (stage.count(library) != 1 or b"hw.backlight.power" in library
+                or any(m + b"\0" not in library for m in (folder + entry.library.encode(), log[:-1], *wanted))):
+            raise ValueError(f"{entry.library} mismatch")
+    main = libraries["libcoral-display.dylib"]
+    if any((token in main) != extend_idle for token in IDLE) or any((token + b"\0" in main) != lock for token in LOCK):
+        raise ValueError("SpringBoard library does not match the profile")
+    if (b"coral_display\0" not in kernel or marker not in kernel
+            or any(x.program.encode() + b"\0" not in kernel for x in entries)):
         raise ValueError("Display library or observer mismatch")
 
 
+def wallpaper_defaults(root):
+    """The restore's own list with a default that CoreAnimation draws without Metal."""
+    path = root / WALLPAPER.lstrip("/")
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        raise ValueError("Missing default wallpaper list")
+    data = plistlib.loads(path.read_bytes())
+    old = data.get("default") if isinstance(data, dict) else None
+    if (not isinstance(old, dict) or not isinstance(old.get("wallpaperIdentifier"), int)
+            or not isinstance(old.get("collectionIdentifier"), str) or old == STRIPE):
+        raise ValueError("Unexpected default wallpaper list")
+    data["default"] = dict(STRIPE)
+    result = plistlib.dumps(data, fmt=plistlib.FMT_BINARY)
+    if len(result) > 16384:
+        raise ValueError("Default wallpaper list is too large")
+    return result
+
+
+def check_lock(root, stage, enabled):
+    """The Stripe default and the one-time poster rename, or no trace of them."""
+    folder, name = WALLPAPER.encode().rsplit(b"/", 1)
+    markers = (WALLPAPER.encode() + b"\0", folder + b"\0", name, b"CORAL WALLPAPER DEFAULT PASS",
+               b"/PRBPosterExtensionDataStore\0", b"/PRBPosterExtensionDataStore.before-coral\0",
+               b"/private/var/.coral-poster\0", b"CORAL POSTER STORE ASIDE")
+    if any(stage.count(m) != int(enabled) for m in markers):
+        raise ValueError("Unexpected lock screen files in stage")
+    if enabled and stage.count(wallpaper_defaults(root)) != 1:
+        raise ValueError("Wrong default wallpaper in stage")
+
+
+def check_screen(image, native):
+    """Only the loader names the artwork class, and only for the iPhone's screen."""
+    if image.count(b"artwork-device-subtype\0") != int(not native):
+        raise ValueError("Loader does not report the selected screen")
+
+
 def audit(root, stage, kernel, image, setup_done, epoch, current=False, migration_seed=False,
-          display_library=None, powerlog_off=False, watchdog_trial=False):
+          libraries=None, powerlog_off=False, watchdog_trial=False, lock=False, native_screen=False):
     """Check the shipped bytes independently of generated C headers."""
     if not stage or not kernel or image.count(stage) != 1 or image.count(kernel) != 1:
         raise ValueError("Image does not contain the exact stage and kernel")
     check_volume_version(stage, current, migration_seed)
-    if display_library is not None and (not setup_done or current or migration_seed):
+    if libraries is not None and (not setup_done or current or migration_seed):
         raise ValueError("Display profile requires fresh data with Setup preferences")
-    check_display(stage, kernel, display_library, watchdog_trial)
-    if powerlog_off and display_library is None:
+    check_display(stage, kernel, libraries, lock, watchdog_trial)
+    check_lock(root, stage, lock)
+    check_screen(image, native_screen)
+    if lock and not powerlog_off:
+        raise ValueError("Lock screen files require the Pixel Data profile")
+    if watchdog_trial and not lock:
+        raise ValueError("Watchdog comparison requires the lock screen libraries")
+    if powerlog_off and libraries is None:
         raise ValueError("PowerLog comparison requires the display trace")
     check_powerlog(root, stage, image, powerlog_off, watchdog_trial)
     if ((b"CORAL TRIAL NO IOWATCHDOG" in kernel) != watchdog_trial or
@@ -273,8 +354,9 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
         if last.replace(tzinfo=datetime.timezone.utc).timestamp() > epoch:
             raise ValueError("Setup date exceeds boot calendar")
     print(f"Verified Pixel stage, kernel, 26 products, 50 apps, setup_done={setup_done}, "
-          f"current_var={current}, migration_seed={migration_seed}, display={display_library is not None}, "
-          f"powerlog_off={powerlog_off}, watchdog_trial={watchdog_trial}")
+          f"current_var={current}, migration_seed={migration_seed}, "
+          f"libraries={','.join(libraries or ()) or None}, powerlog_off={powerlog_off}, "
+          f"watchdog_trial={watchdog_trial}, lock={lock}, screen={'native' if native_screen else 'iphone'}")
 
 
 if __name__ == "__main__":
@@ -286,16 +368,19 @@ if __name__ == "__main__":
     parser.add_argument("--watchdog-trial", action="store_true", help="temporary launchd and driver comparison")
     parser.add_argument("--current-var", action="store_true", help="require the fresh build marker during audit")
     parser.add_argument("--migration-seed", action="store_true", help="require a synthetic Mi 9 result during audit")
-    parser.add_argument("--display-library", type=Path, help="audit the signed component read from the stage")
+    parser.add_argument("--lock", action="store_true", help="lock screen libraries, wallpaper and poster store")
+    parser.add_argument("--native-screen", action="store_true", help="expect 1440 x 3040 during audit")
+    parser.add_argument("--libraries", type=Path, help="audit the signed components read from the stage")
     parser.add_argument("--audit", type=Path, nargs=2, metavar=("KERNEL", "IMAGE"))
     args = parser.parse_args()
     if args.audit:
         audit(args.root, args.output_or_stage.read_bytes(), args.audit[0].read_bytes(),
               args.audit[1].read_bytes(), args.setup_done, int(args.output_or_stage.stat().st_mtime),
               args.current_var, args.migration_seed,
-              args.display_library.read_bytes() if args.display_library else None, args.powerlog_off,
-              args.watchdog_trial)
+              {x.name: x.read_bytes() for x in sorted(args.libraries.iterdir())} if args.libraries else None,
+              args.powerlog_off, args.watchdog_trial, args.lock, args.native_screen)
     else:
-        if args.current_var or args.migration_seed or args.display_library:
+        if args.current_var or args.migration_seed or args.libraries or args.native_screen:
             parser.error("volume checks require --audit")
-        generate(args.root, args.output_or_stage, args.setup_done, args.powerlog_off, args.watchdog_trial)
+        generate(args.root, args.output_or_stage, args.setup_done, args.powerlog_off, args.watchdog_trial,
+                 args.lock)

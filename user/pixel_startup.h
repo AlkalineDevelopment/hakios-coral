@@ -67,6 +67,22 @@ static void fresh_file(const char *path,const unsigned char *data,unsigned size,
         stop("check RAM file size",-5);
 }
 
+#ifdef CORAL_LOCK
+// The stock default wallpaper is HEIC for one screen class. Cover its name
+// alone with a RAM copy that selects Stripe. The other files stay visible
+// below the union, and the System volume is unchanged.
+static void default_wallpaper(void)
+{
+#define WALLPAPER "/Library/Wallpaper"
+    long err=syscall6(167,(long)"ramfs",(long)WALLPAPER,0x20 /* MNT_UNION */,0,0,0);
+    if (err) stop("wallpaper mount",err);
+    fresh_file(WALLPAPER "/DefaultWallpapers~iphone.plist",pixel_wallpaper,sizeof(pixel_wallpaper),0444,0);
+    if ((err=syscall6(15,(long)WALLPAPER,0555,0,0,0,0))) stop("wallpaper permissions",err);
+    say("CORAL WALLPAPER DEFAULT PASS\n");
+#undef WALLPAPER
+}
+#endif
+
 static void pixel_preferences(void)
 {
     staged_apps(0);

@@ -34,7 +34,15 @@ case ${CORAL_DISPLAY:-0} in
            ${CORAL_CURRENT_VAR:-0} == 0 && ${CORAL_MIGRATION_SEED:-0} == 0 ]] ||
             { echo "Display completion requires the fresh 24B156 phone trace" >&2; exit 2; }
         bash lab/display.sh "$work"
-        flags+=(-DCORAL_DISPLAY) ;;
+        flags+=(-DCORAL_DISPLAY)
+        lock=()
+        case ${CORAL_LOCK:-0} in
+            0) ;;
+            1) [[ ${CORAL_DATA:-0} == 1 ]] || { echo "CORAL_LOCK requires Pixel Data" >&2; exit 2; }
+               lock+=(--lock) ;;
+            *) echo "CORAL_LOCK must be 0 or 1" >&2; exit 2 ;;
+        esac
+        python3 -B tools/inject.py ${lock[@]+"${lock[@]}"} --header "$work/coral_inject.h" ;;
     *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
 esac
 sources=(user/stage.c user/volumes.c "$q/text.c")
@@ -115,6 +123,10 @@ case "$mode" in
                        ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_BAR_LOG:-0} == 1 ]] || exit 2
                     flags+=(-DCORAL_WD_TRIAL); options+=(--watchdog-trial)
                 fi
+                if [[ ${CORAL_LOCK:-0} == 1 ]]; then
+                    [[ ${CORAL_DISPLAY:-0} == 1 && ${CORAL_DATA:-0} == 1 ]] || exit 2
+                    flags+=(-DCORAL_LOCK); options+=(--lock)
+                fi
                 python3 -B tools/pixel_startup.py "$fw/mounted/root" "$work/pixel_startup.inc" \
                     ${options[@]+"${options[@]}"}
             else
@@ -177,9 +189,12 @@ if [[ $mode == monitor ]]; then
     chmod 755 "$work/root/sbin/coral-pages"
 fi
 python3 "$common/tools/apfs/mkapfs.py" -o "$work/stage.apfs" Root="$work/root"
-[[ $(wc -c < "$work/stage.apfs") -eq 4194304 ]]
+# mkapfs prints the free blocks. It grows the image to keep 256 of them.
+[[ $(wc -c < "$work/stage.apfs") -eq 4194304 ]] || { echo "The first stage must be exactly 4 MiB" >&2; exit 1; }
 if [[ ${CORAL_DISPLAY:-0} == 1 ]]; then
-    python3 -B "$common/tools/apfs/apfs.py" cat "$work/stage.apfs" /libcoral-display.dylib |
-        cmp - "$work/root/libcoral-display.dylib"
+    while read -r library; do
+        python3 -B "$common/tools/apfs/apfs.py" cat "$work/stage.apfs" "/$library" | cmp - "$work/root/$library"
+    done < "$work/display/list"
+    [[ $(find "$work/root" -name '*.dylib' | wc -l) -eq $(wc -l < "$work/display/list") ]]
 fi
 mv "$work/stage.apfs" "$out/$mode-stage.apfs"
