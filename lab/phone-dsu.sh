@@ -15,6 +15,9 @@ case $CORAL_SCREEN in iphone|native) ;; *) echo "CORAL_SCREEN must be iphone or 
 link=${CORAL_UFS_LINK:-}
 # Empty means no rewrite table at all. 0 and 1 build the same kernel.
 export CORAL_REWRITE=
+# Adreno 640: 1 starts it before the disks and names the Metal plug-in if its
+# own test passes. 0 builds the kernel without the driver. Data profiles only.
+gpu=${CORAL_GPU:-}
 case "${1:-read}" in
     data-init|data-trace|data-emulate|data-no-watchdog)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1
@@ -22,6 +25,7 @@ case "${1:-read}" in
         CORAL_LOCK=1; link=${link:-2}
         CORAL_REWRITE=1
         if [[ $1 == data-emulate ]]; then CORAL_REWRITE=0; fi
+        gpu=${gpu:-1}
         if [[ $1 == data-init ]]; then CORAL_DATA_INIT=1; fi
         if [[ $1 == data-no-watchdog ]]; then CORAL_WD_TRIAL=1; fi ;;
     read) kind=dsu ;;
@@ -42,6 +46,9 @@ case "${1:-read}" in
     *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace|data-init|data-trace|data-emulate|data-no-watchdog]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
+export CORAL_GPU=${gpu:-0}
+[[ $CORAL_GPU == 0 || ($CORAL_GPU == 1 && $CORAL_DATA == 1) ]] ||
+    { echo "CORAL_GPU must be 0, or 1 with a data profile" >&2; exit 2; }
 export CORAL_UFS_LINK=${link:-0}
 [[ $CORAL_UFS_LINK == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
 if [[ $(uname -s) == Darwin ]]; then
@@ -62,6 +69,7 @@ if [[ $kind == dsu-startup ]]; then
     python3 -B tests/test_pixel_startup.py -v
     HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B tests/test_screen.py -v
 fi
+if [[ $CORAL_GPU == 1 ]]; then python3 -B tests/test_gpu.py -v; fi
 bash lab/ramkernel.sh dsu
 bash lab/ios-stage.sh "$kind" 24B156 8
 bash lab/arm64.sh "$kind"

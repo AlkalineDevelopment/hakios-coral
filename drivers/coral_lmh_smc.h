@@ -49,7 +49,20 @@ static int coral_lmh_invoke(uint32_t function,uint32_t info,uint64_t a,uint64_t 
     }
 }
 
+#if CORAL_GPU
+// One TrustZone session at a time. The GPU's image takes the same lock.
+static int coral_lmh_alone(uint32_t function,uint32_t info,uint64_t a,uint64_t b,
+                           uint64_t c,uint64_t ext,uint64_t *answer)
+{
+    coral_secure_lock();
+    int rc=coral_lmh_invoke(function,info,a,b,c,ext,answer);
+    coral_secure_unlock();
+    return rc;
+}
+static const struct coral_lmh_bus coral_lmh_transport={coral_lmh_alone,coral_lmh_publish};
+#else
 static const struct coral_lmh_bus coral_lmh_transport={coral_lmh_invoke,coral_lmh_publish};
+#endif
 
 static unsigned coral_lmh_start(void)
 {

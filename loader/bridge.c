@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "bridge.h"
+#ifdef CORAL_GPU
+#include "gpu.h"
+#endif
 #ifdef CORAL_UFS
 #include "ufshc.h"
 #include <string.h>
@@ -88,6 +91,14 @@ void coral_main(const void *tree)
     p.skin=p.osm && r.skin;
     p.fcc=p.skin && r.fcc;
     p.lmh=p.fcc && r.lmh;
+#ifdef CORAL_GPU
+    // The survey's whole comparison. The kernel has no device tree of its own.
+    if (p.lmh) {
+        struct gpu_nodes nodes;
+        gpu_nodes(tree,&r,&nodes);
+        p.gpu=0x1000|nodes.failed;
+    }
+#endif
 #ifdef CORAL_BENCH
     p.digitizer=false;
 #endif

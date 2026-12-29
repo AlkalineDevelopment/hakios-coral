@@ -101,6 +101,9 @@ static void coral_mitigate(struct coral_mitigation *m,unsigned pending,uint64_t 
     tm[15]=coral_read_tsens(0,15,&faults);
     int gpu=coral_read_tsens(1,11,&faults),pop=coral_read_tsens(1,3,&faults);
     struct coral_die d=coral_die_update(m->die.tripped,tm,gpu);
+#if CORAL_GPU
+    coral_gpu_heat_input(tm[15]!=TH_NONE && gpu!=TH_NONE,tm[15]>gpu ? tm[15] : gpu);
+#endif
     if (d.shutdown) { m->valid=false; coral_thermal_off(); return; }
     d.isolated=coral_isolate(m->die.isolated,d.isolated);
     if (d.isolated!=m->die.isolated)
