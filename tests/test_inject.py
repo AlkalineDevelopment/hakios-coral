@@ -112,6 +112,16 @@ class Libraries(unittest.TestCase):
                             "-fno-sanitize-recover=all", "tests/audio.c", "-o", exe], cwd=ROOT, check=True)
             self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "audio PASS\n")
 
+    @unittest.skipUnless(sys.platform == "darwin", "SystemConfiguration")
+    def test_network(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "network"
+            subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-Wno-unused-function", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", "tests/network.c", "-framework", "CoreFoundation", "-o", exe],
+                           cwd=ROOT, check=True)
+            out = subprocess.run([exe, str(Path(td).resolve() / "settings.plist")], check=True, capture_output=True, text=True)
+            self.assertIn("network PASS", out.stdout)
+
     def test_edr(self):
         self.check("tests/edr.c", "backboardd", ("", "NO_LIBRARY", "NO_SYMBOL", "OTHER_PROGRAM"))
 
