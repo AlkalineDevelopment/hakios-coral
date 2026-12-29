@@ -10,8 +10,8 @@ fi
 fdt="$lab/refs/dtc/libfdt"
 mode=${1:-probe}
 case "$mode" in
-    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|dsu-startup|banks|panel|platform) ;;
-    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|dsu-startup|banks|panel|platform]" >&2; exit 2 ;;
+    probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|dsu-startup|banks|panel|platform|gpu) ;;
+    *) echo "Usage: $0 [probe|virt|virt2|virt4|virt8|vprime|prime|vsystem|system|vresident|resident|vstartup|vtrace|startup|qstartup|smp2|smp4|smp8|xnu|buttons|se4|ftm5|input|touch|soc|registers|gpt|ufs|dsu|dsu-startup|banks|panel|platform|gpu]" >&2; exit 2 ;;
 esac
 out="$lab/artifacts/$mode"
 mkdir -p "$out"
@@ -26,6 +26,9 @@ if [[ $mode == soc ]]; then
     flags+=(-DCORAL_TIMED)
 elif [[ $mode == touch ]]; then
     entry=(loader/touch.c)
+    flags+=(-DCORAL_TIMED)
+elif [[ $mode == gpu ]]; then
+    entry=(loader/gpu.c loader/gpu_nodes.c)
     flags+=(-DCORAL_TIMED)
 elif [[ $mode == banks || $mode == panel ]]; then
     entry=("loader/$mode.c")
