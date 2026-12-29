@@ -2,7 +2,9 @@
 """Inventory an authorized read-only Mac mount. Generate a private test header."""
 
 import argparse
+import json
 import plistlib
+import re
 import subprocess
 import zlib
 from pathlib import Path
@@ -58,9 +60,30 @@ def verify(root, build):
     )
 
 
-def checks(mount, build, vmstat=False):
+def rewrite_checks(receipt, size, crc):
+    """What the first stage must read with the in-memory rewrite switched on.
+
+    The main cache file has a second CRC. It can hold no code at all, so one
+    known instruction in the largest code file shows that the switch works.
+    """
+    probe = receipt["probe"]
+    if receipt["size"] != size or receipt["original_crc"] != crc:
+        raise ValueError("The rewrite was made from another cache")
+    if (not re.fullmatch(r"dyld_shared_cache_arm64e(\.\w+)*", probe["file"]) or probe["offset"] % 4
+            or not 0 < probe["offset"] < 1 << 32 or probe["original"] == probe["rewritten"]):
+        raise ValueError("Unexpected instruction in the rewrite receipt")
+    path = PREFIXES["os"] + str(Path(CACHE).with_name(probe["file"]))
+    return receipt["rewritten_crc"], "\n".join((
+        f'#define CORAL_PROBE_FILE "{path}"',
+        f'#define CORAL_PROBE_AT {probe["offset"]}u',
+        f'#define CORAL_PROBE_WAS 0x{probe["original"]:08x}u',
+        f'#define CORAL_PROBE_NOW 0x{probe["rewritten"]:08x}u'))
+
+
+def checks(mount, build, vmstat=False, receipt=None):
     verify(mount / "root", build)
     version = KNOWN[build][0]
+    defines = []
     text = [
         f'#define IOS_RELEASE "{version} / {build}"',
         "static const struct file_check files[] = {",
@@ -90,13 +113,19 @@ def checks(mount, build, vmstat=False):
             if path == CACHE and not data.startswith(b"dyld_v1  arm64e\0"):
                 raise ValueError("Unexpected system cache")
             size += len(data)
-            text.append(
-                f'    {{"{PREFIXES[part]}{path}", {len(data)}u, 0x{zlib.crc32(data):08x}u}},'
-            )
+            crc = zlib.crc32(data)
+            entry = f'"{PREFIXES[part]}{path}", {len(data)}u, 0x{crc:08x}u'
+            if receipt is not None:
+                other = crc
+                if path == CACHE:
+                    other, define = rewrite_checks(receipt, len(data), crc)
+                    defines.append(define)
+                entry += f", 0x{other:08x}u"
+            text.append(f"    {{{entry}}},")
     print(
         f"iOS {version} {build}, {len(text) - 2} files ({size} bytes) for transfer checks"
     )
-    return "\n".join([*text, "};", ""])
+    return "\n".join([*defines, *text, "};", ""])
 
 
 if __name__ == "__main__":
@@ -105,5 +134,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--build", required=True, choices=KNOWN)
     parser.add_argument("--vmstat", action="store_true")
+    parser.add_argument("--rewrite", type=Path, help="receipt from cache_rewrite.py")
     args = parser.parse_args()
-    args.output.write_text(checks(args.mount, args.build, args.vmstat))
+    receipt = json.loads(args.rewrite.read_text()) if args.rewrite else None
+    args.output.write_text(checks(args.mount, args.build, args.vmstat, receipt))
