@@ -70,6 +70,7 @@ while read -r library; do
             if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; grep -F '_coral_motion_fix' "$work/display/inits"; fi ;;
         libcoral-edr.dylib) component "$library" -framework CoreFoundation -framework IOKit -lobjc user/edr.c user/sensors.c "$light" ;;
         libcoral-location.dylib) component "$library" -framework CoreFoundation user/location.c ;;
+        libcoral-apps.dylib) component "$library" -framework CoreFoundation user/apps.c ;;
         libcoral-light.dylib) component "$library" -framework CoreFoundation -lobjc "$light" ;;
         libcoral-wallpaper.dylib)
             component "$library" -framework Foundation -framework QuartzCore -framework CoreGraphics -lobjc user/wallpaper.m ;;

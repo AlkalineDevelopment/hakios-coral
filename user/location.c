@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: APSL-2.0
-// Inserted into locationd alone. Apps get motion, compass and steps from it.
+// Inserted into locationd alone. Apps get headings and steps from it.
 // Adapted from HakiOS inject_locationd_gnss.c, 2026-12-29, see NOTICE.md, with
 // that file's reasons in short. Its changes for satellite fixes are left out.
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
-#include <fcntl.h>
 #include <mach-o/dyld.h>
-#include <mach/mach_time.h>
-#include <ptrauth.h>
 #include <stdlib.h>
-#include <unistd.h>
-#include "motion.h"
-#include "motion_note.h"
+#include "compass.h"
 #include "trace.h"
-#include "words.h"
 
 // 24B156, before the slide.
 static const struct coral_words words[]={
@@ -36,6 +30,8 @@ static const struct coral_words words[]={
      {0x52800063,0xf90013e3,0xf940c260,0xb4000500,0xf9400008,0xf9405108,0x9100b7e2,0x9100b7e4,0x910083e5,0x52800401}},
 };
 enum { WORDS=sizeof(words)/sizeof(*words) };
+
+static const struct compass_code compass={0x1023ea620,0x100b594c8,0x100b53590,0x6db923e9,0xd10303ff,true};
 
 // The way of a heading, for sensors_log=1.
 static const struct trace_place compass_places[]={
@@ -155,84 +151,6 @@ static bool steps_start(void)
     return true;
 }
 
-// ---- the compass's calibration ---------------------------------------------------------
-// An iPhone's sensor processor keeps it. The compass that runs without one forgets it
-// with every client: accuracy -1, and the Compass app shows nothing until the phone has
-// been turned about for half a minute again. Here the last good one is kept, and a new
-// calibrator gets it through its own function for that, with the sample and the attitude
-// that this function wants.
-
-#define CALIBRATOR_FEED_SLOT 0x1023ea620UL // in the virtual table, address and 0xb6a sign it
-#define CALIBRATOR_FEED 0x100b594c8UL
-#define CALIBRATOR_SET 0x100b53590UL
-#define COMPASS_FILE "/var/root/Library/Caches/locationd/coral-compass"
-typedef void (*calibrator_feed)(void *,const void *,const void *,double *);
-typedef void (*calibrator_set)(void *,const void *,const int32_t *,const void *,const void *);
-static struct compass_kept compass_kept;
-
-static void compass_write(void *context)
-{
-    int fd=open(COMPASS_FILE ".new",O_WRONLY|O_CREAT|O_TRUNC,0600);
-    bool good=fd>=0 && write(fd,context,sizeof(struct compass_kept))==(ssize_t)sizeof(struct compass_kept);
-    if (fd>=0) good=!close(fd) && good;
-    good=good && !rename(COMPASS_FILE ".new",COMPASS_FILE);
-    motion_note("compass calibration %s",good ? "kept" : "not kept");
-    free(context);
-}
-
-static void compass_read(void)
-{
-    int fd=open(COMPASS_FILE,O_RDONLY);
-    if (fd<0) return;
-    if (read(fd,&compass_kept,sizeof(compass_kept))!=(ssize_t)sizeof(compass_kept) || !compass_sound(&compass_kept))
-        compass_kept.version=0;
-    close(fd);
-}
-
-// One sample for the calibrator, on the compass's own thread.
-static void compass_feed(void *calibrator,const void *sample,const void *attitude,double *more)
-{
-    static void *last;
-    static uint64_t fed;
-    static mach_timebase_info_data_t base;
-    if (!base.denom) mach_timebase_info(&base);
-    uint64_t now=mach_absolute_time()*base.numer/base.denom;
-    bool fresh=calibrator!=last || now-fed>NSEC_PER_SEC/2;
-    last=calibrator;
-    fed=now;
-    ((calibrator_feed)(CALIBRATOR_FEED+slide))(calibrator,sample,attitude,more);
-    struct compass_kept is={.version=COMPASS_KEPT};
-    memcpy(&is.level,(uint8_t *)calibrator+0x14,sizeof(is.level));
-    memcpy(is.bias,(uint8_t *)calibrator+0x48,sizeof(is.bias));
-    if (fresh && !is.level && sample && attitude && compass_sound(&compass_kept)) {
-        struct { uint64_t table; float v[3]; } offset={0,{compass_kept.bias[0],compass_kept.bias[1],compass_kept.bias[2]}};
-        ((calibrator_set)(CALIBRATOR_SET+slide))(calibrator,&offset,&compass_kept.level,sample,attitude);
-        motion_note("compass calibration restored");
-    } else if (compass_better(&compass_kept,&is)) {
-        struct compass_kept *copy=malloc(sizeof(*copy));
-        compass_kept=is;
-        if (!copy) return;
-        *copy=is;
-        dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),copy,compass_write);
-    }
-}
-
-static bool compass_start(void)
-{
-    // The start of both functions, so another build is left alone.
-    const uint32_t *feed=(const uint32_t *)(CALIBRATOR_FEED+slide),*set=(const uint32_t *)(CALIBRATOR_SET+slide);
-    void **slot=(void **)(CALIBRATOR_FEED_SLOT+slide);
-    if (feed[1]!=0x6db923e9 || set[1]!=0xd10303ff ||
-        (uintptr_t)ptrauth_strip(*slot,ptrauth_key_function_pointer)!=CALIBRATOR_FEED+slide) return false;
-    compass_read();
-    void *ours=ptrauth_auth_and_resign((void *)compass_feed,ptrauth_key_function_pointer,0,
-        ptrauth_key_function_pointer,ptrauth_blend_discriminator(slot,0xb6a));
-    vm_address_t page=(vm_address_t)slot&~(vm_page_size-1);
-    if (vm_protect(mach_task_self(),page,vm_page_size,false,VM_PROT_READ|VM_PROT_WRITE|VM_PROT_COPY)) return false;
-    *slot=ours;
-    return !vm_protect(mach_task_self(),page,vm_page_size,false,VM_PROT_READ);
-}
-
 __attribute__((constructor)) static void coral_location_start(void)
 {
     if (strcmp(getprogname(),"locationd") || !motion_wanted() || !program_slide(&slide)) return;
@@ -242,9 +160,12 @@ __attribute__((constructor)) static void coral_location_start(void)
     trace_start();
     unsigned good=0;
     for (unsigned i=0;i<WORDS;i++) good+=coral_words_put(&words[i],slide)==CORAL_WORDS_PUT;
-    bool steps=steps_start(),compass=compass_start();
+    bool steps=steps_start(),kept=compass_start(&compass,slide);
+    // Where run 148 put it, for root alone.
+    if (!rename("/var/root/Library/Caches/locationd/coral-compass",COMPASS_FILE)) (void)chmod(COMPASS_FILE,0644);
+    compass_read();
     motion_note("%u of %d places, steps %s, compass calibration %s",good,WORDS,steps ? "ready" : "off",
-        !compass ? "not kept" : compass_sound(&compass_kept) ? "known" : "not known yet");
+        !kept ? "not kept" : compass_sound(&compass_kept) ? "known" : "not known yet");
 }
 
 // ---- FairPlay ------------------------------------------------------------------------

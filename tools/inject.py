@@ -9,6 +9,7 @@ import re
 LIST = Path(__file__).resolve().parents[1] / "user/inject.list"
 FOLDER = "/private/preboot/"
 LIMIT = 4096  # kern.exec_inject in the HakiOS kernel, with the final NUL
+APPS = "*.app"  # every app that no entry before names, see patches/0070
 Entry = namedtuple("Entry", "library program profile initializers")
 
 
@@ -22,7 +23,7 @@ def parse(text):
             raise ValueError("Expected a library, program, profile and initializer")
         entry = Entry(words[0], words[1], words[2], tuple(words[3:]))
         if (not re.fullmatch(r"libcoral-[a-z]{1,24}\.dylib", entry.library)
-                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", entry.program)
+                or not (entry.program == APPS or re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", entry.program))
                 or entry.profile not in ("display", "lock")
                 or any(not re.fullmatch(r"_[a-z_]{1,40}", x) for x in entry.initializers)):
             raise ValueError(f"Invalid insertion: {line.strip()}")
@@ -32,6 +33,8 @@ def parse(text):
     if (len({x.library for x in entries}) != len(entries)
             or len({x.program for x in entries}) != len(entries)):
         raise ValueError("A library or program is listed twice")
+    if any(x.program == APPS for x in entries[:-1]):
+        raise ValueError("The entry for all apps comes last")
     if not any(x.profile == "display" for x in entries):
         raise ValueError("Missing display component")
     return entries

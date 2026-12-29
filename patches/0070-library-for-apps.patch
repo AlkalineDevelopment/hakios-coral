@@ -1,0 +1,38 @@
+diff --git a/kernel/patches/0006-bsd-process.patch b/kernel/patches/0006-bsd-process.patch
+--- a/kernel/patches/0006-bsd-process.patch
++++ b/kernel/patches/0006-bsd-process.patch
+@@ -1012,7 +1012,7 @@
+  	return error;
+  }
+  
+-@@ -6724,16 +7016,145 @@ bad:
++@@ -6724,16 +7016,157 @@ bad:
+   * Note:	The argument and environment vectors are user space pointers
+   *		to arrays of user space pointers.
+   */
+@@ -1031,6 +1031,15 @@
+ +static char exec_inject_conf[4096];
+ +SYSCTL_STRING(_kern, OID_AUTO, exec_inject, CTLFLAG_RW | CTLFLAG_LOCKED, exec_inject_conf, sizeof(exec_inject_conf),
+ +    "LIBRARY NAME... [; LIBRARY NAME...]: programs started with the library inserted");
+++
+++/* The NAME "*.app": the program of an app's bundle (.../Compass.app/Compass) that no group before names. */
+++static bool
+++exec_in_app(const struct image_params *imgp)
+++{
+++	const char *path = imgp->ip_ndp->ni_cnd.cn_pnbuf, *name = imgp->ip_ndp->ni_cnd.cn_nameptr;
+++
+++	return path != NULL && name > path + 5 && name < path + MAXPATHLEN && strncmp(name - 5, ".app/", 5) == 0;
+++}
+ +
+ +static bool
+ +exec_inject_env(struct image_params *imgp, char *env, size_t size)
+@@ -1068,6 +1077,9 @@
+ +			    strncmp(word, name, namelen) == 0) {
+ +				matched = true;         /* this group names this program; its library is added once */
+ +			}
+++			if (!any && !matched && liblen != 0 && (size_t)(p - word) == 5 && strncmp(word, "*.app", 5) == 0) {
+++				matched = exec_in_app(imgp);
+++			}
+ +		}
+ +		if (matched && liblen != 0 && used + 1 + liblen < size) {
+ +			if (any) {

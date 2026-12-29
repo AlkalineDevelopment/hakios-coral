@@ -7,6 +7,7 @@
 #include <dispatch/dispatch.h>
 
 #define _dyld_get_shared_cache_range test_cache_declared
+#define COMPASS_FILE "coral-compass-test"
 #include "../user/sensors.c"
 #include "../user/location.c"
 
@@ -95,6 +96,73 @@ static void ask(int s,CFStringRef key,int value)
     CFNumberRef n=CFNumberCreate(NULL,kCFNumberIntType,&value);
     hid_set(NULL,&services[s],NULL,key,n);
     CFRelease(n);
+}
+
+// A stand-in for Apple's calibrator: the level at 0x14 and the offsets at 0x48.
+static unsigned fed,given;
+static const void *sample_seen,*attitude_seen;
+static void fake_feed(void *c,const void *sample,const void *attitude,double *more)
+{
+    (void)c; (void)sample; (void)attitude; (void)more;
+    fed++;
+}
+static void fake_set(void *c,const void *offset,const int32_t *level,const void *sample,const void *attitude)
+{
+    given++;
+    memcpy((uint8_t *)c+0x14,level,4);
+    memcpy((uint8_t *)c+0x48,(const uint8_t *)offset+8,12);
+    sample_seen=sample;
+    attitude_seen=attitude;
+}
+
+static void test_compass(void)
+{
+    static _Alignas(16384) void *table[2048];
+    static uint8_t one[0x100],two[0x100];
+    int32_t level=3;
+    float bias[3]={-67.25f,4.5f,-72.75f};
+    double more=0;
+    table[4]=(void *)fake_feed;
+    struct compass_code code={(uint64_t)&table[4],(uint64_t)fake_feed,(uint64_t)fake_set,
+        ((const uint32_t *)fake_feed)[1],((const uint32_t *)fake_set)[1],true};
+    unlink(COMPASS_FILE);
+    struct compass_code other=code;
+    other.feed_word^=1;
+    assert(!compass_start(&other,0) && table[4]==(void *)fake_feed);
+    assert(compass_start(&code,0) && table[4]==(void *)compass_feed);
+    // Nothing kept: iOS begins as ever, and what it finds is written down.
+    calibrator_feed feed=(calibrator_feed)table[4];
+    feed(one,"s","a",&more);
+    assert(fed==1 && !given);
+    memcpy(one+0x14,&level,4);
+    memcpy(one+0x48,bias,12);
+    feed(one,"s","a",&more);
+    struct compass_kept k={0};
+    for (int i=0;i<200 && access(COMPASS_FILE,F_OK);i++) usleep(10000);
+    int fd=open(COMPASS_FILE,O_RDONLY);
+    struct stat st;
+    assert(fd>=0 && read(fd,&k,sizeof(k))==sizeof(k) && !fstat(fd,&st) && (st.st_mode&0777)==0644);
+    close(fd);
+    assert(k.level==3 && !memcmp(k.bias,bias,12) && !given);
+    // Another program's new calibrator gets it from the file, once.
+    memset(&compass_kept,0,sizeof(compass_kept));
+    static const char sample[]="sample",attitude[]="attitude";
+    feed(two,sample,NULL,&more);
+    assert(!given);
+    usleep(600000);
+    feed(two,sample,attitude,&more);
+    assert(given==1 && sample_seen==sample && attitude_seen==attitude && !memcmp(two+0x48,bias,12) && two[0x14]==3);
+    // iOS threw it away while it ran, for a magnet nearby. That stays its decision.
+    memset(two+0x14,0,4);
+    feed(two,sample,attitude,&more);
+    assert(given==1);
+    // A file cut short is no calibration.
+    assert(!truncate(COMPASS_FILE,7));
+    memset(&compass_kept,0,sizeof(compass_kept));
+    memset(one,0,sizeof(one));
+    feed(one,sample,attitude,&more);
+    assert(given==1);
+    unlink(COMPASS_FILE);
 }
 
 int main(void)
@@ -228,6 +296,7 @@ int main(void)
     assert(coral_words_put(&p,0)==CORAL_WORDS_OTHER && code[0]==1 && code[1]==2);
     p.now[0]=1; p.now[1]=2;
     assert(coral_words_put(&p,0)==CORAL_WORDS_PUT);
+    test_compass();
     puts("motion PASS");
     return 0;
 }

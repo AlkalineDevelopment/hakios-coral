@@ -30,6 +30,12 @@ class Manifest(unittest.TestCase):
                      "libcoral-edr.dylib backboardd lock _x\n"):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 inject.parse(text)
+        apps = "libcoral-apps.dylib *.app lock _x\n"
+        self.assertEqual(inject.profile(inject.parse(ROW + apps)),
+                         "/private/preboot/libcoral-display.dylib SpringBoard;/private/preboot/libcoral-apps.dylib *.app")
+        for text in (apps + ROW, ROW + apps.replace("*.app", "*"), ROW + apps.replace("*.app", "Comp*.app")):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                inject.parse(text)
         many = [inject.Entry(f"libcoral-{'a' * 24}.dylib", "x" * 32, "lock", ("_x",))] * 60
         with self.assertRaises(ValueError):
             inject.profile(many)

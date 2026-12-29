@@ -2,8 +2,8 @@
 // Diagnostics, only with sensors_log=1 in the boot arguments: the lines that
 // Apple's motion code writes to the unified log, which nobody can read on this
 // phone, go to the kernel's log. The process then has no other unified log.
-// All of it in backboardd. locationd crashed with that, so there only the code
-// in the places it names is heard, and objects are not described.
+// All of it in backboardd. locationd crashed with that, so there and in the apps
+// only the code in the named places is heard, and objects are not described.
 #pragma once
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
