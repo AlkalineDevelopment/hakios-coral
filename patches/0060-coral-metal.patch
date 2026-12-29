@@ -1,0 +1,40 @@
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -46,2 +46,3 @@ void coral_present_done(void);
+ #include "MiniIOSurface.h"
++#include "../../bsd/dev/board/coral_metal.h"
+ 
+@@ -3470,2 +3471,3 @@ publishAccelerator(IOService * provider)
+ 		accelerator->setName("sgx");
++		coral_metal_service(accelerator);
+ 		accelerator->setProperty("ArcturusEngineVersion", "2.0-arcturus");
+--- a/kernel/patches/0006-bsd-process.patch
++++ b/kernel/patches/0006-bsd-process.patch
+@@ -1160,3 +1160,3 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+  	 * needs. Doing this here since we didn't know if this would be a 32-
+-@@ -6897,6 +7318,114 @@ exec_extract_strings(struct image_params *imgp)
++@@ -6897,6 +7318,119 @@ exec_extract_strings(struct image_params *imgp)
+  		imgp->ip_envc++;
+@@ -1170,2 +1170,3 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+ +	{
+++		extern bool coral_metal_named(void);
+ +		static char rule[160];
+@@ -1207,3 +1208,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+ +				one[n] = 0;
+-+				if (n != 0 && imgp->ip_argspace >= new_ptr_size &&
+++				/* Coral: CoreAnimation's synchronous mode is only for its software renderer. The GPU driver may
+++				 * withdraw Metal later, so ask again at every start. */
+++				const bool software = strncmp(one, "CA_DISABLE_ASYNCHRONOUS=", 24) == 0;
+++
+++				if (n != 0 && !(software && coral_metal_named()) && imgp->ip_argspace >= new_ptr_size &&
+ +				    exec_add_user_string(imgp, CAST_USER_ADDR_T(one), UIO_SYSSPACE, TRUE) == 0 && imgp->ip_argspace >= new_ptr_size) {
+@@ -1275,3 +1280,3 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+  		error = E2BIG;
+-@@ -7789,11 +8318,33 @@ handle_mac_transition:
++@@ -7789,11 +8323,33 @@ handle_mac_transition:
+  	 * Also, ensure we always see a modified identity version (rdar://129775819).
+@@ -1314,3 +1319,3 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+  	/*
+-@@ -8767,6 +9318,11 @@ process_signature(proc_t p, struct image_params *imgp)
++@@ -8767,6 +9323,11 @@ process_signature(proc_t p, struct image_params *imgp)
+  	}
