@@ -36,6 +36,10 @@ class RadioTests(unittest.TestCase):
     def test_frame_words(self):
         self.assertIn("frame words tests passed", self.run_c("coral_frames_test", "-Wextra", "-Werror"))
 
+    def test_bluetooth_queues(self):
+        """iPadOS-nabu's own test of the packets between bluetoothd and the controller."""
+        self.run_c("bt_queue_test")
+
     def test_wire_formats(self):
         """iPadOS-nabu's own tests, on this copy of its driver."""
         for name in ("ap", "mlme", "scan", "wpa"):

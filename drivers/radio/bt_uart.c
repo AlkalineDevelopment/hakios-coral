@@ -61,9 +61,8 @@ static LCK_MTX_DECLARE(bt_uart_tx_lock, &bt_uart_lck_grp);
 static bool rf_added;
 static bool ibs_asleep;
 static uint32_t ibs_wake_acks;
-#define W (&hakios_board()->bluetooth)
-#define HAKIOS_TLMM tlmm
-#include "tlmm.h"
+#include "coral_bt.h"
+#define W (&coral_bt)
 
 /* RPMh's shared polling helper must spin, never sleep, when the other cores have been stopped. */
 static void
@@ -135,7 +134,8 @@ pmic_write(uint8_t reg, uint8_t value)
 static bool
 nabu_cherokee(void)
 {
-	return W->wcn3990 && !strcmp(hakios_board()->name, "nabu");
+	/* Coral: the same part on the same serial engine and rails. "nabu" in this file means both. */
+	return W->wcn3990 && (!strcmp(hakios_board()->name, "nabu") || !strcmp(hakios_board()->name, "coral"));
 }
 
 /* Every supply is resolved and type-checked before the first regulator vote. */
@@ -272,7 +272,7 @@ inspect(void)
 		if (SPMI_ID_OF(hakios_spmi_channel_map(&arb, n)) == W->enable_ppid &&
 		    hakios_spmi_channel_owner(&arb, n) == arb.system) {
 			enable_read = hakios_spmi_observer(&arb, n);
-			enable_write = hakios_spmi_map_write(n);
+			enable_write = hakios_spmi_map_write(&arb, n);
 			break;
 		}
 	}
@@ -1263,7 +1263,7 @@ download(const char *name, bool nvm)
 {
 	const char *directory = W->firmware != NULL ? W->firmware : "fw";
 	uint64_t size = 0;
-	const uint8_t *data = hakios_image_file(directory, name, &size, NULL);
+	const uint8_t *data = coral_radio_file(name, &size);
 	static uint8_t command[BT_QCA_COMMAND_MOST];
 	struct bt_qca_file f;
 	struct bt_qca_nvm settings = { 0 };
@@ -1271,8 +1271,8 @@ download(const char *name, bool nvm)
 	uint32_t count;
 
 	if (data == NULL) {
-		hakios_say("bt-uart: no /%s/%s in the RAM disks: the controller's firmware is taken from the phone's own "
-		    "vendor/firmware (bluetooth { } names it)\n", directory, name);
+		hakios_say("bt-uart: no /%s/%s in the kernel: tools/wlan_firmware.py packs the "
+		    "phone's own\n", directory, name);
 		return false;
 	}
 	f = bt_qca_identify(data, size > 0x1000000u ? 0 : (uint32_t)size);
@@ -1690,21 +1690,14 @@ hakios_bt_uart_quiesce(void)
 	returning = false;
 }
 
-/* boot-arg bluetooth=1: load firmware and publish the Darwin H4 transport; absent or zero: off. */
+/* Coral: on, with firmware, for bluetoothd. coral_bt=0: off. coral_bt=-1: looks at the wiring and changes nothing. */
 static int
 bt_mode(void)
 {
-	int mode = 0;
+	int mode = 2;
 
-	if (PE_parse_boot_argn("bluetooth", &mode, sizeof(mode))) {
-		return mode == 1 ? 2 : 0;
-	}
-	/* bt=-1 inspects. On other Qualcomm boards, bt=1 identifies and bt=2 hands off to Darwin. */
-	PE_parse_boot_argn("bt", &mode, sizeof(mode));
-	if (mode > 0 && hakios_board() != NULL && (W->qca6390 || W->wcn3990)) {
-		return 0;
-	}
-	return mode;
+	(void)PE_parse_boot_argn("coral_bt", &mode, sizeof(mode));
+	return mode == 0 || mode == -1 ? mode : 2;
 }
 
 static void
@@ -1720,10 +1713,16 @@ bt_thread(__unused void *arg, __unused wait_result_t result)
 		/* bt_fw=0 runs the controller from ROM on other Qualcomm boards. */
 		PE_parse_boot_argn("bt_fw", &fw, sizeof(fw));
 	}
+	/* Coral: after the disks and the screen, and before Wi-Fi asks for the same rails (mpss.c waits). */
+	sleep_ms(4000);
+	if (!coral_buses_for_bluetooth()) {
+		hakios_say("bt-uart: no buses\n");
+		goto done;
+	}
 	se = ml_io_map(W->serial_engine, 0x4000);
 	wrapper = ml_io_map(W->wrapper, 0x1000);
-	gcc = ml_io_map(b->clocks.gcc, 0x60000);
-	tlmm = ml_io_map(b->pins.tlmm, TLMM_SIZE);
+	gcc = ml_io_map(CORAL_GCC, 0x60000);
+	tlmm = ml_io_map(CORAL_BT_PINS, TLMM_SIZE);
 	db = ml_io_map_wcomb(b->rpmh.cmd_db, b->rpmh.cmd_db_size);
 	rsc_base = ml_io_map(b->rpmh.rsc, 0x10000);
 	if (!se || !wrapper || !gcc || !tlmm || !db || !rsc_base) {
@@ -1855,21 +1854,19 @@ hakios_bt_uart_init(void)
 	int mode = bt_mode();
 	thread_t thread;
 
-	if (mode != -1 && mode != 1 && mode != 2) {
-		return;
-	}
-	if (!hakios_board_has(HAKIOS_HAS_BLUETOOTH_WCN_UART)) {
-		hakios_say("bt-uart: board.dts lists no \"bluetooth-wcn-uart\" feature\n");
+	if (mode == 0) {
+		__atomic_store_n(&hakios_bt_bringup_done, 1, __ATOMIC_RELEASE);
 		return;
 	}
 	const struct hakios_board *b = hakios_board();
 
-	if (!W->serial_engine || !W->wrapper || !W->supply_count || W->supply_count > 8 ||
-	    (!W->wcn3990 && !W->enable_ppid && W->enable_gpio < 0) || !b->clocks.gcc || !b->pins.tlmm || !b->rpmh.rsc || !b->rpmh.cmd_db || (W->enable_ppid && !b->spmi.channels)) {
-		hakios_say("bt-uart: incomplete bluetooth { }, clocks { }, pins { }, rpmh { } or spmi { }\n");
+	if (b == NULL || strcmp(b->name, "coral") != 0 || !b->rpmh.rsc || !b->rpmh.cmd_db) {
+		__atomic_store_n(&hakios_bt_bringup_done, 1, __ATOMIC_RELEASE);
 		return;
 	}
 	if (kernel_thread_start(bt_thread, NULL, &thread) == KERN_SUCCESS) {
 		thread_deallocate(thread);
+	} else {
+		__atomic_store_n(&hakios_bt_bringup_done, 1, __ATOMIC_RELEASE);
 	}
 }

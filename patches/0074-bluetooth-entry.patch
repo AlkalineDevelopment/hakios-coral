@@ -1,0 +1,199 @@
+diff --git a/drivers/iokit/BoardBluetooth.cpp b/drivers/iokit/BoardBluetooth.cpp
+--- a/drivers/iokit/BoardBluetooth.cpp
++++ b/drivers/iokit/BoardBluetooth.cpp
+@@ -1,27 +1,23 @@
+ /*
+- * The IORegistry service bluetoothd finds a controller by. bluetoothd (Darwin 27 as 16.7) looks for a service named
+- * "marconi-bt", then "bluetooth" (IOServiceNameMatching), and leaves at once without one ("No bluetooth on this
+- * device."). From it it reads:
+- *   local-mac-address   the controller's address, 6 bytes, as written (FindLocalMacAddress)
+- *   transport-encoding  4 bytes: 3 is "H4BC", the kernel control com.apple.uart.sk.bluetooth and a Skywalk channel
+- *                       (bsd/dev/board/bt_host.c); without BT_HCI_TRANSPORT in its environment it goes by this
+- *   transport-speed     4 bytes: the UART's speed it then asks for
+- * and Settings' Bluetooth (BluetoothManager) attaches only once the service is there. The address is the one the
+- * loader put into the device tree for MobileGestalt (/chosen mac-address-bluetooth0): the same in both places.
++ * bluetoothd and BlueTool match "bluetooth" by IOService name and read its
++ * properties in the IODeviceTree plane. Put the same entry in both planes.
++ * Encoding 3 selects H4BC, backed by the UART kernel control and Skywalk pipe.
+  *
+- * As HakiOS's MediaTek port and the OnePlus Nord 2 port of iOS built on it found (frxncyyy/ios-denniz, piece 0722,
+- * Apple Public Source License 2.0).
++ * Based on the HakiOS MediaTek port and frxncyyy/ios-denniz, piece 0722,
++ * under the Apple Public Source License 2.0.
+  */
+ #include <IOKit/IOLib.h>
+ #include <IOKit/IODeviceTreeSupport.h>
++#include <IOKit/IOKitKeysPrivate.h>
+ #include <IOKit/IOPlatformExpert.h>
+ #include <IOKit/IOService.h>
+ #include <libkern/c++/OSData.h>
+ #include <sys/errno.h>
+ 
+-/* (declared for C in include/board/bt.h, which the IOKit side's include paths do not reach) */
+-extern "C" int board_bt_publish(void);
++extern "C" int board_bt_prepare(const uint8_t address[6], uint32_t baud, uint32_t chip_id, bool firmware_loaded);
++extern "C" void board_bt_publish(void);
+ extern "C" void board_bt_unpublish(void);
++extern "C" void loader_log_line(const char *line);
+ 
+ class BoardBluetooth : public IOService
+ {
+@@ -30,70 +26,108 @@
+ 
+ OSDefineMetaClassAndStructors(BoardBluetooth, IOService);
+ 
+-static BoardBluetooth * published;
++static BoardBluetooth *bluetooth;
++static IORegistryEntry *uart;
++static const char bluetooth_name[] = "bluetooth";
++static const char address_key[] = "local-mac-address";
++static const char ready_key[] = "hakios-bt-ready";
+ 
+-/* the address the loader gave the phone's Bluetooth: true when it is there and not all zeros */
+ static bool
+-loader_address(uint8_t address[6])
++set_data(IORegistryEntry *entry, const char *key, const void *bytes, unsigned size)
+ {
+-	IORegistryEntry * chosen = IORegistryEntry::fromPath("/chosen", gIODTPlane);
+-	OSData * data = chosen != NULL ? OSDynamicCast(OSData, chosen->getProperty("mac-address-bluetooth0")) : NULL;
+-	bool found = false;
++	OSData *data = OSData::withBytes(bytes, size);
++	bool ok = data != NULL && entry->setProperty(key, data);
+ 
+-	if (data != NULL && data->getLength() >= 6) {
+-		memcpy(address, data->getBytesNoCopy(), 6);
+-		found = (address[0] | address[1] | address[2] | address[3] | address[4] | address[5]) != 0;
+-	}
+-	OSSafeReleaseNULL(chosen);
+-	return found;
++	OSSafeReleaseNULL(data);
++	return ok;
+ }
+ 
+ int
++board_bt_prepare(const uint8_t address[6], uint32_t baud, uint32_t chip_id, bool firmware_loaded)
++{
++	static const uint32_t encoding = 3;
++	IOService *platform = IOService::getPlatform();
++	IORegistryEntry *arm_io = IORegistryEntry::fromPath("/arm-io", gIODTPlane);
++	BoardBluetooth *service = OSTypeAlloc(BoardBluetooth);
++	IORegistryEntry *parent = OSTypeAlloc(IORegistryEntry);
++	int error = ENOMEM;
++
++	if (platform == NULL || arm_io == NULL ||
++	    (address[0] & 1) || !(address[0] | address[1] | address[2] | address[3] | address[4] | address[5])) {
++		error = ENXIO;
++	} else if (service != NULL && parent != NULL && service->init() && parent->init() &&
++	    set_data(service, "name", bluetooth_name, sizeof(bluetooth_name)) &&
++	    set_data(service, "device_type", bluetooth_name, sizeof(bluetooth_name)) &&
++	    set_data(service, address_key, address, 6) &&
++	    service->setProperty(ready_key, false) &&
++	    service->setProperty("hakios-bt-firmware-loaded", firmware_loaded) &&
++	    set_data(service, "transport-encoding", &encoding, sizeof(encoding)) &&
++	    set_data(service, "transport-speed", &baud, sizeof(baud)) &&
++	    (chip_id == 0 || set_data(service, "chip-id", &chip_id, sizeof(chip_id)))) {
++		parent->setName("uart-bluetooth", gIODTPlane);
++		service->setName(bluetooth_name);
++		service->setName(bluetooth_name, gIOServicePlane);
++		service->setName(bluetooth_name, gIODTPlane);
++
++		if (strcmp(service->getName(), bluetooth_name) == 0 &&
++		    strcmp(service->getName(gIODTPlane), bluetooth_name) == 0 &&
++		    parent->attachToParent(arm_io, gIODTPlane) && service->attachToParent(parent, gIODTPlane) &&
++		    service->attach(platform) && service->start(platform)) {
++			bluetooth = service;
++			uart = parent;
++			arm_io->release();
++			return 0;
++		}
++		if (service->getProvider() == platform) {
++			service->detach(platform);
++		}
++		service->detachFromParent(parent, gIODTPlane);
++		parent->detachFromParent(arm_io, gIODTPlane);
++		error = ENXIO;
++	}
++	OSSafeReleaseNULL(arm_io);
++	OSSafeReleaseNULL(service);
++	OSSafeReleaseNULL(parent);
++	return error;
++}
++
++void
+ board_bt_publish(void)
+ {
+-	BoardBluetooth * made;
+-	IOService * platform;
+-	uint8_t address[6];
+-	uint32_t encoding = 3, speed = 3000000;     /* (bluetoothd asks for this speed; the bridge keeps it, the UART runs as it runs) */
++	bluetooth->registerService(kIOServiceSynchronous);
++	const IOOptionBits state = bluetooth->getState();
++	const bool ready = (state & (kIOServiceRegisteredState | kIOServiceInactiveState)) == kIOServiceRegisteredState &&
++	    bluetooth->setProperty(ready_key, true);
++	OSDictionary *match = IOService::nameMatching(bluetooth_name);
+ 
+-	if (published != NULL) {
+-		return 0;
+-	}
+-	if (!loader_address(address)) {
+-		IOLog("bt: no address in /chosen mac-address-bluetooth0: no service \"bluetooth\" (bluetoothd would leave)\n");
+-		return ENXIO;
+-	}
+-	made = OSTypeAlloc(BoardBluetooth);
+-	if ((platform = IOService::getPlatform()) == NULL || made == NULL || !made->init()) {
+-		OSSafeReleaseNULL(made);
+-		return ENOMEM;
+-	}
+-	made->setName("bluetooth");
+-	made->setProperty("local-mac-address", address, sizeof(address));
+-	made->setProperty("transport-encoding", &encoding, sizeof(encoding));
+-	made->setProperty("transport-speed", &speed, sizeof(speed));
+-	if (!made->attach(platform)) {
+-		made->release();
+-		return ENXIO;
+-	}
+-	if (!made->start(platform)) {
+-		made->detach(platform);
+-		made->release();
+-		return ENXIO;
+-	}
+-	made->registerService();
+-	published = made;
+-	IOLog("bt: service \"bluetooth\" registered (address %02x:%02x:%02x:%02x:%02x:%02x, transport H4BC)\n", address[0], address[1],
+-	    address[2], address[3], address[4], address[5]);
+-	return 0;
++	IOService *found = match != NULL && match->setObject(kIOServiceNotificationUserKey, kOSBooleanTrue)
++	    ? IOService::copyMatchingService(match) : NULL;
++	OSObject *value = found != NULL
++	    ? found->copyProperty(address_key, gIODTPlane, kIORegistryIterateRecursively) : NULL;
++	OSData *mac = OSDynamicCast(OSData, value);
++	char line[256];
++
++	snprintf(line, sizeof(line),
++	    "bt-darwin: registry name=%s dt-name=%s id=%#llx state=%#x ready=%u user-visible match=%s id=%#llx MAC OSData length=%d\n",
++	    bluetooth->getName(), bluetooth->getName(gIODTPlane), (unsigned long long)bluetooth->getRegistryEntryID(),
++	    state, (unsigned)ready, found != NULL ? found->getMetaClass()->getClassName() : "missing",
++	    found != NULL ? (unsigned long long)found->getRegistryEntryID() : 0ULL, mac != NULL ? (int)mac->getLength() : -1);
++	loader_log_line(line);
++	IOLog("%s", line);
++	OSSafeReleaseNULL(value);
++	OSSafeReleaseNULL(found);
++	OSSafeReleaseNULL(match);
+ }
+ 
+-/* the service taken away (board_bt_start could not finish): bluetoothd is not to find a controller with nothing behind it */
+ void
+ board_bt_unpublish(void)
+ {
+-	if (published != NULL) {
+-		published->terminate(kIOServiceSynchronous);
+-		OSSafeReleaseNULL(published);
++	if (bluetooth != NULL) {
++		bluetooth->setProperty(ready_key, false);
++		bluetooth->terminate(kIOServiceSynchronous);
++		bluetooth->detachFromParent(uart, gIODTPlane);
++		uart->detachAll(gIODTPlane);
++		OSSafeReleaseNULL(bluetooth);
++		OSSafeReleaseNULL(uart);
+ 	}
+ }

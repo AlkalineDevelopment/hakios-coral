@@ -16,6 +16,9 @@ FILES = (
     ("wlanmdsp.mbn", "wlanmdsp.mbn", "490823eaf6a294b634e0a12c7d030089ade2300104d730b6b4705621719ee6ac"),
     ("bdwlan-coral.bin", "bdwlan-coral.bin", "4d317287832633575601c3d0330688d2f769ada03e2a5637d47e3e9fdc71089a"),
     ("modemuw.jsn", "modemuw.jsn", "e75d94b61df3e86c5b3f7a976d93f726cb85f2b897a8ea80a0924b9bb9c1a3bf"),
+    # Bluetooth's, on the same chip
+    ("crbtfw21.tlv", "crbtfw21.tlv", "8935c62aa9d0e0e27bafa1544772ba056983e11fc279069566a9d630962fafc9"),
+    ("crnv21.bin", "crnv21.bin", "36b04174032a566b9c042e4be3629c753da7693d311e5f7f387ff61da875c8fc"),
 )
 
 

@@ -981,6 +981,22 @@ coral_buses_on(void)
 	return error == NULL;
 }
 
+/* Bluetooth's registers lie behind the same buses, and it may come first (bt_uart.c). Asking twice does no harm. */
+bool coral_buses_for_bluetooth(void);
+bool
+coral_buses_for_bluetooth(void)
+{
+	const struct hakios_board *board = hakios_board();
+	bool on;
+
+	lck_mtx_lock(&dsp_lock);
+	rsc.phys = board->rpmh.rsc;
+	cmd_db_phys = board->rpmh.cmd_db;
+	on = coral_buses_on();
+	lck_mtx_unlock(&dsp_lock);
+	return on;
+}
+
 /* The two rails at that level (Linux's proxy request), or given back (level 0). True: RPMh has said done. */
 static bool
 rails(uint32_t level)
@@ -1164,6 +1180,13 @@ wlan_file(const char *name, uint64_t *size)
 		}
 	}
 	return NULL;
+}
+
+const uint8_t *coral_radio_file(const char *name, uint64_t *size);
+const uint8_t *
+coral_radio_file(const char *name, uint64_t *size)
+{
+	return wlan_file(name, size);
 }
 
 static const uint8_t *
@@ -4798,8 +4821,8 @@ static bool
 wcn3990_power(void)
 {
 	extern int hakios_bt_bringup_done;
-	uint32_t bt_on = 0;
-	if (PE_parse_boot_argn("bluetooth", &bt_on, sizeof(bt_on)) && bt_on) {
+	/* Coral: always. It is 1 at once when Bluetooth is off. */
+	{
 		for (int waited = 0; !__atomic_load_n(&hakios_bt_bringup_done, __ATOMIC_ACQUIRE) && waited < 300; waited++) {
 			sleep_ms(100);
 		}
@@ -5217,6 +5240,8 @@ wifi_by_itself(__unused void *parameter, __unused wait_result_t result)
 	thread_terminate(current_thread());
 }
 
+extern void hakios_bt_uart_init(void);
+
 /* Called by coral_usb_service.h. */
 void
 hakios_mpss_init(void)
@@ -5232,6 +5257,7 @@ hakios_mpss_init(void)
 	if (!rmtfs_buffer_make()) {
 		tell("modem: no memory for its files yet, asked for again when it starts\n");
 	}
+	hakios_bt_uart_init();
 	(void)PE_parse_boot_argn("coral_wifi", &wanted, sizeof(wanted));
 	if (wanted == 0 || kernel_thread_start(wifi_by_itself, NULL, &thread) != KERN_SUCCESS) {
 		return;

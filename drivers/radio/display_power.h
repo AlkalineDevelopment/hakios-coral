@@ -16,3 +16,9 @@ hakios_display_sleep_ms(uint32_t ms)
 	assert_wait_timeout((event_t)&hakios_display_sleep_ms, THREAD_UNINT, ms, NSEC_PER_MSEC);
 	thread_block(THREAD_CONTINUE_NULL);
 }
+
+// Sound does not play over these parts yet, and the display's darkness is not told.
+static inline bool hakios_audio_busy(void) { return false; }
+static inline bool hakios_audio_idle_dark(void) { return false; }
+static inline void hakios_audio_activity(void) { }
+static inline void hakios_audio_idle_sleep_ms(uint32_t ms) { hakios_display_sleep_ms(ms); }
