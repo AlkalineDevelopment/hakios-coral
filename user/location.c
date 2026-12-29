@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include "motion.h"
 #include "motion_note.h"
-#include "trace.h"
 #include "words.h"
 
 // 24B156, before the slide.
@@ -144,7 +143,6 @@ static bool steps_start(void)
 __attribute__((constructor)) static void coral_location_start(void)
 {
     if (strcmp(getprogname(),"locationd") || !motion_wanted() || !program_slide(&slide)) return;
-    trace_start();
     unsigned good=0;
     for (unsigned i=0;i<WORDS;i++) good+=coral_words_put(&words[i],slide)==CORAL_WORDS_PUT;
     bool steps=steps_start();

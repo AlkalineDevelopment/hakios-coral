@@ -49,6 +49,11 @@ def profile(blob):
                 raise ValueError("Invalid target field")
             key = name.replace("-", "_")
             lines.append(f"static const uint8_t os_{key}[] = {{" + ",".join(map(str, value)) + "};")
+    # Twenty bytes that MGIsDeviceOfType compares. Without them CoreMotion and
+    # locationd find an unknown model, one that has no sensors.
+    if len(product.get("product-id", b"")) != 20:
+        raise ValueError("Expected the model's product-id")
+    lines.append("static const uint8_t os_product_id[] = {" + ",".join(map(str, product["product-id"])) + "};")
     return "\n".join(lines) + "\n" + screen(blob, product)
 
 

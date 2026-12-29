@@ -17,12 +17,12 @@ ARTWORK = {b"artwork-scale-factor": struct.pack("<I", 2), b"artwork-device-subty
            b"artwork-display-gamut": b"P3\0", b"artwork-device-idiom": b"phone\0"}
 
 
-def target_blob(target=b"N104\x00", screen=SCREEN, artwork=ARTWORK):
+def target_blob(target=b"N104\x00", screen=SCREEN, artwork=ARTWORK, model_id=bytes(range(20))):
     root = [(b"target-type", target), (b"model", b"iPhone12,1\0"),
             (b"compatible", b"N104AP\0iPhone12,1\0AppleARM\0"),
             (b"serial-number", b"test-only\0")]
     product = [(b"unique-model", b"N104AP\0"), (b"sub-product-type", b"iPhone12,1\0"),
-               (b"product-name", b"test-product\0"), *artwork.items()]
+               (b"product-name", b"test-product\0"), (b"product-id", model_id), *artwork.items()]
     data = b"t8030".ljust(32, b"\0") + struct.pack("<3I", *screen) + struct.pack("<4I", len(root), len(product), 0, 0)
     for key, value in root + product:
         data += struct.pack("<32sI", key, len(value)) + value + bytes(-len(value) % 4)
@@ -40,9 +40,13 @@ class Startup(unittest.TestCase):
 
     def test_only_selected_properties(self):
         header = profile(target_blob())
-        self.assertEqual(header.count("static const uint8_t"), 5)
+        self.assertEqual(header.count("static const uint8_t"), 6)
         for name in ("target_type", "model", "compatible", "unique_model", "sub_product_type"):
             self.assertIn(f"os_{name}[]", header)
+        self.assertIn("os_product_id[] = {" + ",".join(map(str, range(20))) + "};", header)
+        for wrong in (b"", bytes(19), bytes(21)):
+            with self.assertRaises(ValueError):
+                profile(target_blob(model_id=wrong))
         self.assertNotIn("serial", header)
         self.assertNotIn(",".join(map(str, b"test-only")), header)
         self.assertNotIn(",".join(map(str, b"test-product")), header)

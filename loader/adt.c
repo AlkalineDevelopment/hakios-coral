@@ -325,6 +325,7 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 #ifdef CORAL_RAM_STARTUP
     prop(w,"unique-model",os_unique_model,sizeof(os_unique_model));
     prop(w,"sub-product-type",os_sub_product_type,sizeof(os_sub_product_type));
+    prop(w,"product-id",os_product_id,sizeof(os_product_id));
 #ifdef CORAL_IPHONE_SCREEN
 #define ARTWORK(name,...) { const uint8_t v[]={__VA_ARGS__}; prop(w,name,v,sizeof(v)); }
     OS_ARTWORK(ARTWORK)
