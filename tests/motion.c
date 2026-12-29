@@ -25,7 +25,6 @@ const void *test_cache_declared(size_t *n) { *n=0; return NULL; }
 
 // An event is a CFString that says what it is.
 static char sent[65536];
-static unsigned alive;
 static IOHIDEventRef made(const char *format,...)
 {
     char text[200];
@@ -33,7 +32,6 @@ static IOHIDEventRef made(const char *format,...)
     va_start(v,format);
     vsnprintf(text,sizeof(text),format,v);
     va_end(v);
-    alive++;
     return (IOHIDEventRef)CFStringCreateWithCString(NULL,text,kCFStringEncodingUTF8);
 }
 IOHIDEventSystemClientRef IOHIDEventSystemClientCreateWithType(CFAllocatorRef a,int t,CFDictionaryRef d) { (void)a; (void)t; (void)d; return NULL; }
