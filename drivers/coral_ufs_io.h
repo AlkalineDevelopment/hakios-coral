@@ -275,10 +275,16 @@ static bool coral_acquire(struct coral_port *p,uint32_t *saved)
     return true;
 }
 
+// The controller can still own memory, or be inside a link change.
+static bool coral_quarantined(uint32_t result)
+{
+    return result==13 || (result>=CORAL_LINK_UIC && result<=CORAL_LINK_READBACK);
+}
+
 static bool coral_release(struct coral_port *p,uint32_t original)
 {
     struct coral_ufs_report *r=&p->report;
-    if (r->result!=13 && coral_queue_is(p,p->physical) && coral_ready(p) &&
+    if (!coral_quarantined(r->result) && coral_queue_is(p,p->physical) && coral_ready(p) &&
         coral_queue_change(p,original)) {
         ++r->restored;
         coral_dma_clear(p);

@@ -815,6 +815,7 @@ void coral_dsu_cache(struct coral_cache_sample *sample);
 uint64_t coral_dsu_timing(void);
 uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_batches(void);
+uint64_t coral_dsu_link(void);
 bool coral_dsu_arm_digest(void);
 unsigned coral_job_state(void);
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
@@ -843,7 +844,7 @@ static struct coral_ufs_view coral_ufs_snapshot(const struct coral_tasks *tasks,
         .invalid=__atomic_load_n(&coral_input_drops,__ATOMIC_RELAXED),
         .products=coral_temp_activity(1),.clock_mode=coral_clock_mode,
         .storage=coral_dsu_progress(),.io=coral_dsu_timing(),.sweep=coral_dsu_sweep(),
-        .batches=coral_dsu_batches(),.exit_text=last_exit,
+        .batches=coral_dsu_batches(),.link=coral_dsu_link(),.exit_text=last_exit,
         .arm_digest=coral_dsu_arm_digest(),
         .health={.thermal=tasks->thermal,.migrator=tasks->migrator}
     };
