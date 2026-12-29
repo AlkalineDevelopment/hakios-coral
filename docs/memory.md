@@ -53,7 +53,7 @@ The VM tests a wrong phone, two different reservation conflicts, an incompatible
 
 ## GPU buffers below iOS's memory
 
-GPU buffers were ordinary XNU pages, 212 MB of them after six minutes of use. The 330 MiB set aside for them in the lower bank stood empty. [`coral_pool.h`](../drivers/coral_pool.h) now gives that room out first: `ac800000..bc800000` and `9fc00000..a4600000`. A buffer that finds none comes from XNU as before. Every 2 MiB block is written and read back once before use. `gpu_pool=0` turns it off.
+GPU buffers were ordinary XNU pages, 212 MB of them after six minutes of use. The 330 MiB set aside for them in the lower bank stood empty. [`coral_pool.h`](../drivers/coral_pool.h) now gives that room out first: `ac800000..bc800000` and `9fc00000..a4600000`. A buffer that finds none comes from XNU as before. Every 2 MiB block is written and read back once before use. `gpu_pool=0` turns it off. A buffer that comes back is wiped by a thread right away, since the wiping used to happen inside the frame that wanted the next buffer: about 100 ms over nine frames when App Library opened (run 154). What the thread has not reached is still wiped before a program gets it.
 
 `a4c10000..a8800000` (60 MiB) stays free for a later DSP or radio driver. Everything else below `c0000000` belongs to firmware or the display, or is no RAM.
 

@@ -1,0 +1,215 @@
+diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
+--- a/drivers/iokit/BoardGPU.cpp
++++ b/drivers/iokit/BoardGPU.cpp
+@@ -39,6 +39,7 @@
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IOSubMemoryDescriptor.h>
+ #include <kern/clock.h>
++#include <kern/sched_prim.h>
+ #include <mach/mach_time.h>
+ #include <mach/vm_param.h>
+ extern "C" void flush_dcache64(addr64_t addr, unsigned count, int phys);
+@@ -746,9 +747,58 @@
+ static TUNABLE(uint32_t, gGPUPool, "gpu_pool", 1);
+ static struct coral_pool gPool;
+ static bool gPoolReady;
++/* Pages wiped ahead of time by poolThread(): see coral_pool.h. The mappings of poolStart() stay for it, a block each. */
++static uint8_t * gPoolView[CORAL_POOL_PAGES / (CORAL_POOL_BLOCK / CORAL_POOL_PAGE)];
++static bool gPoolWiping;
++static uint32_t gPoolWipedAhead, gPoolWipedLate, gPoolRefused;  /* pages, pages, buffers that went to the kernel's memory */
+ static LCK_GRP_DECLARE(gPoolGroup, "coral_pool");
+ static LCK_MTX_DECLARE(gPoolLock, &gPoolGroup);
++static LCK_MTX_DECLARE(gPoolWipeLock, &gPoolGroup);     /* held while pages are kept back to be wiped; taken before gPoolLock */
++
++static void
++poolWipe(unsigned page, unsigned pages)
++{
++	const unsigned block = CORAL_POOL_BLOCK / CORAL_POOL_PAGE;
++
++	while (pages != 0) {
++		const unsigned n = MIN(pages, block - page % block);
++		uint8_t * at = gPoolView[page / block] + (page % block) * CORAL_POOL_PAGE;
++
++		bzero(at, (size_t) n * CORAL_POOL_PAGE);
++		hakios_gpu_to_memory(at, (uint64_t) n * CORAL_POOL_PAGE);
++		page += n;
++		pages -= n;
++	}
++}
+ 
++static void
++poolThread(void * parameter __unused, wait_result_t result __unused)
++{
++	for (;;) {
++		unsigned first = 0, pages;
++
++		lck_mtx_lock(&gPoolWipeLock);
++		lck_mtx_lock(&gPoolLock);
++		pages = coral_pool_wipe_next(&gPool, &first);
++		gPoolWiping = pages != 0;
++		if (pages == 0) {
++			(void) assert_wait((event_t) &gPoolWipedAhead, THREAD_UNINT);
++			lck_mtx_unlock(&gPoolLock);
++			lck_mtx_unlock(&gPoolWipeLock);
++			(void) thread_block(THREAD_CONTINUE_NULL);
++			continue;
++		}
++		lck_mtx_unlock(&gPoolLock);
++		poolWipe(first, pages);
++		lck_mtx_lock(&gPoolLock);
++		coral_pool_wiped(&gPool, first, pages);
++		gPoolWiping = false;
++		gPoolWipedAhead += pages;
++		lck_mtx_unlock(&gPoolLock);
++		lck_mtx_unlock(&gPoolWipeLock);
++	}
++}
++
+ class CoralPoolMemory : public IOGeneralMemoryDescriptor
+ {
+ 	OSDeclareDefaultStructors(CoralPoolMemory);
+@@ -782,7 +832,11 @@
+ 			at[last] = ~physical;
+ 			__asm__ volatile ("dsb sy" ::: "memory");
+ 			good = at[0] == physical && at[last] == ~physical;
+-			ml_io_unmap((vm_offset_t) at, CORAL_POOL_BLOCK);
++			if (good) {
++				gPoolView[page / (CORAL_POOL_BLOCK / CORAL_POOL_PAGE)] = (uint8_t *) (uintptr_t) at;
++			} else {
++				ml_io_unmap((vm_offset_t) at, CORAL_POOL_BLOCK);
++			}
+ 		}
+ 		if (!good) {
+ 			coral_pool_mark(&gPool, page, CORAL_POOL_BLOCK / CORAL_POOL_PAGE, true);
+@@ -791,6 +845,13 @@
+ 	}
+ 	IOLog("HakiosGPU: %u MB below iOS's memory for buffers, %u blocks of 2 MB left out\n", CORAL_POOL_PAGES / 64 - 2 * bad, bad);
+ 	gPoolReady = true;
++
++	thread_t thread;
++
++	/* (without it every buffer is wiped as it is made, as before) */
++	if (kernel_thread_start_priority((thread_continue_t) poolThread, NULL, GPU_SPARE_PRIORITY, &thread) == KERN_SUCCESS) {
++		thread_deallocate(thread);
++	}
+ }
+ 
+ CoralPoolMemory *
+@@ -807,10 +868,31 @@
+ 		poolStart();
+ 	}
+ 	range.address = coral_pool_take(&gPool, bytes);
++	if (range.address == 0 && gPoolWiping) {
++		/* the room may be there but for the pages being wiped just now: at most a megabyte, once */
++		lck_mtx_unlock(&gPoolLock);
++		lck_mtx_lock(&gPoolWipeLock);
++		lck_mtx_lock(&gPoolLock);
++		range.address = coral_pool_take(&gPool, bytes);
++		lck_mtx_unlock(&gPoolWipeLock);
++	}
++	if (range.address == 0) {
++		gPoolRefused++;
++	}
+ 	lck_mtx_unlock(&gPoolLock);
+ 	if (range.address == 0) {
+ 		return NULL;
+ 	}
++
++	/* what the thread has not come to yet, before anybody can see it */
++	unsigned at = coral_pool_page(range.address), late = 0;
++	const unsigned end = at + (unsigned) (bytes / CORAL_POOL_PAGE);
++
++	for (unsigned n; (n = coral_pool_unclean(&gPool, &at, end)) != 0; at += n) {
++		poolWipe(at, n);
++		late += n;
++	}
++	OSAddAtomic(late, &gPoolWipedLate);
+ 	me = new CoralPoolMemory;
+ 	if (me != NULL) {
+ 		me->fAt = range.address;
+@@ -840,11 +922,35 @@
+ 		if (!coral_pool_give(&gPool, at, bytes)) {
+ 			IOLog("HakiosGPU: a run of the pool was given back twice: %#llx\n", at);
+ 		}
++		thread_wakeup((event_t) &gPoolWipedAhead);
+ 		lck_mtx_unlock(&gPoolLock);
+ 	}
+ }
+ #endif
++
++/* The page at `offset`, asked for one after the other: a run that lies in one piece is asked for once. */
++struct gpu_run {
++	addr64_t                        at;
++	IOByteCount                     left;
++};
++static addr64_t
++gpuNextPage(IOMemoryDescriptor * memory, uint64_t offset, struct gpu_run * run)
++{
++	if (run->left < 4096) {
++		run->left = 0;
++		run->at = memory->getPhysicalSegment(offset, &run->left, kIOMemoryMapperNone);
++		if (run->at == 0 || run->left < 4096) {
++			run->left = 0;
++			return run->at;
++		}
++	}
++	const addr64_t page = run->at;
+ 
++	run->at += 4096;
++	run->left -= 4096;
++	return page;
++}
++
+ static IOMemoryDescriptor *
+ gpuMakeMemory(uint64_t size)
+ {
+@@ -852,6 +958,9 @@
+ 
+ #if CORAL_GPU
+ 	memory = CoralPoolMemory::withSize(size);
++	if (memory != NULL) {
++		return memory;                  /* (wiped already) */
++	}
+ #endif
+ 	for (int attempt = 0; attempt < 2 && memory == NULL; attempt++) {
+ 		memory = IOBufferMemoryDescriptor::inTaskWithOptions(NULL, kIODirectionInOut |
+@@ -988,9 +1097,10 @@
+ 		if (mapped && (!hakios_gpu_ready() || (address = hakios_gpu_address(size)) == 0)) {
+ 			mapped = false;
+ 		}
++		struct gpu_run run = { 0, 0 };
++
+ 		for (uint64_t offset = 0; mapped && offset < size; offset += 4096) {
+-			IOByteCount got = 0;
+-			addr64_t phys = memory->getPhysicalSegment(offset, &got, kIOMemoryMapperNone);
++			addr64_t phys = gpuNextPage(memory, offset, &run);
+ 
+ 			mapped = phys != 0 && hakios_gpu_map(address + offset, phys, false);
+ 			if (mapped && ((offset >> 12) + 1) % GPU_SPARE_RUN == 0 && offset + 4096 < size) {
+@@ -1719,6 +1829,8 @@
+ 		}
+ 		return NULL;
+ 	}
++	struct gpu_run run = { 0, 0 };
++
+ 	for (uint64_t offset = 0; offset < size && mapped; offset += 4096) {
+ 		IOByteCount got = 0;
+ 		addr64_t phys;
+@@ -1737,7 +1849,7 @@
+ 			}
+ 			phys = memory->getPhysicalSegment(from + at, &got, kIOMemoryMapperNone) & ~(addr64_t) 4095;
+ 		} else {
+-			phys = memory->getPhysicalSegment(from + offset, &got, kIOMemoryMapperNone);
++			phys = gpuNextPage(memory, from + offset, &run);
+ 		}
+ 
+ 		mapped = phys != 0 && hakios_gpu_map(b->address + offset, phys, flags & MSM_BO_GPU_READONLY);
+@@ -2616,6 +2728,8 @@
+ #if CORAL_GPU
+ 		IOLog("HakiosGPU: %u MB of %u below iOS's memory in use, %u at most; spares: %u given, %u missed, %llu MB\n", gPool.taken / 64,
+ 		    CORAL_POOL_PAGES / 64, gPool.most / 64, gSpareGiven, gSpareMissed, gSpareBytes >> 20);
++		IOLog("HakiosGPU: pool: %u MB wiped ahead of time, %u KB in a frame's time, %u buffers from the kernel instead\n",
++		    gPoolWipedAhead / 64, gPoolWipedLate * 16, gPoolRefused);
+ #endif
+ 		IOLog("HakiosGPU: %u submissions in %llu ms: %u command buffers and %u buffers named, %llu KB out of the cache "
+ 		    "in %llu us a submission; the GPU worked %llu us on each of %u (%u under 0.1 ms, %u under 0.25, %u under 0.5, "

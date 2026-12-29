@@ -9,8 +9,11 @@
 #include "coral_gpu.h"
 
 enum { CORAL_POOL_PAGE=16384, CORAL_POOL_BLOCK=0x200000, CORAL_POOL_BANKS=2, CORAL_POOL_PAGES=(256+74)*64,
-       CORAL_POOL_LARGE=64 };       // From 1 MiB up a buffer is placed from the front
-struct coral_pool { uint32_t used[CORAL_POOL_PAGES/32]; unsigned taken,most; };
+       CORAL_POOL_LARGE=64,         // From 1 MiB up a buffer is placed from the front
+       CORAL_POOL_WIPE=64 };        // Pages wiped in one go ahead of time
+// A page is wiped before it goes to another program. A thread does that as soon
+// as one comes back, so that the next buffer need not wait for it in its frame.
+struct coral_pool { uint32_t used[CORAL_POOL_PAGES/32],clean[CORAL_POOL_PAGES/32]; unsigned taken,most; };
 
 static inline unsigned coral_pool_bank_pages(unsigned bank)
 {
@@ -23,6 +26,41 @@ static inline void coral_pool_mark(struct coral_pool *p,unsigned first,unsigned 
         if (used) p->used[i/32]|=1u<<(i%32);
         else p->used[i/32]&=~(1u<<(i%32));
     }
+}
+static inline void coral_pool_set_clean(struct coral_pool *p,unsigned first,unsigned pages,bool clean)
+{
+    for (unsigned i=first;i<first+pages;i++) {
+        if (clean) p->clean[i/32]|=1u<<(i%32);
+        else p->clean[i/32]&=~(1u<<(i%32));
+    }
+}
+// Of the pages from `*at` up to `end` the next that are still to be wiped, 0 when
+// there are none. Whoever holds the pages may ask without the lock: only the bits
+// of others change beside theirs.
+static inline unsigned coral_pool_unclean(const struct coral_pool *p,unsigned *at,unsigned end)
+{
+    unsigned n=0;
+    while (*at<end && __atomic_load_n(&p->clean[*at/32],__ATOMIC_RELAXED)>>(*at%32)&1) ++*at;
+    while (*at+n<end && !(__atomic_load_n(&p->clean[(*at+n)/32],__ATOMIC_RELAXED)>>((*at+n)%32)&1)) ++n;
+    return n;
+}
+// Free pages to wipe ahead of time. Nobody else gets them until coral_pool_wiped().
+static inline unsigned coral_pool_wipe_next(struct coral_pool *p,unsigned *first)
+{
+    for (unsigned i=0;i<CORAL_POOL_PAGES;i++) {
+        unsigned n=0;
+        while (n<CORAL_POOL_WIPE && i+n<CORAL_POOL_PAGES && !coral_pool_used(p,i+n) && !(p->clean[(i+n)/32]>>((i+n)%32)&1)) ++n;
+        if (!n) continue;
+        coral_pool_mark(p,i,n,true);
+        *first=i;
+        return n;
+    }
+    return 0;
+}
+static inline void coral_pool_wiped(struct coral_pool *p,unsigned first,unsigned pages)
+{
+    coral_pool_set_clean(p,first,pages,true);
+    coral_pool_mark(p,first,pages,false);
 }
 static inline uint64_t coral_pool_address(unsigned page)
 {
@@ -69,6 +107,7 @@ static inline bool coral_pool_give(struct coral_pool *p,uint64_t address,uint64_
     unsigned at=coral_pool_page(address),pages=(unsigned)(bytes/CORAL_POOL_PAGE);
     if (at==CORAL_POOL_PAGES || address%CORAL_POOL_PAGE || !pages || pages>CORAL_POOL_PAGES-at) return false;
     for (unsigned i=at;i<at+pages;i++) if (!coral_pool_used(p,i)) return false;
+    coral_pool_set_clean(p,at,pages,false);
     coral_pool_mark(p,at,pages,false);
     p->taken-=pages;
     return true;
