@@ -73,8 +73,9 @@ static void link_restart(void)
     coral_guard_reset("USB RESTART");
 }
 
-// drivers/radio/mpss.c. Nothing there runs before this is asked for.
+// drivers/radio/mpss.c. Wi-Fi starts by itself some time after the first of these is called; the other asks over the cable.
 #if CORAL_RADIO
+extern void hakios_mpss_init(void);
 extern bool coral_modem_run(unsigned steps);
 #else
 #define coral_modem_run NULL
@@ -122,5 +123,8 @@ static void link_worker(__unused void *arg,__unused wait_result_t r)
 static void coral_link_start(void)
 {
     thread_t t;
+#if CORAL_RADIO
+    hakios_mpss_init();
+#endif
     if (kernel_thread_start(link_worker,NULL,&t)==KERN_SUCCESS) thread_deallocate(t);
 }

@@ -5196,17 +5196,47 @@ steps_thread(__unused void *parameter, __unused wait_result_t result)
 	thread_terminate(current_thread());
 }
 
-/* Coral: the list of drivers calls it, and nothing starts here. */
+bool coral_modem_run(unsigned steps);
+
+/*
+ * Coral: Wi-Fi starts by itself, once iOS has had the phone to itself for the busiest part of its start. The steps are
+ * those of the cable. What fails is in the log, and the phone goes on without Wi-Fi. coral_wifi=0 leaves it to the cable.
+ */
+#define CORAL_WIFI_AFTER_S 50u
+
+static void
+wifi_by_itself(__unused void *parameter, __unused wait_result_t result)
+{
+	const uint64_t start = now_us();
+
+	while (now_us() - start < CORAL_WIFI_AFTER_S * 1000000ull) {
+		sleep_ms(1000);
+	}
+	/* Refused only while the cable's request runs, or after it. */
+	tell("modem: Wi-Fi by itself: %s\n", coral_modem_run(WCN3990_STEPS) ? "begins" : "not begun");
+	thread_terminate(current_thread());
+}
+
+/* Called by coral_usb_service.h. */
 void
 hakios_mpss_init(void)
 {
+	const struct hakios_board *board = hakios_board();
+	unsigned wanted = 1;
+	thread_t thread;
+
+	(void)PE_parse_boot_argn("coral_wifi", &wanted, sizeof(wanted));
+	if (wanted == 0 || board == NULL || strcmp(board->name, "coral") != 0 ||
+	    kernel_thread_start(wifi_by_itself, NULL, &thread) != KERN_SUCCESS) {
+		return;
+	}
+	thread_deallocate(thread);
 }
 
 /*
  * Steps 1 to N, asked for over the cable (coral_usb_service.h). One run at a time, and none
  * while the modem is up. False: refused.
  */
-bool coral_modem_run(unsigned steps);
 bool
 coral_modem_run(unsigned steps)
 {

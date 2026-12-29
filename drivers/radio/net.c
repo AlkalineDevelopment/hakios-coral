@@ -240,7 +240,7 @@ SYSCTL_PROC(_kern_hakios, OID_AUTO, wifi_link_up, CTLTYPE_INT | CTLFLAG_RD | CTL
 static uint32_t net_trace, net_names;
 
 /* Coral: the first frames after the link comes up, in words. No addresses. */
-#define CORAL_FRAMES 70
+#define CORAL_FRAMES 24
 static uint32_t coral_frames_said = CORAL_FRAMES;
 
 static void

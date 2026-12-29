@@ -12,29 +12,36 @@ diff --git a/kernel/patches/0010-coral-network-rules.patch b/kernel/patches/0010
 new file mode 100644
 --- /dev/null
 +++ b/kernel/patches/0010-coral-network-rules.patch
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,100 @@
 +diff --git a/bsd/net/necp.c b/bsd/net/necp.c
 +--- a/bsd/net/necp.c
 ++++ b/bsd/net/necp.c
-+@@ -994,6 +994,33 @@
++@@ -994,6 +994,40 @@
 + 	.fo_drain    = fo_no_drain,
 + 	.fo_kqfilter = fo_no_kqfilter,
 + };
 ++
 ++/*
 ++ * Coral: refusals are noted and not carried out. One of iOS's own rules kept the offers of an address from configd
-++ * (runs 170 and 171), so the phone joined a network and never got onto it. The owner of the phone wants no protection
+++ * (runs 170 to 172, a rule of terminusd's), so the phone joined a network and never got onto it. The owner of the phone wants no protection
 ++ * from this. Rules, processes and conditions only, no addresses.
 ++ */
 ++static void
 ++coral_necp_note(const char *what, pid_t pid, const struct necp_kernel_socket_policy *rule)
 ++{
 ++	static u_int32_t said;
+++	static pid_t last_pid;
+++	static u_int32_t last_rule = UINT32_MAX;
+++	const u_int32_t id = rule != NULL ? rule->id : 0;
 ++	char who[MAXCOMLEN + 1] = "?";
 ++
-++	if (os_atomic_load(&said, relaxed) >= 80 || os_atomic_inc_orig(&said, relaxed) >= 80) {
+++	/* Not the same twice in a row. Two at once may both be said. */
+++	if ((pid == last_pid && id == last_rule) || os_atomic_load(&said, relaxed) >= 80 ||
+++	    os_atomic_inc_orig(&said, relaxed) >= 80) {
 ++		return;
 ++	}
+++	last_pid = pid;
+++	last_rule = id;
 ++	if (pid > 0) {
 ++		proc_name(pid, who, sizeof(who));
 ++	}
@@ -50,7 +57,7 @@ new file mode 100644
 + 
 + static inline int
 + necp_is_platform_binary(proc_t proc)
-+@@ -7755,7 +7782,8 @@
++@@ -7755,7 +7789,8 @@
 + 	const uint32_t min_sdk = proc_min_sdk(proc);
 + 	NECPLOG(LOG_INFO, "Dropping unentitled multicast (SDK 0x%x, min 0x%x)", sdk, min_sdk);
 + 
@@ -60,7 +67,7 @@ new file mode 100644
 + }
 + 
 + #define NECP_KERNEL_ADDRESS_TYPE_CONDITIONS (NECP_KERNEL_CONDITION_LOCAL_START | NECP_KERNEL_CONDITION_LOCAL_END | NECP_KERNEL_CONDITION_LOCAL_PREFIX | NECP_KERNEL_CONDITION_REMOTE_START | NECP_KERNEL_CONDITION_REMOTE_END | NECP_KERNEL_CONDITION_REMOTE_PREFIX | NECP_KERNEL_CONDITION_LOCAL_EMPTY | NECP_KERNEL_CONDITION_REMOTE_EMPTY | NECP_KERNEL_CONDITION_LOCAL_NETWORKS | NECP_KERNEL_CONDITION_SCHEME_PORT)
-+@@ -10409,6 +10437,11 @@
++@@ -10409,6 +10444,11 @@
 + 					continue;
 + 				}
 + 
@@ -72,7 +79,7 @@ new file mode 100644
 + 				// Passed all tests, found a match
 + 				matched_policy = policy_search_array[i];
 + 				NECP_DATA_TRACE_LOG_SOCKET_RESULT(debug, so, "SOCKET", "RESULT - MATCHED POLICY");
-+@@ -10583,7 +10616,8 @@
++@@ -10583,7 +10623,8 @@
 + 							NECPLOG(LOG_ERR, "DATA-TRACE: Socket Policy: <so %llx> Triggering inactive agent (%d), error %d", (uint64_t)VM_KERNEL_ADDRPERM(so), netagent_id, trigger_error);
 + 						}
 + 					}
@@ -82,7 +89,7 @@ new file mode 100644
 + 				}
 + 			}
 + 		}
-+@@ -11311,6 +11345,11 @@
++@@ -11311,6 +11352,11 @@
 + 					skip_order = policy_search_array[i]->result_parameter.skip_policy_order;
 + 					skip_session_order = policy_search_array[i]->session_order + 1;
 + 					NECP_DATA_TRACE_LOG_POLICY_IP(debug, "IP", "MATCHED SKIP POLICY");
@@ -94,7 +101,7 @@ new file mode 100644
 + 					continue;
 + 				}
 + 
-+@@ -13264,6 +13303,11 @@
++@@ -13264,6 +13310,11 @@
 + 		allowed_to_receive = necp_packet_filter_tags_receive(pf_tag, pass_flags);
 + 	}
 + 
