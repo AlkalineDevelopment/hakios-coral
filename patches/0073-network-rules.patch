@@ -1,0 +1,32 @@
+diff --git a/kernel/patches/series b/kernel/patches/series
+--- a/kernel/patches/series
++++ b/kernel/patches/series
+@@ -40,3 +40,6 @@
+ 
+ # Coral: a range of RAM below the kernel's for the GPU, and word of an app that comes to the front, on top of 0002 and 0006.
+ 0009-coral-memory-and-apps.patch        coral-memory-and-apps-has-no-files-of-its-own
++
++# Coral: Apple's programs keep the network with a library of ours beside them.
++0010-coral-network-rules.patch  coral-network-rules-has-no-files-of-its-own
+diff --git a/kernel/patches/0010-coral-network-rules.patch b/kernel/patches/0010-coral-network-rules.patch
+new file mode 100644
+--- /dev/null
++++ b/kernel/patches/0010-coral-network-rules.patch
+@@ -0,0 +1,17 @@
++diff --git a/bsd/net/necp.c b/bsd/net/necp.c
++--- a/bsd/net/necp.c
+++++ b/bsd/net/necp.c
++@@ -998,7 +998,12 @@
++ static inline int
++ necp_is_platform_binary(proc_t proc)
++ {
++-	return (proc != NULL) ? (csproc_get_platform_binary(proc) && cs_valid(proc)) : 0;
+++	/*
+++	 * Coral: a library of our own in a program of Apple's (kern.exec_inject) costs the process its CS_VALID, and it
+++	 * then lost the network: configd was refused the DHCP offers it had asked for. No signature is enforced here, so
+++	 * the program's own is what counts.
+++	 */
+++	return (proc != NULL) ? csproc_get_platform_binary(proc) : 0;
++ }
++ 
++ static inline necp_drop_all_bypass_check_result_t
