@@ -10,4 +10,5 @@ libcoral-poster.dylib  PosterBoard  lock     _coral_poster_start
 libcoral-wallpaper.dylib CollectionsPoster lock _coral_wallpaper_start
 libcoral-dictation.dylib Spotlight lock _coral_dictation_start
 libcoral-location.dylib locationd  lock     _coral_location_start
+libcoral-audio.dylib audiomxd lock _coral_audio_start
 libcoral-apps.dylib *.app lock _coral_apps_start

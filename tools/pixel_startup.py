@@ -52,10 +52,11 @@ CONTENTS = {
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
     "libcoral-dictation.dylib": (b"Spotlight", b"AFDictationConnection", b"_tellSpeechDelegateAvailabilityChanged"),
     "libcoral-location.dylib": (b"locationd", b"kern.hakios.motion", b"fairplayd"),
+    "libcoral-audio.dylib": (b"com.apple.BTAudioHALPlugin.xpc", b"kern.hakios.sensors_note"),
     "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note"),
 }
-# They report nothing to the kernel's display log. The last two have the sensors' own.
-SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-apps.dylib"}
+# They report nothing to the kernel's display log. The last three have the sensors' own.
+SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-audio.dylib", "libcoral-apps.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",
         b"SBHClockApplicationIconImageView", b"sweepsSecondHand", b"kern.hakios.sensors_note")
