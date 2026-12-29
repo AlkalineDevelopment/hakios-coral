@@ -136,6 +136,7 @@ def strip(tool, path, before, scratch):
         raise ValueError(f"{path}: pacstrip left it in an unexpected state")
     if new == old:
         return 0
+    os.chmod(path, stat.S_IMODE(before.st_mode) | stat.S_IWUSR)
     with path.open("r+b") as f:
         f.write(new)
     os.chmod(path, stat.S_IMODE(before.st_mode))    # A write drops set-user-ID, as of ps

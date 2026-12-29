@@ -74,26 +74,33 @@ export CORAL_HZ=${CORAL_HZ:-90}
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 fi
+# The host tests do not depend on each other. All run at once and all must pass.
+tests=$(mktemp -d "$lab/tests.XXXXXX")
+trap 'rm -rf "$tests"' EXIT
+suites=(storage dsu sensors ram)
+if [[ $kind == dsu-startup ]]; then suites+=(pixel_startup screen); fi
+if [[ $CORAL_GPU == 1 ]]; then suites+=(gpu metal); fi
 if [[ $CORAL_DATA == 1 ]]; then
     clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
         -DCORAL_UFS_DRIVER=1 -DCORAL_DSU=1 -Idrivers -Iloader tests/data_bounds.c loader/request.c \
         -o "$a/test-data-bounds"
     "$a/test-data-bounds"
     # With HAKIOS set the synthetic cache test cannot skip itself.
-    HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B tests/test_rewrite.py -v
+    suites+=(rewrite)
 fi
-python3 -B tests/test_storage.py -v
-python3 -B tests/test_dsu.py -v
-python3 -B tests/test_sensors.py -v
-if [[ $kind == dsu-startup ]]; then
-    python3 -B tests/test_pixel_startup.py -v
-    HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B tests/test_screen.py -v
-fi
-python3 -B tests/test_ram.py -v
-if [[ $CORAL_GPU == 1 ]]; then python3 -B tests/test_gpu.py -v; fi
+runs=()
+for suite in "${suites[@]}"; do
+    HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B "tests/test_$suite.py" -v > "$tests/$suite" 2>&1 &
+    runs+=($!)
+done
+failed=0
+for i in "${!suites[@]}"; do
+    if ! wait "${runs[i]}"; then failed=1; echo "FAILED tests/test_${suites[i]}.py"; fi
+    cat "$tests/${suites[i]}"
+done
+[[ $failed == 0 ]]
 bash lab/ramkernel.sh dsu
 if [[ $CORAL_GPU == 1 ]]; then
-    python3 -B tests/test_metal.py -v
     bash lab/metal.sh build
 fi
 bash lab/ios-stage.sh "$kind" 24B156 8
