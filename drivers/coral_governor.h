@@ -11,6 +11,19 @@ static uint64_t coral_governor_at;
 static unsigned coral_cooling_input;
 // One writer. The panel samples these counters without touching the hardware.
 static unsigned coral_die_recovered,coral_die_missing,coral_limit_low_mhz[2];
+// Milliseconds since boot of the last touch report, and of the last frame.
+static uint64_t coral_touch_ms;
+extern uint64_t coral_frame_at;
+static uint64_t coral_ms_now(void)
+{
+    uint64_t ns;
+    absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
+    return ns/NSEC_PER_MSEC;
+}
+extern void coral_prefer_cpus(uint64_t preferred,uint64_t leave);      // patch 0065
+void coral_touched(void);
+void coral_touched(void) { __atomic_store_n(&coral_touch_ms,coral_ms_now(),__ATOMIC_RELAXED); }
+
 enum { CORAL_INPUT_VALID=1u<<6, CORAL_LOAD_SAMPLES=20000/CORAL_UP_US };
 
 static bool coral_controlled(void)
@@ -182,7 +195,7 @@ static void coral_governor(void *arg,wait_result_t result)
     uint64_t interval,thermal,checked=0,last[3]={0};
     clock_interval_to_absolutetime_interval(CORAL_UP_US,NSEC_PER_USEC,&interval);
     clock_interval_to_absolutetime_interval(10,NSEC_PER_MSEC,&thermal);
-    bool demand=coral_clock_mode==2;
+    bool demand=coral_clock_mode==2,slower=false;
     if (!demand) interval=thermal;
     unsigned pos=0;
     while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
@@ -200,9 +213,19 @@ static void coral_governor(void *arg,wait_result_t result)
             if (!coral_idle_ticks(i,&sample.idle[i])) valid=false;
         sample.at=mach_absolute_time();
         unsigned util[3]={0};
+        uint64_t ms;
+        absolutetime_to_nanoseconds(sample.at,&ms);
+        bool touched=coral_touch_active(ms/NSEC_PER_MSEC,__atomic_load_n(&coral_touch_ms,__ATOMIC_RELAXED),
+                                        __atomic_load_n(&coral_frame_at,__ATOMIC_RELAXED));
         if (demand) {
             struct coral_load_sample *base=history[pos].at ? &history[pos] : &history[0];
             coral_busy_domains(base,&sample,cooling.die.isolated,util);
+            if (touched) {
+                unsigned recent[3];
+                coral_busy_domains(&history[(pos+CORAL_LOAD_SAMPLES-CORAL_TOUCH_SAMPLES)%CORAL_LOAD_SAMPLES],
+                                   &sample,cooling.die.isolated,recent);
+                for (unsigned i=0;i<3;i++) util[i]=coral_touch_util(util[i],recent[i]);
+            }
             history[pos]=sample;
             pos=(pos+1)%CORAL_LOAD_SAMPLES;
         }
@@ -211,12 +234,22 @@ static void coral_governor(void *arg,wait_result_t result)
         bool fresh=valid && (input&CORAL_INPUT_VALID) &&
             coral_sample_current(healthy,mach_absolute_time(),coral_sensor_limit/2);
         bool cut=false;
+        // Google's skin rule can leave CPU7 slower than CPU4 to 6. XNU takes
+        // its first idle processor, which is CPU7. Prefer the others then.
+        if (demand && fresh) {
+            unsigned mid=coral_rates[1][coral_clock_ceiling(&coral_clock_steps[1],1,input&63,cooling.limit[1])];
+            unsigned one=coral_rates[2][coral_clock_ceiling(&coral_clock_steps[2],2,input&63,cooling.limit[2])];
+            if ((one<mid)!=slower) {
+                slower=one<mid;
+                coral_prefer_cpus(slower ? 0x0e : 0,slower ? 0x01 : 0);
+            }
+        }
         for (unsigned g=0;g<3;g++) {
             struct coral_steps *s=&coral_clock_steps[g];
             unsigned cap=fresh ? coral_clock_ceiling(s,g,input&63,cooling.limit[g]) : 0;
             uint64_t ns;
             absolutetime_to_nanoseconds(sample.at-last[g],&ns);
-            unsigned row=demand ? coral_clock_level(s,g,util[g],cap,ns/NSEC_PER_USEC) :
+            unsigned row=demand ? coral_clock_level(s,g,util[g],cap,ns/NSEC_PER_USEC,touched) :
                 (s->inherited<cap ? s->inherited : cap);
             if (row==s->level && start!=checked) continue;
             if (cap<s->level) cut=true;

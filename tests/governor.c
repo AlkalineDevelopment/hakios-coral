@@ -77,6 +77,8 @@ static int invoke(uint32_t fid,uint32_t info,uint64_t a,uint64_t b,uint64_t c,
     return fail_cap ? -4 : 0;
 }
 static const struct coral_lmh_bus coral_lmh_transport={invoke,publish};
+uint64_t coral_frame_at;
+void coral_prefer_cpus(uint64_t preferred,uint64_t leave) { assert(!(preferred&leave)); }
 #include "../drivers/coral_governor.h"
 
 bool coral_cpu_map_ready(void) { return fail_start!=CORAL_LMH_TOPOLOGY; }

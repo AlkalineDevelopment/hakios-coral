@@ -188,6 +188,17 @@ static void test_skin(void)
     assert(!loan.active && adc[0x44]==1 && !adc[0x42] && !adc[0x45] && !adc[0x46]);
 }
 
+static void test_touch(void)
+{
+    assert(!coral_touch_active(1000,0,1000) && !coral_touch_active(1000,1001,1000));
+    assert(coral_touch_active(1000,1000,0) && coral_touch_active(1249,1000,0));
+    assert(!coral_touch_active(1250,1000,0));                       // Lifted, and nothing moves
+    assert(coral_touch_active(1250,1000,1200) && !coral_touch_active(1300,1000,1200));
+    assert(coral_touch_active(3999,1000,3990) && !coral_touch_active(4000,1000,3990));
+    assert(coral_touch_util(0,0)==307 && coral_touch_util(1024,0)==1024 && coral_touch_util(0,1024)==1024);
+    for (unsigned u=1;u<=1024;u++) assert(coral_touch_util(u,0)>=coral_touch_util(u-1,0) && coral_touch_util(u,0)<=1024);
+}
+
 static void test_group(unsigned g,unsigned count,unsigned inherited)
 {
     uint32_t regs[0x1000/4]={1},copy[0x1000/4];
@@ -201,28 +212,38 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
     struct coral_steps s={0};
     memcpy(copy,regs,sizeof(regs));
     assert(coral_steps_init(&s,regs,g) && s.count==count && s.level==inherited);
-    assert(coral_clock_level(&s,g,1024,count-1,499)==inherited);
-    assert(coral_clock_level(&s,g,1024,count-1,500)==count-1);
+    assert(coral_clock_level(&s,g,1024,count-1,499,false)==inherited);
+    assert(coral_clock_level(&s,g,1024,count-1,500,false)==count-1);
     assert(coral_clock_vote(&s,regs,g,count-1));
-    assert(coral_clock_level(&s,g,0,count-1,19999)==count-1);
-    assert(coral_clock_level(&s,g,0,count-1,20000)==(g ? 0u : 3u));
-    assert(!coral_clock_level(&s,g,1024,0,0));
+    assert(coral_clock_level(&s,g,0,count-1,19999,false)==count-1);
+    assert(coral_clock_level(&s,g,0,count-1,20000,false)==(g ? 0u : 3u));
+    assert(!coral_clock_level(&s,g,1024,0,0,false));
     for (unsigned i=0;i<64;i++) {
         unsigned level=coral_clock_ceiling(&s,g,i,0);
         unsigned cap=coral_skin_cap(i,g);
         assert(level<count && (!cap || coral_rates[g][level]<=cap));
         if (cap) assert(level==count-1 || coral_rates[g][level+1]>cap);
         for (unsigned util=0;util<=1024;util++) {
-            unsigned n=coral_clock_level(&s,g,util,level,20000);
+            unsigned n=coral_clock_level(&s,g,util,level,20000,false);
             uint64_t freq=(uint64_t)coral_rates[g][count-1]*5*util/4096;
             if (!g && freq<576000) freq=576000;
             assert(n<=level && (n==level || coral_rates[g][n]>=freq));
             assert(!n || coral_rates[g][n-1]<freq);
         }
     }
+    // A finger raises the floor and never passes a heat ceiling.
+    unsigned touch=coral_clock_level(&s,g,0,count-1,20000,true);
+    assert(coral_rates[g][touch]>=coral_touch_khz[g] && coral_rates[g][touch-1]<coral_touch_khz[g]);
+    for (unsigned i=0;i<64;i++) {
+        unsigned level=coral_clock_ceiling(&s,g,i,0);
+        for (unsigned util=0;util<=1024;util+=16) {
+            unsigned n=coral_clock_level(&s,g,util,level,20000,true);
+            assert(n<=level && n>=coral_clock_level(&s,g,util,level,20000,false));
+        }
+    }
     for (unsigned i=0;i<count;i++) {
         assert(coral_clock_ceiling(&s,g,0,coral_rates[g][i])==i);
-        assert(coral_clock_level(&s,g,1024,i,500)==i);
+        assert(coral_clock_level(&s,g,1024,i,500,false)==i);
         assert(coral_clock_vote(&s,regs,g,i) && *request==i);
     }
     assert(!coral_clock_vote(&s,regs,g,count));
@@ -255,6 +276,7 @@ static void test_group(unsigned g,unsigned count,unsigned inherited)
 
 int main(void)
 {
+    test_touch();
     test_fcc();
     test_skin();
     test_group(0,18,15);

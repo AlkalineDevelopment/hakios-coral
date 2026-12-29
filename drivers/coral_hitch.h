@@ -9,6 +9,7 @@
 // frames within 3 s of a touch count. Off, a switch costs a load.
 // Lines, in microseconds:
 //   H n at_ms gap touches samples gpu_busy gpu_mhz little_mhz big_mhz prime_mhz idle%
+// CPUs 0 to 3 are the fast ones here: this phone starts on its physical CPU7.
 //   C tid pid name cpu cpu_on_big waited_for_cpu blocked switches pri cpus
 //   W tid pid name after blocked_for on woken_by_tid pid name
 //   S pid name tid how count pc lr ret...        M pages    K kernel stacks
@@ -374,7 +375,7 @@ h_replay(uint64_t from, uint64_t to)
 		struct hthread *o = on[b];
 		if (o != NULL) {
 			o->cpu += ts - since[b];
-			o->big += b >= 4 ? ts - since[b] : 0;
+			o->big += b < 4 ? ts - since[b] : 0;
 			o->on = false;
 			o->off = v.flag ? ts : 0;
 			o->hint = v.flag ? v.hint : 0;
@@ -398,7 +399,7 @@ h_replay(uint64_t from, uint64_t to)
 	for (int cpu = 0; cpu < HEV_CPUS; cpu++) {
 		if (on[cpu] != NULL) {
 			on[cpu]->cpu += to - since[cpu];
-			on[cpu]->big += cpu >= 4 ? to - since[cpu] : 0;
+			on[cpu]->big += cpu < 4 ? to - since[cpu] : 0;
 		} else if (isidle[cpu]) {
 			idle += to - since[cpu];
 		}

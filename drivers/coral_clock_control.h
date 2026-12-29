@@ -164,8 +164,28 @@ static inline unsigned coral_clock_ceiling(const struct coral_steps *s,unsigned 
     return row;
 }
 
+// What Android's INTERACTION hint asks for while a finger is down and until
+// the scroll it started ends, from this phone's powerhint.json: a floor for
+// each policy and a boost of 30% of the room that is left. A policy's load is
+// also read over a shorter time then. Android remembers what a thread needed
+// when it last ran. Here a frame's work was half done before its 20 ms showed.
+enum { CORAL_TOUCH_BOOST=30, CORAL_TOUCH_SAMPLES=8, CORAL_TOUCH_MS=250, CORAL_FLING_MS=3000, CORAL_FLING_GAP_MS=100 };
+static const unsigned coral_touch_khz[3]={1113600,1286400,1286400};
+static inline bool coral_touch_active(uint64_t now_ms,uint64_t touch_ms,uint64_t frame_ms)
+{
+    if (!touch_ms || now_ms<touch_ms) return false;
+    uint64_t since=now_ms-touch_ms;
+    return since<CORAL_TOUCH_MS ||
+        (since<CORAL_FLING_MS && frame_ms && now_ms>=frame_ms && now_ms-frame_ms<CORAL_FLING_GAP_MS);
+}
+static inline unsigned coral_touch_util(unsigned util,unsigned recent)
+{
+    if (recent>util) util=recent;
+    return util>=CORAL_UTIL_MAX ? CORAL_UTIL_MAX : util+(CORAL_UTIL_MAX-util)*CORAL_TOUCH_BOOST/100;
+}
+
 static inline unsigned coral_clock_level(const struct coral_steps *s,unsigned g,
-        unsigned util,unsigned ceiling,uint64_t elapsed_us)
+        unsigned util,unsigned ceiling,uint64_t elapsed_us,bool touched)
 {
     if (g>=CORAL_OSM_GROUPS || s->count>CORAL_OSM_ROWS || ceiling>=s->count ||
         s->level>=s->count || util>CORAL_UTIL_MAX) return 0;
@@ -174,6 +194,7 @@ static inline unsigned coral_clock_level(const struct coral_steps *s,unsigned g,
     // Active policy floors observed on TP1A.221005.002.B2. A thermal
     // ceiling always wins, including below a normal policy floor.
     if (!g && freq<576000) freq=576000;
+    if (touched && freq<coral_touch_khz[g]) freq=coral_touch_khz[g];
     unsigned next=0;
     while (next<ceiling && coral_rates[g][next]<freq) ++next;
     if (s->level>ceiling) return next;
