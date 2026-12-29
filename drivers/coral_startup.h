@@ -98,6 +98,9 @@ _Static_assert(OS_REASON_BACKLIGHTSERVICES==CORAL_SB_BACKLIGHT,"Backlight namesp
 _Static_assert(OS_REASON_JETSAM==CORAL_SB_JETSAM,"Jetsam namespace changed");
 static struct coral_bar_text coral_bar_latest;
 static unsigned coral_plugin_exits,coral_plugin_failures;
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+static unsigned coral_ls_exits,coral_mi_exits;
+#endif
 static struct coral_temp_transfers coral_transfers;
 static unsigned coral_tm_exits,coral_dm_exits,coral_dm_status,coral_tm_reason;
 static uint64_t coral_tm_missing;
@@ -181,6 +184,13 @@ void coral_process_exit(proc_t proc,int rv)
 #if CORAL_DSU
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
     const char *name=proc_best_name(proc);
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+    if (coral_bar_log) {
+        unsigned role=coral_server_role(name);
+        if (role==CORAL_LS) __atomic_fetch_add(&coral_ls_exits,1,__ATOMIC_RELAXED);
+        if (role==CORAL_MI) __atomic_fetch_add(&coral_mi_exits,1,__ATOMIC_RELAXED);
+    }
+#endif
     if (coral_bar_log && WIFSIGNALED(rv) && WTERMSIG(rv)==SIGKILL) {
         unsigned role=coral_migration_role(name);
         if (role!=CORAL_OTHER) {
@@ -670,6 +680,12 @@ static int coral_task(proc_t proc, void *arg)
 #if CORAL_DSU
     if (coral_bar_log) {
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+        coral_server_observe(proc,name);
+#ifdef CORAL_DATA
+        if (setup==1) coral_observe_wait(CORAL_MIGRATOR,proc_task(proc));
+        if (services==(1u<<5)) coral_observe_wait(CORAL_THERMAL,proc_task(proc));
+        if (!strcmp(name,"SpringBoard")) coral_observe_wait(CORAL_SPRING,proc_task(proc));
+#endif
         if (setup==1) tasks->wait_dm=coral_wait_hint(proc_task(proc));
         if (services==(1u<<5)) tasks->wait_tm=coral_wait_hint(proc_task(proc));
         if (!strcmp(name,"SpringBoard")) tasks->wait_sb=coral_wait_hint(proc_task(proc));
@@ -684,6 +700,9 @@ static int coral_task(proc_t proc, void *arg)
                 if (task) {
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
                     tasks->wait_pl=coral_wait_hint(task);
+#ifdef CORAL_DATA
+                    coral_observe_wait(CORAL_WRAPPER,task);
+#endif
 #endif
                     uint64_t ns=0;
                     absolutetime_to_nanoseconds(get_task_cpu_time(task),&ns);
@@ -1063,6 +1082,7 @@ static void coral_refresh(struct coral_tasks tasks)
         struct coral_bar_sample sample={
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
             .bundle=coral_current_plugin(tasks.worker.uid),
+            .servers=coral_server_finish(),
             .skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE),
             .fcc=__atomic_load_n(&fcc_status,__ATOMIC_ACQUIRE),
             .lmh=coral_lmh_snapshot(),

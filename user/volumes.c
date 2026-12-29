@@ -94,6 +94,17 @@ static void check_mounts(void)
     const char *paths[]={"/","/private/preboot/Cryptexes/OS","/private/preboot/Cryptexes/App"};
     long n=syscall6(347 /* getfsstat64 */,(long)mounts,sizeof(mounts),1,0,0,0);
     if (n<3 || n>16) finish_volumes(2,1);
+#ifdef CORAL_DATA
+    unsigned writable=0;
+    for (long j=0;j<n;j++) {
+        struct mount64 *m=&mounts[j];
+        m->path[1023]=m->type[15]=0;
+        if (!same(m->path,"/private/var")) continue;
+        if (!same(m->type,"apfs") || (m->fields[2]&1)) finish_volumes(2,8);
+        ++writable;
+    }
+    if (writable!=1) finish_volumes(2,9);
+#endif
     for (unsigned i=0;i<3;i++) {
         unsigned found=0;
         for (long j=0;j<n;j++) {

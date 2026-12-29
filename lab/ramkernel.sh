@@ -80,7 +80,15 @@ if [[ ${1:-ram} == dsu ]]; then
         echo '#define CORAL_NATIVE 1' >> "$stage/coral_ufs_profile.h"
         if [[ ${CORAL_BENCH:-0} != 1 ]]; then
             python3 -B "$repo/tools/migration_ids.py" "$lab/private/apple/24B156/mounted" \
-                "$stage/coral_migration_ids.h"
+                "$stage/coral_migration_ids.h" --manifests "$stage/coral_manifest_ids.h"
+            if [[ ${CORAL_DATA:-0} == 1 ]]; then
+                echo '#define CORAL_DATA 1' >> "$stage/coral_ufs_profile.h"
+                if [[ ${CORAL_DATA_INIT:-0} == 1 ]]; then
+                    echo '#define CORAL_DATA_INIT 1' >> "$stage/coral_ufs_profile.h"
+                fi
+                python3 -B "$repo/tools/data_template.py" "$lab/private/coral-ufs/coral-data.tmpl" \
+                    "$stage/coral_var_image.h"
+            fi
         fi
     fi
     if [[ ${CORAL_BENCH:-0} == 1 ]]; then

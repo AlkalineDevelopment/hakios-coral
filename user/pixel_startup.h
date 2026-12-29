@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Local to the direct UFS first stage. Only ramfs receives file writes.
+// Local to the direct UFS first stage. Never replace preferences on reuse.
 #pragma once
 #include "pixel_startup.inc"
 
@@ -68,6 +68,9 @@ static void pixel_preferences(void)
     fresh_file(THERMAL "/N104AP-Info.plist",pixel_thermal,sizeof(pixel_thermal),0444,0);
     if ((err=syscall6(15,(long)THERMAL,0555,0,0,0,0))) stop("thermal permissions",err);
 #undef THERMAL
+#ifdef CORAL_DATA
+    if (!data_fresh) return;
+#endif
 #ifdef CORAL_SETUP_DONE
     fresh_file("/private/var/mobile/Library/Preferences/com.apple.purplebuddy.plist",
                pixel_setup,sizeof(pixel_setup),0600,501);

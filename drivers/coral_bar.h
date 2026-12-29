@@ -8,6 +8,7 @@
 #include "coral_cache_probe.h"
 #include "coral_tsens.h"
 #include "coral_lmh.h"
+#include "coral_service_probe.h"
 
 struct coral_bar_sample {
     unsigned seconds,beats,swaps,sb,bb,tm,dm,dm_exits,dm_status;
@@ -23,13 +24,94 @@ struct coral_bar_sample {
     unsigned fcc,wait_sb,wait_tm,wait_pl,wait_dm,mount_ms,writer_ms;
     bool display_enabled;
     unsigned display,seen;
+    struct coral_server_report servers;
 };
 
-enum { CORAL_BAR_ROWS=14 };
+enum { CORAL_BAR_ROWS=14, CORAL_BAR_DETAILS=17 };
 struct coral_bar_text {
     char row[CORAL_BAR_ROWS][32]; // Keep room to detect overflow at 25 characters.
+    char services[CORAL_BAR_DETAILS][32];
     bool alert,worker,extended,sensor_error;
 };
+
+static inline void coral_server_line(char out[32],const char *tag,struct coral_server_rate rate)
+{
+    if (!rate.pid) snprintf(out,32,"%s --",tag);
+    else if (!rate.valid) snprintf(out,32,"%s%u SAMPLE --",tag,rate.pid);
+    else snprintf(out,32,"%s%u CPU%u P%u",tag,rate.pid,rate.cpu,rate.perf);
+}
+
+static inline void coral_wait_line(char out[32],const struct coral_server_report *r,
+                                   unsigned role,const char *label_name)
+{
+    const uint64_t *p=r->wait[role];
+    unsigned pid=(unsigned)(p[1]>>32),age=(unsigned)(p[0]>>40)&0x7fffff;
+    if (!(p[0]>>63)) snprintf(out,32,"%s --",label_name);
+    else if (pid) {
+        // A zero ID is a receive-only link. Never print port names.
+        unsigned id=(unsigned)p[1];
+        if (id) snprintf(out,32,"%s %s%u %uS %X",label_name,r->peer[role],pid,age,id);
+        else snprintf(out,32,"%s %s%u %uS RX",label_name,r->peer[role],pid,age);
+        if (strlen(out)>25) snprintf(out,32,"%s P%u %uS %X",label_name,pid,age,id);
+    } else snprintf(out,32,"%s R%u W%u H%u C%u %uS",label_name,(unsigned)(p[0]>>32)&255,
+                     (unsigned)(p[0]>>24)&255,(unsigned)p[0]&255,(unsigned)(p[0]>>8)&65535,age);
+}
+
+static inline void coral_server_lines(struct coral_bar_text *out,const struct coral_bar_sample *s)
+{
+    const struct coral_server_report *r=&s->servers;
+    char (*line)[32]=out->services;
+    memset(line,0,sizeof(out->services));
+    if (!r->enabled || !out->extended) return;
+    coral_server_line(line[0],"LS",r->task[CORAL_LS]);
+    coral_server_line(line[1],"MI",r->task[CORAL_MI]);
+    snprintf(line[2],32,"OPEN A%u E%u N%u",r->apps,r->extensions,r->opens);
+    if (r->idle_valid) snprintf(line[3],32,"BUSY P%u E%u",r->busy[0],r->busy[1]);
+    else snprintf(line[3],32,"BUSY --");
+    coral_server_line(line[4],"CM",r->task[CORAL_CM]);
+    snprintf(line[5],32,"EXIT LS%u MI%u%s",r->ls_exits,r->mi_exits,r->extra ? " +" : "");
+    if (r->volume.state) {
+        const struct coral_data_report *d=&r->volume;
+        snprintf(line[6],32,"DATA R%u W%u F%u E%u",(unsigned)(d->reads>>20),
+                 (unsigned)(d->writes>>20),(unsigned)d->flushes,d->code);
+        snprintf(line[7],32,"LS %uK DB C%u R%u E%u",r->ls_kib,r->creates,r->renames,r->save_errors);
+        coral_wait_line(line[8],r,CORAL_WRAPPER,"PL");
+        coral_wait_line(line[9],r,CORAL_LS,"LS");
+        coral_wait_line(line[10],r,CORAL_MI,"MI");
+        coral_wait_line(line[11],r,CORAL_CM,"CM");
+        coral_wait_line(line[12],r,CORAL_MIGRATOR,"DM");
+        coral_wait_line(line[13],r,CORAL_SPRING,"SB");
+        const unsigned order[]={CORAL_WRAPPER,CORAL_LS,CORAL_MI,CORAL_CM,CORAL_MIGRATOR,
+                                CORAL_SPRING,CORAL_THERMAL,CORAL_LS_OTHER};
+        const char *names[]={"PL","LS","MI","CM","DM","SB","TM","L2"};
+        unsigned live[CORAL_WAITERS],count=0;
+        for (unsigned j=0;j<CORAL_WAITERS;j++) if (r->wait[order[j]][2]) live[count++]=j;
+        if (count) {
+            unsigned j=live[(s->seconds/4)%count];
+            uint64_t slow=r->wait[order[j]][2];
+            unsigned tenths=(unsigned)(slow>>17)&0x7fffff;
+            snprintf(line[14],32,"SLOW %s%u P%u %u.%uS",names[j],(unsigned)(slow>>40),
+                     (unsigned)slow&0x1ffff,tenths/10,tenths%10);
+        } else snprintf(line[14],32,"SLOW --");
+        if (r->task[CORAL_LS_OTHER].pid) {
+            coral_server_line(line[15],"L2",r->task[CORAL_LS_OTHER]);
+            coral_wait_line(line[16],r,CORAL_LS_OTHER,"L2");
+        } else {
+            coral_wait_line(line[15],r,CORAL_THERMAL,"TM");
+            unsigned tenth=(unsigned)(d->ticks/1920000);
+            snprintf(line[16],32,"DATA %u.%uS OP%u ERR%u",tenth/10,tenth%10,
+                     r->last_error>>16,r->last_error&65535);
+        }
+    } else if (r->task[CORAL_LS_OTHER].pid)
+        coral_server_line(line[5],"LS",r->task[CORAL_LS_OTHER]);
+    if (!out->worker && (s->worker>>43)) {
+        char worker[40];
+        coral_worker_line(worker,s->worker);
+        snprintf(line[16],32,"%s",worker);
+    }
+    for (unsigned i=0;i<CORAL_BAR_DETAILS;i++)
+        if (strlen(line[i])>25) snprintf(line[i],32,"COUNT OVERFLOW");
+}
 
 static inline bool coral_plugin_task(const char *name)
 {
@@ -132,6 +214,7 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
         snprintf(out->row[3],size,"PL %u X%u BAD %u PPS%u/%u",s->plugins,s->exits,s->failures,
                  !!(s->seen&CORAL_POWERLOG_WRITTEN),!!(s->seen&CORAL_POWERLOG_ATTEMPT));
     }
+    coral_server_lines(out,s);
     for (unsigned i=0;i<(out->extended ? CORAL_BAR_ROWS : 7);++i) if (strlen(out->row[i])>25) {
         memcpy(out->row[i],"COUNT OVERFLOW",sizeof("COUNT OVERFLOW"));
         if (i==6) out->worker=false;
@@ -160,7 +243,7 @@ static inline bool coral_bar_visible(const volatile uint32_t *fb)
 
 // A single presenter calls this before releasing the existing panel guard.
 // Retire permanently on the first different frame. Only draw glyph pixels
-// above the bar. The sampler never writes to the screen after handoff.
+// outside the bar. The sampler never writes to the screen after handoff.
 static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_text *text)
 {
     if (!coral_bar_visible(fb)) return false;
@@ -172,5 +255,8 @@ static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_t
         if (text->sensor_error && (i==7 || i==10 || i==11)) warning=true;
         label(fb,SIDE,y,8,warning ? AMBER : (i==0 || i==7) ? MINT : WHITE,text->row[i]);
     }
+    _Static_assert(1640>1589 && 1640+(CORAL_BAR_DETAILS-1)*80+56<HEIGHT,"server rows below the bar");
+    for (unsigned i=0;i<CORAL_BAR_DETAILS;i++) if (text->services[i][0])
+        label(fb,SIDE,1640+80*i,8,i==0 || i==3 ? MINT : WHITE,text->services[i]);
     return true;
 }

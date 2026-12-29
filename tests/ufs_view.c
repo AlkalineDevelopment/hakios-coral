@@ -209,8 +209,49 @@ static void render_end(void)
     memset(clean,0,sizeof(clean));
 }
 
+static void check_services(void)
+{
+    assert(coral_server_role("lsd")==CORAL_LS && coral_server_role("lsdx")==CORAL_SERVERS);
+    assert(coral_server_role("installd")==CORAL_MI && coral_server_role("com.apple.mobile.installd")==CORAL_MI);
+    assert(coral_server_role("containermanagerd")==CORAL_CM);
+    assert(coral_server_role(NULL)==CORAL_SERVERS);
+    struct coral_server_frame a={.at=1000},b={.at=3000};
+    coral_server_add(&a,CORAL_LS,(struct coral_server_time){12,1000,300,210,81});
+    coral_server_add(&a,CORAL_LS,(struct coral_server_time){11,1000,800,800,65});
+    coral_server_add(&a,CORAL_MI,(struct coral_server_time){13,1000,900,400,90});
+    assert(a.task[CORAL_LS].pid==65 && a.task[CORAL_LS_OTHER].pid==81);
+    // Second lsd becomes first. Installer has the same PID but a different incarnation.
+    coral_server_add(&b,CORAL_LS,(struct coral_server_time){12,3000,2800,2210,81});
+    coral_server_add(&b,CORAL_MI,(struct coral_server_time){14,3000,1000,500,90});
+    for (unsigned i=0;i<8;i++) b.idle[i]=i<4 ? 500 : 2000;
+    struct coral_server_report r=coral_server_rates(&a,&b);
+    assert(r.task[CORAL_LS].valid && r.task[CORAL_LS].cpu==125 && r.task[CORAL_LS].perf==100);
+    assert(!r.task[CORAL_MI].valid && !r.task[CORAL_CM].pid);
+    assert(r.idle_valid && r.busy[0]==300 && !r.busy[1]);
+    assert(!coral_server_rates(&b,&b).task[CORAL_LS].valid);
+    struct coral_server_frame gap={0};
+    assert(!coral_server_rates(&gap,&b).task[CORAL_LS].valid);
+    b.task[0].perf=10; b.idle[0]=3000;
+    r=coral_server_rates(&a,&b);
+    assert(!r.task[0].valid && !r.idle_valid);
+    b.task[0].perf=210; b.task[0].all=300;
+    r=coral_server_rates(&a,&b);
+    assert(r.task[0].valid && !r.task[0].cpu);
+    coral_server_add(&b,CORAL_LS,(struct coral_server_time){14,3000,400,400,102});
+    coral_server_add(&b,CORAL_LS,(struct coral_server_time){10,3000,400,400,83});
+    assert(b.extra && b.task[0].pid==83 && b.task[1].pid==81);
+    const struct coral_manifest_directory dirs[]={{3,0},{10,1},{UINT64_MAX,0}};
+    assert(coral_manifest_index(dirs,3,1)==3 && coral_manifest_index(dirs,3,3)==0);
+    assert(coral_manifest_index(dirs,3,10)==1 && coral_manifest_index(dirs,3,11)==3);
+    assert(coral_manifest_index(dirs,3,UINT64_MAX)==2 && coral_manifest_index(dirs,0,0)==0);
+    uint32_t words[2]={0};
+    for (unsigned i=0;i<64;i++) assert(coral_manifest_first(words,i));
+    for (unsigned i=64;i;i--) assert(!coral_manifest_first(words,i-1));
+}
+
 static void check_progress(void)
 {
+    check_services();
     struct coral_bar_sample s={.seconds=169,.beats=3,.swaps=12,.sb=31,.bb=65,.tm=61,
         .dm=146,.disk=30336,.io=452,.helpers=1,.plugins=2,.exits=10};
     struct coral_bar_text text={0};
@@ -409,6 +450,20 @@ static void check_progress(void)
     nboxes=0;
     assert(coral_bar_draw(panel,&text) && nboxes==CORAL_BAR_ROWS);
     assert(!memcmp(panel+1500*WIDTH,clean+1500*WIDTH,(HEIGHT-1500)*PITCH));
+    s.servers=(struct coral_server_report){
+        .enabled=true,.idle_valid=true,.busy={317,65},.apps=264,.extensions=601,.opens=1521,
+        .task={{81,125,100,true},{0},{90,0,0,false},{96,0,0,true}},.ls_exits=1};
+    coral_bar_format(&text,&s);
+    nboxes=0;
+    memcpy(panel,clean,sizeof(panel));
+    assert(coral_bar_draw(panel,&text) && nboxes==CORAL_BAR_ROWS+6);
+    assert(shown("LS81 CPU125 P100") && shown("MI90 SAMPLE --") && shown("CM96 CPU0 P0"));
+    assert(shown("OPEN A264 E601 N1521") && shown("BUSY P317 E65") && shown("EXIT LS1 MI0"));
+    assert(!memcmp(panel+1500*WIDTH,clean+1500*WIDTH,140*PITCH));
+    assert(!memcmp(panel+2096*WIDTH,clean+2096*WIDTH,(HEIGHT-2096)*PITCH));
+    s.servers=(struct coral_server_report){0};
+    coral_bar_format(&text,&s);
+    assert(!text.services[0][0] && !text.services[5][0]);
     s.cache.capacity=4;
     s.skin=9ULL<<60;
     s.fcc=2u<<24;

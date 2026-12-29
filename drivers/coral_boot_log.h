@@ -116,6 +116,7 @@ enum coral_boot_event {
     CORAL_HOST_UUID = 16384u, CORAL_HOST_MISSING = 32768u,
     CORAL_MIGRATION_SEEDED = 65536u, CORAL_DISPLAY_CONFIGURED = 131072u,
     CORAL_POWERLOG_WRITTEN = 262144u, CORAL_POWERLOG_ATTEMPT = 524288u,
+    CORAL_DATA_NEW = 1048576u, CORAL_DATA_REUSED = 2097152u,
 };
 
 static inline const char *coral_shutdown_label(unsigned seen)
@@ -458,6 +459,8 @@ static inline bool coral_line_has(const char *line, const char *word)
 static inline unsigned coral_boot_event_for(const char *line)
 {
     if (!strcmp(line,"CORAL POWERLOG PREFERENCES PASS")) return CORAL_POWERLOG_WRITTEN;
+    if (!strcmp(line,"CORAL DATA REMOUNT PASS")) return CORAL_DATA_NEW;
+    if (!strcmp(line,"CORAL DATA REOPEN PASS")) return CORAL_DATA_REUSED;
     // exec_log runs before exec_deny. This is an attempt, never proof
     // of a running process or of a successful client connection.
     if (!strcmp(line,"exec: PerfPowerServices started from /usr/libexec/PerfPowerServices") ||

@@ -77,10 +77,64 @@ static void restore_entry(const struct var_entry *e)
 }
 #endif
 
+#ifdef CORAL_DATA
+#include "../drivers/coral_data_report.h"
+static unsigned data_fresh;
+static const char data_ready[]="/private/var/.coral-data";
+static const char data_tag[]="coral-data-v1";
+static void data_mount(void)
+{
+    long err=syscall6(167,(long)"apfs",(long)"/private/var",0,(long)"/dev/coraldata,rw",0,0);
+    if (err) stop("mount APFS Data",err);
+}
+
+static void data_check(void)
+{
+    char b[sizeof(data_tag)+1];
+    long fd=syscall6(SYS_open,(long)data_ready,0x100 /* O_NOFOLLOW */,0,0,0,0);
+    if (fd<0) stop("data marker missing",fd);
+    long n=syscall6(SYS_read,fd,(long)b,sizeof(b),0,0,0);
+    if (n!=sizeof(data_tag) || syscall6(SYS_close,fd,0,0,0,0,0)) stop("data marker read",-5);
+    for (unsigned i=0;i<sizeof(data_tag);i++) if (b[i]!=data_tag[i]) stop("data marker",-5);
+}
+
+// The marker declares a complete directory template only. iOS owns all
+// migration progress and decides whether to reuse its databases.
+static void data_finish(void)
+{
+    if (!data_fresh) return;
+    long fd=syscall6(SYS_open,(long)data_ready,0xa01,0600,0,0,0);
+    if (fd<0) stop("data marker create",fd);
+    long n=syscall6(SYS_write,fd,(long)data_tag,sizeof(data_tag),0,0,0);
+    if (n!=sizeof(data_tag) || syscall6(95,fd,0,0,0,0,0) ||
+        syscall6(SYS_close,fd,0,0,0,0,0)) stop("data marker sync",-5);
+    long err=syscall6(159,(long)"/private/var",0,0,0,0,0);
+    if (err) stop("unmount APFS Data",err);
+    data_mount();
+    data_check();
+    say("CORAL DATA REMOUNT PASS\n");
+}
+#endif
+
 static void writable_var(void)
 {
+#ifdef CORAL_DATA
+    const char *key="kern.hakios.coral_data";
+    struct coral_data_report r={0};
+    size_t len=sizeof(r);
+    long err=syscall6(SYS_sysctlbyname,(long)key,(long)length(key),(long)&r,(long)&len,0,0);
+    if (err || len!=sizeof(r) || r.code || (r.state!=1 && r.state!=2)) stop("data state",-5);
+    data_mount();
+    data_fresh=r.state==1;
+    if (!data_fresh) {
+        data_check();
+        say("CORAL DATA REOPEN PASS\n");
+        return;
+    }
+#else
     long err=syscall6(167,(long)"ramfs",(long)"/private/var",0,0,0,0);
     if (err) stop("mount var",err);
+#endif
 #ifdef CORAL_RAM_STARTUP
     for (unsigned i=0; i<sizeof(var_entries)/sizeof(var_entries[0]); ++i)
         restore_entry(&var_entries[i]);
@@ -104,7 +158,9 @@ static void writable_var(void)
                       (long)"/private/var/db/timezone/zoneinfo",0,0,0,0))) stop("zoneinfo",err);
     if ((err=syscall6(57,(long)"/var/db/timezone/zoneinfo/US/Pacific",
                       (long)"/private/var/db/timezone/localtime",0,0,0,0))) stop("localtime",err);
+#ifndef CORAL_DATA
     say("CORAL STAGE writable var in RAM\n");
+#endif
 }
 
 #if defined(CORAL_DSU) && defined(CORAL_FULL_DISK)
@@ -270,7 +326,10 @@ void start(void)
 #endif
 #ifdef CORAL_FULL_DISK
     cryptex_links();
-    // A fresh RAM-backed /var has no restore-created user manifest.
+    // Only a fresh /var needs a restore-created user manifest.
+#ifdef CORAL_DATA
+    if (data_fresh) {
+#endif
     // Leave the dictionary empty so usermanagerd can create its own personas.
     directory("/private/var/keybags",0700,0,0);
     static const unsigned char manifest[]={
@@ -282,6 +341,10 @@ void start(void)
     long written=syscall6(SYS_write,person,(long)manifest,sizeof(manifest),0,0,0);
     if (written!=sizeof(manifest)) stop("write persona manifest",written);
     if ((err=syscall6(SYS_close,person,0,0,0,0,0))) stop("close persona manifest",err);
+#ifdef CORAL_DATA
+    }
+    data_finish();
+#endif
 #endif
     const char *cache="/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e";
     long shared=syscall6(SYS_open,(long)cache,0,0,0,0,0);

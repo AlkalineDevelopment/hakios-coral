@@ -7,8 +7,12 @@ lab=${CORAL_LAB:-"$HOME/Developer/coral-lab"}
 a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
 export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
-export CORAL_BENCH=0 CORAL_NATIVE=0
+export CORAL_BENCH=0 CORAL_NATIVE=0 CORAL_DATA=0 CORAL_DATA_INIT=0
 case "${1:-read}" in
+    data-init|data-trace)
+        kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1
+        CORAL_BAR_LOG=1; CORAL_POWERLOG_OFF=1; CORAL_DISPLAY=1; CORAL_NATIVE=1; CORAL_DATA=1
+        if [[ $1 == data-init ]]; then CORAL_DATA_INIT=1; fi ;;
     read) kind=dsu ;;
     bench) kind=dsu; CORAL_BENCH=1; CORAL_NATIVE=1 ;;
     startup) kind=dsu-startup ;;
@@ -24,15 +28,22 @@ case "${1:-read}" in
         if [[ $1 == performance || $1 == clocks || $1 == current-trace ]]; then CORAL_CURRENT_VAR=1; fi
         if [[ $1 == mi9-trace ]]; then CORAL_CURRENT_VAR=1; CORAL_BAR_LOG=1; CORAL_MIGRATION_SEED=1; fi
         if [[ $1 != clocks ]]; then CORAL_QUEUE_TEST=1; fi ;;
-    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace|data-init|data-trace]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
 fi
-python3 -B tests/test_storage.py -v
-python3 -B tests/test_dsu.py -v
-if [[ $kind == dsu-startup ]]; then python3 -B tests/test_pixel_startup.py -v; fi
+if [[ $CORAL_DATA == 1 ]]; then
+    clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+        -DCORAL_UFS_DRIVER=1 -DCORAL_DSU=1 -Idrivers -Iloader tests/data_bounds.c loader/request.c \
+        -o "$a/test-data-bounds"
+    "$a/test-data-bounds"
+else
+    python3 -B tests/test_storage.py -v
+    python3 -B tests/test_dsu.py -v
+    if [[ $kind == dsu-startup ]]; then python3 -B tests/test_pixel_startup.py -v; fi
+fi
 bash lab/ramkernel.sh dsu
 bash lab/ios-stage.sh "$kind" 24B156 8
 bash lab/arm64.sh "$kind"

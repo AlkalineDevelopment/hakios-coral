@@ -81,6 +81,11 @@ case "$mode" in
                 # Hold only on a failed first stage. A successful launchd
                 # handoff never returns to the diagnostic display.
                 flags+=(-DCORAL_DSU -DCORAL_HOLD=25)
+                if [[ ${CORAL_DATA:-0} == 1 ]]; then
+                    [[ ${CORAL_NATIVE:-0} == 1 && ${CORAL_DISPLAY:-0} == 1 &&
+                       ${CORAL_QUEUE_TEST:-0} == 1 && ${CORAL_POWERLOG_OFF:-0} == 1 ]]
+                    flags+=(-DCORAL_DATA)
+                fi
                 if [[ ${CORAL_ACTIVE_CLOCKS:-0} == 1 ]]; then flags+=(-DCORAL_ACTIVE_CLOCKS); fi
                 options=()
                 case ${CORAL_SETUP_DONE:-0} in

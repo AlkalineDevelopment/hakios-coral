@@ -104,6 +104,8 @@ static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view 
         snprintf(a,sizeof(a),"UFS MAC X%X",s->mac&15);
         title=s->mac==31 ? "UFS MAC OK" : a;
     }
+    if (s->seen&CORAL_DATA_NEW) title="DATA RW NEW";
+    if (s->seen&CORAL_DATA_REUSED) title="DATA REOPEN";
     coral_cell(fb,SIDE,400,780,11,false,s->mac && s->mac!=31 ? AMBER : MINT,title);
     coral_cell(fb,SIDE+790,408,430,9,true,WHITE,b);
     coral_rule(fb,514);

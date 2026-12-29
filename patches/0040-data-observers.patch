@@ -1,0 +1,125 @@
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -721,3 +721,82 @@
+  void
+  processor_cpu_load_info(processor_t processor,
+      natural_t ticks[static CPU_STATE_MAX])
++diff --git a/osfmk/kern/task.c b/osfmk/kern/task.c
++--- a/osfmk/kern/task.c
+++++ b/osfmk/kern/task.c
++@@ -8153,6 +8153,10 @@
++
++ // A nonblocking sample of the first thread still on the task's list.
++ // The hint is advisory. A port receive may also be an idle event loop.
+++#include "../../bsd/dev/board/coral_ufs_profile.h"
+++#ifdef CORAL_DATA
+++#include "../../bsd/dev/board/coral_ipc_sample.h"
+++#endif
++ unsigned coral_wait_hint(task_t t);
++ unsigned coral_wait_hint(task_t t)
++ {
++diff --git a/osfmk/ipc/ipc_kmsg.c b/osfmk/ipc/ipc_kmsg.c
++--- a/osfmk/ipc/ipc_kmsg.c
+++++ b/osfmk/ipc/ipc_kmsg.c
++@@ -445,6 +445,11 @@
++
++ 	return tg;
++ }
+++#endif
+++
+++#include "../../bsd/dev/board/coral_ufs_profile.h"
+++#ifdef CORAL_DATA
+++extern void coral_reply_begin(ipc_port_t, uint32_t);
++ #endif
++
++ #pragma mark ipc_kmsg signing
++@@ -2157,6 +2162,12 @@
++ 	}
++ 	st.dest_type = ipc_object_copyin_type(st.dest_type);
++ 	st.reply_type = ipc_object_copyin_type(st.reply_type);
+++#ifdef CORAL_DATA
+++	if (st.reply_type == MACH_MSG_TYPE_PORT_SEND_ONCE && IP_VALID(st.reply_port) &&
+++	    st.reply_port == current_thread()->ith_special_reply_port) {
+++		coral_reply_begin(st.dest_port, (uint32_t)st.msg->msgh_id);
+++	}
+++#endif
++
++ 	if (!ip_active(st.dest_port) ||
++ 	    (ip_is_kobject(st.dest_port) &&
++diff --git a/osfmk/ipc/mach_msg.c b/osfmk/ipc/mach_msg.c
++--- a/osfmk/ipc/mach_msg.c
+++++ b/osfmk/ipc/mach_msg.c
++@@ -115,6 +115,11 @@
++ #include <sys/proc_ro.h>
++
++ /* Timed Coral boots record logging preference timestamps. */
+++#include "../../bsd/dev/board/coral_ufs_profile.h"
+++#ifdef CORAL_DATA
+++extern void coral_reply_begin(ipc_port_t, uint32_t);
+++extern void coral_reply_end(thread_t);
+++#endif
++ extern void coral_logging_attempt(void);
++ extern void coral_logging_time(bool reply, bool outgoing);
++
++@@ -307,6 +312,11 @@
++ 	 * unlink the special_reply_port before releasing reference to object.
++ 	 * get the thread's turnstile, if the thread donated it's turnstile to the port
++ 	 */
+++#ifdef CORAL_DATA
+++	if (self->ith_special_reply_port && (void *)object == (void *)self->ith_special_reply_port) {
+++		coral_reply_end(self);
+++	}
+++#endif
++ 	mach_msg_receive_results_complete(object);
++ 	io_release(object);
++
++@@ -1095,6 +1105,9 @@
++
++ 	kr = ipc_port_translate_send(current_space(), dest_name_port, &dest_port);
++ 	if (kr == KERN_SUCCESS) {
+++#ifdef CORAL_DATA
+++		coral_reply_begin(dest_port, 0);
+++#endif
++ 		ip_reference(dest_port);
++ 		ip_mq_unlock(dest_port);
++
+--- a/fs/apfs/apfs_rw.c
++++ b/fs/apfs/apfs_rw.c
+@@ -2309,23 +2309,33 @@
+
+ #define VOPFUNC int (*)(void *)
+
++#include <dev/board/coral_ufs_profile.h>
++#ifdef CORAL_DATA
++#include <dev/board/coral_apfs_sample.h>
++#else
++#define coral_store_create apfs_rw_create
++#define coral_store_write apfs_rw_write
++#define coral_store_rename apfs_rw_rename
++#define coral_store_renamex apfs_rw_renamex
++#endif
++
+ static const struct vnodeopv_entry_desc apfs_rw_vnodeop_entries[] = {
+ 	{ .opve_op = &vnop_default_desc, .opve_impl = (VOPFUNC)vn_default_error },
+ 	{ .opve_op = &vnop_lookup_desc, .opve_impl = (VOPFUNC)apfs_rw_lookup },
+-	{ .opve_op = &vnop_create_desc, .opve_impl = (VOPFUNC)apfs_rw_create },
++	{ .opve_op = &vnop_create_desc, .opve_impl = (VOPFUNC)coral_store_create },
+ 	{ .opve_op = &vnop_mknod_desc, .opve_impl = (VOPFUNC)apfs_rw_mknod },
+ 	{ .opve_op = &vnop_open_desc, .opve_impl = (VOPFUNC)apfs_rw_open },
+ 	{ .opve_op = &vnop_close_desc, .opve_impl = (VOPFUNC)apfs_rw_close },
+ 	{ .opve_op = &vnop_getattr_desc, .opve_impl = (VOPFUNC)apfs_rw_getattr },
+ 	{ .opve_op = &vnop_setattr_desc, .opve_impl = (VOPFUNC)apfs_rw_setattr },
+ 	{ .opve_op = &vnop_read_desc, .opve_impl = (VOPFUNC)apfs_rw_read },
+-	{ .opve_op = &vnop_write_desc, .opve_impl = (VOPFUNC)apfs_rw_write },
++	{ .opve_op = &vnop_write_desc, .opve_impl = (VOPFUNC)coral_store_write },
+ 	{ .opve_op = &vnop_ioctl_desc, .opve_impl = (VOPFUNC)apfs_rw_ioctl },
+ 	{ .opve_op = &vnop_fsync_desc, .opve_impl = (VOPFUNC)apfs_rw_fsync },
+ 	{ .opve_op = &vnop_remove_desc, .opve_impl = (VOPFUNC)apfs_rw_remove },
+ 	{ .opve_op = &vnop_link_desc, .opve_impl = (VOPFUNC)apfs_rw_link },
+-	{ .opve_op = &vnop_rename_desc, .opve_impl = (VOPFUNC)apfs_rw_rename },
+-	{ .opve_op = &vnop_renamex_desc, .opve_impl = (VOPFUNC)apfs_rw_renamex },
++	{ .opve_op = &vnop_rename_desc, .opve_impl = (VOPFUNC)coral_store_rename },
++	{ .opve_op = &vnop_renamex_desc, .opve_impl = (VOPFUNC)coral_store_renamex },
+ 	{ .opve_op = &vnop_clonefile_desc, .opve_impl = (VOPFUNC)apfs_rw_clonefile },
+ 	{ .opve_op = &vnop_mkdir_desc, .opve_impl = (VOPFUNC)apfs_rw_mkdir },
+ 	{ .opve_op = &vnop_rmdir_desc, .opve_impl = (VOPFUNC)apfs_rw_rmdir },

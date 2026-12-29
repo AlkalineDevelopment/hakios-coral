@@ -67,6 +67,9 @@ static unsigned dsu_metadata(unsigned page,unsigned pages,uint8_t *out)
     return coral_transfer(&port,2,out,&r);
 }
 
+#ifdef CORAL_DATA
+#include "coral_dsu_live.h"
+#else
 // Android liblp image files start with one geometry block. As in HakiOS
 // dsu_place.c, ignore other allocations and reject conflicting valid maps.
 // Work only inside the validated 16 MiB metadata partition. Never export it.
@@ -74,8 +77,6 @@ static unsigned dsu_find(void)
 {
     struct coral_ufs_report *s=&port.report;
     unsigned rc;
-    if (s->matched!=15 || s->mirrors!=1 || s->slots!=15 || s->data_first!=2482176 ||
-        s->data_last!=31209466 || s->usable_last!=s->data_last || s->backup_gap!=4) return 27;
     for (unsigned base=0;base<4096;base+=DSU_GROUP) {
         if ((rc=dsu_metadata(base,DSU_GROUP,dsu_sector))) return rc;
         for (unsigned i=0;i<DSU_GROUP;++i) {
@@ -107,10 +108,14 @@ static unsigned dsu_find(void)
     s->detail=0;
     return 0;
 }
+#endif
 
 #include "coral_dsu_reads.h"
 #ifdef CORAL_NATIVE
 #include "coral_dsu_reserve.h"
+#endif
+#ifdef CORAL_DATA
+#include "coral_data_disk.h"
 #endif
 
 void coral_dsu_cache(struct coral_cache_sample *sample);
@@ -140,7 +145,18 @@ static bool dsu_prepare_disk(void)
     if (!coral_ufs_read(&port)) return false;
     uint32_t saved;
     if (!coral_acquire(&port,&saved)) return false;
-    unsigned rc=dsu_find();
+    struct coral_ufs_report *s=&port.report;
+    unsigned rc=27;
+    if (s->matched==15 && s->mirrors==1 && s->slots==15 && s->data_first==2482176 &&
+        s->data_last==31209466 && s->usable_last==s->data_last && s->backup_gap==4) {
+#ifdef CORAL_DATA
+        rc=coral_live_maps();
+        s->extents=port.map.n;
+        s->geometry=rc ? 0 : 1;
+#else
+        rc=dsu_find();
+#endif
+    }
     memset(dsu_window,0,sizeof(dsu_window));
     memset(dsu_sector,0,sizeof(dsu_sector));
     memset(&dsu_candidate,0,sizeof(dsu_candidate));
@@ -159,6 +175,11 @@ static bool dsu_prepare_disk(void)
         memset(dsu_small,0,sizeof(dsu_small));
         dsu_cache_init();
     }
+#ifdef CORAL_DATA
+    if (!rc) rc=coral_var_start();
+    memset(dsu_sector,0,sizeof(dsu_sector));
+    memset(coral_var_page,0,sizeof(coral_var_page));
+#endif
     port.report.result=rc;
     return coral_release(&port,saved);
 }
@@ -264,6 +285,12 @@ static const struct bdevsw dsu_blocks={
     .d_open=dsu_open,.d_close=coral_close,.d_strategy=dsu_strategy,
     .d_ioctl=dsu_ioctl,.d_dump=eno_dump,.d_psize=dsu_size,.d_type=D_DISK
 };
+#ifdef CORAL_DATA
+static const struct bdevsw coral_var_blocks={
+    .d_open=coral_var_open,.d_close=coral_close,.d_strategy=coral_var_strategy,
+    .d_ioctl=coral_var_ioctl,.d_dump=eno_dump,.d_psize=coral_var_size,.d_type=D_DISK
+};
+#endif
 static const struct cdevsw dsu_chars={
     .d_open=dsu_open,.d_close=coral_close,.d_read=eno_rdwrt,.d_write=eno_rdwrt,
     .d_ioctl=dsu_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,.d_select=eno_select,
@@ -285,6 +312,14 @@ static void dsu_register(void)
         (void)bdevsw_remove(b,&dsu_blocks);
         return;
     }
+#ifdef CORAL_DATA
+    int v=bdevsw_add(-1,&coral_var_blocks);
+    if (v<0 || !devfs_make_node(makedev(v,1),DEVFS_BLOCK,UID_ROOT,GID_WHEEL,0600,"coraldata")) {
+        if (v>=0) (void)bdevsw_remove(v,&coral_var_blocks);
+        port.report.result=94;
+        return;
+    }
+#endif
     port.report.result=0;
     // Begin after all identity checks, reference reads and the depth sweep.
     uint32_t trace=0;
