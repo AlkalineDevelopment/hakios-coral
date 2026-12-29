@@ -181,16 +181,22 @@ static inline enum coral_db_result coral_gpu_rail(uintptr_t mapping,uint32_t byt
     return CORAL_DB_OK;
 }
 
-// The GMU's power sequence names three fixed RPMh addresses. Check them,
-// and that each table reaches the corner the stock table asks for.
-static inline bool coral_gpu_rails_ok(const struct coral_gpu_levels r[CORAL_GPU_RAILS],unsigned bin)
+// The driver's top row, 585 MHz at NOM. Bin 1's 675 MHz is not offered.
+enum { CORAL_GPU_TOP_CORNER=256 };
+
+// Zero if both bins' shared rows can be voted. Otherwise 0x1000B for an unknown
+// bin B, or 0x2LLLL, 0x3LLLL, 0x4LLLL for GFX, CX, MX that end at corner L.
+// RPMh addresses are not compared: votes are indexes into the corner tables,
+// and AOP numbers the rails. The 0x30090 in the GMU's power sequence is a
+// constant of Google's kernel for this GPU, not where gfx.lvl lives (0x30050
+// on Coral). Run 109 stopped here because the two were taken for one.
+static inline uint32_t coral_gpu_rails_short(const struct coral_gpu_levels r[CORAL_GPU_RAILS],unsigned bin)
 {
-    unsigned top=bin==1 ? 320 : 256;    // 675 MHz NOM_L1, else 585 MHz NOM
-    const struct coral_gpu_levels *gfx=&r[CORAL_GPU_GFX],*cx=&r[CORAL_GPU_CX],*mx=&r[CORAL_GPU_MX];
-    return bin<=1 && gfx->address==0x30090 &&
-           ((cx->address==0x30000 && mx->address==0x30010) ||
-            (cx->address==0x30010 && mx->address==0x30000)) &&
-           gfx->count>1 && gfx->level[gfx->count-1]>=top &&
-           cx->count>1 && cx->level[cx->count-1]>=48 &&
-           mx->count>1 && mx->level[mx->count-1]>=top;
+    static const uint16_t need[CORAL_GPU_RAILS]={CORAL_GPU_TOP_CORNER,48,CORAL_GPU_TOP_CORNER};
+    if (bin>1) return 0x10000|bin;
+    for (unsigned i=0;i<CORAL_GPU_RAILS;i++) {
+        uint32_t top=r[i].count ? r[i].level[r[i].count-1] : 0;
+        if (r[i].count<2 || top<need[i]) return (2+i)<<16|top;
+    }
+    return 0;
 }

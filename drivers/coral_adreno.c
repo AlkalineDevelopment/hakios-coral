@@ -599,6 +599,12 @@ static bool start(void)
     ml_io_unmap(region,zap);
     ml_io_unmap((vm_offset_t)core.meta,PRIV_META_BYTES);
     core.zap=core.meta=NULL;
+    printf("CORAL GPU fuse %#x rails",core.state.fuse);
+    for (unsigned i=0;i<CORAL_GPU_RAILS;i++) {
+        const struct coral_gpu_levels *r=&core.rail[i];
+        printf(" %#x/%u/%u",r->address,r->count,r->count ? r->level[r->count-1] : 0);
+    }
+    printf("\n");
     if (!up) return false;
     moved=gpu_done(&core);
     moved_at=now_ms();

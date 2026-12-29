@@ -88,7 +88,7 @@ static void survey(volatile uint32_t *fb, struct sample *s)
     banner(fb,AMBER,"READING FUSE");
     coral_gpu_read_fuse(&g,read32);
     s->fuse = g.fuse;
-    if (!error && coral_gpu_rails_ok(rail,coral_gpu_bin(g.fuse))) s->levels |= 0x01000000;
+    if (!error && !coral_gpu_rails_short(rail,coral_gpu_bin(g.fuse))) s->levels |= 0x01000000;
     field(fb,8,"SPEED FUSE",s->fuse);
     field(fb,9,"RAILS",s->rails);
     field(fb,10,"CORNERS",s->levels);

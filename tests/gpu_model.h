@@ -346,7 +346,7 @@ static void inputs(void)
     }
     // The three rails with the corners ios-flame read on a Pixel 4.
     static const uint16_t gfx[]={0,16,48,64,128,192,224,256,320,384,416};
-    static const uint32_t name[3][3]={{0x2e786667,0x6c766c,0x30090},{0x6c2e7863,0x6c76,0x30000},{0x6c2e786d,0x6c76,0x30010}};
+    static const uint32_t name[3][3]={{0x2e786667,0x6c766c,0x30050},{0x6c2e7863,0x6c76,0x30000},{0x6c2e786d,0x6c76,0x30010}};
     memset(database,0,sizeof(database));
     database[0]=1;
     database[1]=0x0c0330db;

@@ -110,7 +110,7 @@ static const uint16_t corners[3][16]={
 static void fill(void)
 {
     static const uint32_t id[3][2]={{0x2e786667,0x6c766c},{0x6c2e7863,0x6c76},{0x6c2e786d,0x6c76}};
-    static const uint32_t address[3]={0x30090,0x30000,0x30010};
+    static const uint32_t address[3]={0x30050,0x30000,0x30010};
     memset(database,0,sizeof(database));
     database[0]=1;
     database[1]=0x0c0330db;
@@ -145,19 +145,26 @@ static void rails(void)
     fill();
     assert(!find(r) && r[0].count==11 && r[1].count==10 && r[2].count==9);
     assert(r[0].level[7]==256 && r[0].level[10]==416 && r[2].level[1]==16);
-    assert(coral_gpu_rails_ok(r,0) && coral_gpu_rails_ok(r,1) && !coral_gpu_rails_ok(r,2));
-    // MX and CX may trade places, GFX may not move.
-    database[36+6+4]=0x30010; database[36+12+4]=0x30000;
-    assert(!find(r) && coral_gpu_rails_ok(r,0));
-    database[36+4]=0x30080;
-    assert(!find(r) && !coral_gpu_rails_ok(r,0));
-    fill();
-    database[36+12+4]=0x30000;
-    assert(!find(r) && !coral_gpu_rails_ok(r,0));
-    // A table that stops at NOM has no corner for the faster bin.
+    assert(r[0].address==0x30050 && r[1].address==0x30000 && r[2].address==0x30010);
+    assert(!coral_gpu_rails_short(r,0) && !coral_gpu_rails_short(r,1) && coral_gpu_rails_short(r,2)==0x10002);
+    // AOP numbers the rails. Any ARC address will do, the tables decide.
+    static const uint32_t places[]={0x30050,0x30080,0x30090};
+    for (unsigned i=0;i<3;i++) {
+        database[36+4]=places[i];
+        assert(!find(r) && r[0].address==places[i] && !coral_gpu_rails_short(r,0));
+    }
+    // Stopping at NOM is enough for both bins, one corner less is not.
     fill();
     memset((char *)database+216+16,0,16);
-    assert(!find(r) && r[0].count==8 && coral_gpu_rails_ok(r,0) && !coral_gpu_rails_ok(r,1));
+    assert(!find(r) && r[0].count==8 && !coral_gpu_rails_short(r,0) && !coral_gpu_rails_short(r,1));
+    memset((char *)database+216+14,0,2);
+    assert(!find(r) && r[0].count==7 && coral_gpu_rails_short(r,1)==0x200e0);
+    fill();
+    memset((char *)database+216+32+4,0,28);
+    assert(!find(r) && coral_gpu_rails_short(r,0)==0x30010);
+    fill();
+    memset((char *)database+216+64+10,0,22);
+    assert(!find(r) && coral_gpu_rails_short(r,0)==0x400c0);
 
     static const struct { unsigned word; uint32_t value; enum coral_db_result want; } bad[]={
         {0,2,CORAL_DB_HEADER}, {1,0,CORAL_DB_HEADER}, {35,1,CORAL_DB_HEADER},

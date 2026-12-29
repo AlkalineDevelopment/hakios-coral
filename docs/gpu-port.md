@@ -1,6 +1,8 @@
 # Adreno 640 and Metal
 
-On the Pixel 4 XL, [run 109](photos/gpu-109.jpg) reported **`GPU E5 COMMAND DB`**. At [step 5](../drivers/coral_gpu_core.h#L198-L204) the driver looks up the GPU power rails in the command database and checks them against the chip’s fuse values. The photo does not distinguish a failed lookup from a failed validation. The driver stopped before enabling CX power. iOS continued in software.
+On the Pixel 4 XL, [run 109](photos/gpu-109.jpg) stopped at **`GPU E5 COMMAND DB`**, before CX power, and iOS continued in software. The driver required `gfx.lvl` at RPMh `0x30090`. That number is the third constant in Google's GMU power sequence. Coral's database has the graphics rail at `0x30050`. The driver now finds the rails by name and checks only their corner tables, as Linux, Flame and Relish do. **The correction has not run on the phone.** The photo cuts off the `GPU DETAIL` row, so the cause is inferred from the address.
+
+If step 5 fails again, `GPU DETAIL` says why: `0000RREE` for a failed lookup (rail 0 GFX, 1 CX, 2 MX, then the database error), `0001000B` for an unknown speed bin B, and `0002LLLL`, `0003LLLL` or `0004LLLL` for GFX, CX or MX whose table ends at corner L.
 
 Sections 1 to 5 describe the original design. [The kernel driver](#the-kernel-driver) describes the implementation.
 
@@ -84,7 +86,7 @@ Values marked *tree* come from Google's sources at the kernel commit this port c
 | Speed bin | Word at `0x00784130`, bits 31:29. Bin 0 tops out at 585 MHz, bin 1 at 675 MHz |
 | Bank bit, UBWC | Highest bank bit 15, UBWC mode 3. Flame and Relish both program 15 |
 | Clocks | GCC `0x71004` config, `0x7100c` memory NoC, `0x71018` SNoC, `0x71154` DDR. GMU 200 MHz from GPLL0 |
-| Rails | `gfx.lvl` at RPMh `0x30090`, `cx.lvl` and `mx.lvl` at `0x30000` and `0x30010` in an order M1 records |
+| Rails | `gfx.lvl` at RPMh `0x30050`, `cx.lvl` at `0x30000`, `mx.lvl` at `0x30010`. Looked up by name. The `0x30090` in Google's GMU power sequence is a separate constant |
 | Zap | PAS ID 13, region `0x9a915000` + `0x2000`, no-map |
 
 Three Relish addresses must not reach this phone:
@@ -306,7 +308,7 @@ python3 tools/bootimg.py --kind gpu --check
 | `CX SWITCH`, `CX CONTROL`, `GX SWITCH` | Raw words. Bit 31 powered, bit 0 collapse requested |
 | `GMU CLOCK` | Bit 31 root off. Bits 18:16 source, bits 12:8 divider |
 | `SPEED FUSE` | Raw word. The top three bits are the bin |
-| `RAILS` | Low address bytes of gfx, cx, mx, then the database error. `90xxyy00` expected |
+| `RAILS` | Low address bytes of gfx, cx, mx, then the database error. `50001000` expected |
 | `CORNERS` | `01` if every needed voltage corner exists, then the number of corners for gfx, cx, mx |
 | `GMU`, `SMMU ID` | Zero when not read |
 | `READ MASK` | 1 GCC, 2 GPUCC, 4 fuse, 8 GMU, 10 SMMU |

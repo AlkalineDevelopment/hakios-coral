@@ -201,8 +201,8 @@ static inline bool gpu_clocks(struct coral_gpu *g,coral_db_read reg)
                                               (enum coral_gpu_rail)i,&g->rail[i]);
         if (r!=CORAL_DB_OK) return gpu_fail(g,(i<<8)|r);
     }
-    if (!coral_gpu_rails_ok(g->rail,coral_gpu_bin(g->state.fuse))) return gpu_fail(g,g->state.fuse);
-    return true;
+    uint32_t lacks=coral_gpu_rails_short(g->rail,coral_gpu_bin(g->state.fuse));
+    return lacks ? gpu_fail(g,lacks) : true;
 }
 
 static inline bool gpu_cx(struct coral_gpu *g)
