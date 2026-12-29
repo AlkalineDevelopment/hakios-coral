@@ -53,7 +53,9 @@ git diff --cached --quiet HEAD --
     done
     git diff --exit-code --
 )
-if [[ -n $(git ls-files --others --exclude-standard) ]]; then
+# Only the files that a patch of the series creates may be new.
+created=$(git apply --summary "${patches[@]}" | sed -n 's/^ create mode [0-9]* //p' | sort)
+if [[ $(git ls-files --others --exclude-standard | sort) != "$created" ]]; then
     echo "Unexpected files in dedicated RAM worktree" >&2
     exit 1
 fi
