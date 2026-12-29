@@ -8,6 +8,21 @@ The target is the first interactive frame on iOS 27.2.1 (24B156). Record time fr
 
 [Run 95](hardware.md#2026-12-28--run-95--short-ufs-performance-trace) observed 0.3 seconds of CPU time for a migration wrapper over 78 seconds. That counts only this task. [Run 102](hardware.md#2026-12-29--run-102--writable-apfs-data) added [service measurements](dsu.md#service-counters-below-the-bar). At 219 seconds the wrapper was waiting. LaunchServices used 171% of one core in the sampled interval. Over the next 86 seconds the number of distinct extension manifests opened by LaunchServices or installd grew from 7 to 70 while wrapper CPU remained at 0.3 seconds. A quiet wrapper can coexist with ongoing registration work.
 
+## APFS writeback on the phone
+
+[Run 102](hardware.md#2026-12-29--run-102--writable-apfs-data) created a new Data volume. [Run 103](hardware.md#2026-12-29--run-103--reopening-data) reopened it with a [corrected buffer mapping](dsu.md#file-writeback). The linked driver passed protection 1 to `buf_map_range_with_prot` on device writes and 3 on reads. Flushes and write bounds stayed in place.
+
+| First observation | 102 time (s) | 103 time (s) | 102 writes (MiB) | 103 writes (MiB) | 102 Data queue (s) | 103 Data queue (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Startup bar | 85.5 | 73.0 | 856 | 17 | 4.6 | 0.6 |
+| [264 app manifests](gallery.md#apfs-writeback--runs-102-and-103) | 163.8 | 139.3 | 1,690 | 77 | 28.7 | 8.4 |
+| 19 extension manifests | 249.2 | 215.6 | 4,023 | 138 | 59.0 | 12.9 |
+| 70 extension manifests | 305.5 | 270.8 | 5,630 | 205 | 82.2 | 13.4 |
+
+The 19 to 70 interval is especially useful. Writes fell from 1,607 to 67 MiB and controller time fell from 23.2 to 0.5 seconds. The interval still took about 56 seconds on both boots. Each of the 12 visible service samples in this interval on run 103 showed LaunchServices using at least one core. The migration wrapper stayed at 0.4 CPU seconds.
+
+The counters include repeated transfers since boot. Controller time includes reads, writes and flushes, and can overlap CPU work. The 264-app samples both show 6,173 KiB of ordinary writes by LaunchServices. An open does not establish that registration succeeded. Reusing a partially populated volume also changes the workload. These observations cannot isolate the mapping change or predict total startup time.
+
 ## Real cache and lock measurements
 
 The cache-size suggestions in the Coral performance notes were tested against seven archived A76 read streams. The table gives percent fewer 64 KiB fills relative to a cold, direct-mapped 4 MiB cache. The last column uses a different workload, the 63,989 lookups at 161 seconds in run 95. That comparison used a 4 MiB real cache plus simulated tags on the Pixel. It measures repeat reads, not elapsed time.

@@ -421,3 +421,11 @@ The next [physical replay](hardware.md#2026-12-28--run-97--charger-readback-and-
 | <img src="photos/ufs-data-102.png" width="310" alt="DATA RW NEW after the first APFS remount, 15 system checks passed and Data Migrator active."> | <img src="photos/ufs-register-102.png" width="310" alt="The migration wrapper shows 0.3 seconds of CPU time while LaunchServices uses 171 percent of a core. The two services have opened 264 app and seven extension manifests."> |
 
 [Run 102](hardware.md#2026-12-29--run-102--writable-apfs-data) mounted writable iOS data on the phone's existing DSU allocation. The first stage read back a marker after a clean unmount and remount. The new [service counters](dsu.md#service-counters-below-the-bar) show activity that the old wrapper timer missed. Both photos precede any interactive UI.
+
+## APFS writeback · runs 102 and 103
+
+| Pixel 4 XL · initial Data volume | Same Pixel · reopened Data and revised driver |
+| :---: | :---: |
+| <img src="photos/ufs-apps-102.png" width="310" alt="Run 102 with A264, 6,173 KiB written by lsd and 1,690 MiB written to Data."> | <img src="photos/ufs-apps-103.png" width="310" alt="Run 103 with A264, 6,173 KiB written by lsd and 77 MiB written to Data."> |
+
+After a manual restart the phone showed [DATA REOPEN](photos/ufs-reopen-103.png). The [updated driver](dsu.md#file-writeback) maps outgoing pages read-only. Both photos show 264 app manifests opened. Data queue time fell from 28.7 to 8.4 seconds. [Run 103](hardware.md#2026-12-29--run-103--reopening-data) reused a partially populated volume, so this comparison includes both changes.

@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
 
-**The Pixel now mounts writable APFS Data on internal storage.** In [run 102](docs/gallery.md#writable-apfs-data--run-102), PID 1 wrote and synced a marker, remounted Data and read it back. SpringBoard and backboardd started and the bar appeared by 85.5 seconds. The new [diagnostics](docs/dsu.md#service-counters-below-the-bar) showed LaunchServices working while the migration wrapper waited. An interactive lock screen and reuse across reboots remain unconfirmed.
+**The Pixel now reopens writable APFS Data across reboots.** [Run 102](docs/gallery.md#writable-apfs-data--run-102) created the volume. After a manual reset, [run 103](docs/gallery.md#apfs-writeback--runs-102-and-103) read its marker, started SpringBoard and backboardd, and reached the iOS bar in 73 seconds. The [service trace](docs/dsu.md#service-counters-below-the-bar) showed LaunchServices working while the migration wrapper waited. An interactive lock screen remains unconfirmed.
 
 The [direct boot](docs/dsu.md) uses a read-only 14.4 GiB System image and a separate 2 GiB Android DSU allocation for Data. **The Data profiles write to storage even though the boot image is temporary.** Android stays the default and DSU stays disabled.
 
@@ -26,7 +26,7 @@ XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlie
 
 | Pixel 4 XL · UFS startup checks | Same boot · iOS startup bar |
 | :---: | :---: |
-| <img src="docs/photos/ufs-data-102.png" height="430" alt="Run 102 on the Pixel after remounting Data, with both UI services and Data Migrator active"> | <img src="docs/photos/ufs-register-102.png" height="430" alt="The same boot showing the startup bar and service activity during LaunchServices migration"> |
+| <img src="docs/photos/ufs-reopen-103.png" height="430" alt="The Pixel displays DATA REOPEN with both UI services and Data Migrator active"> | <img src="docs/photos/ufs-apps-103.png" height="430" alt="The same boot after 264 distinct app manifest opens and 77 MiB written on Data"> |
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 

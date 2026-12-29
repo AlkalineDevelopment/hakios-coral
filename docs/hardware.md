@@ -1519,7 +1519,30 @@ The unlocked Pixel 4 XL on Android TP1A.221005.002.B2, slot A, reported the DSU 
 | 305.5 | The same wrapper still showed 0.3 CPU seconds. The extension count had reached 70. The driver reported 5,630 MiB written across the Data volume, with 82.2 seconds of queue ownership. |
 | 335.6–391.8 | The extension count stayed at 110 as the total number of matching opens grew from 1,860 to 2,232. The panel again showed LaunchServices receiving from container manager. |
 | 397.9 | The extension count moved to 111. LaunchServices used 162% of one core. The Data driver had transferred 12,591 MiB of writes and held the queue for 117.3 seconds across reads, writes and flushes. APFS recorded 6,209 KiB of writes by LaunchServices. These are different scopes. The driver total cannot be attributed to that one process. |
+| 502.2 | At a wrapper age of 407 seconds, the wrapper showed 0.4 CPU seconds. LaunchServices used 164% of one core in the latest interval, including 163 percentage points on the performance cluster. |
+| 695.0–[755.2](photos/ufs-thermal-wait-102.png) | Thermalmonitord PID 62 showed a special-reply receive linked to PID 62. The displayed age grew from zero to 60 seconds. The app extension count moved from 223 to 268 in the same period. |
+| [761.2](photos/ufs-thermal-return-102.png) | Thermalmonitord PID 513 replaced PID 62. Run 101 on RAM had shown the same transition at 756.8 seconds. The panel did not record the exact request or the cause of the exit. |
+| 765.2 | 264 app and 275 extension manifests, 4,232 matched opens. The 275 count matches the number of indexed PlugIns in the 214 built-in and 50 staged apps. The counter does not show which particular extensions were opened. |
+| [1,030.1](photos/ufs-writes-102.png) | 80,937 MiB written on Data, 10,750 flushes and 439.3 seconds holding the Data queue. System held it for 28.3 seconds. The startup bar remained visible. Wrapper PID 149 was still in the LaunchServices phase. No lsd or installd exit, tracked save error or UFS error was visible. |
 
-The Data counters measure cumulative transfers, including repeated writes. Free space cannot be derived from that total. The wrapper and server CPU fields use different units. No individual manifest open confirms registration. The first remount checks the volume within one kernel session. Reuse after a reboot requires a separate observation.
+The owner manually restarted the phone. Android was up 1,075.8 seconds after acceptance. It reported `ro.boot.bootreason=reboot,longkey`, slot A, 68 partition links, DSU installed and disabled, and 35.2 °C battery temperature. No panic or interactive iOS screen was observed before that reset.
+
+The Data counters measure cumulative transfers, including repeated writes. Free space cannot be derived from that total. The wrapper and server CPU fields use different units. No individual manifest open confirms registration.
 
 Temporary boot image SHA-256 `fa7d861e18168f1108996aeed5a6da64911bae92cbcfaa3a2220a5f9e06b46df`.
+
+## 2026-12-29 · Run 103 · Reopening Data
+
+Fastboot accepted the temporary 24B156 image at 01:20:04.820 UTC. The Pixel used the same System and first-stage image as run 102. The kernel included the [outgoing page mapping correction](https://github.com/AlkalineDevelopment/hakios-coral/commit/9e8532d) and [write counters](https://github.com/AlkalineDevelopment/hakios-coral/commit/7187905). The `data-trace` profile excludes volume initialization. The service watchdog stayed active with no elapsed-time restart.
+
+| Seconds after acceptance | Phone observation |
+| ---: | --- |
+| 23.8 | `DATA REOPEN` confirmed the volume owner check and readback of the existing marker after a manual reset. |
+| 52.9 | SpringBoard PID 33 and backboardd PID 66 were present. |
+| [72.1](photos/ufs-reopen-103.png) | Data Migrator active. System checks 15/15. Depth 1, 4 and 31 reference reads took 295, 192 and 151 µs per 64 KiB. |
+| 73.0 | First observed iOS startup bar. Data had transferred 17 MiB of writes and held the controller for 0.6 seconds. |
+| 104.2 | LaunchServices PID 122 had written 2,022 KiB. Data showed 35 MiB written, 434 flushes and 3.5 seconds of controller time. |
+| [139.3](photos/ufs-apps-103.png) | The first observation of 264 different System app manifests opened. LaunchServices had written 6,173 KiB, as in [run 102](photos/ufs-apps-102.png). See the [comparison](boot-performance.md#apfs-writeback-on-the-phone). |
+| 215.6 | With 19 extension manifests opened, LaunchServices used 193% of one core in the last interval. The migration wrapper had used 0.4 CPU seconds in 140 seconds. Data showed 138 MiB written, 1,526 flushes and 12.9 seconds of controller time. |
+
+Temporary boot image SHA-256 `1272ae03a6a9286ef5f33ca90e307b43f0993d1a56e69cbb4b55d37f25178996`.

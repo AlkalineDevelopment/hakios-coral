@@ -2,6 +2,8 @@
 
 ## 2026-12-29 UTC
 
+[Run 103](docs/gallery.md#apfs-writeback--runs-102-and-103) reopened the same APFS Data volume after a power-button restart. With the [writeback correction](docs/dsu.md#file-writeback), the first observation of 264 distinct app manifest opens came at 139.3 seconds. Cumulative Data writes at that point were 77 MiB compared with 1,690 MiB on the first boot.
+
 [Run 102](docs/gallery.md#writable-apfs-data--run-102) verified a writable APFS Data mount on the Pixel's existing Android DSU allocation. The phone reached the iOS bar by 85.5 seconds. The [service trace](docs/hardware.md#2026-12-29--run-102--writable-apfs-data) showed the migration wrapper waiting while LaunchServices and MobileInstallation consumed CPU and opened System app manifests.
 
 [Run 101](docs/hardware.md#2026-12-29--run-101--address-check-on-fresh-ram-data) verified the platform address properties. The same migration wrapper remained visible for 675 seconds before a manual restart.
