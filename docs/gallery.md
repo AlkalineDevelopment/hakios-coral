@@ -413,3 +413,11 @@ The next [physical replay](hardware.md#2026-12-28--run-97--charger-readback-and-
 | <img src="photos/ufs-lmh-100.png" width="310" alt="Pixel startup checks with 28 valid sensors and both hardware limit controllers initialized."> | <img src="photos/ufs-lmh-irq-100.png" width="310" alt="Startup bar with 204 interrupts from the performance controller and an 84.9 degree Celsius peak on channel A8."> |
 
 [Run 100](hardware.md#2026-12-28--run-100--lmh-on-the-pixel) continued past the old 80 °C restart point. The CPU 4–7 controller delivered interrupts to XNU. The [final sample](photos/ufs-migration-100.png) still showed the LaunchServices migration worker after 608 seconds. The owner manually restarted the phone for a comparison.
+
+## Writable APFS Data · run 102
+
+| Pixel 4 XL · 78 seconds | Same boot · 219 seconds |
+| :---: | :---: |
+| <img src="photos/ufs-data-102.png" width="310" alt="DATA RW NEW after the first APFS remount, 15 system checks passed and Data Migrator active."> | <img src="photos/ufs-register-102.png" width="310" alt="The migration wrapper shows 0.3 seconds of CPU time while LaunchServices uses 171 percent of a core. The two services have opened 264 app and seven extension manifests."> |
+
+[Run 102](hardware.md#2026-12-29--run-102--writable-apfs-data) mounted writable iOS data on the phone's existing DSU allocation. The first stage read back a marker after a clean unmount and remount. The new [service counters](dsu.md#service-counters-below-the-bar) show activity that the old wrapper timer missed. Both photos precede any interactive UI.

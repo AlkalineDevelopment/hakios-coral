@@ -6,12 +6,29 @@
 
 This experiment uses [Android Dynamic System Updates](https://source.android.com/docs/core/ota/dynamic-system-updates) for **storage only**. Android supports DSU for Android system images. Using that allocation for APFS follows the [HakiOS approach](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/arch/arm64/boot/src/dsu_place.c) and is experimental. The stock bootloader has no APFS boot target.
 
-* On the unlocked 128 GB lab phone running TP1A.221005.002.B2, the existing `userdata` partition contains an Android-managed `system_gsi` allocation of 15,466,496,000 bytes. The installer also created 2 GiB of DSU user space. XNU does not use that space.
+* On the unlocked 128 GB lab phone running TP1A.221005.002.B2, the existing `userdata` partition contains an Android-managed `system_gsi` allocation of 15,466,496,000 bytes. The installer also created 2 GiB of DSU user space. Only the [Data profiles](#writable-apfs-data) use that second allocation.
 * The lab started with no DSU installation. The [Android 13 installer](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-13.0.0_r31/packages/DynamicSystemInstallationService/) received a privately generated gzip file through its verification activity. The source digest matched the local 24B156 receipt and the upload digest matched on Android. The requested system size was the exact uncompressed length. Automatic activation was off.
 * Android reported an invalid AVB footer because this disk contains APFS. The stock installer on this development phone completed staging. No operating system validation setting was changed. Devices that reject the file are unsupported.
 * Before and after the temporary XNU boot, `adb -d shell gsi_tool status` reported **installed** and **disabled**. Keep it disabled. Do not choose **Restart** in the DSU notification. That asks Android to start the image as Android. **Discard** removes the backing allocation. The temporary 9.83 GiB transfer copy was removed after verifying the first mount and normal Android return.
 
 The phone booted Android normally on slot A. No slot change was requested. A new Android installation, factory reset or DSU removal can invalidate the allocation. Never cache physical addresses between boots. The [measured GPT](hardware.md#2026-12-28--run-78--both-gpt-copies) has no unoccupied entry. This path does not require a partition resize.
+
+## Writable APFS Data
+
+[Run 102](gallery.md#writable-apfs-data--run-102) uses Android's existing DSU installation for storage. No separate APK, GPT resize, slot switch or DSU activation is involved. The [Alioth port](https://github.com/xiongnemo/hakios-alioth/blob/alioth/docs/alioth/status.md#L123-L127) uses the same two-allocation layout with HFS+. Coral uses [HakiOS's APFS writer](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/fs/apfs/apfs_rw.c) and its own direct UFS driver.
+
+**These two profiles can change flash contents.** Use this only on the dedicated lab install. Treat the experimental data volume as unencrypted and disposable. Android's DSU discard or wipe can destroy it. A forced reset can lose pending transactions.
+
+* `bash lab/phone-dsu.sh data-init` builds the one-time provisioning image. On the phone it requires the expected DSU slot, installation and sizes. It accepts a recognized volume or initializes a fresh allocation whose Android header page is zero and whose next page lacks an APFS signature. It refuses a foreign owner, a mismatched volume or a partially initialized APFS container. A zero page alone cannot prove ownership.
+* `bash lab/phone-dsu.sh data-trace` builds the normal follow-up image. This profile can mount an existing Coral Data volume and cannot provision one. It preserves iOS-created preferences, persona and migration state. A missing marker stops startup. Neither profile fabricates a previous OS version or a migration result.
+
+Keep the per-install `$CORAL_LAB/private/coral-ufs/coral-data.tmpl` outside Git. Generate it **once** on a Linux host with [apfsprogs](https://github.com/linux-apfs/apfsprogs/tree/b9c4cb404f88ffab6c4f260bbab29a8fb4784907) and the pinned HakiOS `tools/apfs/mkvarapfs.py`. Run `python3 mkvarapfs.py coral-data.tmpl 524287 /path/to/mkapfs` in a new private directory. The empty case-sensitive volume has 524,287 blocks of 4 KiB. [The build](../tools/data_template.py) validates the sparse runs and container geometry. Regenerating the template changes its UUID and makes the old allocation fail identity checks.
+
+The [metadata reader](../drivers/coral_dsu_live.h) follows the live ext4 directory entries under `/metadata/gsi/dsu`, checks the active slot, disabled state, complete marker and install directory, then reads the current `lp_metadata`. It never grants write access based on a signature scan. The [map validator](../drivers/coral_data_map.h) accepts exactly the read-only System and writable Data allocations on the measured backing device. Their aligned linear runs must be disjoint. The mapping is resolved on each boot. This relies on Android keeping the backing file extents pinned. XNU cannot perform a separate live F2FS FIEMAP check after Android has shut down.
+
+The [driver](../drivers/coral_data_disk.h) reserves the first 4 KiB of `userdata_gsi` for the owner record. It binds the volume to the system index, the DSU data extents and the private template UUID. Only the remaining blocks back `/dev/coraldata`. PID 1 mounts the block device at `/private/var`. System retains its read-only digest-checked cache. Data uses the APFS page cache. The two devices serialize hardware queue ownership. The [write guard](../drivers/coral_data_request.h) rechecks each transfer descriptor against the live extent and admits cache synchronization without a data transfer. Partial-block updates hold the same mutex across the read and write.
+
+`DATA RW NEW` means the initial metadata passed media readback and the first stage synced a marker, cleanly unmounted, mounted again and read it back. `DATA REOPEN` means another startup found the matching owner record and read the previous template marker. It says nothing about how far iOS migration got. A normal boot only continues after the three system mounts report read-only and Data reports writable.
 
 ## Local build and checks
 
@@ -23,14 +40,14 @@ bash lab/phone-dsu.sh
 
 The script reuses the kernel worktree, replaces its current outputs and checks the packaged Image against the original. The diagnostic container is `$CORAL_LAB/artifacts/dsu/coral-dsu.img`. Its checksums are in `artifacts/dsu/verified.sha256`, relative to the lab root. The build never contacts a phone or installs a DSU. Use only a supervised temporary boot of a matching device and disk. Never flash the container. A stalled phone can require a manual power restart.
 
-## How XNU finds and checks the image
+## How the read-only diagnostic finds and checks the image
 
 1. The direct loader validates the board, CPU, timer, memory map and idle UFS controller. The [XNU driver](../drivers/coral_ufs.c) reserves a 2,112 KiB aligned DMA pool for the DSU profiles. It [checks both GPT copies](storage.md#native-xnu-reads--run-77), including the expected geometry and 15 entries on LUN 0.
 2. The [disk adapter](../drivers/coral_dsu_disk.h) reads the 16 MiB metadata partition for Android logical partition tables. It checks geometry, header and table digests and rejects conflicting usable maps. The [parser](../drivers/coral_dsu.h) requires read-only `system_gsi`, a single backing device of the measured size and non-overlapping aligned linear extents within `userdata`. The image must cover exactly 3,776,000 pages. There is no raw partition interface.
 3. The [host index](../tools/dsu_index.py) records a SHA-256 digest for each of 236,000 groups of 64 KiB. Before exposing the disk, XNU verifies each container's first group and the last group of the file. Every subsequent cache fill must match its digest before a kernel caller receives data. A failed check stops further disk reads. The 64-line cache consumes 4 MiB. The media command set is limited to readiness, capacity and reads.
 4. The [first process](../user/stage.c) mounts `/dev/rcoralsys` read-only, switches root to System and mounts both Cryptexes. The [volume checks](../user/volumes.c) cover all three mount flags, the kernel profile, eight CPUs and the size and CRC of 15 files. In the diagnostic the process draws the result and requests a restart after 25 seconds. The 180-second fallback is limited to this diagnostic.
 
-The [hardware log](hardware.md#2026-12-28--run-79--ios-volumes-on-ufs) distinguishes the transfer checks from the on-demand reads. The entire source and upload were hashed. The phone did not read back every installed block in run 79. This experiment provides no persistent writable iOS data volume.
+The [hardware log](hardware.md#2026-12-28--run-79--ios-volumes-on-ufs) distinguishes the transfer checks from the on-demand reads. The entire source and upload were hashed. The phone did not read back every installed block in run 79. That diagnostic leaves the DSU data allocation untouched.
 
 ## Supervised startup
 
@@ -77,6 +94,20 @@ After run 89 the direct startup [loader](../loader/adt.c) supplies two inputs to
 The [first process](../user/stage.c) calls `gethostuuid` with a 100 ms timeout. `UUID OK` means it received a [version 5 UUID](../user/coral_host.h). `UUID --` means no usable answer. The value stays off the console. In a profile with the version seed, the ordinary preference files remain present. The host-specific version files use the UUID that XNU actually returned. They are omitted if the probe fails. All writes stay in the fresh RAM file system. This checks a [possible startup wait](comparison.md#host-specific-preferences) independently of any migration outcome.
 
 The [manual navigation setting](touch.md#touch-during-ios-startup) describes the lack of a Home key. The direct loader supplies the first stage's creation time as a lower bound for the calendar. Without a real-time clock the platform otherwise starts at the kernel build date, potentially earlier than the new preferences. Reusing an older package can still start behind real time.
+
+### LaunchServices address lookup
+
+Starting with run 101, the direct loader provides a lab label and two locally administered unicast addresses. The [profile generator](../tools/target_profile.py) derives them from the existing private lab unit and keeps them separate from the boot seed. No factory identifier is read. There is no radio driver, network registration or packet transmission in this change.
+
+The [loader](../loader/adt.c) supplies the Wi-Fi and Bluetooth addresses in `/chosen`. A top-level `wlan` node carries the same six Wi-Fi bytes in `local-mac-address`. The platform expert publishes the node before launchd. The [startup check](../drivers/coral_platform_lookup.h) runs once without blocking on service matching. It displays only its result.
+
+| Panel | Interpretation |
+| --- | --- |
+| `XNU UFS LOG` | No result from this check. |
+| `UFS MAC OK` | All four checks passed. This says nothing about network connectivity or the time spent in user space. |
+| `UFS MAC Xn` | Hex bit mask of successful checks. Bit 0 is Wi-Fi under chosen, bit 1 a distinct Bluetooth address, bit 2 the matching IOService property, bit 3 the platform lab label. |
+
+The [HakiOS WLAN driver](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/iokit/BoardWLAN.cpp#L21-L32) describes a five-second network-controller fallback during application registration. Its [loader](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/arch/arm64/boot/src/run.c#L515-L528) provides the address pair separately. The local 24B156 MobileGestalt implementation contains a chosen-property lookup, service lookups and a conditional five-second run-loop wait. None of these observations establish how often that fallback ran on the Pixel. Compare wrapper identity, CPU time, the next identified bundle, exits and the first usable frame across boots.
 
 The live diagnostic reports snapshots of DataMigrator (`DM`), Setup (`SU`) and PreBoard (`PB`) until the first compositor frame. A 0 means unseen, 1 means seen earlier and 2 means present in the latest sample. A process can finish between observations. The counters describe process presence only.
 
@@ -221,6 +252,23 @@ Run 100 showed the instantaneous limits, interrupt counts and input cuts. The ad
 The fast governor now follows the three consecutive status reads in [Google's TSENS driver](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/thermal/tsens2xxx.c#294) when the valid bit is missing. XNU requires a valid sample even if all three invalid values agree. Failed bus reads and implausible temperatures go directly to the existing fail-safe path. The separate one-second display sampler has its own retries.
 
 The [run 98 photograph](photos/ufs-launchservices-98.png) predates the continuously visible die and battery fields. `LOCK MS` then showed the same two acquisition times and both storage rows appeared together.
+
+### Service counters below the bar
+
+The [bar overlay](../drivers/coral_bar.h) samples services every two seconds. The camera can capture the same presented sample several times. `PL` CPU above the bar is cumulative CPU time in seconds for the oldest observed wrapper. Service CPU below the bar is a rate over consecutive samples of the same process.
+
+| Field | What it measures |
+| --- | --- |
+| `LS`, `L2`, `MI`, `CM` | The two oldest observed lsd processes, installd and containermanagerd. CPU 100 is one core. P is the portion on performance cores in the same units. A new PID starts with `SAMPLE --`. |
+| `OPEN A E N` | Unique System app and extension manifests opened by lsd or installd, then all matched opens including repeats. The 24B156 inventory has 264 app and 601 extension directories. Cryptexes and PID 1 checks are outside this count. Opens cannot determine how many registrations succeeded. |
+| `BUSY P E` and `EXIT` | Cluster non-idle estimates from XNU accounting, then observed lsd and installd exits. A cluster can total 400. These numbers include other tasks. |
+| `DATA R W F E` | Whole MiB read and written on Data, completed device flushes and the latched media error. Cumulative writes can exceed capacity. The bottom Data timer measures controller ownership in seconds. |
+| `LS …K DB C R E` | KiB accepted by APFS write operations from lsd, successful named .csstore creates and replacements, then tracked errors. OP 1, 2 and 3 indicate create, rename and write. A database rename does not prove that the full migration completed. |
+| `R W H C …S` | Runnable and waiting thread counts, one selected wait hint and its BSD syscall number, then seconds since that thread last ran. The observed 368, 375 and 544 are workq_kernreturn, kevent_id and ulock_wait2. A waiting thread may be idle while another thread runs. |
+| Peer name, PID, age and ID or `RX` | Sample of a special-reply Mach receive. The destination PID was observed when the request or receive link was made. RX has no captured message ID. IDs are hexadecimal and can be shared across XPC methods. |
+| `SLOW` | Rotating per-caller count of completed special-reply receives lasting at least 250 ms, last peer PID and elapsed tenths of a second. Includes timeouts. Intervals can overlap. |
+
+The [sampler](../drivers/coral_ipc_sample.h) prefers a linked special reply when scanning waiting threads and takes no message payloads. Sampling can miss short calls, unlinked asynchronous work or colliding thread slots. A workqueue hint, a receiver name or one slow sample alone does not establish a bottleneck.
 
 ### Reading a return after the bar
 

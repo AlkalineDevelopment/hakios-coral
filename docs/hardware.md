@@ -1494,3 +1494,32 @@ Fastboot accepted `4e31393` at 23:57:02.102 UTC. This [native trace](dsu.md#nati
 The screen still showed the startup bar at the last clear sample. No kernel panic or interactive screen was captured. The long wait coincided with negligible increases in both sets of lock counters. The sample cannot identify the server or prove that a particular call blocked. A follow-up adds [fast TSENS retries and minimum limit reporting](dsu.md#native-trace-on-the-bar). These were absent from run 100.
 
 Temporary boot image SHA-256 `adc9240a05897ccceb947a9153374d0a264a48e04daaf69bc510ace22c456a66`.
+
+## 2026-12-29 · Run 101 · Address check on fresh RAM data
+
+The Pixel accepted the temporary 24B156 image at 00:12:22.122 UTC. The [kernel check](photos/ufs-mac-101.png) observed both local address properties, the WLAN service property and the board label before migration. The bar arrived by 85.7 seconds. At 700.5 seconds wrapper PID 149 had accumulated 0.3 CPU seconds in 609 seconds with LaunchServices the latest identified bundle. Run 100 showed 0.4 seconds at a comparable age. The address properties alone did not resolve the long wait.
+
+At 770.8 seconds the same wrapper still showed 0.3 seconds of CPU time over 675 seconds. System reads had reached 43,598 verified groups with zero UFS errors and 28.7 seconds of storage lock occupancy. RAM mount and writer acquisition had taken 184 and 55 ms. Thermal service PID 62 had changed to 513. The camera did not establish why. Android completed startup after a manual restart at 816.2 seconds. No iOS UI or terminal panic was captured.
+
+Temporary boot image SHA-256 `7628c819bddd9a8c17eb366e2c57f89f1cbc12a06bbd6373ed3c71f3170ff2dc`.
+
+## 2026-12-29 · Run 102 · Writable APFS Data
+
+The unlocked Pixel 4 XL on Android TP1A.221005.002.B2, slot A, reported the DSU installed and disabled. Fastboot accepted [449195c](https://github.com/AlkalineDevelopment/hakios-coral/tree/449195c) at 01:00:07.045 UTC. The temporary boot used the existing 24B156 System and Cryptexes, the 2 GiB DSU data allocation, 1 GiB read cache, depth 31, native temperature control and service watchdog. Elapsed-time restart was off. Setup preferences were present. There was no seeded migration result or previous OS version.
+
+| Seconds after acceptance | Phone observation |
+| ---: | --- |
+| 24.3 | `DATA RW NEW` confirmed that PID 1 had synced, unmounted and remounted the APFS data volume and read back the template marker. System checks showed 15/15 files. |
+| 53.4 | Launchd reported early boot. SpringBoard PID 31 and backboardd PID 66 were present. |
+| [78.5](photos/ufs-data-102.png) | Data Migrator active. UFS code 0. The depth 1, 4 and 31 reference reads took 296, 191 and 149 µs per 64 KiB respectively. |
+| 85.5 | First camera sample of the iOS startup bar. |
+| 143.7 | Wrapper PID 149 had used 0.1 CPU seconds over 48 seconds. LaunchServices PID 126 used 100% of one core in the latest interval. APFS recorded 2,022 KiB written by that service. |
+| 153.8–165.8 | Installer PID 228 appeared. Unique System app manifests opened by the two services rose from 0 to 137 to 264. |
+| [219.0](photos/ufs-register-102.png) | The wrapper showed 0.3 CPU seconds over 123 seconds. LaunchServices used 171% of one core, with 119 percentage points on performance cores. The panel sampled a receive linked to container manager PID 77, less than a second old. It showed 264 unique app manifests, 7 extension manifests and 1,293 matching opens. No observed database creation or replacement yet. |
+| 305.5 | The same wrapper still showed 0.3 CPU seconds. The extension count had reached 70. The driver reported 5,630 MiB written across the Data volume, with 82.2 seconds of queue ownership. |
+| 335.6–391.8 | The extension count stayed at 110 as the total number of matching opens grew from 1,860 to 2,232. The panel again showed LaunchServices receiving from container manager. |
+| 397.9 | The extension count moved to 111. LaunchServices used 162% of one core. The Data driver had transferred 12,591 MiB of writes and held the queue for 117.3 seconds across reads, writes and flushes. APFS recorded 6,209 KiB of writes by LaunchServices. These are different scopes. The driver total cannot be attributed to that one process. |
+
+The Data counters measure cumulative transfers, including repeated writes. Free space cannot be derived from that total. The wrapper and server CPU fields use different units. No individual manifest open confirms registration. The first remount checks the volume within one kernel session. Reuse after a reboot requires a separate observation.
+
+Temporary boot image SHA-256 `fa7d861e18168f1108996aeed5a6da64911bae92cbcfaa3a2220a5f9e06b46df`.

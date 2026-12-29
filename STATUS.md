@@ -1,5 +1,11 @@
 # Bring-up status
 
+## 2026-12-29 UTC
+
+[Run 102](docs/gallery.md#writable-apfs-data--run-102) verified a writable APFS Data mount on the Pixel's existing Android DSU allocation. The phone reached the iOS bar by 85.5 seconds. The [service trace](docs/hardware.md#2026-12-29--run-102--writable-apfs-data) showed the migration wrapper waiting while LaunchServices and MobileInstallation consumed CPU and opened System app manifests.
+
+[Run 101](docs/hardware.md#2026-12-29--run-101--address-check-on-fresh-ram-data) verified the platform address properties. The same migration wrapper remained visible for 675 seconds before a manual restart.
+
 ## 2026-12-28 UTC
 
 [Run 98](docs/gallery.md#launchservices-on-the-pixel--run-98) reached the startup bar by 79 seconds on the XNU clock. At 99 seconds the trace showed a LaunchServices migration wrapper, 34.58 °C skin, a 2,000 mA wired ceiling and 1,024 MiB cache. Android returned 148.42 seconds after fastboot acceptance. The reset cause is unknown. No lock or home screen was captured.

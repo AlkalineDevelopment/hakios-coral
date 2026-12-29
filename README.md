@@ -2,7 +2,9 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. The current goal is to run SpringBoard on the phone with the system volume on UFS. All phone tests use temporary boots. **Do not flash the test images.**
 
-**The Pixel displayed the iOS startup bar from internal storage.** In [run 81](docs/gallery.md#springboard-and-backboardd-from-ufs--run-81), XNU verified the original launchd job list, Apple launchd completed early boot and the phone reported SpringBoard PID 31 and backboardd PID 65 at 104 seconds. The [direct boot](docs/dsu.md) uses the full 14.4 GiB image inside Android-managed storage. [Run 79](docs/gallery.md#ios-volumes-on-ufs--run-79) verified all three APFS mounts. Android stays the default and DSU stays disabled.
+**The Pixel now mounts writable APFS Data on internal storage.** In [run 102](docs/gallery.md#writable-apfs-data--run-102), PID 1 wrote and synced a marker, remounted Data and read it back. SpringBoard and backboardd started and the bar appeared by 85.5 seconds. The new [diagnostics](docs/dsu.md#service-counters-below-the-bar) showed LaunchServices working while the migration wrapper waited. An interactive lock screen and reuse across reboots remain unconfirmed.
+
+The [direct boot](docs/dsu.md) uses a read-only 14.4 GiB System image and a separate 2 GiB Android DSU allocation for Data. **The Data profiles write to storage even though the boot image is temporary.** Android stays the default and DSU stays disabled.
 
 [Run 77](docs/gallery.md#native-xnu-reads-ufs--run-77) established the [native read path](docs/storage.md#native-xnu-reads--run-77) and showed all 28 SoC temperature inputs updating independently of the startup timer.
 
@@ -24,7 +26,7 @@ XNU 12377.121.6 runs with [5,119 MiB and all eight CPUs](docs/memory.md). Earlie
 
 | Pixel 4 XL · UFS startup checks | Same boot · iOS startup bar |
 | :---: | :---: |
-| <img src="docs/photos/ufs-fresh-89.png" height="430" alt="Run 89 on the Pixel at 169 seconds, with the verified job list, UI services and DataMigrator active"> | <img src="docs/photos/ufs-bar-89.png" height="430" alt="The same Pixel showing progress on the iOS startup bar at 45 minutes"> |
+| <img src="docs/photos/ufs-data-102.png" height="430" alt="Run 102 on the Pixel after remounting Data, with both UI services and Data Migrator active"> | <img src="docs/photos/ufs-register-102.png" height="430" alt="The same boot showing the startup bar and service activity during LaunchServices migration"> |
 
 [Run 36](docs/gallery.md#running-apples-vm_stat--run-36) launched Apple's original arm64e `/usr/bin/vm_stat` from iOS 27.2.1 on the Pixel. It reported 16 KiB pages and exited with status 0. Our test program drew the result and reset the phone. Android returned on slot A. XNU had no access to internal storage.
 
@@ -56,7 +58,7 @@ The Pixel's [ST FTM5 touchscreen](docs/touch.md) and [all three hardware buttons
 
 Use a Mac with full Xcode, an iPhoneOS SDK and Homebrew. Keep downloaded sources, build products and private logs outside this checkout.
 
-The current phone workflow is [direct UFS startup](docs/dsu.md#supervised-startup). Run `bash lab/phone-dsu.sh setup-done` after preparing the private inputs to build and verify the temporary package locally. This leaves the phone untouched. The older smoke test below is optional for this workflow.
+For an existing [writable APFS Data](docs/dsu.md#writable-apfs-data) installation, build the temporary package locally with `bash lab/phone-dsu.sh data-trace` after preparing the private inputs. Building leaves the phone untouched. Booting that profile writes to the DSU data allocation. The [volatile profile](docs/dsu.md#supervised-startup) keeps changes in RAM. The older smoke test below is optional.
 
 ```sh
 brew install gawk llvm lld python@3.12 xz autoconf automake qemu dtc lz4 zstd openssl@3
