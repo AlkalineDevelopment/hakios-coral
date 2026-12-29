@@ -1649,4 +1649,18 @@ Fastboot accepted [7297ddc](https://github.com/AlkalineDevelopment/hakios-coral/
 
 The owner tried the upward gesture and tapped the information button. Neither changed the screen. The input row was no longer visible during the attempts. The wake response is evidence for the side button. This trial did not establish volume control or delivery of a finger contact to an iOS app.
 
-Temporary image SHA-256 `affd338cde320fc2bde3969d2a766a833bb5e878bc77311471cf0d2451f701a7`. The four artifact hashes matched after the first frame.
+Temporary image SHA-256 `affd338cde320fc2bde3969d2a766a833bb5e878bc77311471cf0d2451f701a7`. The four artifact hashes matched after the first frame. The owner restarted the Pixel. Android returned after 631.86 seconds with boot reason `reboot,longkey`, slot A, 68 partition links and DSU installed and disabled.
+
+## 2026-12-29 · Run 108 · Touch queue on the Pixel
+
+Fastboot accepted [c10a4f6](https://github.com/AlkalineDevelopment/hakios-coral/commit/c10a4f6) at 03:40:00.713 UTC. The [finger release and edge changes](touch.md#last-finger-release) were in the kernel. The stage hash matched run 107. The image reopened the same Data allocation.
+
+| Seconds from acceptance | Pixel 4 XL observation |
+| ---: | --- |
+| 25.1 | Data reopened, launchd seen and 15 of 15 file checks. |
+| 55.3 | SpringBoard 33 and backboardd 65. Both input devices published. |
+| [62.3](photos/ufs-touch-open-108.png) | `T+0F K+0F U7 P0`. Both readers active. |
+| 69.4 | First captured `T+1F`. At least one physical contact frame entered the touchscreen queue. |
+| [74.4](photos/ufs-touch-sent-108.png) | The input row still showed `T+1F K+0F U7 P0`. No queue error recorded. |
+
+Temporary image SHA-256 `61346f48ebd15f7333a21b5fe5c249ad5ee14194cc64276cefdc4c654167b700`.

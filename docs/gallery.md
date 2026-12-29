@@ -507,3 +507,11 @@ The camera caught the change in consecutive frames. The counters stop when the c
 | <img src="photos/ufs-swipe-it-107.png" width="310" alt="The Pixel shows Scorri verso l’alto above the Home indicator."> | <img src="photos/ufs-swipe-en-107.png" width="310" alt="The Pixel shows Swipe up to open above the Home indicator after waking."> |
 
 The owner confirmed the side button woke the Pixel. The [camera sequence](hardware.md#2026-12-29--run-107--two-live-input-services) shows the controls disappear and return six seconds later. Neither a swipe nor a tap on the information button opened another screen.
+
+## First queued touchscreen contact · run 108
+
+| Both readers open at 62.3 s | Touchscreen event queued by 74.4 s |
+| :---: | :---: |
+| <img src="photos/ufs-touch-open-108.png" width="310" alt="The input row reads T+0F K+0F U7 P0 before a tap."> | <img src="photos/ufs-touch-sent-108.png" width="310" alt="After the tap the touchscreen field reads T+1F. SpringBoard and backboardd have the same process IDs."> |
+
+The [touch service](touch.md#live-input-row) accepted a physical contact with the [corrected release handling](touch.md#last-finger-release) in the image. The queue flag alone cannot confirm how iOS handled the tap. [Phone log](hardware.md#2026-12-29--run-108--touch-queue-on-the-pixel).

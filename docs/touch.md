@@ -118,7 +118,7 @@ The [Mi 9 input notes](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/bl
 
 The hardware loader adds `coral_fts=4` on the supervised UFS and older timed startup paths after checking the physical CPU, timer, touchscreen wiring, buttons, sensor map and gauge. The Cortex-A76 handoff fixture lacks the required hardware identity. The driver checks the controller ID, supply map and SPI state as in the direct test. SE4 and SE7 use different pins. The drivers serialize changes to their shared clock vote register.
 
-The [event builder](../drivers/coral_digitizer.h) emits one hand with one child per active finger, retaining the lifted finger for its release frame. It uses binary contact and the HID constructor's default finger dimensions. The change mask distinguishes motion and contact transitions. On the host, 15,360 frames spanning all combinations of ten touch slots matched the corresponding IOHID events after a serialization round trip. The host test did not dispatch any input.
+The [event builder](../drivers/coral_digitizer.h) emits one hand with one child per active finger, retaining the lifted finger for its release frame. It uses binary contact and the HID constructor's default finger dimensions. The change mask distinguishes motion and contact transitions. The original serialization test accepted a stale Touch bit on the final release. [The corrected check](#last-finger-release) asks the system decoder what the hand is doing.
 
 The [queue client](../drivers/coral_touch_service.h) requires the same event-service entitlement as the temperature clients. It accepts one open reader. XNU's [IOSharedDataQueue](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IOSharedDataQueue.cpp) carries the events. No user client method can submit a contact. The timed report collects flags only and saves no coordinates.
 
@@ -140,6 +140,14 @@ Even a successful queue write does not show whether an iOS view handled a gestur
 [Run 82](hardware.md#2026-12-28--run-82--pixel-thermal-inputs-and-setup-preferences) reported `FT 7/0 H15` from a direct boot. The client opened the service, obtained the queue descriptor and registered notifications. These bits do not count touch events.
 
 The original iOS 27.2.1 N104AP tree specifies a 32-bit `home-button-type` of 2 in `/buttons`. The [Mi 9 loader](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/3a3c33d22a643915d79405bdcf04f4825266c57d/arch/arm64/boot/src/run.c#L562-L571) records that missing this property led to an on-screen request for a Home button. The [Pixel UFS loader](../loader/adt.c) uses that gesture type. It omits the opposed-keys property because the Pixel's power and volume keys are on the same side. The [payload test](../tests/payload.c) walks the resulting tree. Neither the button description nor the [Setup option](dsu.md#applications-and-setup) creates a touch event.
+
+### Last finger release
+
+Run 107 cleared the individual finger but left the parent hand marked as touching. The old test expected the erroneous flag. On the Mac, decoding the old down, move and up sequence with `IOHIDEventCreateWithBytes` and reading the [hand Touch field](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/userland/userland/src/inject.c#L1578-L1582) returned **1, 1, 1** for both a center and an edge contact. The [corrected encoder](../drivers/coral_digitizer.h) returned **1, 1, 0**. Releasing one of several fingers keeps Touch set until the final lift. The Mac [verification step](../lab/verify.sh) now uses the system decoder in addition to checking [raw fields](../tests/contacts.c).
+
+The [Mi 9 implementation](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/userland/userland/src/inject26.c#L346-L383) also preserves the edge where a contact began. The Pixel [decoder](../drivers/coral_contacts.h) uses the same normalized strips, 16/402 on each side, 16/874 at the top and 34/874 at the bottom. The edge bit stays on the finger through the lift and contributes to the hand's child mask. Moving from the center to the edge never changes an interior gesture into an edge gesture.
+
+The corrected hand and finger records matched the Mac HID constructors in 15,360 comparisons covering ten slots, down, move, lift and mixed edge origins. This was a serialization check without dispatching events. Only physical interaction can establish the iOS result.
 
 ### Live input row
 
