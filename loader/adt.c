@@ -206,6 +206,14 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     prop(w,"target-type",os_target_type,sizeof(os_target_type));
     prop(w,"model",os_model,sizeof(os_model));
     prop(w,"compatible",os_compatible,sizeof(os_compatible));
+#if defined(CORAL_DSU) && !defined(CORAL_VIRT)
+    // A private lab label and two local addresses for the stock first-boot
+    // lookups. No radio, network interface or factory serial is required.
+    static const char lab_label[32]=CORAL_LAB_LABEL;
+    static const uint8_t lab_wifi[]=CORAL_LAB_WIFI,lab_bt[]=CORAL_LAB_BT;
+    _Static_assert(sizeof(lab_wifi)==6 && sizeof(lab_bt)==6, "invalid address size");
+    prop(w,"serial-number",lab_label,sizeof(lab_label));
+#endif
 #endif
     string(w, "platform-name", "sm8150");
     u32(w, "#address-cells", 2);
@@ -219,6 +227,10 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     // and an SM8150 tag, without copying a serial or consuming seed bytes.
     u64(w, "unique-chip-id", CORAL_LAB_UNIT);
     u32(w, "chip-id", 0x8150);
+#ifndef CORAL_VIRT
+    prop(w,"mac-address-wifi0",lab_wifi,sizeof(lab_wifi));
+    prop(w,"mac-address-bluetooth0",lab_bt,sizeof(lab_bt));
+#endif
 #endif
     u64(w, "dram-base", CORAL_XNU_BASE);
     u64(w, "dram-size", CORAL_XNU_BYTES);
@@ -272,6 +284,13 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     end(w);
     begin(w, "options");
     end(w);
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+    // GenericARMPE publishes top-level devices as IOService nubs. The
+    // LaunchServices fallback needs the same address under "wlan" early.
+    begin(w,"wlan");
+    prop(w,"local-mac-address",lab_wifi,sizeof(lab_wifi));
+    end(w);
+#endif
     begin(w, "pram");
     prop(w, "reg", pram, sizeof(pram));
     end(w);

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Select the restore's userspace target names without importing its hardware tree."""
 import argparse
+import hashlib
 import os
 import stat
 import struct
@@ -79,7 +80,17 @@ def lab_unit(path, create=False):
         data = f.read(9)
     if len(data) != 8 or data in (bytes(8), b"\xff" * 8):
         raise ValueError("Invalid Coral lab unit")
-    return f"#define CORAL_LAB_UNIT 0x{int.from_bytes(data, 'little'):016x}ULL\n"
+    # The direct loader has no attached radio. Keep the two address
+    # lookups local, stable across rebuilds, and independent of /chosen's
+    # random seed. The serial is explicitly a lab label, never a device ID.
+    digest = hashlib.sha256(b"coral-lab-v1\0" + data).digest()
+    wifi = bytes([0x02]) + digest[:5]
+    bluetooth = bytes([0x06]) + digest[5:10]
+    label = "LAB" + digest[10:15].hex().upper()[:9]
+    return (f"#define CORAL_LAB_UNIT 0x{int.from_bytes(data, 'little'):016x}ULL\n"
+            f'#define CORAL_LAB_LABEL "{label}"\n'
+            "#define CORAL_LAB_WIFI {" + ",".join(map(str, wifi)) + "}\n"
+            "#define CORAL_LAB_BT {" + ",".join(map(str, bluetooth)) + "}\n")
 
 
 if __name__ == "__main__":

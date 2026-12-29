@@ -7,7 +7,7 @@
 
 struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
-    unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard;
+    unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard,mac;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
     uint64_t skin;
     unsigned fcc;
@@ -99,7 +99,12 @@ static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view 
     const char *shutdown=coral_shutdown_label(s->seen);
     const char *warning=shutdown ? shutdown : s->exit_text;
     snprintf(b,sizeof(b),"%u S",s->seconds);
-    coral_cell(fb,SIDE,400,780,11,false,MINT,"XNU UFS LOG");
+    const char *title="XNU UFS LOG";
+    if (s->mac) {
+        snprintf(a,sizeof(a),"UFS MAC X%X",s->mac&15);
+        title=s->mac==31 ? "UFS MAC OK" : a;
+    }
+    coral_cell(fb,SIDE,400,780,11,false,s->mac && s->mac!=31 ? AMBER : MINT,title);
     coral_cell(fb,SIDE+790,408,430,9,true,WHITE,b);
     coral_rule(fb,514);
 

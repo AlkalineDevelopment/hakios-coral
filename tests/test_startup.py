@@ -91,11 +91,20 @@ class Startup(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 lab_unit(path)
             created = lab_unit(path, create=True)
-            self.assertRegex(created, r"^#define CORAL_LAB_UNIT 0x[0-9a-f]{16}ULL\n$")
+            self.assertRegex(created, r"^#define CORAL_LAB_UNIT 0x[0-9a-f]{16}ULL\n")
+            self.assertRegex(created, r'\n#define CORAL_LAB_LABEL "LAB[0-9A-F]{9}"\n')
+            fields = re.findall(r"#define CORAL_LAB_(?:WIFI|BT) \{([0-9,]+)\}", created)
+            self.assertEqual(len(fields), 2)
+            wifi, bt = (bytes(map(int, s.split(","))) for s in fields)
+            self.assertNotEqual(wifi, bt)
+            for mac in (wifi, bt):
+                self.assertEqual(len(mac), 6)
+                self.assertEqual(mac[0] & 3, 2)
             self.assertEqual(lab_unit(path), created)
             self.assertEqual(lab_unit(path, create=True), created)
             path.write_bytes(bytes(range(8)))
             self.assertIn("0x0706050403020100ULL", lab_unit(path))
+            self.assertNotEqual(created.splitlines()[1:], lab_unit(path).splitlines()[1:])
             link = Path(td) / "link"
             link.symlink_to(path)
             with self.assertRaises(OSError):

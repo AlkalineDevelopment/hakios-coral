@@ -36,7 +36,7 @@ static uint32_t word(const uint8_t *p)
     return n;
 }
 
-struct tree_counts { unsigned groups, gestures, epochs, units, chips, vnodes; };
+struct tree_counts { unsigned groups, gestures, epochs, units, chips, vnodes, wifi, bt, wlan, serial; };
 
 static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
                                    int cpu, unsigned depth, struct tree_counts *seen)
@@ -87,7 +87,35 @@ static const uint8_t *inspect_node(const uint8_t *p, const uint8_t *end,
             assert(name && depth==1 && !strcmp(name,"chosen") && n==4 && word(p)==0x8150);
             ++seen->chips;
         }
-        assert(strcmp(key,"serial-number") && strcmp(key,"mlb-serial-number"));
+        assert(strcmp(key,"mlb-serial-number"));
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
+        static const uint8_t wifi[]=CORAL_LAB_WIFI,bt[]=CORAL_LAB_BT;
+        static const char lab[32]=CORAL_LAB_LABEL;
+        if (!strcmp(key,"serial-number")) {
+            assert(depth==0 && n==32 && !memcmp(p,lab,32));
+            assert(!memcmp(p,"LAB",3) && strlen(lab)==12);
+            seen->serial++;
+        }
+        if (!strcmp(key,"mac-address-wifi0") || !strcmp(key,"mac-address-bluetooth0")) {
+            assert(name && !strcmp(name,"chosen") && depth==1);
+            assert(n==6 && (p[0]&3)==2 && memcmp(wifi,bt,6));
+            if (!strcmp(key,"mac-address-wifi0")) {
+                assert(!memcmp(p,wifi,6));
+                seen->wifi++;
+            } else {
+                assert(!memcmp(p,bt,6));
+                seen->bt++;
+            }
+        }
+        if (!strcmp(key,"local-mac-address")) {
+            assert(name && !strcmp(name,"wlan") && depth==1 && !children);
+            assert(n==6 && !memcmp(p,wifi,6));
+            seen->wlan++;
+        }
+#else
+        assert(strcmp(key,"serial-number") && strcmp(key,"mac-address-wifi0") &&
+               strcmp(key,"mac-address-bluetooth0") && strcmp(key,"local-mac-address"));
+#endif
         assert(strcmp(key,"opposed-power-vol-buttons"));
         if (!strcmp(key,"name") || (cpu>=0 && !strcmp(key,"state"))) {
             assert(n && p[n-1]==0 && strlen((const char *)p)+1==n);
@@ -282,6 +310,8 @@ int main(int argc, char **argv)
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP) && !defined(CORAL_VIRT)
     assert(seen.vnodes==1);
     puts("PASS physical DSU /defaults kern.maxvnodes = 32768");
+    assert(seen.serial==1 && seen.wifi==1 && seen.bt==1 && seen.wlan==1);
+    puts("PASS private lab label, chosen address pair and matching /wlan address");
 #else
     assert(!seen.vnodes);
 #endif

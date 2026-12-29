@@ -464,10 +464,17 @@ int main(int argc,char **argv)
         .sweep=(31ULL<<48)|(146ULL<<32)|(188ULL<<16)|295
     };
     struct coral_ufs_view error=sample;
+    error.mac=31;
+    render(panel,&error);
+    assert(shown("UFS MAC OK"));
+    error.mac=27;
+    render(panel,&error);
+    assert(shown("UFS MAC XB") && !shown("UFS MAC OK"));
+    error.mac=0;
     error.lmh=(struct coral_lmh_report){.status=CORAL_LMH_READY,.events={1,2},.thermal=64};
     error.seconds=4;
     render(panel,&error);
-    assert(shown("T28/28 LMH OK") && shown("IRQ 1/2 I40"));
+    assert(shown("XNU UFS LOG") && shown("T28/28 LMH OK") && shown("IRQ 1/2 I40"));
     error.lmh=(struct coral_lmh_report){.status=CORAL_LMH_COMMAND,.error=-4};
     render(panel,&error);
     assert(shown("LMH E6") && shown("RC -4"));

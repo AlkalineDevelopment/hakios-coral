@@ -725,6 +725,9 @@ uint64_t coral_dsu_sweep(void);
 uint64_t coral_dsu_batches(void);
 bool coral_dsu_arm_digest(void);
 unsigned coral_job_state(void);
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+unsigned coral_mac_state(void);
+#endif
 
 // Both displays consume completed observations only. Keep direct hardware
 // reads, lookups and storage locks out of this function and its callees.
@@ -733,6 +736,9 @@ static struct coral_ufs_view coral_ufs_snapshot(const struct coral_tasks *tasks,
 {
     struct coral_ufs_view s={
         .seen=seen,.setup=setup,.jobs=coral_job_state(),.seconds=sec,.beats=coral_watchdog_beats(),
+#if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
+        .mac=coral_mac_state(),
+#endif
         .springboard=tasks->springboard,.backboard=tasks->backboard,.processes=tasks->total,
         .temperature=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE),
         .battery=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE),

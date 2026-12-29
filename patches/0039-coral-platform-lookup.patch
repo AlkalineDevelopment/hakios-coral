@@ -1,0 +1,12 @@
+diff --git a/drivers/iokit/GenericARMPE.cpp b/drivers/iokit/GenericARMPE.cpp
+--- a/drivers/iokit/GenericARMPE.cpp
++++ b/drivers/iokit/GenericARMPE.cpp
+@@ -31,2 +31,3 @@
+ #include "../../bsd/dev/board/coral_cache_service.h"
++#include "../../bsd/dev/board/coral_platform_lookup.h"
+
+@@ -420,3 +421,4 @@
+ 	coral_watchdog_start();
+ 	coral_job_start();
++	coral_platform_lookup(this, provider);
+ 	registerWakeSettings();
