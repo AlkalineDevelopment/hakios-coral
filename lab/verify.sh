@@ -171,6 +171,12 @@ case "$kind" in
             1) flags+=(-DCORAL_QUEUE_TEST) ;;
             *) echo "CORAL_QUEUE_TEST must be 0 or 1" >&2; exit 2 ;;
         esac
+        flags+=("-DCORAL_HZ=${CORAL_HZ:-90}")
+        case ${CORAL_USB:-0} in
+            0) if grep -aFq 'CORAL USB restart' "$kernel"; then echo "Unexpected USB device" >&2; exit 1; fi ;;
+            1) grep -aFq 'CORAL USB restart' "$kernel"; flags+=(-DCORAL_USB) ;;
+            *) echo "CORAL_USB must be 0 or 1" >&2; exit 2 ;;
+        esac
         case ${CORAL_GPU:-0} in
             0) if grep -aFq 'CORAL GPU READY' "$kernel"; then echo "Unexpected GPU driver" >&2; exit 1; fi ;;
             1) flags+=(-DCORAL_GPU)

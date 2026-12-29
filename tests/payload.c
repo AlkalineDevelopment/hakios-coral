@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "../loader/bridge.h"
+#define PANEL_TEXT(x) #x
+#define PANEL_STRING(x) PANEL_TEXT(x)
+#ifdef CORAL_HZ
+#define PANEL_HZ PANEL_STRING(CORAL_HZ)
+#else
+#define PANEL_HZ "90"
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -384,9 +391,13 @@ int main(int argc, char **argv)
 #elif defined(CORAL_REWRITE)
              " coral_rewrite=0"
 #endif
-             " exec_deny=PerfPowerServices,driverkitd exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
+             " exec_deny=PerfPowerServices,driverkitd fb_hz=" PANEL_HZ
+#ifdef CORAL_USB
+             " tl_console=1"
+#endif
+             " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #ifdef CORAL_GPU
-             " metal_procs=" CORAL_METAL_CLIENTS
+             " metal_gmem=1 metal_procs=" CORAL_METAL_CLIENTS
 #endif
              );
 #elif defined(CORAL_RAM_STARTUP)

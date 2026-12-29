@@ -61,7 +61,7 @@ static void wr(vm_offset_t a, uint32_t v)
         }
     }
     if (a==GENI_MODEL_BASE+0x700) {
-        assert(v==0x21 || v==0 || v==0x06 || v==0x1a || v==0x1b || v==8 || v==9);
+        assert(v==0x21 || v==0 || v==0x06 || v==0x1a || v==0x1b || v==8 || v==9 || v==0x0a);
         pointers++;
     }
     geni_model_wr(a,v);
@@ -110,7 +110,12 @@ int main(void)
     reset(); registers[0x21]=0x1101; votes|=BIT7CLK;
     registers[8]=32*256+64; registers[9]=56320;
     check(FG_OK); assert(sample.mv==4400 && sample.centigrade100==3225);
-    assert(!vote_writes && pointers==6 && sample.percent==93);
+    assert(!vote_writes && pointers==7 && sample.percent==93);
+    // Android on this pack read -300312 uA for a raw 961 into the battery.
+    reset(); registers[0x21]=0x1101; registers[8]=0x2000; registers[9]=46080; registers[0x0a]=961;
+    check(FG_OK); assert(sample.ma==300);
+    reset(); registers[0x21]=0x1101; registers[8]=0x2000; registers[9]=46080; registers[0x0a]=(uint16_t)-3200;
+    check(FG_OK); assert(sample.ma==-1000);
     reset(); registers[0x21]=0x1105; check(FG_MODEL); assert(pointers==1);
     reset(); registers[0x21]=0x1111; check(FG_MODEL); assert(pointers==1);
     reset(); pins[0]=0x200; check(FG_PINS);
