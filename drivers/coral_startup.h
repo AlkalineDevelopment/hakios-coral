@@ -97,7 +97,7 @@ static unsigned coral_launch_pid,coral_var_bits,coral_sb_reason;
 static void coral_capture_exit(unsigned pid,bool spring);
 #endif
 static bool coral_bar_log;
-static unsigned coral_display_events;
+static unsigned coral_display_events[CORAL_DISPLAY_WORDS];
 static struct coral_exit_history coral_sb,coral_heat_exits,coral_dm_history,coral_pl_failures;
 static uint64_t coral_service_pids,coral_clock_votes[3],coral_tm_sensor_history;
 static uint64_t coral_worker_longest,coral_memory,coral_memory_range,coral_tm_transport;
@@ -887,7 +887,6 @@ static void coral_ufs_end(volatile uint32_t *fb,bool timer,const char *reason,
         .reason=reason,.timer=timer,.trace=coral_bar_log,.plugins=tasks.plugins,
         .swaps=__atomic_load_n(&coral_swaps,__ATOMIC_RELAXED),
         .services=__atomic_load_n(&coral_service_sample,__ATOMIC_ACQUIRE),
-        .display=__atomic_load_n(&coral_display_events,__ATOMIC_ACQUIRE),
         .wrappers=__atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
         .failures=__atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED),
         .dm_last=__atomic_load_n(&coral_dm_history.last,__ATOMIC_ACQUIRE),
@@ -904,6 +903,7 @@ static void coral_ufs_end(volatile uint32_t *fb,bool timer,const char *reason,
         .missing=coral_watchdog_sensors()|__atomic_load_n(&coral_tm_sensor_history,__ATOMIC_RELAXED),
         .products0=coral_temp_activity(0)
     };
+    coral_display_copy(v.display,coral_display_events);
     for (unsigned i=0;i<CORAL_EXIT_SERVICES;i++)
         v.other[i]=__atomic_load_n(&coral_exits[i],__ATOMIC_RELAXED);
     for (unsigned i=0;i<CORAL_OSM_GROUPS;i++)
@@ -1182,12 +1182,12 @@ static void coral_refresh(struct coral_tasks tasks)
             .dm_kill=__atomic_load_n(&coral_migration.first[CORAL_DM],__ATOMIC_ACQUIRE),
             .pl_kill=__atomic_load_n(&coral_migration.first[CORAL_PL],__ATOMIC_ACQUIRE),
             .display_enabled=(seen&CORAL_DISPLAY_CONFIGURED)!=0,
-            .display=__atomic_load_n(&coral_display_events,__ATOMIC_ACQUIRE),
             .plugins=tasks.plugins,.helpers=tasks.helpers,
             .exits=__atomic_load_n(&coral_plugin_exits,__ATOMIC_ACQUIRE),
             .failures=__atomic_load_n(&coral_plugin_failures,__ATOMIC_RELAXED),
             .disk=coral_dsu_progress(),.io=coral_dsu_timing()
         };
+        coral_display_copy(sample.display,coral_display_events);
         coral_dsu_cache(&sample.cache);
         coral_bar_format(&progress,&sample);
 #ifdef CORAL_DATA
@@ -1322,11 +1322,14 @@ static int coral_display_event_write SYSCTL_HANDLER_ARGS
     unsigned event;
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_bar_log ||
         !(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE)&CORAL_DISPLAY_CONFIGURED) ||
-        !req->p || strcmp(proc_best_name(req->p),"SpringBoard")) return EPERM;
+        !req->p) return EPERM;
     if (!req->newptr || req->newlen!=sizeof(event) || req->oldptr) return EINVAL;
     int error=SYSCTL_IN(req,&event,sizeof(event));
     if (error) return error;
-    return coral_display_record(&coral_display_events,event) ? 0 : EINVAL;
+    const char *source=coral_display_source(event);
+    if (!source) return EINVAL;
+    if (strcmp(proc_best_name(req->p),source)) return EPERM;
+    return coral_display_record(coral_display_events,event) ? 0 : EINVAL;
 }
 SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_display,
     CTLTYPE_INT | CTLFLAG_WR | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,

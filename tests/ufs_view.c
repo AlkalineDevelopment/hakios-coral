@@ -130,7 +130,7 @@ static void check_return(void)
     // the full sensor bit set and a long valid task and source name.
     v=(struct coral_end_view){
         .reason="PANIC WD THERMAL",.sb_first=exits.first,.sb_last=exits.last,.trace=true,
-        .missing=UINT64_MAX,.display=UINT32_MAX,.plugins=8191,.wrappers=UINT32_MAX,
+        .missing=UINT64_MAX,.display={UINT32_MAX,UINT32_MAX,UINT32_MAX,UINT32_MAX},.plugins=8191,.wrappers=UINT32_MAX,
         .failures=UINT32_MAX,.swaps=UINT32_MAX,.products0=UINT64_MAX,
         .tm_first=exits.first,.tm_last=exits.last,.dm_last=exits.last,.pl_failed=exits.last,
         .u={.seen=UINT32_MAX,.jobs=UINT32_MAX,.seconds=UINT32_MAX,.beats=UINT32_MAX,
@@ -147,6 +147,7 @@ static void check_return(void)
     nboxes=0;
     coral_draw_end_view(panel,&v);
     assert(shown("RET 16777215 P 1K/512K") && shown("BL I255 X255 R255 D255"));
+    assert(shown("UI255/255 A255 S255 PO255/255 R255 E255/255"));
     assert(shown("MASK FFFFFFFFFFFFFFFF") && shown("LONG_SOURCE_FILE_NAME.CPP 12345"));
     assert(shown("LONG_PROCESS_123 PID 123456") && shown("CRASH RUNNINGBOARDD"));
     assert(shown("SB99999 R255 N32 CB DM SI") && shown("PL99999 R255 N32 CB DM SI"));
@@ -161,7 +162,7 @@ static void render_end(void)
     struct coral_return_info info={.caller=100+4*(2742025+1),.text=sizeof(log),.used=289*1024,.panic=true};
     struct coral_end_view v={
         .reason=coral_final_label(false,log,sizeof(log),true,NULL),.trace=true,
-        .services=65535,.swaps=3832,.wrappers=5,.failures=1,.display=3,
+        .services=65535,.swaps=3832,.wrappers=5,.failures=1,.display={3},
         .memory=(1247ULL<<32)|224,.range=(401ULL<<32)|245,.longest=(1930ULL<<43)|(417ULL<<17)|411,
         .cache={.lookups=850111,.unique=78000,.repeats=10346,.p99={8,2048}},
         .tm_delivery=(1108ULL<<32)|(25<<8)|18,
@@ -249,6 +250,114 @@ static void check_services(void)
     for (unsigned i=64;i;i--) assert(!coral_manifest_first(words,i-1));
 }
 
+// Scale a frame to the panel with the pinned framebuffer driver's own
+// arithmetic (sample_at, blend and panelSpan for a full-screen layer).
+static uint32_t mix(uint32_t a,uint32_t b,uint32_t w)
+{
+    uint32_t rb=((a&0xff00ff)*(256-w)+(b&0xff00ff)*w)>>8&0xff00ff;
+    uint32_t ga=((a>>8&0xff00ff)*(256-w)+(b>>8&0xff00ff)*w)&0xff00ff00;
+    return rb|ga;
+}
+static int64_t place(int64_t i,int64_t in,int64_t out)
+{
+    int64_t at=((2*i+1)*in-out)*128/out;
+    return at<0 ? 0 : at>(in-1)*256 ? (in-1)*256 : at;
+}
+static void compose(uint32_t *out,const uint32_t *in,int w,int h)
+{
+    for (int y=0;y<(int)HEIGHT;y++) {
+        int64_t v=place(y,h,HEIGHT);
+        const uint32_t *a=in+(v>>8)*w,*b=(v&255) && (v>>8)+1<h ? a+w : a;
+        for (int x=0;x<(int)WIDTH;x++) {
+            int64_t u=place(x,w,WIDTH);
+            int c=(int)(u>>8),n=(u&255) && c+1<w;
+            uint32_t l=mix(a[c],b[c],v&255),r=n ? mix(a[c+1],b[c+1],v&255) : l;
+            out[y*(int)WIDTH+x]=n ? mix(l,r,u&255) : l;
+        }
+    }
+}
+static void box(uint32_t *fb,unsigned w,unsigned x,unsigned y,unsigned bw,unsigned bh,uint32_t ink)
+{
+    for (unsigned r=y;r<y+bh;r++) for (unsigned c=x;c<x+bw;c++) fb[r*w+c]=ink;
+}
+
+// The bar's place on an iPhone 11 screen is not known before a phone run.
+// Every plausible one has to be found, with no text on the bar itself.
+static void check_scaled(void)
+{
+    enum { W=828, H=1792 };
+    static uint32_t frame[W*H];
+    struct coral_bar_text full={.extended=true};
+    for (unsigned i=0;i<CORAL_BAR_ROWS;i++) memcpy(full.row[i],"ROW",4);
+    for (unsigned i=0;i<CORAL_BAR_DETAILS;i++) memcpy(full.services[i],"ROW",4);
+    static const struct { unsigned y,w,h; bool logo; } bars[]={
+        {760,600,8,false},{800,460,8,false},{880,600,8,false},{926,590,8,false},{932,600,6,false},
+        {960,500,12,false},{1100,600,8,false},{1300,440,10,false},{1600,600,8,false},
+        {1100,600,8,true},{1200,440,8,true}};
+    for (unsigned k=0;k<sizeof(bars)/sizeof(*bars);k++) {
+        for (unsigned done=0;done<=bars[k].w;done+=bars[k].w/4) {
+            for (unsigned i=0;i<W*H;i++) frame[i]=0xff000000u;
+            if (bars[k].logo) box(frame,W,414-80,896-100,160,190,0xffffffffu);
+            unsigned x=(W-bars[k].w)/2;
+            box(frame,W,x,bars[k].y,bars[k].w,bars[k].h,0xff4d4d4du);
+            box(frame,W,x,bars[k].y,done,bars[k].h,0xffffffffu);
+            compose(panel,frame,W,H);
+            struct coral_bar_place at={0};
+            assert(coral_bar_find(panel,&at) && at.logo==bars[k].logo);
+            nboxes=0;
+            assert(coral_bar_draw(panel,&full) && nboxes==CORAL_BAR_ROWS+CORAL_BAR_DETAILS);
+            for (unsigned i=0;i<nboxes;i++)
+                assert(boxes[i].bottom<=at.top || boxes[i].y>=at.bottom);
+        }
+    }
+    // Scenes that must end the trace: black, a home indicator, a colored
+    // or off-center bar, text above the bar and a full white frame.
+    for (unsigned scene=0;scene<7;scene++) {
+        for (unsigned i=0;i<W*H;i++) frame[i]=scene==6 ? 0xffffffffu : 0xff000000u;
+        if (scene==1) box(frame,W,279,1766,270,10,0xffffffffu);
+        if (scene==2) box(frame,W,114,926,600,8,0xff2060ffu);
+        if (scene==3) box(frame,W,20,926,600,8,0xffffffffu);
+        if (scene==4) {
+            box(frame,W,114,926,600,8,0xffffffffu);
+            box(frame,W,60,300,700,60,0xffffffffu);
+        }
+        if (scene==5) box(frame,W,114,926,600,60,0xffffffffu);
+        compose(panel,frame,W,H);
+        nboxes=0;
+        assert(!coral_bar_draw(panel,&full) && !nboxes);
+    }
+    memset(panel,0,sizeof(panel));
+}
+
+static void check_hooks(struct coral_bar_sample s)
+{
+    struct coral_bar_text text={0};
+    assert(!strcmp(coral_display_source(CORAL_UI_SETUP),"SpringBoard"));
+    assert(!strcmp(coral_display_source(CORAL_PB_REPLACED),"PosterBoard"));
+    assert(!strcmp(coral_display_source(CORAL_EDR_STARTED),"backboardd"));
+    assert(coral_display_record(s.display,CORAL_UI_INSTALLED));
+    assert(coral_display_record(s.display,CORAL_UI_ACTIVATED));
+    for (unsigned i=0;i<3;i++) assert(coral_display_record(s.display,CORAL_UI_SETUP));
+    assert(coral_display_record(s.display,CORAL_PB_INSTALLED));
+    assert(coral_display_record(s.display,CORAL_PB_REPLACED));
+    assert(coral_display_record(s.display,CORAL_EDR_STARTED));
+    unsigned copy[CORAL_DISPLAY_WORDS];
+    coral_display_copy(copy,s.display);
+    assert(!memcmp(copy,s.display,sizeof(copy)) && copy[0]==0x01ff0001u);
+    static const char *const rows[]={"BL I1 X0 R255 D1","UI1/0 A1 S3","PO1/0 R1 E1/0"};
+    for (unsigned i=0;i<6;i++) {
+        s.seconds=180+10*i;
+        coral_bar_format(&text,&s);
+        assert(!strcmp(text.row[5],rows[i%3]));
+    }
+    memset(s.display,255,sizeof(s.display));
+    for (unsigned i=0;i<3;i++) {
+        s.seconds=180+10*i;
+        coral_bar_format(&text,&s);
+        assert(strlen(text.row[5])<=25 && strcmp(text.row[5],"COUNT OVERFLOW"));
+    }
+}
+
 static void check_progress(void)
 {
     check_services();
@@ -264,10 +373,11 @@ static void check_progress(void)
     assert(!coral_plugin_task("com.apple.datamigrator"));
     nboxes=0;
     assert(!coral_bar_draw(panel,&text) && !nboxes);
+    struct coral_bar_place at;
     fill(clean,278,1569,884,12,0xff4d4d4du);
     for (unsigned i=0;i<=884;i++) {
         clean[1575*WIDTH+278+(i ? i-1:0)]=i ? 0xffffffff : 0xff4d4d4du;
-        assert(coral_bar_visible(clean));
+        assert(coral_bar_find(clean,&at));
     }
     // A colored element, a thick band or a separate object is a different
     // screen. Stop before writing any glyphs on an unrecognized frame.
@@ -290,13 +400,15 @@ static void check_progress(void)
     s.display_enabled=true;
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[5],"BL I0 X0 R0 D0"));
-    assert(!coral_display_record(&s.display,UINT32_MAX));
-    assert(!coral_display_record(&s.display,CORAL_BL_COUNT));
-    assert(coral_display_record(&s.display,CORAL_BL_INSTALLED));
-    for (unsigned i=0;i<260;++i) assert(coral_display_record(&s.display,CORAL_BL_REQUEST));
-    assert(coral_display_record(&s.display,CORAL_BL_DONE));
+    const unsigned absent[]={11,CORAL_DISPLAY_EVENTS,15,16,UINT32_MAX};
+    for (unsigned i=0;i<sizeof(absent)/sizeof(*absent);i++)
+        assert(!coral_display_record(s.display,absent[i]) && !coral_display_source(absent[i]));
+    assert(coral_display_record(s.display,CORAL_BL_INSTALLED));
+    for (unsigned i=0;i<260;++i) assert(coral_display_record(s.display,CORAL_BL_REQUEST));
+    assert(coral_display_record(s.display,CORAL_BL_DONE));
     coral_bar_format(&text,&s);
     assert(!strcmp(text.row[5],"BL I1 X0 R255 D1"));
+    check_hooks(s);
     // Each presentation starts from a fresh compositor surface, never
     // the previous frame with the trace overlaid.
     memcpy(panel,clean,sizeof(panel));
@@ -506,6 +618,7 @@ int main(int argc,char **argv)
     assert(!coral_host_string(id,host) && !host[0]);
     render_end();
     check_return();
+    check_scaled();
     check_progress();
     const struct coral_ufs_view sample={
         .seen=15|CORAL_APPS|CORAL_SETUP_PREFS|CORAL_CURRENT_DATA,
