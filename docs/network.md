@@ -12,6 +12,8 @@ asked for 86 seconds into the start instead, when none was left in one piece: st
 
 iOS has its own switch in Settings. It works on the radio once `en0` is there. Not tested yet.
 
+Run 174 is the first start without the cable: all 21 steps, joined, and an address 11 seconds after the lock screen.
+
 ## OPEN: iOS refuses its own programs the network
 
 **This is strange and not understood. The workaround is in place, the cause is not found. Come back to it.**
@@ -29,7 +31,7 @@ Seen so far:
 | Rules | Set by | Hits | What we know |
 |---|---|---|---|
 | order 5000, all interfaces and an agent type | process 39, `terminusd` | `remotepairingdeviced`, `replicatord`, `fitnessintelligenced`, an `intelligenceflow…` | For programs that ask for the link to an Apple Watch. None is paired. Looks normal. Not our problem. |
-| orders 18090 to 18106, by address, protocol or "local networks", with the mark LOCAL_NETWORK | process 283 in run 173, name unknown | `mDNSResponder` | iOS's Local Network privacy. It should let Apple's own services through. **Best lead for `configd`, not proven:** the rule that hit `configd` was never caught by name. |
+| orders 18090 to 18106, session order 2010, by remote address or "local networks", with the mark LOCAL_NETWORK | `nesessionmanager` | **`configd`**, `mDNSResponder` | **This is the one** (run 174: orders 18090, 18092 and 18106 hit `configd`). iOS's Local Network privacy, "Installing default local network access policies". The router is on the local network, so its offer counts. Apple's own services should be let through first, and here they are not. Why is open. |
 
 Ruled out by measurement:
 
@@ -44,11 +46,12 @@ sign of whether answers arrive.
 
 Where to look next:
 
-1. Which rule hits `configd`: the log now has one line per rule and program. Run without Wi-Fi traffic of other
-   programs, or note `configd` alone.
-2. Who process 283 is (`phone-usb stacks 0` lists the programs), and which rule should let Apple's services through
-   before the Local Network rules. Its condition is probably one that this kernel answers differently: an entitlement,
-   a signing identifier, "platform binary", or one that iOS 27.2 has and this kernel does not know.
+1. Which rule should let Apple's services through before the Local Network rules, and why it does not match. A skip
+   rule does match `configd` when its socket is bound (rule 25 in run 171), but not when a frame arrives. The missing
+   condition is probably one that this kernel answers differently: an entitlement, a signing identifier, "platform
+   binary", "system signed", or one that iOS 27.2 has and this kernel does not know. `necp_policy_dump` or a list of
+   all rules in the kernel log would show it.
+2. Then let that condition hold and take patch 0073 out. Local Network permissions per app work again after that.
 3. Whether iPadOS-nabu sees it too. Nothing in its code or notes speaks of it.
 
 When the cause is fixed, patch 0073 goes.
