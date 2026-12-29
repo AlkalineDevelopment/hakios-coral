@@ -1642,6 +1642,11 @@ Fastboot accepted [7297ddc](https://github.com/AlkalineDevelopment/hakios-coral/
 | 226.9 | Observer second 205. The trace recorded 83 completed special replies, zero timeouts, zero other receive errors and a maximum of 460 ms. |
 | [228.9](photos/ufs-hid-last-107.png) | Final diagnostic screen. `T+0F K+0F U7 P0`, UFS code 0, LMH OK, 28 valid SoC readings. `SU1` means Setup had been seen earlier and was absent from this sample. It gives no exit reason. |
 | [229.9](photos/ufs-hid-screen-107.png) | A Home indicator and circled information control appeared. The UFS overlay retired on presentation. |
+| [292.2](photos/ufs-swipe-it-107.png) | The camera caught the Italian swipe instruction. A Korean prompt followed. |
 | 350.4 | Both controls were still visible 120.5 seconds later. The prior run went dark after about 66 seconds. |
+| 521.0 | The Home indicator, information button and prompt disappeared. The display was still dark at 525.0 seconds. |
+| [527.0](photos/ufs-swipe-en-107.png) | The owner reported using the lock button to wake the display. The English prompt and both controls returned. No boot logo or Android reconnect intervened. |
+
+The owner tried the upward gesture and tapped the information button. Neither changed the screen. The input row was no longer visible during the attempts. The wake response is evidence for the side button. This trial did not establish volume control or delivery of a finger contact to an iOS app.
 
 Temporary image SHA-256 `affd338cde320fc2bde3969d2a766a833bb5e878bc77311471cf0d2451f701a7`. The four artifact hashes matched after the first frame.

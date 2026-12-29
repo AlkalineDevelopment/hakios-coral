@@ -499,3 +499,11 @@ The two plus signs on the [input row](touch.md#live-input-row) mean a reader ope
 | <img src="photos/ufs-hid-last-107.png" width="310" alt="Both readers are still connected, with SpringBoard 31 and backboardd 65 on the last UFS screen."> | <img src="photos/ufs-hid-screen-107.png" width="310" alt="A white Home indicator and circled information button at the bottom of the Pixel display one second later."> |
 
 The camera caught the change in consecutive frames. The counters stop when the compositor takes over. They cannot confirm the result of an input after that point.
+
+## Side button wake · run 107
+
+| Swipe instruction in Italian | English prompt after a press of the side button |
+| :---: | :---: |
+| <img src="photos/ufs-swipe-it-107.png" width="310" alt="The Pixel shows Scorri verso l’alto above the Home indicator."> | <img src="photos/ufs-swipe-en-107.png" width="310" alt="The Pixel shows Swipe up to open above the Home indicator after waking."> |
+
+The owner confirmed the side button woke the Pixel. The [camera sequence](hardware.md#2026-12-29--run-107--two-live-input-services) shows the controls disappear and return six seconds later. Neither a swipe nor a tap on the information button opened another screen.
