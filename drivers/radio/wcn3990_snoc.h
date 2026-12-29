@@ -678,7 +678,7 @@ wcn3990_ce_wmi(void)
 		    service.low_2g, service.high_2g, service.low_5g, service.high_5g);
 	}
 
-	wcn3990_dma.mgmt_by_ref = service.mgmt_tx_wmi && service.build == WCN3990_NABU_WMI_BUILD;
+	wcn3990_dma.mgmt_by_ref = service.mgmt_tx_wmi && wcn3990_wmi_known(service.build);
 	wcn3990_dma.peer_assoc_conf = service.peer_assoc_conf;
 	wcn3990_dma.sync_delete = service.sync_delete;
 	wcn3990_dma.eeprom_rd = service.eeprom_rd;

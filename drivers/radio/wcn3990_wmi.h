@@ -12,6 +12,11 @@
 #define WCN3990_NABU_CONFIG_WORDS 76u
 #define WCN3990_NABU_WMI_BUILD    0x320f048cu
 #define WCN3990_NABU_HOST_ABI     0x427u
+/*
+ * Coral: WLAN.HL.3.2.0.c9-00554, interface revision 1074, above the 1063 (0x427) that is announced to it. Newer fields
+ * come at the end of a message, so it is spoken to as nabu's. Joining needs that form.
+ */
+#define WCN3990_CORAL_WMI_BUILD   0x320a822au
 #define WCN3990_WMI_INIT_FIXED    (WCN3990_HTC_HEADER + 4 + 4 + 28 + 4 + 4 * WCN3990_WMI_CONFIG_WORDS + 4)
 #define WCN3990_WMI_INIT_MAX      (WCN3990_WMI_INIT_FIXED + 4 * (WCN3990_NABU_CONFIG_WORDS - WCN3990_WMI_CONFIG_WORDS) + \
                                   WCN3990_WMI_MEM_REQS * WCN3990_WMI_MEM_CHUNK)
@@ -47,6 +52,12 @@ wcn3990_wmi_put32(uint8_t *bytes, uint32_t value)
 }
 
 static const uint32_t wcn3990_wmi_abi[] = { 0x01000000, 53, 0x5f414351, 0x4c4d, 0, 0 };
+
+static bool
+wcn3990_wmi_known(uint32_t build)
+{
+	return build == WCN3990_NABU_WMI_BUILD || build == WCN3990_CORAL_WMI_BUILD;
+}
 
 /* The base WMI service bitmap carries four service bits per LE dword. */
 static bool
@@ -127,7 +138,7 @@ wcn3990_wmi_init_frame(uint8_t frame[WCN3990_WMI_INIT_MAX], uint8_t endpoint,
 		[37] = 1, [38] = 1,
 	};
 
-	bool nabu_abi = service->build == WCN3990_NABU_WMI_BUILD;
+	bool nabu_abi = wcn3990_wmi_known(service->build);
 	unsigned resource_bytes = 4 * (nabu_abi ? WCN3990_NABU_CONFIG_WORDS : WCN3990_WMI_CONFIG_WORDS);
 	unsigned length = WCN3990_WMI_INIT_FIXED - sizeof(resources) + resource_bytes + service->count * WCN3990_WMI_MEM_CHUNK;
 	uint8_t *p;
