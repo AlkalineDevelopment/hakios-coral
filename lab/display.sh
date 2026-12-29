@@ -29,20 +29,39 @@ for mode in WIDE NARROW MISMATCH; do
         -lobjc "$src" tests/display.m -o "$work/display/test-$mode"
     "$work/display/test-$mode"
 done
-name=libcoral-display.dylib
-out="$work/root/$name"
-observers=()
-if [[ ${CORAL_DATA:-0} == 1 ]]; then
-    observers+=(user/launch.m -framework Foundation)
+lock=()
+if [[ ${CORAL_LOCK:-0} == 1 ]]; then
+    [[ ${CORAL_DATA:-0} == 1 ]] || { echo "Lock screen libraries require Pixel Data" >&2; exit 2; }
+    lock+=(--lock)
+    python3 -B tests/test_inject.py -v
 fi
-xcrun --sdk iphoneos clang "${flags[@]}" -target arm64e-apple-ios16.5 -dynamiclib \
-    -Wl,-fixup_chains -install_name "/private/preboot/$name" -framework CoreFoundation -lobjc "$src" \
-    ${observers[@]+"${observers[@]}"} -o "$out"
-codesign --sign - --timestamp=none --identifier org.hakios.coral.display "$out"
-chmod 0555 "$out"
-codesign --verify --strict "$out"
-[[ $(xcrun lipo -archs "$out") == arm64e ]]
-xcrun dyld_info -inits "$out" | grep -F '_backlight_init'
-if [[ ${CORAL_DATA:-0} == 1 ]]; then
-    xcrun dyld_info -inits "$out" | grep -F '_coral_launch_start'
-fi
+component() {
+    local name=$1 out="$work/root/$1" sym
+    shift
+    xcrun --sdk iphoneos clang "${flags[@]}" -target arm64e-apple-ios16.5 -dynamiclib \
+        -Wl,-fixup_chains -install_name "/private/preboot/$name" "$@" -o "$out"
+    sym=${name#libcoral-}
+    codesign --sign - --timestamp=none --identifier "org.hakios.coral.${sym%.dylib}" "$out"
+    chmod 0555 "$out"
+    codesign --verify --strict "$out"
+    [[ $(xcrun lipo -archs "$out") == arm64e ]]
+    xcrun dyld_info -inits "$out" > "$work/display/inits"
+    python3 -B tools/inject.py ${lock[@]+"${lock[@]}"} --initializers "$name" > "$work/display/expected"
+    while read -r sym; do grep -F "$sym" "$work/display/inits"; done < "$work/display/expected"
+}
+python3 -B tools/inject.py ${lock[@]+"${lock[@]}"} --libraries > "$work/display/list"
+while read -r library; do
+    case $library in
+        libcoral-display.dylib)
+            # All SpringBoard code shares one library. See tools/inject.py.
+            sources=(-framework CoreFoundation -lobjc "$src")
+            if [[ ${CORAL_DATA:-0} == 1 ]]; then sources+=(user/launch.m -framework Foundation); fi
+            if [[ ${CORAL_LOCK:-0} == 1 ]]; then sources+=(user/springboard.m); fi
+            component "$library" "${sources[@]}"
+            if [[ ${CORAL_DATA:-0} == 1 ]]; then grep -F '_coral_launch_start' "$work/display/inits"; fi
+            if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; fi ;;
+        libcoral-edr.dylib) component "$library" user/edr.c ;;
+        libcoral-poster.dylib) component "$library" -framework CoreFoundation -lobjc user/poster.c ;;
+        *) echo "No build rule for $library" >&2; exit 2 ;;
+    esac
+done < "$work/display/list"

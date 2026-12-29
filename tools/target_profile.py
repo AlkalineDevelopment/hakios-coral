@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import os
+import re
 import stat
 import struct
 import time
@@ -48,7 +49,29 @@ def profile(blob):
                 raise ValueError("Invalid target field")
             key = name.replace("-", "_")
             lines.append(f"static const uint8_t os_{key}[] = {{" + ",".join(map(str, value)) + "};")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n" + screen(blob, product)
+
+
+def screen(blob, product):
+    """The restore's screen and the /product artwork class MobileGestalt holds it against."""
+    size = struct.unpack_from("<3I", blob, 44)
+    if size != (828, 1792, 2):
+        raise ValueError("Expected the iPhone 11 screen")
+    artwork = {k: v for k, v in product.items() if k.startswith("artwork-")}
+    if (artwork.get("artwork-scale-factor") != struct.pack("<I", size[2])
+            or artwork.get("artwork-device-subtype") != struct.pack("<I", size[1])):
+        raise ValueError("Artwork class does not match the screen")
+    # The surfaces are eight-bit BGRA. HakiOS replaces the wide gamut too:
+    # with P3 iOS asks for ten-bit surfaces that nothing here can draw.
+    if "artwork-display-gamut" in artwork:
+        artwork["artwork-display-gamut"] = b"sRGB\0"
+    if len(artwork) > 16 or any(not 0 < len(v) <= 64 or not re.fullmatch(r"[a-z0-9-]{1,31}", k)
+                                for k, v in artwork.items()):
+        raise ValueError("Unexpected artwork properties")
+    rows = [f"#define OS_SCREEN {{{size[0]},{size[1]}}}", f"#define OS_SCREEN_SCALE {size[2]}",
+            "#define OS_ARTWORK(X) \\"]
+    rows += [f'    X("{k}", {",".join(map(str, v))}) \\' for k, v in sorted(artwork.items())]
+    return "\n".join(rows) + "\n\n"
 
 
 def stage_epoch(stage):

@@ -268,21 +268,40 @@ static void fresh_var_version(void)
 #if !defined(CORAL_DSU) || !defined(CORAL_SETUP_DONE) || defined(CORAL_CURRENT_VAR)
 #error "Display profile requires fresh Pixel data"
 #endif
-// One HakiOS component on the read-only first stage. Never replace an
-// existing profile. The component is for SpringBoard alone.
+#ifdef CORAL_LOCK
+#ifndef CORAL_DATA
+#error "The lock screen profile requires Pixel Data"
+#endif
+#include "poster_store.h"
+#endif
+// The private libraries of user/inject.list on the read-only first stage,
+// each for one program. Never replace an existing profile.
 static void display_profile(void)
 {
-#define DISPLAY_LIB "/private/preboot/libcoral-display.dylib"
+#include "coral_inject.h"
     static const char key[]="kern.exec_inject";
     // Keep the readback comparison bytewise. A vectorized comparison
     // can embed a second partial profile in the audited stage.
-    static const volatile char profile[]=DISPLAY_LIB " SpringBoard";
-    char value[sizeof(profile)];
+    static const volatile char profile[]=CORAL_INJECT;
+    static char value[sizeof(profile)];
+    unsigned count=0;
+    long err;
+    // LIBRARY PROGRAM;LIBRARY PROGRAM. Open each file by its listed name.
+    for (size_t at=0;at<sizeof(profile)-1;++count) {
+        char path[96];
+        size_t n=0;
+        while (profile[at] && profile[at]!=' ') {
+            if (n==sizeof(path)-1) stop("display library name",-22);
+            path[n++]=profile[at++];
+        }
+        path[n]=0;
+        long fd=syscall6(SYS_open,(long)path,0,0,0,0,0);
+        if (fd<0) stop(path,fd);
+        if ((err=syscall6(SYS_close,fd,0,0,0,0,0))) stop("close display library",err);
+        while (profile[at] && profile[at++]!=';') {}
+    }
+    if (count!=CORAL_INJECT_COUNT) stop("display library count",-22);
     size_t n=sizeof(value);
-    long fd=syscall6(SYS_open,(long)DISPLAY_LIB,0,0,0,0,0);
-    if (fd<0) stop("display library",fd);
-    long err=syscall6(SYS_close,fd,0,0,0,0,0);
-    if (err) stop("close display library",err);
     err=syscall6(SYS_sysctlbyname,(long)key,sizeof(key)-1,(long)value,(long)&n,0,0);
     if (err || n!=1 || value[0]) stop("display profile in use",err ? err : -16);
     err=syscall6(SYS_sysctlbyname,(long)key,sizeof(key)-1,0,0,(long)profile,sizeof(profile)-1);
@@ -293,7 +312,6 @@ static void display_profile(void)
     for (size_t i=0;i<n;++i)
         if (value[i]!=profile[i]) stop("compare display profile",-5);
     say("CORAL DISPLAY PROFILE PASS\n");
-#undef DISPLAY_LIB
 }
 #endif
 
@@ -364,6 +382,10 @@ void start(void)
     }
     data_finish();
     data_inventory();
+#ifdef CORAL_LOCK
+    default_wallpaper();
+    poster_store();
+#endif
 #endif
 #endif
     const char *cache="/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e";

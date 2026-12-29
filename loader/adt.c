@@ -112,6 +112,12 @@ static void end(struct writer *w)
 #define POLICY ""
 #endif
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+// iOS has a layout and artwork only for a screen that matches its identity.
+// The framebuffer driver scales each swap to the real panel. Build with
+// CORAL_NATIVE_SCREEN to report the panel itself again.
+#ifndef CORAL_NATIVE_SCREEN
+#define CORAL_IPHONE_SCREEN
+#endif
 #if !defined(CORAL_UFS) || !defined(CORAL_PRIME) || CORAL_CORES != 8 || defined(CORAL_VIRT) || defined(CORAL_RESIDENT)
 #error "DSU startup requires a direct eight-core Coral UFS boot"
 #endif
@@ -193,7 +199,6 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 {
     struct writer state = {.p=buffer, .end=buffer+TREE_ROOM};
     struct writer *w = &state;
-    const uint32_t pixels[] = {WIDTH, HEIGHT};
     const uint64_t rd[] = {CORAL_XNU_BASE+p->rd, p->rd_span};
     const uint64_t pram[] = {CORAL_XNU_BASE+RAM_SIZE, PANIC_LOG_SIZE};
     uint8_t nvram[NVRAM_BANK_SIZE];
@@ -201,7 +206,7 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     begin(w, "device-tree");
 #ifdef CORAL_RAM_STARTUP
     // Only the OS target comes from the restore. Board, processor, interrupt
-    // topology and screen below remain the hardware verified by the shim.
+    // topology and boot framebuffer remain the hardware verified by the shim.
 #include <target_profile.h>
     prop(w,"target-type",os_target_type,sizeof(os_target_type));
     prop(w,"model",os_model,sizeof(os_model));
@@ -235,7 +240,13 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     u64(w, "dram-base", CORAL_XNU_BASE);
     u64(w, "dram-size", CORAL_XNU_BYTES);
     u32(w, "debug-enabled", 1);
+#ifdef CORAL_IPHONE_SCREEN
+    const uint32_t pixels[] = OS_SCREEN;
+    u32(w, "display-scale", OS_SCREEN_SCALE);
+#else
+    const uint32_t pixels[] = {WIDTH, HEIGHT};
     u32(w, "display-scale", 3);
+#endif
     prop(w, "display-size", pixels, sizeof(pixels));
     u32(w, "display-rotation", 0);
     string(w, "psci-method", CONDUIT);
@@ -273,6 +284,11 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
 #ifdef CORAL_RAM_STARTUP
     prop(w,"unique-model",os_unique_model,sizeof(os_unique_model));
     prop(w,"sub-product-type",os_sub_product_type,sizeof(os_sub_product_type));
+#ifdef CORAL_IPHONE_SCREEN
+#define ARTWORK(name,...) { const uint8_t v[]={__VA_ARGS__}; prop(w,name,v,sizeof(v)); }
+    OS_ARTWORK(ARTWORK)
+#undef ARTWORK
+#endif
 #endif
     end(w);
     begin(w, "buttons");

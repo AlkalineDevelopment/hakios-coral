@@ -23,7 +23,7 @@ struct coral_bar_sample {
     unsigned peak_channel,input_cuts;
     unsigned fcc,wait_sb,wait_tm,wait_pl,wait_dm,mount_ms,writer_ms;
     bool display_enabled;
-    unsigned display,seen;
+    unsigned display[CORAL_DISPLAY_WORDS],seen;
     struct coral_server_report servers;
 };
 
@@ -216,7 +216,13 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
         snprintf(out->row[6],size,"%s",worker);
     }
     // Migration failures have priority over the optional display counters.
-    if (s->display_enabled && !out->row[5][0]) coral_display_line(out->row[5],s->display);
+    if (s->display_enabled && !out->row[5][0]) {
+        // The lock screen libraries share this row once any has reported.
+        unsigned turn=coral_display_hooks(s->display) ? (s->seconds/10)%3 : 0;
+        if (turn==1) coral_ui_line(out->row[5],s->display[1]);
+        else if (turn==2) coral_poster_line(out->row[5],s->display[2],s->display[3]);
+        else coral_display_line(out->row[5],s->display[0]);
+    }
     out->extended=s->cache.lookups!=0;
     if (out->extended) {
         coral_bar_cache(out,s);
@@ -231,23 +237,68 @@ static inline void coral_bar_format(struct coral_bar_text *out,const struct cora
     }
 }
 
-// This profile has a fixed 1440 x 3040 unflipped panel. Sample the strip
-// and its margins on the finished copy. The bar advances through neutral
-// gray, including its partly filled edges. Black screens are not a match.
-static inline bool coral_bar_visible(const volatile uint32_t *fb)
+// The compositor scales its frame to the fixed 1440 x 3040 panel, so the
+// place, height and soft edges of iOS's progress bar depend on the screen
+// reported to it. Find the lowest neutral bar on the middle column instead
+// of assuming coordinates. Black screens are not a match.
+struct coral_bar_place { unsigned top,bottom; bool logo; };
+
+static inline bool coral_bar_find(const volatile uint32_t *fb,struct coral_bar_place *at)
 {
-    _Static_assert(WIDTH==1440 && HEIGHT==3040,"fixed Pixel bar geometry");
-    for (unsigned x=292;x<=1148;x+=107) {
-        uint32_t px=fb[1575*WIDTH+x]&0xffffff;
+    _Static_assert(WIDTH==1440 && HEIGHT==3040,"fixed Pixel panel");
+    enum { MID=WIDTH/2, FIRST=1264, LAST=2800, TALL=48 };
+#define CORAL_PX(x,y) (fb[(y)*WIDTH+(x)]&0xffffff)
+    unsigned y=LAST;
+    while (y>FIRST && !CORAL_PX(MID,y)) y-=4;
+    if (y<=FIRST || y==LAST) return false;
+    unsigned bottom=y+1,top=y;
+    while (CORAL_PX(MID,bottom) && bottom-y<TALL) ++bottom;
+    while (CORAL_PX(MID,top-1) && y-top<TALL) --top;
+    if (bottom-top<8 || bottom-top>TALL) return false;
+    unsigned mid=(top+bottom)/2,left=MID,right=MID;
+    while (left>=8 && CORAL_PX(left-8,mid)) left-=8;
+    while (right+8<WIDTH && CORAL_PX(right+8,mid)) right+=8;
+    unsigned width=right-left,skew=left+right>WIDTH ? left+right-WIDTH : WIDTH-left-right;
+    if (width<600 || width>1240 || skew>16) return false;
+    // The bar advances through neutral gray, including a partly filled edge.
+    // The rows on both sides are empty along its whole length.
+    for (unsigned x=left+8+(MID-left-8)%24;x<right;x+=24) {
+        uint32_t px=CORAL_PX(x,mid);
         if ((px&255)<48 || (px&255)*0x10101u!=px) return false;
-        if ((fb[1560*WIDTH+x]|fb[1589*WIDTH+x])&0xffffff) return false;
+        if (CORAL_PX(x,top-9) || CORAL_PX(x,bottom+8)) return false;
     }
-    if ((fb[1575*WIDTH+264]|fb[1575*WIDTH+1176])&0xffffff) return false;
     // Reject a different scene and avoid painting onto a retained label.
-    for (unsigned y=200;y<3000;y+=160)
-        for (unsigned x=120;x<1340;x+=120)
-            if (fb[y*WIDTH+x]&0xffffff) return false;
+    // With a screen class iOS knows, a neutral logo may stand above the bar.
+    at->logo=false;
+    for (unsigned row=200;row<3000;row+=160) {
+        if (row+4>top && row<bottom+4) continue;
+        for (unsigned x=120;x<1340;x+=120) {
+            uint32_t px=CORAL_PX(x,row);
+            if (!px) continue;
+            if ((px&255)*0x10101u!=px || x<480 || x>960 || row+40>top) return false;
+            at->logo=true;
+        }
+    }
+#undef CORAL_PX
+    at->top=top;
+    at->bottom=bottom;
     return true;
+}
+
+// Rows keep their usual places while the bar is in the gap between them.
+// Otherwise the first row that would touch it moves below, with the rest.
+static inline unsigned coral_bar_row(unsigned i,const struct coral_bar_place *at)
+{
+    enum { ROW=56, SPACE=16 };
+    unsigned first=376+(CORAL_BAR_ROWS-1)*80+24+ROW+SPACE;
+    if (at->top>=first && at->bottom+SPACE<=1640)
+        return i<CORAL_BAR_ROWS ? 376+i*80+(i>=7 ? 24 : 0) : 1640+(i-CORAL_BAR_ROWS)*80;
+    unsigned y=0,moved=0;
+    for (unsigned k=0;k<=i;k++) {
+        y=376+k*80+(k>=7 ? 24 : 0);
+        if (!moved && y+ROW+SPACE>at->top) moved=at->bottom+SPACE-y;
+    }
+    return y+moved;
 }
 
 // A single presenter calls this before releasing the existing panel guard.
@@ -255,17 +306,20 @@ static inline bool coral_bar_visible(const volatile uint32_t *fb)
 // outside the bar. The sampler never writes to the screen after handoff.
 static inline bool coral_bar_draw(volatile uint32_t *fb,const struct coral_bar_text *text)
 {
-    if (!coral_bar_visible(fb)) return false;
-    _Static_assert(376+(CORAL_BAR_ROWS-1)*80+24+56<1560,"trace above the bar");
+    struct coral_bar_place at;
+    if (!coral_bar_find(fb,&at)) return false;
+    // The text covers a logo until the compositor's next complete copy.
+    if (at.logo) fill(fb,480,200,481,at.top-240,0);
+    // The gap is at most a bar, two spaces and the row that did not fit.
+    _Static_assert(376+(CORAL_BAR_ROWS+CORAL_BAR_DETAILS-1)*80+24+(48+2*16+56)+56<=HEIGHT,"rows fit around any bar");
     for (unsigned i=0;i<(text->extended ? CORAL_BAR_ROWS : 7);i++) if (text->row[i][0]) {
-        bool trace=(i==5 && text->row[i][0]=='B') || (i==6 && text->worker);
+        bool trace=(i==5 && text->row[i][0]!='D') || (i==6 && text->worker);
         bool warning=i<7 && !trace && (i>=5 || (text->alert && i>=2));
-        unsigned y=text->extended ? 376+i*80+(i>=7 ? 24 : 0) : 650+i*90;
+        unsigned y=text->extended ? coral_bar_row(i,&at) : 650+i*90;
         if (text->sensor_error && (i==7 || i==10 || i==11)) warning=true;
         label(fb,SIDE,y,8,warning ? AMBER : (i==0 || i==7) ? MINT : WHITE,text->row[i]);
     }
-    _Static_assert(1640>1589 && 1640+(CORAL_BAR_DETAILS-1)*80+56<HEIGHT,"server rows below the bar");
     for (unsigned i=0;i<CORAL_BAR_DETAILS;i++) if (text->services[i][0])
-        label(fb,SIDE,1640+80*i,8,i==0 || i==3 ? MINT : WHITE,text->services[i]);
+        label(fb,SIDE,coral_bar_row(CORAL_BAR_ROWS+i,&at),8,i==0 || i==3 ? MINT : WHITE,text->services[i]);
     return true;
 }

@@ -11,7 +11,8 @@
 struct coral_end_view {
     struct coral_ufs_view u;
     struct coral_cache_sample cache;
-    unsigned services,swaps,display,wrappers,failures,plugins;
+    unsigned services,swaps,wrappers,failures,plugins;
+    unsigned display[CORAL_DISPLAY_WORDS];
     unsigned other[CORAL_EXIT_SERVICES];
     uint64_t sb_first,sb_last,tm_first,tm_last,dm_last,pl_failed;
     uint64_t vote[3],missing,products0,longest,memory,range,pl_kill,tm_delivery;
@@ -152,8 +153,15 @@ static void coral_end_services(volatile uint32_t *fb,const struct coral_end_view
     coral_end_event(fb,1048,"SB",v->sb_first,"SB NO EXIT SEEN");
     if (v->sb_last!=v->sb_first) coral_end_event(fb,1130,"SB",v->sb_last,"");
     if (s->seen&CORAL_DISPLAY_CONFIGURED) {
-        coral_display_line(a,v->display);
-        coral_end_line(fb,1212,8,(v->display&0xff00) ? AMBER : WHITE,a);
+        coral_display_line(a,v->display[0]);
+        coral_end_line(fb,1212,8,(v->display[0]&0xff00) ? AMBER : WHITE,a);
+        if (coral_display_hooks(v->display)) {
+            char ui[32],poster[32];
+            coral_ui_line(ui,v->display[1]);
+            coral_poster_line(poster,v->display[2],v->display[3]);
+            snprintf(a,sizeof(a),"%s %s",ui,poster);
+            coral_end_line(fb,1273,5,((v->display[1]|v->display[2]|v->display[3])&0xff00) ? AMBER : WHITE,a);
+        }
     } else coral_end_line(fb,1212,8,MUTED,"BL OFF");
 
     snprintf(b,sizeof(b),"DM %u",h->migrator);
