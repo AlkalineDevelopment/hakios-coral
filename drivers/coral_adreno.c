@@ -115,6 +115,9 @@ static uint64_t now_ms(void)
 // names it. The live view repeats the same line.
 static void core_step(unsigned step)
 {
+    // A recovery repeats a few steps long after the start. It has a limit of
+    // its own and is not a start that got stuck.
+    if (hakios_gpu_ready() && step<CORAL_STEP_REACH) return;
     __atomic_store_n(&view.step_at,now_ms(),__ATOMIC_RELAXED);
     __atomic_store_n(&view.step,step,__ATOMIC_RELEASE);
     printf("CORAL GPU %u %s\n",step,coral_gpu_step_name(step));

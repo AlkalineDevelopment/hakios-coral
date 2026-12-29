@@ -7,6 +7,8 @@ sources, no Google file. Set CORAL_LAB to add the pinned libfdt and factory tree
 import copy
 import hashlib
 import os
+import platform
+import re
 import struct
 import subprocess
 import sys
@@ -250,6 +252,24 @@ class GpuTests(unittest.TestCase):
                         "-fno-sanitize-recover=all", ROOT / "tests/gpu_core.c", "-o", exe], check=True)
         out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=120)
         self.assertEqual(out.stdout, "GPU core PASS\n")
+
+    @unittest.skipUnless(platform.machine() in ("arm64", "aarch64"), "the file has Arm barriers")
+    def test_kernel_file(self):
+        """coral_adreno.c itself: start, refusal, hang, recovery, heat and the way back to software."""
+        fake = self.dir / "kernel"
+        source = (ROOT / "drivers/coral_adreno.c").read_text()
+        own = {p.name for p in (ROOT / "drivers").iterdir()}
+        for name in re.findall(r'(?m)^#include [<"]([^>"]+)[>"]', source):
+            if name not in own:
+                (fake / name).parent.mkdir(parents=True, exist_ok=True)
+                (fake / name).write_text("")
+        exe = self.dir / "glue"
+        subprocess.run(["clang", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+                        "-Wno-pointer-to-int-cast", "-Wno-int-to-pointer-cast", "-Wno-gnu-folding-constant",
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", f"-I{fake}",
+                        ROOT / "tests/gpu_glue.c", "-o", exe], check=True)
+        out = subprocess.run([exe], check=True, capture_output=True, text=True, timeout=120)
+        self.assertTrue(out.stdout.endswith("GPU kernel file PASS\n"))
 
     def test_firmware_layout(self):
         def block(address, size, fill=b"\1"):

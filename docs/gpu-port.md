@@ -1,6 +1,6 @@
 # Adreno 640 and Metal
 
-Status: the read-only survey (M1) is written and tested on the host. **Nothing in this document has run on the Pixel 4 XL.** M2 to M6 are a plan.
+Status: the survey (M1) and the kernel half of M2 to M4 are written, tested on a host model and linked into the `data-*` profiles. **Nothing in this document has run on the Pixel 4 XL.** Sections 1 to 5 are the design as reviewed. [The kernel driver](#the-kernel-driver) says what was built and where it differs.
 
 iOS draws the Setup greeting, Liquid Glass and the default wallpaper through Metal. Without a Metal device those areas stay black and Core Animation draws the rest on the CPU. The Pixel's GPU is an Adreno 640 v2. Ports already drive the same part under iOS 16 on the [Pixel 4](https://github.com/NWylynko/ios-flame/tree/745c4341af86089efb0df851fa8a27fb8face624), iOS 27.2 on the [OnePlus 7 Pro](https://github.com/project-relish/relish-xnu-sm8150/tree/fe05d36b5e7c43bb2638d3c293d040f6f5f362b9) and Core Animation from 24B156 on the [Mi 9](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/tree/8205f6261fcad999bb2dd76b24e578662f9b92ca).
 
@@ -220,6 +220,60 @@ If the screen stops changing, photograph the last banner, then hold Power and Vo
 - GPU load adds heat to a phone already limited at 85 °C. The skin limits for the GPU are not implemented.
 - Relish itself says iOS rendering is not dependable and that hangs have needed recovery work.
 - Every process shares one GPU address space in this design. A client can be refused memory, but a malicious shader is not isolated from other clients.
+
+## The kernel driver
+
+`CORAL_GPU=1` is the default of the `data-*` profiles in [`lab/phone-dsu.sh`](../lab/phone-dsu.sh). `CORAL_GPU=0` builds HakiOS's own `adreno.c`, which stays off as before. Both images refuse the other kernel.
+
+| File | Contents |
+| --- | --- |
+| [`coral_gpu_core.h`](../drivers/coral_gpu_core.h) | Every step, the ring, submissions, recovery. Runs unchanged in [`tests/gpu_core.c`](../tests/gpu_core.c) |
+| [`coral_gpu_space.h`](../drivers/coral_gpu_space.h) | 2 GiB of client addresses and all their page tables |
+| [`coral_gpu_policy.h`](../drivers/coral_gpu_policy.h) | Heat, speed, memory limits, withdrawal |
+| [`coral_adreno.c`](../drivers/coral_adreno.c) | Mappings, TrustZone, the `hakios_gpu_*` functions, start and stop |
+| [`tools/gpu_firmware.py`](../tools/gpu_firmware.py) | Four files from `private/google/gpu-fw` with fixed size and SHA-256, as a private header |
+| [`tools/gpu_kernel.py`](../tools/gpu_kernel.py) | Start order, register access and firmware in the linked kernel |
+
+The loader repeats the [M1 tree comparison](../loader/gpu_nodes.c) and passes `coral_gpu=0x1000` plus one bit per mismatch. The driver runs once in `bsd_init`, before the disk driver registers anything, and stops at the first failure. No step runs twice.
+
+### Differences from the plan
+
+- **Client memory is XNU's.** `BoardGPU.cpp` makes every buffer from ordinary write-combined kernel pages, and surfaces are XNU pages in any case. The 330 MiB pool is compared with the tree and otherwise left alone: a second allocator and 330 MiB of mappings would add ways to fail for memory nobody needs yet. Only the private 4 MiB is used. The CPU tests all of it but the metadata page. The GPU writes its first and last page, then one XNU page below 4 GiB and one wherever XNU gives it, through the calls a client uses.
+- **Limits.** All programs together may hold 1 GiB of their own buffers, any one 384 MiB, and the last 256 MiB are for backboardd and SpringBoard. A buffer is at most 256 MiB.
+- **GMU clock.** 19.2 MHz from the crystal and no wait for the RSC acknowledgement, as ios-flame runs Google's firmware. Relish's 200 MHz needs a PLL vote, and its wait would fail here.
+- **SMMU matches** use masks for streams 0, 4 and 5. One that does not read back ends the start.
+- **No interrupt.** `BoardGPU.cpp` polls the fence word. SPI 300, 304 and 305 stay masked.
+- **Hangs.** Four seconds without progress reset the graphics half, at most eight times. ios-flame's sequence resumes the zap image instead of loading it again. If that fails the GPU's stream is cut first, then its memory may be reused.
+- **Without protection.** Clock gating and `CP_PROTECT` are not programmed. A program that can submit work can write any GPU register.
+
+### Speed and heat
+
+The start is at 257 MHz. The [governor](../drivers/coral_governor.h) passes both GPU sensors on every 10 ms sample. From 85 °C the ceiling falls one level per sample. It rises one level after a second at or below 80 °C. A missing sensor or a sample older than 200 ms means 257 MHz. From 110 °C no new work starts until 100 °C. Load moves the speed below the ceiling every 50 ms, up to 585 MHz.
+
+### Metal
+
+`IOAcceleratorES` gets `MetalPluginName = HakiosMetal` and `MetalPluginClassName = HakiosMetalDevice` after the last step. If backboardd exits twice within five minutes, or the GPU stops for good, both names are removed in the exit path, before launchd can start it again. The panel says `METAL OFF` for a minute.
+
+### On the panel
+
+Before the live view appears the text console prints `CORAL GPU <number> <step>`. The live view shows one line near the bottom, painted before the step touches the hardware.
+
+| Line | Meaning |
+| --- | --- |
+| `GPU 13 GMU MESSAGES` | This step is running. If the picture is frozen, it is the one that hung |
+| `GPU E13 GMU MESSAGES`, `GPU DETAIL …` | It failed. The GPU is parked and iOS starts with the software renderer |
+| `METAL 257/499 R0` | Current speed, ceiling, recoveries. `HOT` while new work waits |
+| `GPU 257/257 R0` in amber | Works, but the plug-in could not be named |
+
+Steps: 1 tree, 2 heat sensors, 3 CPU memory, 4 clock state, 5 command database, 6 CX, 7 GMU clock, 8 SMMU state, 9 GMU tables, 10 sequencer, 11 GMU firmware, 12 GMU start, 13 messages, 14 GX, 15 GPU tables, 16 GPU registers, 17 command core, 18 to 21 zap image, 22 secure mode, 23 buffer and fence, 24 GPU memory, 25 service, 26 ready.
+
+A step that never ends while the other processors run restarts the phone after a minute with `GPU STUCK AT` and the number. If the whole picture freezes, use the keys as described [above](#what-can-hang-the-phone).
+
+`kern.hakios.coral_gpu` holds the same numbers and `kern.hakios.gpu_memory` lists each program's buffers.
+
+### Checks
+
+`python3 -B tests/test_gpu.py -v` runs the whole start against a model that aborts on any access real hardware would never answer, walks the same page tables and executes the ring. It breaks 34 things one at a time and checks the step that is named, that nothing runs after it and that TrustZone is never asked twice. [`tests/gpu_glue.c`](../tests/gpu_glue.c) runs the kernel file itself on the same model: refusal, hang, recovery, heat, withdrawal and the end of a run. `lab/verify.sh` adds the linked kernel. None of this shows that this phone's firmware behaves like the model.
 
 ## M1: read-only survey
 
