@@ -4,6 +4,8 @@
 #pragma once
 #include "coral_contacts.h"
 
+#define CORAL_DIGITIZER_FROM_EDGE_TIP 0x800u
+
 struct coral_transducer {
     uint32_t size, type, options, depth;
     uint32_t x, y, z, index, kind, identity;
@@ -33,6 +35,7 @@ static inline unsigned coral_digitizer_encode(struct coral_digitizer_frame *fram
     frame->timestamp=stamp;
     frame->sender=sender;
     frame->count=1;
+    struct coral_transducer *hand=&frame->nodes[0];
     unsigned mask=change.action==CONTACT_MOVE ? 4u : 3u; // position or range and contact
     bool any=false;
     for (unsigned i=0; i<CORAL_FINGERS; ++i) {
@@ -51,20 +54,21 @@ static inline unsigned coral_digitizer_encode(struct coral_digitizer_frame *fram
         node->kind=2; // finger
         node->identity=i+2;
         node->changes=i==change.id ? mask : 0;
+        if (point->edge) node->changes|=CORAL_DIGITIZER_FROM_EDGE_TIP;
+        hand->children|=node->changes;
         node->tip=point->down ? 65536u : 0; // binary contact, no force sensor
         node->orientation=2;
         node->quality=node->density=node->irregularity=65536u;
         node->major=node->minor=5u*65536u; // IOHID finger constructor defaults
     }
-    struct coral_transducer *hand=&frame->nodes[0];
     hand->size=sizeof(*hand);
     hand->type=11;
-    frame->options=any ? 0x30001u : 0x20001u;
+    // Built-in always. Range and Touch must both clear on the last lift.
+    frame->options=1u | (any ? 0x30000u : 0);
     hand->options=frame->options|0x80010u; // built-in, display-integrated collection
     hand->x=p->x;
     hand->y=p->y;
     hand->kind=3;
     hand->changes=mask&~1u;
-    hand->children=mask;
     return 28u+frame->count*sizeof(*hand);
 }

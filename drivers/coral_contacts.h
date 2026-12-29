@@ -7,7 +7,7 @@
 #define CORAL_FINGERS 10
 struct coral_point {
     unsigned x, y;
-    bool down;
+    bool down, edge;
 };
 
 struct coral_contacts {
@@ -51,6 +51,12 @@ static inline struct coral_sample contact_decode(struct coral_contacts *state,
         result.action=point->down ? CONTACT_MOVE : CONTACT_DOWN;
         point->x=(x*65535u+719u)/1439u;
         point->y=(y*65535u+1519u)/3039u;
+        // FTM5 reports a position, not an iOS edge flag. Match the Mi 9
+        // landing strips in normalized coordinates (see docs/touch.md).
+        // Keep the origin even when the finger moves away or lifts.
+        if (!point->down)
+            point->edge=point->x*402u<16u*65535u || (65535u-point->x)*402u<16u*65535u ||
+                        point->y*874u<16u*65535u || (65535u-point->y)*874u<34u*65535u;
         point->down=true;
     }
     result.x=point->x;

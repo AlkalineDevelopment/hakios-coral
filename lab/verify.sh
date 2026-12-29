@@ -8,8 +8,11 @@ python3 tools/inputs.py --offline
 clang -std=gnu11 -O2 -Wall -Wextra -Werror -fno-builtin -fsanitize=address,undefined \
     -fno-sanitize-recover=all tests/bulk.c -o "$lab/artifacts/test-bulk"
 "$lab/artifacts/test-bulk"
-clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-    tests/contacts.c -o "$lab/artifacts/test-contacts"
+contact_flags=(-Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all)
+if [[ $(uname -s) == Darwin ]]; then
+    contact_flags+=(-DCORAL_IOHID_READBACK -framework CoreFoundation -framework IOKit)
+fi
+clang "${contact_flags[@]}" tests/contacts.c -o "$lab/artifacts/test-contacts"
 "$lab/artifacts/test-contacts"
 clang -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I"$common/include" tests/strokes.c -o "$lab/artifacts/test-strokes"
