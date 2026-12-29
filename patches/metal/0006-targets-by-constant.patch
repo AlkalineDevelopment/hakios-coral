@@ -1,0 +1,573 @@
+diff --git a/components/metal/plugin/src/compiler.cpp b/components/metal/plugin/src/compiler.cpp
+index 24a03ac..966eeca 100644
+--- a/components/metal/plugin/src/compiler.cpp
++++ b/components/metal/plugin/src/compiler.cpp
+@@ -557,6 +557,31 @@ void phase(const char* what) {
+     last = now;
+ }
+ 
++// A function that calls a visible function its pipeline did not link is Metal's error only where the call can happen.
++// RenderBox links custom_blend for a custom blend mode alone, and every fragment function of it holds the call, behind a
++// bit of the state that is a function constant. The constants are folded through the functions they were passed to and
++// the branches they decide taken away; a mark of the front end's that is left (air_shader_info.unlinked) refuses it.
++bool unlinkedOutOfReach(Translation& t, std::string* why) {
++    for (bool progress = true; progress;) {
++        progress = nir_opt_dead_cf(t.nir);
++        progress = nir_opt_dce(t.nir) || progress;
++        progress = nir_copy_prop(t.nir) || progress;
++        progress = nir_opt_constant_folding(t.nir) || progress;
++        progress = nir_opt_algebraic(t.nir) || progress;
++        progress = nir_opt_remove_phis(t.nir) || progress;
++    }
++    nir_foreach_function_impl(impl, t.nir) {
++        nir_foreach_block(block, impl) {
++            nir_foreach_instr(instr, block) {
++                if (instr->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_debug_break)
++                    return refuse(why, std::string("the front end refused it: ") + t.info.unlinked);
++            }
++        }
++    }
++    dropUnreadScratch(t.nir);
++    return true;
++}
++
+ bool translate(const void* bitcode, size_t size, Translation& t, std::string* why, const FunctionConstants& supplied, const KnownBuffer* known = nullptr) {
+     phase(nullptr);
+     t.mem = ralloc_context(nullptr);
+@@ -671,7 +696,7 @@ bool translate(const void* bitcode, size_t size, Translation& t, std::string* wh
+         dropUnreadScratch(t.nir);
+     }
+     phase("the known buffer folded");
+-    return true;
++    return t.info.unlinked == nullptr || unlinkedOutOfReach(t, why);
+ }
+ 
+ // IEEE half bits to float, for the lod clamps air_sampler_state keeps as halves
+diff --git a/components/metal/plugin/tests/compiler_test.cpp b/components/metal/plugin/tests/compiler_test.cpp
+index aebbb01..a4144da 100644
+--- a/components/metal/plugin/tests/compiler_test.cpp
++++ b/components/metal/plugin/tests/compiler_test.cpp
+@@ -1545,6 +1545,42 @@ TEST(a_stage_that_calls_a_function_it_only_declares_compiles_with_it_linked) {
+     }
+ }
+ 
++// One function constant places the result, says whether what is there is read, and guards a call of a function nobody
++// linked (tools/kernels/blend_fs.ll, the shape of RenderBox's blending). The constant reaches the call as a parameter.
++TEST(a_function_constant_places_a_result_a_fetch_and_a_call) {
++    if (!hasCompiler()) {
++        std::printf("       (no compiler in this build: the constant did not run)\n");
++        return;
++    }
++    const std::vector<uint8_t> bc = bitcodeOf("blend_fs"), fn = bitcodeOf("linked_fn");
++    CHECK(!bc.empty() && !fn.empty());
++    if (bc.empty() || fn.empty()) return;
++    auto with = [&](uint64_t state, std::string* why) { return compileStage(bc.data(), bc.size(), why, {FunctionConstant{0, state}}); };
++    struct Case {
++        uint64_t state;
++        unsigned target;
++        bool reads;
++    };
++    for (const Case& c : {Case{0, 0, false}, Case{2, 2, false}, Case{4, 0, true}, Case{6, 2, true}}) {
++        std::string why;
++        auto s = with(c.state, &why);
++        CHECK(s != nullptr);
++        if (s == nullptr) {
++            std::printf("       state %u: %s\n", unsigned(c.state), why.c_str());
++            continue;
++        }
++        CHECK_EQ(s->stage.numColorOutputs, c.target + 1);
++        // a fetch is a sample of the attachment, nothing else here is one
++        CHECK_EQ(s->listing.find("isam") != std::string::npos, c.reads);
++    }
++    std::string why;
++    CHECK(with(8, &why) == nullptr);
++    CHECK(why.find("links as custom_blend") != std::string::npos);
++    LinkedScope other({LinkedFunction{"other", fn}});
++    CHECK(with(8, &why) == nullptr);
++    CHECK(with(0, &why) != nullptr);
++}
++
+ TEST(a_compiled_stage_comes_back_from_the_cache_and_from_a_seed) {
+     if (!hasCompiler()) {
+         std::printf("       (no compiler in this build: the cache did not run)\n");
+diff --git a/components/metal/plugin/tools/kernels/blend_fs.ll b/components/metal/plugin/tools/kernels/blend_fs.ll
+new file mode 100644
+index 0000000..de808a9
+--- /dev/null
++++ b/components/metal/plugin/tools/kernels/blend_fs.ll
+@@ -0,0 +1,86 @@
++; blend_fs, the AIR side: a fragment function whose render target, whose framebuffer fetch and whose call of a visible
++; function are all decided by one function constant, as the LLVM IR a Metal compiler would emit for
++;
++;     constant uint state [[function_constant(0)]];
++;     constant uint target = state & 2;                  // render target 0 or 2
++;     constant bool reads = (state >> 2) & 1;            // blend with what is there
++;     [[visible]] float4 custom_blend(float4 dst, float4 src);
++;     static float4 blend(uint state, float4 dst, float4 src)       // not inlined: the state is a parameter here
++;     { return state & 8 ? custom_blend(dst, src) : state & 4 ? src * 0.5 + dst * 0.5 : src; }
++;     struct Out { float4 color [[color(target)]]; };
++;     fragment Out blend_fs(float4 dst [[color(target), function_constant(reads)]])
++;     { return { blend(state, dst, float4(0.25, 0.5, 0.75, 1.0)) }; }
++;
++; The shape of RenderBox's fragment functions (accumulator_color_fragment). Hand-written, not Apple's.
++; state 0: the colour alone. 4: half the colour and half of what target 0 holds. 6: the same with target 2.
++; 8 and up: refused by the name of custom_blend, or compiled with it linked.
++source_filename = "blend_fs"
++target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
++target triple = "air64-apple-ios16.5.0"
++
++@state.MTL_FC_INIT_0_j = external addrspace(2) externally_initialized constant i32, align 4
++@state = internal addrspace(2) global i32 0, align 4
++@target = internal addrspace(2) global i32 0, align 4
++@reads = internal addrspace(2) global i8 0, align 1
++
++define internal void @_GLOBAL__sub_I_blend.metal() section "air.static_init" {
++  %s = load i32, ptr addrspace(2) @state.MTL_FC_INIT_0_j, align 4
++  store i32 %s, ptr addrspace(2) @state, align 4
++  %t = and i32 %s, 2
++  store i32 %t, ptr addrspace(2) @target, align 4
++  %r = lshr i32 %s, 2
++  %rb = trunc i32 %r to i8
++  %r1 = and i8 %rb, 1
++  store i8 %r1, ptr addrspace(2) @reads, align 1
++  ret void
++}
++
++define internal <4 x float> @blend(i32 %state, <4 x float> %dst, <4 x float> %src) noinline {
++entry:
++  %c = and i32 %state, 8
++  %custom = icmp ne i32 %c, 0
++  br i1 %custom, label %call, label %plain
++
++call:
++  %v = tail call <4 x float> @custom_blend.MTL_VISIBLE_FN_REF(<4 x float> %dst, <4 x float> %src)
++  ret <4 x float> %v
++
++plain:
++  %h = and i32 %state, 4
++  %half = icmp ne i32 %h, 0
++  br i1 %half, label %mix, label %copy
++
++mix:
++  %sum = fadd <4 x float> %dst, %src
++  %m = fmul <4 x float> %sum, <float 5.000000e-01, float 5.000000e-01, float 5.000000e-01, float 5.000000e-01>
++  ret <4 x float> %m
++
++copy:
++  ret <4 x float> %src
++}
++
++define <{ <4 x float> }> @blend_fs(<4 x float> %dst) local_unnamed_addr {
++  %s = load i32, ptr addrspace(2) @state, align 4
++  %c = tail call <4 x float> @blend(i32 %s, <4 x float> %dst, <4 x float> <float 2.500000e-01, float 5.000000e-01, float 7.500000e-01, float 1.000000e+00>)
++  %r = insertvalue <{ <4 x float> }> undef, <4 x float> %c, 0
++  ret <{ <4 x float> }> %r
++}
++
++declare <4 x float> @custom_blend.MTL_VISIBLE_FN_REF(<4 x float>, <4 x float>) local_unnamed_addr section "air.externally_defined"
++
++!air.version = !{!0}
++!air.language_version = !{!1}
++!air.fragment = !{!2}
++!air.function_constants = !{!8}
++!air.visible_function_references = !{!9}
++
++!0 = !{i32 2, i32 5, i32 0}
++!1 = !{!"Metal", i32 3, i32 0, i32 0}
++!2 = !{ptr @blend_fs, !3, !5}
++!3 = !{!4}
++!4 = !{!"air.render_target", ptr addrspace(2) @target, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}
++!5 = !{!6}
++!6 = !{i32 0, !"air.function_constant", !7, !"air.render_target", ptr addrspace(2) @target, !"air.arg_type_name", !"float4", !"air.arg_name", !"dst"}
++!7 = !{ptr addrspace(2) @reads, !"bool", !"reads"}
++!8 = !{ptr addrspace(2) @state.MTL_FC_INIT_0_j, !"uint", !"state", i32 0, i1 true}
++!9 = !{!"air.visible_function_reference", ptr @custom_blend.MTL_VISIBLE_FN_REF, !"custom_blend"}
+diff --git a/components/metal/plugin/tools/mesa/air/air_private.h b/components/metal/plugin/tools/mesa/air/air_private.h
+index f64cd3a..3069285 100644
+--- a/components/metal/plugin/tools/mesa/air/air_private.h
++++ b/components/metal/plugin/tools/mesa/air/air_private.h
+@@ -312,6 +312,20 @@ struct air_ctx {
+       unsigned resource;     /* c->info->resources[resource] */
+    } computed_locations[192];  /* (VideoToolbox's VTMTSComputeFunction has more than 32) */
+    unsigned num_computed_locations;
++   /* what the interface can say only once the static initializers have made constants of
++    * the pipeline's function constants (resolve_computed_targets): a render target that
++    * is the value of a global, read or written, and an argument that exists only when a
++    * predicate holds and that nothing here could bind if it did */
++   struct air_computed_target {
++      int param;             /* c->params[param], or -1: an output */
++      unsigned output;       /* c->outputs[output] */
++      const struct air_md *node;
++      const struct air_type *type;
++      int global;            /* the target: c->m->globals[global]; -1: an argument of another kind */
++      int predicate;         /* the argument's air.function_constant global, or -1 */
++      const char *kind;      /* its key, for the refusal */
++   } computed_targets[16];
++   unsigned num_computed_targets;
+    nir_load_const_instr *tg_bases_block;   /* the bases' UBO index, set once the bindings are all known */
+    /* a post-tessellation vertex function's control points (translate_input): the
+     * function the module declares to read one, and an input array a location */
+diff --git a/components/metal/plugin/tools/mesa/air/air_to_nir.c b/components/metal/plugin/tools/mesa/air/air_to_nir.c
+index d2ffe67..2869a18 100644
+--- a/components/metal/plugin/tools/mesa/air/air_to_nir.c
++++ b/components/metal/plugin/tools/mesa/air/air_to_nir.c
+@@ -3062,6 +3062,93 @@ translate_kernel_stage_in(struct air_ctx *c, const struct air_md *node, unsigned
+    return true;
+ }
+ 
++/* Remember what the static initializers have to say first. A parameter gets its
++ * value then, in the object its uses already point at. */
++static bool
++note_computed_target(struct air_ctx *c, struct air_computed_target target)
++{
++   if (c->num_computed_targets >= ARRAY_SIZE(c->computed_targets))
++      return air_error(c, "interface: more than %u arguments and results that function "
++                          "constants place", (unsigned)ARRAY_SIZE(c->computed_targets));
++   if (target.param >= 0)
++      c->params[target.param] = air_val_ssa(c, NULL);
++   c->computed_targets[c->num_computed_targets++] = target;
++   return true;
++}
++
++/* the value of attachment N where this fragment is, as TYPE; NULL with an error */
++static nir_def *
++fetch_target(struct air_ctx *c, const struct air_md *node, const struct air_type *t, uint64_t n)
++{
++   if (n >= MAX_DRAW_BUFFERS) {
++      air_error(c, "interface: air.render_target input %u", (unsigned)n);
++      return NULL;
++   }
++   /* Only a float target. The lowering hands back floats converted from the
++    * attachment's format, so an int4 or uint4 `[[color(n)]]` would arrive as the
++    * wrong value rather than the wrong type -- and nothing would say so. The corpus
++    * declares float4, half4 and float and nothing else, so the refusal is a guard on
++    * a case not yet seen rather than a gap with modules behind it.
++    */
++   unsigned bits = air_nir_bit_size(c, t);
++   if (!air_type_is_float(air_type_scalar(t)) || (bits != 16 && bits != 32)) {
++      const char *tn = md_key_str(node, "air.arg_type_name");
++      air_error(c, "interface: an air.render_target input of type %s", tn ? tn : "?");
++      return NULL;
++   }
++
++   nir_io_semantics sem = {
++      .location = FRAG_RESULT_DATA0 + n,
++      .num_slots = 1,
++      .fb_fetch_output = true,
++      /* Coherent, which is Metal's guarantee and not a safe default picked here: a
++       * `[[color(n)]]` read sees what the primitives already drawn left behind, which
++       * is the whole of how CoreAnimation blends a layer in place. On a6xx the flag
++       * is what makes the GMEM path flush per overlap instead of not at all
++       * (fd6_emit.cc); the sysmem path flushes either way.
++       */
++      .fb_fetch_output_coherent = true,
++   };
++   nir_def *fetched = nir_load_output(&c->b, 4, 32, nir_imm_int(&c->b, 0),
++                                      .dest_type = nir_type_float32,
++                                      .io_semantics = sem);
++   unsigned want = air_nir_components(t);
++   if (want < 4)
++      fetched = nir_trim_vector(&c->b, fetched, want);
++   if (bits == 16)
++      fetched = nir_f2f16(&c->b, fetched);
++
++   /* nir_shader_gather_info does not run on this path -- ir3 calls it only for a
++    * binning variant -- so what it would have set from the intrinsic
++    * (nir_gather_info.c) is set here. Without uses_fbfetch_output the draw gets no
++    * flush at all and the read returns whatever the tile buffer happened to hold.
++    */
++   c->nir->info.outputs_read |= BITFIELD64_BIT(sem.location);
++   c->nir->info.fs.uses_fbfetch_output = true;
++   c->nir->info.fs.fbfetch_coherent = true;
++   c->info->fbfetch_targets |= 1u << n;
++
++   /* The layer the fetch reads is not this frontend's to choose, and it is
++    * not safe by default, so it goes in the log rather than only in a
++    * document. nir_lower_fb_read builds the coordinate as (x, y, layer)
++    * with the layer from nir_load_layer_id, which ir3_nir_lower_layer_id
++    * turns into a flat varying read of VARYING_SLOT_LAYER. If the pipeline's
++    * vertex stage writes air.render_target_array_index, ir3_link_shaders
++    * finds it by slot and the fetch reads the right layer; if nothing wrote
++    * it, ir3_link_add skips the entry (regid(63, 0)) and the varying holds
++    * whatever the VPC location held. Which of the two it is cannot be known
++    * from this module -- the fragment shader is identical either way -- so
++    * the condition is stated for whoever builds the pipeline.
++    */
++   air_note(c, "the framebuffer fetch reads its layer from VARYING_SLOT_LAYER, which "
++               "nir_lower_fb_read asks for and this module cannot write: for a LAYERED "
++               "render target the pipeline's vertex stage must write "
++               "air.render_target_array_index, or the fetch reads an undefined layer. "
++               "A single-layer target is unaffected -- there is no second layer in the "
++               "descriptor to reach");
++   return fetched;
++}
++
+ static bool
+ translate_input(struct air_ctx *c, const struct air_md *node, unsigned *next_varying)
+ {
+@@ -3383,6 +3470,12 @@ translate_input(struct air_ctx *c, const struct air_md *node, unsigned *next_var
+     */
+    int rt_in = md_key(node, "air.render_target");
+    if (rt_in >= 0) {
++      const int computed = md_key_global(c->m, node, "air.render_target");
++      if (computed >= 0 && c->nir->info.stage == MESA_SHADER_FRAGMENT)
++         return note_computed_target(c, (struct air_computed_target) {
++            .param = (int)param, .node = node, .type = t, .global = computed,
++            .predicate = md_op_global(c->m, md_key_node(node, "air.function_constant"), 0),
++         });
+       if (c->nir->info.stage != MESA_SHADER_FRAGMENT)
+          return air_error(c, "interface: air.render_target as an input of a %s shader",
+                           gl_shader_stage_name(c->nir->info.stage));
+@@ -3400,71 +3493,9 @@ translate_input(struct air_ctx *c, const struct air_md *node, unsigned *next_var
+       uint64_t n = 0;
+       if (!md_int(node, rt_in + 1, &n))
+          return air_error(c, "interface: an air.render_target input without a target");
+-      if (n >= MAX_DRAW_BUFFERS)
+-         return air_error(c, "interface: air.render_target input %u", (unsigned)n);
+-      /* Only a float target. The lowering hands back floats converted from the
+-       * attachment's format, so an int4 or uint4 `[[color(n)]]` would arrive as the
+-       * wrong value rather than the wrong type -- and nothing would say so. The corpus
+-       * declares float4, half4 and float and nothing else, so the refusal is a guard on
+-       * a case not yet seen rather than a gap with modules behind it.
+-       */
+-      unsigned bits = air_nir_bit_size(c, t);
+-      if (!air_type_is_float(air_type_scalar(t)) || (bits != 16 && bits != 32)) {
+-         const char *tn = md_key_str(node, "air.arg_type_name");
+-         return air_error(c, "interface: an air.render_target input of type %s",
+-                          tn ? tn : "?");
+-      }
+-
+-      nir_io_semantics sem = {
+-         .location = FRAG_RESULT_DATA0 + n,
+-         .num_slots = 1,
+-         .fb_fetch_output = true,
+-         /* Coherent, which is Metal's guarantee and not a safe default picked here: a
+-          * `[[color(n)]]` read sees what the primitives already drawn left behind, which
+-          * is the whole of how CoreAnimation blends a layer in place. On a6xx the flag
+-          * is what makes the GMEM path flush per overlap instead of not at all
+-          * (fd6_emit.cc); the sysmem path flushes either way.
+-          */
+-         .fb_fetch_output_coherent = true,
+-      };
+-      nir_def *fetched = nir_load_output(&c->b, 4, 32, nir_imm_int(&c->b, 0),
+-                                         .dest_type = nir_type_float32,
+-                                         .io_semantics = sem);
+-      unsigned want = air_nir_components(t);
+-      if (want < 4)
+-         fetched = nir_trim_vector(&c->b, fetched, want);
+-      if (bits == 16)
+-         fetched = nir_f2f16(&c->b, fetched);
+-
+-      /* nir_shader_gather_info does not run on this path -- ir3 calls it only for a
+-       * binning variant -- so what it would have set from the intrinsic
+-       * (nir_gather_info.c) is set here. Without uses_fbfetch_output the draw gets no
+-       * flush at all and the read returns whatever the tile buffer happened to hold.
+-       */
+-      c->nir->info.outputs_read |= BITFIELD64_BIT(sem.location);
+-      c->nir->info.fs.uses_fbfetch_output = true;
+-      c->nir->info.fs.fbfetch_coherent = true;
+-      c->info->fbfetch_targets |= 1u << n;
+-
+-      /* The layer the fetch reads is not this frontend's to choose, and it is
+-       * not safe by default, so it goes in the log rather than only in a
+-       * document. nir_lower_fb_read builds the coordinate as (x, y, layer)
+-       * with the layer from nir_load_layer_id, which ir3_nir_lower_layer_id
+-       * turns into a flat varying read of VARYING_SLOT_LAYER. If the pipeline's
+-       * vertex stage writes air.render_target_array_index, ir3_link_shaders
+-       * finds it by slot and the fetch reads the right layer; if nothing wrote
+-       * it, ir3_link_add skips the entry (regid(63, 0)) and the varying holds
+-       * whatever the VPC location held. Which of the two it is cannot be known
+-       * from this module -- the fragment shader is identical either way -- so
+-       * the condition is stated for whoever builds the pipeline.
+-       */
+-      air_note(c, "the framebuffer fetch reads its layer from VARYING_SLOT_LAYER, which "
+-                  "nir_lower_fb_read asks for and this module cannot write: for a LAYERED "
+-                  "render target the pipeline's vertex stage must write "
+-                  "air.render_target_array_index, or the fetch reads an undefined layer. "
+-                  "A single-layer target is unaffected -- there is no second layer in the "
+-                  "descriptor to reach");
+-
++      nir_def *fetched = fetch_target(c, node, t, n);
++      if (!fetched)
++         return false;
+       c->params[param] = air_val_ssa(c, fetched);
+       return true;
+    }
+@@ -3540,8 +3571,17 @@ translate_input(struct air_ctx *c, const struct air_md *node, unsigned *next_var
+    for (unsigned i = 0; i < node->num_ops; i++) {
+       const char *s = md_str(node, i);
+       if (s && !strncmp(s, "air.", 4) && strcmp(s, "air.arg_name") &&
+-          strcmp(s, "air.arg_type_name"))
++          strcmp(s, "air.arg_type_name")) {
++         const int predicate = md_op_global(c->m, md_key_node(node, "air.function_constant"), 0);
++         if (predicate >= 0 && !strcmp(s, "air.function_constant"))
++            continue;
++         if (predicate >= 0)
++            return note_computed_target(c, (struct air_computed_target) {
++               .param = (int)param, .node = node, .type = t, .global = -1,
++               .predicate = predicate, .kind = s,
++            });
+          return air_error(c, "interface: input %s", s);
++      }
+    }
+    return air_error(c, "interface: an input with no key this translator knows");
+ }
+@@ -3556,7 +3596,13 @@ translate_output(struct air_ctx *c, const struct air_md *node, unsigned field,
+    int rt = md_key(node, "air.render_target");
+    if (rt >= 0) {
+       uint64_t n = 0, dual = 0;
+-      md_int(node, rt + 1, &n);
++      if (!md_int(node, rt + 1, &n)) {
++         const int computed = md_key_global(c->m, node, "air.render_target");
++         if (computed >= 0 && !note_computed_target(c, (struct air_computed_target) {
++                .param = -1, .output = field, .node = node, .type = t, .global = computed, .predicate = -1,
++             }))
++            return false;
++      }
+       md_int(node, rt + 2, &dual);
+       location = FRAG_RESULT_DATA0 + n;
+       index = dual;
+@@ -5642,6 +5688,20 @@ linked_name_of(struct air_ctx *c, const struct air_function *f)
+    return NULL;
+ }
+ 
++/* The body of a function the pipeline did not link: the mark, and zeros. */
++static void
++mark_unlinked(struct air_ctx *c)
++{
++   nir_debug_break(&c->b);
++   for (unsigned i = 0; i < c->num_ret_fields + 1; i++) {
++      nir_deref_instr *d = i < c->num_ret_fields ? c->ret_fields[i] : c->ret_deref;
++      if (d)
++         nir_store_deref(&c->b, d, nir_imm_zero(&c->b, glsl_get_vector_elements(d->type),
++                                                glsl_get_bit_size(d->type)), ~0u);
++   }
++   nir_goto(&c->b, c->b.impl->end_block);
++}
++
+ static bool
+ linked_prepare_all(struct air_ctx *c)
+ {
+@@ -5776,15 +5836,19 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+    if (e)
+       return e->data;
+ 
+-   if (f->is_declaration || !f->num_blocks) {
+-      const char *linked = f->is_declaration ? linked_name_of(c, f) : NULL;
+-      if (linked)
+-         air_error(c, "intrinsic: a call of %s, which the module only declares and links as %s: "
+-                      "the pipeline links no function of that name (%u linked)",
+-                   f->base.name ? f->base.name : "a function", linked, c->num_linked);
+-      else
+-         air_error(c, "intrinsic: a call of %s, which the module only declares",
+-                   f->base.name ? f->base.name : "a function");
++   const char *linked = f->is_declaration ? linked_name_of(c, f) : NULL;
++   if (linked) {
++      /* RenderBox's blend function calls custom_blend behind a bit of its shader
++       * state, which arrives as a parameter: whether this call can happen is not
++       * known here (air_shader_info.unlinked) */
++      if (!c->info->unlinked)
++         c->info->unlinked = ralloc_asprintf(c->nir,
++            "intrinsic: a call of %s, which the module only declares and links as %s: "
++            "the pipeline links no function of that name (%u linked)",
++            f->base.name ? f->base.name : "a function", linked, c->num_linked);
++   } else if (f->is_declaration || !f->num_blocks) {
++      air_error(c, "intrinsic: a call of %s, which the module only declares",
++                f->base.name ? f->base.name : "a function");
+       return NULL;
+    }
+ 
+@@ -6038,7 +6102,9 @@ translate_callee(struct air_ctx *c, const struct air_function *f,
+       }
+       air_set(c, &f->args[i], air_val_ssa(c, nir_load_param(&c->b, pidx++)));
+    }
+-   if (ok)
++   if (ok && linked)
++      mark_unlinked(c);
++   else if (ok)
+       ok = translate_body(c);
+ 
+    c->b = saved_b;
+@@ -8279,6 +8345,55 @@ resolve_computed_locations(struct air_ctx *c)
+    return true;
+ }
+ 
++/* The render targets and gated arguments that waited for the constants
++ * (note_computed_target). RenderBox's fragment functions blend by reading the
++ * attachment they write: `[[color(target)]]`, 0 or 2 by a word of its shader state,
++ * read only when `reads_dest` holds. A predicate that is false makes the argument
++ * absent, so nothing is fetched and what the unused code reads is zero. */
++static bool
++resolve_computed_targets(struct air_ctx *c)
++{
++   for (unsigned i = 0; i < c->num_computed_targets; i++) {
++      const struct air_computed_target *l = &c->computed_targets[i];
++      const struct air_global_plan *pred = folded_global(c, l->predicate);
++      const struct air_global_plan *at = folded_global(c, l->global);
++
++      if (l->param >= 0 && pred && pred->bits == 0) {
++         struct air_val *zero = air_zero_val(c, l->type);
++         if (!zero)
++            return false;
++         *c->params[l->param] = *zero;
++         continue;
++      }
++      if (l->global < 0)
++         return air_error(c, "interface: input %s", l->kind);
++      if (!at)
++         return air_error(c, "interface: a render target that is the value of %s, which the "
++                             "static initializers do not make a constant",
++                          c->m->globals[l->global]->base.name ? c->m->globals[l->global]->base.name : "a global");
++      if (at->bits >= MAX_DRAW_BUFFERS)
++         return air_error(c, "interface: a computed render target %llu", (unsigned long long)at->bits);
++      if (l->param >= 0) {
++         nir_def *fetched = fetch_target(c, l->node, l->type, at->bits);
++         if (!fetched)
++            return false;
++         *c->params[l->param] = *air_val_ssa(c, fetched);
++      } else {
++         const unsigned location = FRAG_RESULT_DATA0 + (unsigned)at->bits;
++         for (unsigned k = 0; k < c->num_outputs; k++) {
++            /* (a module compiled without its pipeline's constants: every such target is 0) */
++            if (k != l->output && c->outputs[k].var && c->outputs[k].location == location &&
++                c->outputs[k].index == c->outputs[l->output].index)
++               air_note(c, "two results for render target %u", (unsigned)at->bits);
++         }
++         c->outputs[l->output].location = location;
++         c->outputs[l->output].var->data.location = location;
++         c->info->num_render_targets = MAX2(c->info->num_render_targets, (unsigned)at->bits + 1);
++      }
++   }
++   return true;
++}
++
+ static void
+ run_static_initializers(struct air_ctx *c)
+ {
+@@ -8681,6 +8796,8 @@ air_to_nir(void *mem_ctx, const void *bitcode, size_t size, const char *entry_po
+       run_static_initializers(&c);
+    if (!c.error[0])
+       resolve_computed_locations(&c);
++   if (!c.error[0])
++      resolve_computed_targets(&c);
+ 
+    if (!c.error[0]) {
+       if (stitch) {
+diff --git a/components/metal/plugin/tools/mesa/air/nir_air.h b/components/metal/plugin/tools/mesa/air/nir_air.h
+index b870eb3..f1c4f69 100644
+--- a/components/metal/plugin/tools/mesa/air/nir_air.h
++++ b/components/metal/plugin/tools/mesa/air/nir_air.h
+@@ -350,6 +350,13 @@ struct air_vertex_attribute {
+ struct air_shader_info {
+    gl_shader_stage stage;     /* MESA_SHADER_NONE for an air.visible function */
+    const char *entry_point;
++
++   /* Not NULL: the module calls a visible function that the pipeline did not link,
++    * and this is the refusal, naming it. Each such call is a debug_break in the NIR
++    * and gives zeros. Whether one can be reached is known only once the constants
++    * have been folded through the callees: a consumer has to look for the marks that
++    * are left, and refuse with this if there is one. */
++   const char *unlinked;
+    unsigned num_resources;
+    struct air_resource *resources;
+    unsigned num_varyings;     /* vertex outputs or fragment inputs */
