@@ -9,7 +9,7 @@ enum coral_display_event {
     CORAL_BL_INSTALLED, CORAL_BL_REJECTED, CORAL_BL_REQUEST, CORAL_BL_DONE, CORAL_BL_COUNT,
     CORAL_UI_INSTALLED=4, CORAL_UI_REJECTED, CORAL_UI_ACTIVATED, CORAL_UI_SETUP,
     CORAL_PB_INSTALLED=8, CORAL_PB_REJECTED, CORAL_PB_REPLACED,
-    CORAL_EDR_STARTED=12, CORAL_EDR_REJECTED, CORAL_WP_DRAWN, CORAL_DISPLAY_EVENTS,
+    CORAL_EDR_STARTED=12, CORAL_EDR_REJECTED, CORAL_WP_DRAWN, CORAL_DICTATION_STARTED, CORAL_DISPLAY_EVENTS,
     CORAL_DISPLAY_WORDS=4
 };
 
@@ -31,6 +31,7 @@ static inline const char *coral_display_source(unsigned event)
     if (event<=CORAL_UI_SETUP) return "SpringBoard";
     if (event<=CORAL_PB_REPLACED) return "PosterBoard";
     if (event==CORAL_WP_DRAWN) return "CollectionsPoster";
+    if (event==CORAL_DICTATION_STARTED) return "Spotlight";
     return event==CORAL_EDR_STARTED || event==CORAL_EDR_REJECTED ? "backboardd" : NULL;
 }
 

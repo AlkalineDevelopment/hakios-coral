@@ -265,6 +265,15 @@ static void limits(void)
     assert(coral_gpu_admit(m,0,0,false) && !coral_gpu_admit(0,0,0,true) && !coral_gpu_admit(257*m,0,0,true));
     assert(coral_gpu_admit(m,383*m,383*m,false) && !coral_gpu_admit(m,384*m,384*m,false));
     assert(coral_gpu_admit(m,384*m,384*m,true));
+    assert(coral_gpu_class(0)==0 && coral_gpu_class(61440)==61440 && coral_gpu_class(65536)==65536);
+    unsigned classes=0;
+    for (uint64_t n=65536,last=0;n<=8*m;n+=4096) {
+        uint64_t c=coral_gpu_class(n);
+        assert(c>=n && c-n<=n/8 && !(c%4096) && coral_gpu_class(c)==c && c>=last);
+        classes+=c!=last;
+        last=c;
+    }
+    assert(classes==57 && coral_gpu_class(256*m)==256*m && coral_gpu_class(256*m+1)==256*m+1);
     assert(coral_gpu_admit(m,0,767*m,false) && !coral_gpu_admit(m,0,768*m,false));
     assert(coral_gpu_admit(256*m,0,768*m,true) && !coral_gpu_admit(256*m+1,0,768*m,true) && !coral_gpu_admit(1,0,1024*m,true));
     assert(!coral_gpu_admit(1,0,UINT64_MAX,true) && !coral_gpu_admit(UINT64_MAX,0,0,true));

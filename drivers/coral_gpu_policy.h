@@ -110,6 +110,17 @@ static inline bool coral_gpu_admit(uint64_t bytes,uint64_t client,uint64_t total
            total+bytes<=CORAL_GPU_TOTAL-CORAL_GPU_RESERVE;
 }
 
+// Memory for a texture is found again by its size. An animated blur asks for
+// another size at every frame, so sizes from 64 KiB up go in steps of an
+// eighth: a few hundred microseconds of clearing and mapping saved each time.
+static inline uint64_t coral_gpu_class(uint64_t bytes)
+{
+    if (bytes<65536 || bytes>CORAL_GPU_BUFFER) return bytes;
+    uint64_t step=(1ull<<(63-__builtin_clzll(bytes)))/8;
+    uint64_t size=(bytes+step-1)/step*step;
+    return size>CORAL_GPU_BUFFER ? bytes : size;
+}
+
 // ---- the way back --------------------------------------------------------
 // Two deaths of the window server within five minutes. Seconds since boot,
 // so zero means none yet.

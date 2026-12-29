@@ -38,6 +38,7 @@ CONTENTS = {
                               b"com.apple.WallpaperKit.CollectionsPoster", b"kern.bootargs", b"kern.hakios.coral_metal",
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
+    "libcoral-dictation.dylib": (b"Spotlight", b"AFDictationConnection", b"_tellSpeechDelegateAvailabilityChanged"),
 }
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal")

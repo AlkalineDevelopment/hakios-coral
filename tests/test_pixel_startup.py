@@ -25,7 +25,7 @@ def example():
 
 
 MACH = bytes.fromhex("cffaedfe 0c000001 02000080 06000000")
-KERNEL = (b"coral_display\0CORAL DISPLAY PROFILE PASS\0SpringBoard\0PosterBoard\0backboardd\0CollectionsPoster\0"
+KERNEL = (b"coral_display\0CORAL DISPLAY PROFILE PASS\0SpringBoard\0PosterBoard\0backboardd\0CollectionsPoster\0Spotlight\0"
           b"kern.exec_inject")
 LOCK_FILES = (b"/Library/Wallpaper\0/Library/Wallpaper/DefaultWallpapers~iphone.plist\0CORAL WALLPAPER DEFAULT PASS\n\0"
               b"/private/var/mobile/Library/Application Support/PRBPosterExtensionDataStore\0"

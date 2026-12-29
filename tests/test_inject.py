@@ -83,6 +83,14 @@ class Libraries(unittest.TestCase):
                             "-framework", "CoreGraphics", "-o", exe], cwd=ROOT, check=True)
             self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "wallpaper PASS\n")
 
+    def test_dictation(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "Spotlight"
+            subprocess.run(["clang", "-fblocks", "-Wall", "-Wextra", "-Werror", "-O1", "-DCORAL_DICTATION_TEST",
+                            "-DCORAL_DISPLAY_COMPONENT", "-Idrivers", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", "tests/dictation.m", *MAC, "-o", exe], cwd=ROOT, check=True)
+            self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "dictation PASS\n")
+
     def test_edr(self):
         self.check("tests/edr.c", "backboardd", ("", "NO_LIBRARY", "NO_SYMBOL", "OTHER_PROGRAM"))
 

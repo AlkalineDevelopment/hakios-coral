@@ -63,6 +63,8 @@ while read -r library; do
         libcoral-edr.dylib) component "$library" user/edr.c ;;
         libcoral-wallpaper.dylib)
             component "$library" -framework Foundation -framework QuartzCore -framework CoreGraphics -lobjc user/wallpaper.m ;;
+        libcoral-dictation.dylib)
+            component "$library" -framework Foundation -lobjc user/dictation.m ;;
         libcoral-poster.dylib) component "$library" -framework CoreFoundation -lobjc user/poster.c ;;
         *) echo "No build rule for $library" >&2; exit 2 ;;
     esac
