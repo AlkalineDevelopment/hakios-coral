@@ -59,6 +59,8 @@ export CORAL_GPU=${gpu:-0}
 [[ $CORAL_GPU == 0 || ($CORAL_GPU == 1 && $CORAL_DATA == 1) ]] ||
     { echo "CORAL_GPU must be 0, or 1 with a data profile" >&2; exit 2; }
 export CORAL_UFS_LINK=${link:-0}
+# 1 lets a phone with broken Metal go on in software. Off: it stops and says why.
+export CORAL_METAL_FALLBACK=${CORAL_METAL_FALLBACK:-0}
 # 1 shows frame rate, GPU and RAM speed in the place of the notch. Data profiles only.
 export CORAL_METER=${CORAL_METER:-0}
 [[ $CORAL_METER == 0 || ($CORAL_METER == 1 && $CORAL_DATA == 1) ]] ||

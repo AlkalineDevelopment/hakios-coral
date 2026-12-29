@@ -393,12 +393,19 @@ void hakios_gpu_report(const char *why)
     fault_line();
 }
 
+#if !CORAL_METAL_FALLBACK
+extern void coral_metal_lost(const char *why);       // coral_startup.h: the report, then a restart
+#endif
 static void withdraw(const char *why)
 {
     if (!__atomic_exchange_n(&named,false,__ATOMIC_ACQ_REL)) return;
     (void)MiniIOMobileFramebufferMetal(false);
     __atomic_store_n(&view.withdrawn_at,now_ms(),__ATOMIC_RELEASE);
     printf("CORAL METAL WITHDRAWN: %s\n",why);
+#if !CORAL_METAL_FALLBACK
+    // Nobody should take a phone that draws in software for one with Metal.
+    coral_metal_lost(why);
+#endif
 }
 
 // No way back in this boot. Memory first: the stream is cut before any page

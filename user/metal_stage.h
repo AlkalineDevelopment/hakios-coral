@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // First stage, just before launchd. Show the Metal plug-in where Metal looks
-// for it, then settle once who draws in this boot. Nothing here may stop a
-// boot that can draw without the GPU.
+// for it, then settle once who draws in this boot. CORAL_METAL_FALLBACK=1
+// builds a phone that goes on in software when Metal is broken. Without it
+// the boot stops and names what failed.
 #pragma once
 #define METAL_BUNDLE "/HakiosMetal.bundle"
 #define METAL_FOLDER "/System/Library/Extensions"
@@ -39,6 +40,7 @@ static bool metal_cache(void)
     return !syscall6(16,(long)METAL_CACHE,0,0,0,0,0) && !syscall6(15,(long)METAL_CACHE,01777,0,0,0,0);
 }
 
+#ifdef CORAL_METAL_FALLBACK
 // backboardd removes this file once the GPU has finished its first frames.
 // If it is still here, the last Metal boot never got that far.
 static bool metal_trial_left(void)
@@ -55,6 +57,7 @@ static bool metal_trial_begin(void)
         syscall6(SYS_write,fd,(long)"1\n",2,0,0,0)==2 && !syscall6(95 /* fsync */,fd,0,0,0,0,0);
     return !syscall6(SYS_close,fd,0,0,0,0,0) && good;
 }
+#endif
 
 // 1: the kernel tested the GPU and names our plug-in. The GPU driver has
 // finished before the first process starts, so there is nothing to wait for.
@@ -66,6 +69,7 @@ static int metal_named(void)
     return !err && room==sizeof(value) && value==1;
 }
 
+#ifdef CORAL_METAL_FALLBACK
 // Without the names every program finds no Metal device, and the kernel
 // starts backboardd with the software renderer's setting.
 static long metal_withdraw(void)
@@ -74,7 +78,20 @@ static long metal_withdraw(void)
     long err=syscall6(SYS_sysctlbyname,(long)METAL_STATE,sizeof(METAL_STATE)-1,0,0,(long)&value,sizeof(value));
     return err ? err : metal_named() ? -16 : 0;
 }
+#endif
 
+#ifndef CORAL_METAL_FALLBACK
+static void metal_settle(void)
+{
+    if (!metal_named()) stop("Metal GPU driver",-19);
+    if (!metal_show()) stop("Metal bundle",-5);
+    if (!metal_cache()) stop("Metal shader cache",-5);
+    // A trial file of a build that still had the fallback means nothing here.
+    syscall6(10 /* unlink */,(long)METAL_TRIAL,0,0,0,0,0);
+    say("CORAL METAL ON\n");
+    say("CORAL METAL REQUIRED\n");
+}
+#else
 static void metal_settle(void)
 {
     if (!metal_named()) {
@@ -95,3 +112,4 @@ static void metal_settle(void)
     // settings for the software renderer are then missing.
     if (err) { say("CORAL METAL STILL NAMED "); say_error(err); say("\n"); }
 }
+#endif

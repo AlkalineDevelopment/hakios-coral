@@ -150,6 +150,9 @@ bool board_gpu_tick(bool (*tick)(void))
     return tick();
 }
 #define coral_gpu_files image
+static unsigned lost;
+void coral_metal_lost(const char *why);
+void coral_metal_lost(const char *why) { assert(why && *why); lost++; }
 #include "../drivers/coral_adreno.c"
 
 static void fresh(void)
@@ -290,10 +293,10 @@ int main(void)
     // running, new programs draw in software.
     coral_gpu_exit("SpringBoard");
     coral_gpu_exit("backboardd");
-    assert(metal && !deaths.withdrawn);
+    assert(metal && !deaths.withdrawn && !lost);
     run(1000);
     coral_gpu_exit("backboardd");
-    assert(!metal && hakios_gpu_ready() && look().withdrawn_at && look().deaths==2);
+    assert(!metal && hakios_gpu_ready() && look().withdrawn_at && look().deaths==2 && lost==1);
     char line[CORAL_GPU_LINE];
     later=look();
     assert(coral_gpu_line(line,&later) && !strcmp(line,"METAL OFF BB DIED X2"));

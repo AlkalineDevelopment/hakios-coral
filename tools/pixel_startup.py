@@ -314,8 +314,11 @@ def check_screen(image, native):
 
 def check_metal(stage, kernel, image, bundle, clients=""):
     """The Metal plug-in of the stage, who may use it, and nothing of it in other images."""
-    lines = (b"CORAL METAL ON\n", b"CORAL METAL HELD BACK\n", b"CORAL METAL NOT NAMED\n",
-             b"/System/Library/Extensions/HakiosMetal.bundle\0", b"/private/var/db/hakios-metal-cache/trial\0")
+    lines = [b"CORAL METAL ON\n", b"/System/Library/Extensions/HakiosMetal.bundle\0",
+             b"/private/var/db/hakios-metal-cache/trial\0"]
+    # Either a stage that stops without Metal or one that can go on in software
+    lines += [b"CORAL METAL REQUIRED\n"] if b"CORAL METAL REQUIRED\n" in stage else [
+        b"CORAL METAL HELD BACK\n", b"CORAL METAL NOT NAMED\n"]
     if bundle is None:
         if (clients or b"HakiosMetal" in stage or b"CORAL METAL" in stage or b"metal_procs=" in image):
             raise ValueError("Unexpected Metal component")

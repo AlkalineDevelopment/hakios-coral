@@ -43,11 +43,11 @@ def compiled(folder, source, *flags, sign=True):
 class Decisions(unittest.TestCase):
     def test_native(self):
         with tempfile.TemporaryDirectory() as folder:
-            for name in ("metal_stage", "metal_client"):
+            for name, *more in (("metal_stage",), ("metal_stage", "-DCORAL_METAL_FALLBACK"), ("metal_client",)):
                 exe = Path(folder) / name
                 subprocess.run(["clang", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror",
                                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                                ROOT / f"tests/{name}.c", "-o", exe], check=True)
+                                *more, ROOT / f"tests/{name}.c", "-o", exe], check=True)
                 subprocess.run([exe], check=True)
 
 
@@ -161,7 +161,7 @@ class Bundle(unittest.TestCase):
             metal_bundle.extract(self.good, bundle)
             self.assertEqual({k: (stat.S_IMODE(m), d) for k, (m, d) in metal_bundle.read_folder(bundle).items()},
                              {k: (stat.S_IMODE(m), d) for k, (m, d) in self.good.items()})
-            lines = (b"CORAL METAL ON\n\0CORAL METAL HELD BACK\n\0CORAL METAL NOT NAMED\n\0"
+            lines = (b"CORAL METAL ON\n\0CORAL METAL REQUIRED\n\0"
                      b"/System/Library/Extensions/HakiosMetal.bundle\0"
                      b"/private/var/db/hakios-metal-cache/trial\0kern.hakios.coral_metal\0")
             body = lines + b"".join(d for _, d in self.good.values() if d is not None)
@@ -179,7 +179,7 @@ class Bundle(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Metal programs"):
                     check(stage, kernel, image, bundle, wrong)
             for bad, seen in ((stage[:-4096], kernel), (stage, b"kernel"),
-                              (stage.replace(b"HELD BACK", b"HELD HERE"), kernel)):
+                              (stage.replace(b"METAL ON", b"METAL NO"), kernel)):
                 with self.assertRaisesRegex(ValueError, "do not agree"):
                     check(bad, seen, image, bundle, "PosterBoard,Setup")
             with self.assertRaisesRegex(ValueError, "does not hold"):

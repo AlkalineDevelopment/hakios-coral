@@ -87,7 +87,9 @@ A program that is not listed loads the plug-in, which returns nil from `initWith
 - The kernel leaves `CA_DISABLE_ASYNCHRONOUS` out of backboardd's environment while the value is 1. It asks at every start, so a backboardd that starts after a withdrawal gets the software setting back.
 - Libraries inserted into Apple's programs call `coral_metal_on()` or `coral_metal_for("PosterBoard")` from [`user/metal.h`](../user/metal.h).
 
-The [first stage](../user/metal_stage.h) prints one of these:
+A build stops when Metal is not there. The [first stage](../user/metal_stage.h) prints `CORAL METAL ON` and `CORAL METAL REQUIRED`, or it names the broken part and the boot ends. If the GPU driver gives up later, or backboardd dies twice, the phone shows `METAL` with the reason for 20 seconds and restarts.
+
+`CORAL_METAL_FALLBACK=1` builds a phone that goes on with the software renderer instead. Its first stage prints one of these:
 
 | Line | Meaning |
 | --- | --- |

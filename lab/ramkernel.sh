@@ -128,6 +128,9 @@ fi
 # governor of the native Data profiles and this phone's own firmware.
 [[ ${CORAL_GPU:-0} == [01] ]] || { echo "CORAL_GPU must be 0 or 1" >&2; exit 2; }
 echo "#define CORAL_GPU ${CORAL_GPU:-0}" >> "$stage/coral_ufs_profile.h"
+# 1 goes on in software when Metal fails. 0 stops with the reason on the screen.
+[[ ${CORAL_METAL_FALLBACK:-0} == [01] ]] || { echo "CORAL_METAL_FALLBACK must be 0 or 1" >&2; exit 2; }
+echo "#define CORAL_METAL_FALLBACK ${CORAL_METAL_FALLBACK:-0}" >> "$stage/coral_ufs_profile.h"
 # Frame timing in the place of the notch.
 [[ ${CORAL_METER:-0} == 0 || (${CORAL_METER} == 1 && ${1:-ram} == dsu && ${CORAL_DATA:-0} == 1) ]] ||
     { echo "CORAL_METER must be 0, or 1 with a data profile" >&2; exit 2; }

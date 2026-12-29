@@ -3,7 +3,8 @@
 // samplers. Callers are kernel threads or the guard's own thread call. All of
 // them may block and none holds a spin lock. Never use this from an interrupt.
 #pragma once
-enum { CORAL_GUARD_SHOW=2 };   // seconds
+enum { CORAL_GUARD_SHOW=2, CORAL_METAL_SHOW=20 };   // seconds
+static unsigned coral_guard_show=CORAL_GUARD_SHOW;
 static thread_call_t coral_guard_call;
 static char coral_guard_text[24];
 static const char *coral_guard_reason;
@@ -42,7 +43,7 @@ static void coral_guard_reset(const char *text)
     bool shown=!first;
     if (first && coral_guard_call) {
         uint64_t deadline;
-        clock_interval_to_deadline(CORAL_GUARD_SHOW,NSEC_PER_SEC,&deadline);
+        clock_interval_to_deadline(coral_guard_show,NSEC_PER_SEC,&deadline);
         thread_call_enter_delayed(coral_guard_call,deadline);
         snprintf(coral_guard_text,sizeof(coral_guard_text),"%s",text);
         __atomic_store_n(&coral_guard_reason,coral_guard_text,__ATOMIC_RELEASE);
@@ -51,6 +52,27 @@ static void coral_guard_reset(const char *text)
             delay_for_interval(1,NSEC_PER_MSEC);
         shown=coral_startup_end(false,NULL,NULL);
     }
-    if (shown) delay_for_interval(CORAL_GUARD_SHOW,NSEC_PER_SEC);
+    if (shown) delay_for_interval(coral_guard_show,NSEC_PER_SEC);
     psci_system_reset();
 }
+
+#if CORAL_GPU && !CORAL_METAL_FALLBACK
+// From the exit path of a process or a thread of the GPU's client, so the
+// report is drawn by a thread of its own.
+static const char *coral_metal_why;
+static void coral_metal_worker(__unused void *arg,__unused wait_result_t r)
+{
+    char text[24];
+    snprintf(text,sizeof(text),"METAL %s",coral_metal_why);
+    coral_guard_show=CORAL_METAL_SHOW;          // Nothing is hot. Leave time to read it
+    coral_guard_reset(text);
+    thread_terminate(current_thread());
+}
+void coral_metal_lost(const char *why);
+void coral_metal_lost(const char *why)
+{
+    thread_t t;
+    coral_metal_why=why;
+    if (kernel_thread_start(coral_metal_worker,NULL,&t)==KERN_SUCCESS) thread_deallocate(t);
+}
+#endif

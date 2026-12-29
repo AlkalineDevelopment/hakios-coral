@@ -108,6 +108,7 @@ case "$mode" in
                     0) ;;
                     1) [[ ${CORAL_DATA:-0} == 1 ]] || { echo "Metal requires Pixel Data" >&2; exit 2; }
                        flags+=(-DCORAL_GPU)
+                       if [[ ${CORAL_METAL_FALLBACK:-0} == 1 ]]; then flags+=(-DCORAL_METAL_FALLBACK); fi
                        python3 -B tools/metal_bundle.py "$lab/artifacts/metal/HakiosMetal.bundle" \
                            --compare "$lab/artifacts/metal/manifest.json"
                        cp -Rp "$lab/artifacts/metal/HakiosMetal.bundle" "$work/root/" ;;

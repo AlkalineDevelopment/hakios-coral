@@ -28,7 +28,7 @@ struct world {
 static struct world w;
 
 static void say(const char *s) { strlcat(w.said,s,sizeof(w.said)); }
-static void say_error(long e) { char b[24]; snprintf(b,sizeof(b),"%ld",e); say(b); }
+static __attribute__((unused)) void say_error(long e) { char b[24]; snprintf(b,sizeof(b),"%ld",e); say(b); }
 
 #define FOLDER "/System/Library/Extensions"
 #define CACHE "/private/var/db/hakios-metal-cache"
@@ -76,6 +76,12 @@ static long syscall6(long number,long a,long b,long c,long d,long e,long f)
     assert(!"unexpected system call");
 }
 
+#ifndef CORAL_METAL_FALLBACK
+#include <setjmp.h>
+static jmp_buf stopped;
+static const char *stop_name;
+static __attribute__((noreturn)) void stop(const char *what,long error) { assert(error<0); stop_name=what; longjmp(stopped,1); }
+#endif
 #include "../user/metal_stage.h"
 
 static void reset(void)
@@ -85,6 +91,40 @@ static void reset(void)
     memcpy(w.head,head,16);
 }
 
+#ifndef CORAL_METAL_FALLBACK
+// The name of what stopped the boot, or NULL when it goes on with Metal
+static const char *settle(void)
+{
+    stop_name=NULL;
+    if (!setjmp(stopped)) metal_settle();
+    assert(w.named==1 || stop_name);
+    return stop_name;
+}
+int main(void)
+{
+    reset();
+    assert(!settle() && !strcmp(w.said,"CORAL METAL ON\nCORAL METAL REQUIRED\n") && w.linked && w.cache_mode==01777);
+    unsigned calls=w.calls;
+    w.trial=1; w.said[0]=0;                     // Left by a build with the fallback
+    assert(!settle() && !w.trial && w.named==1);
+    reset(); w.named=0;
+    assert(!strcmp(settle(),"Metal GPU driver") && !*w.said && !w.mounted);
+    reset(); w.head[0]^=1;
+    assert(!strcmp(settle(),"Metal bundle"));
+    reset(); w.stock=false;
+    assert(!strcmp(settle(),"Metal bundle"));
+    reset(); w.cache=2;
+    assert(!strcmp(settle(),"Metal shader cache"));
+    // No failed call but the removal of an old trial file may go unnoticed.
+    unsigned quiet=0;
+    for (unsigned i=1;i<=calls;i++) {
+        reset(); w.fail=i;
+        if (!settle()) { quiet++; assert(w.linked && w.cache_mode==01777 && w.named==1); }
+    }
+    assert(quiet==1);
+    puts("PASS a boot without Metal stops and names the part");
+}
+#else
 static void run(const char *said,int named)
 {
     metal_settle();
@@ -137,3 +177,4 @@ int main(void)
     assert(strstr(w.said,"HELD BACK") && strstr(w.said,"STILL NAMED"));
     puts("PASS first Metal boot, held back boot, damage, and one failure in each call");
 }
+#endif

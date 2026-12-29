@@ -2,7 +2,7 @@ diff --git a/kernel/patches/0008-coral-hitch.patch b/kernel/patches/0008-coral-h
 new file mode 100644
 --- /dev/null
 +++ b/kernel/patches/0008-coral-hitch.patch
-@@ -0,0 +1,316 @@
+@@ -0,0 +1,301 @@
 +diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
 +--- a/osfmk/kern/exception.c
 ++++ b/osfmk/kern/exception.c
@@ -218,24 +218,10 @@ new file mode 100644
 +diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
 +--- a/osfmk/kern/sched_prim.c
 ++++ b/osfmk/kern/sched_prim.c
-+@@ -842,6 +842,76 @@
-+ }
++@@ -840,7 +840,61 @@
 + 
-+ /*
-++ * Coral: which processors of the boot processor's set an idle search takes first, and which a thread leaves when its
-++ * quantum ends and one of those is idle. Apple's performance controller decides this on an iPhone. bsd/dev/board/
-++ * coral_governor.h calls it when heat makes the fastest processor slower than its neighbours. 0, 0: the first idle one.
-++ */
-++void coral_prefer_cpus(uint64_t preferred, uint64_t leave);
-++void
-++coral_prefer_cpus(uint64_t preferred, uint64_t leave)
-++{
-++	processor_t boot = processor_array[0];
-++
-++	if (boot != PROCESSOR_NULL && boot->processor_set != PROCESSOR_SET_NULL && (preferred & leave) == 0) {
-++		sched_perfcontrol_edge_cpu_rotation_bitmasks_set(boot->processor_set->pset_id, preferred, leave);
-++	}
-++}
++ 	thread_unlock(thread);
++ }
 ++
 ++/* Coral: the slow-frame recorder of Project Relish (bsd/dev/board/coral_hitch.h). Off, a load and a branch. */
 ++struct coral_hev {
@@ -255,7 +241,7 @@ new file mode 100644
 ++int coral_hitch_on;
 ++struct coral_hev *coral_hitch_ring[CORAL_HEV_CPUS];
 ++uint32_t coral_hitch_head[CORAL_HEV_CPUS], coral_hitch_mask;
-++
++ 
 ++static void
 ++coral_hitch_event(uint8_t kind, thread_t self, thread_t thread, uint64_t now, uint8_t flag)
 ++{
@@ -291,11 +277,10 @@ new file mode 100644
 ++	} \
 ++} while (0)
 ++
-++/*
++ /*
 +  *	thread_unblock:
 +  *
-+  *	Unblock thread on wake up.
-+@@ -997,6 +1067,7 @@
++@@ -997,6 +1051,7 @@
 + 	}
 + #endif /* KPERF */
 + 
@@ -303,7 +288,7 @@ new file mode 100644
 + 	KERNEL_DEBUG_CONSTANT_IST(KDEBUG_TRACE,
 + 	    MACHDBG_CODE(DBG_MACH_SCHED, MACH_MAKE_RUNNABLE) | DBG_FUNC_NONE,
 + 	    (uintptr_t)thread_tid(thread), thread->sched_pri, thread->wait_result,
-+@@ -3154,6 +3225,7 @@
++@@ -3154,6 +3209,7 @@
 + 			timer_update(&thread->runnable_timer, ctime);
 + 			recount_switch_thread(&snap, self, get_threadtask(self));
 + 
@@ -311,7 +296,7 @@ new file mode 100644
 + 			KERNEL_DEBUG_CONSTANT_IST(KDEBUG_TRACE,
 + 			    MACHDBG_CODE(DBG_MACH_SCHED, MACH_STACK_HANDOFF) | DBG_FUNC_NONE,
 + 			    self->reason, (uintptr_t)thread_tid(thread), self->sched_pri, thread->sched_pri, 0);
-+@@ -3300,6 +3372,7 @@
++@@ -3300,6 +3356,7 @@
 + 	timer_update(&thread->runnable_timer, ctime);
 + 	recount_switch_thread(&snap, self, get_threadtask(self));
 + 

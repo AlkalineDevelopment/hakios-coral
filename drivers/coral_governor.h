@@ -20,7 +20,6 @@ static uint64_t coral_ms_now(void)
     absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
     return ns/NSEC_PER_MSEC;
 }
-extern void coral_prefer_cpus(uint64_t preferred,uint64_t leave);      // patch 0065
 void coral_touched(void);
 void coral_touched(void) { __atomic_store_n(&coral_touch_ms,coral_ms_now(),__ATOMIC_RELAXED); }
 
@@ -195,7 +194,7 @@ static void coral_governor(void *arg,wait_result_t result)
     uint64_t interval,thermal,checked=0,last[3]={0};
     clock_interval_to_absolutetime_interval(CORAL_UP_US,NSEC_PER_USEC,&interval);
     clock_interval_to_absolutetime_interval(10,NSEC_PER_MSEC,&thermal);
-    bool demand=coral_clock_mode==2,slower=false;
+    bool demand=coral_clock_mode==2;
     if (!demand) interval=thermal;
     unsigned pos=0;
     while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
@@ -234,16 +233,6 @@ static void coral_governor(void *arg,wait_result_t result)
         bool fresh=valid && (input&CORAL_INPUT_VALID) &&
             coral_sample_current(healthy,mach_absolute_time(),coral_sensor_limit/2);
         bool cut=false;
-        // Google's skin rule can leave CPU7 slower than CPU4 to 6. XNU takes
-        // its first idle processor, which is CPU7. Prefer the others then.
-        if (demand && fresh) {
-            unsigned mid=coral_rates[1][coral_clock_ceiling(&coral_clock_steps[1],1,input&63,cooling.limit[1])];
-            unsigned one=coral_rates[2][coral_clock_ceiling(&coral_clock_steps[2],2,input&63,cooling.limit[2])];
-            if ((one<mid)!=slower) {
-                slower=one<mid;
-                coral_prefer_cpus(slower ? 0x0e : 0,slower ? 0x01 : 0);
-            }
-        }
         for (unsigned g=0;g<3;g++) {
             struct coral_steps *s=&coral_clock_steps[g];
             unsigned cap=fresh ? coral_clock_ceiling(s,g,input&63,cooling.limit[g]) : 0;
