@@ -1606,3 +1606,24 @@ Fastboot accepted [4eefff7](https://github.com/AlkalineDevelopment/hakios-coral/
 | 313.8 | Android boot complete, slot A, all 68 partition links intact. Both boot reasons reported watchdog, DSU installed and disabled. Battery 31.6 °C. |
 
 Temporary image SHA-256 `637c8cc2a93ac15e074144ebab59f413c6677d516b07941c84a5037d67dd5e7e`. The host rechecked the kernel, ARM64 image, Android container and stage hashes after the run.
+
+## 2026-12-29 · Run 106 · First Setup controls
+
+Fastboot accepted [56775a4](https://github.com/AlkalineDevelopment/hakios-coral/commit/56775a4) at 03:15:58.821 UTC. The `data-no-watchdog` profile mounted the existing 24B156 System and Data. It combined the [temporary service preference](dsu.md#temporary-watchdog-comparison), bounded exception logging and CPU measurements. Board sensor monitoring, clocks, LMH and charging supervision remained enabled. No demo swipe, migration seed, elapsed-time reset or slot change was requested.
+
+| Seconds from acceptance | Pixel 4 XL observation |
+| ---: | --- |
+| 26.8 | `DATA REOPEN`, 15/15 OS file checks, `WD TRIAL`, depth 31 and LMH OK. |
+| [58.0](photos/ufs-watch-trial-106.png) | SpringBoard 34, backboardd 65. Jobs passed. All 28 SoC sensor readings valid. |
+| 63.0 | `V0200`, one early store open, zero replacements. Main thread 286 identified. |
+| 161.7 | The same SpringBoard at observer second 141, beyond the previous first kills at 121 and 123. Three database replacements. |
+| [208.1](photos/ufs-setup-process-106.png) | Observer second 186, beyond both prior second kills. Setup 314 used 175% of one CPU. The matching restore identifies `Setup.app` as `com.apple.purplebuddy`. |
+| [219.2](photos/ufs-cpu-106.png) | Last diagnostic sample. SpringBoard 34, backboardd 65, observer second 198, zero presentations so far. 78 completed special replies, maximum 56 ms, no observed timeout or other receive error. |
+| [220.2](photos/ufs-setup-controls-106.png) | Home indicator and circled information button in the next camera frame. The observer also reported a battery icon above the camera crop. The console retired. |
+| 270.5–284.6 | Both bottom controls remained visible past the previous panics. No language selection or Home Screen was seen. |
+| 286.6 | First dark frame. No panic report, bootloader screen or Android reconnection at the transition. A physical tap produced no visible response. |
+| 437.0 | Android finished booting on slot A after a manual restart. `ro.boot.bootreason` reported `reboot,longkey`. DSU installed and disabled, 68 matching partition links, battery 31.9 °C. |
+
+The last observed interval is [analyzed here](boot-performance.md#kernel-time-on-the-first-setup-screen). The direct image enabled the FTM5 path but omitted both arguments that start the separate key reader. Its display component completed mode requests and left the normal idle timer alone. Display sleep is plausible. The photographs cannot establish a sleep request, a working digitizer in iOS or a system hang.
+
+Temporary image SHA-256 `81b54dff53a8bbf6adea02f1f56667bd157cf21e92cac354fa82b6f612d2ad1c`. All four artifact hashes matched after the run.

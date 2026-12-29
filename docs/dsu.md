@@ -17,10 +17,11 @@ The phone booted Android normally on slot A. No slot change was requested. A new
 
 [Run 102](gallery.md#writable-apfs-data--run-102) uses Android's existing DSU installation for storage. No separate APK, GPT resize, slot switch or DSU activation is involved. The [Alioth port](https://github.com/xiongnemo/hakios-alioth/blob/alioth/docs/alioth/status.md#L123-L127) uses the same two-allocation layout with HFS+. Coral uses [HakiOS's APFS writer](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/fs/apfs/apfs_rw.c) and its own direct UFS driver.
 
-**These two profiles can change flash contents.** Use this only on the dedicated lab install. Treat the experimental data volume as unencrypted and disposable. Android's DSU discard or wipe can destroy it. A forced reset can lose pending transactions.
+**These profiles can change flash contents.** Use this only on the dedicated lab install. Treat the experimental data volume as unencrypted and disposable. Android's DSU discard or wipe can destroy it. A forced reset can lose pending transactions.
 
 * `bash lab/phone-dsu.sh data-init` builds the one-time provisioning image. On the phone it requires the expected DSU slot, installation and sizes. It accepts a recognized volume or initializes a fresh allocation whose Android header page is zero and whose next page lacks an APFS signature. It refuses a foreign owner, a mismatched volume or a partially initialized APFS container. A zero page alone cannot prove ownership.
 * `bash lab/phone-dsu.sh data-trace` builds the normal follow-up image. This profile can mount an existing Coral Data volume and cannot provision one. It preserves iOS-created preferences, persona and migration state. A missing marker stops startup. Neither profile fabricates a previous OS version or a migration result.
+* `bash lab/phone-dsu.sh data-no-watchdog` builds the [temporary comparison](#temporary-watchdog-comparison) for an already initialized Data volume. Only this profile changes service supervision.
 
 Keep the per-install `$CORAL_LAB/private/coral-ufs/coral-data.tmpl` outside Git. Generate it **once** on a Linux host with [apfsprogs](https://github.com/linux-apfs/apfsprogs/tree/b9c4cb404f88ffab6c4f260bbab29a8fb4784907) and the pinned HakiOS `tools/apfs/mkvarapfs.py`. Run `python3 mkvarapfs.py coral-data.tmpl 524287 /path/to/mkapfs` in a new private directory. The empty case-sensitive volume has 524,287 blocks of 4 KiB. [The build](../tools/data_template.py) validates the sparse runs and container geometry. Regenerating the template changes its UUID and makes the old allocation fail identity checks.
 
@@ -92,6 +93,14 @@ On the startup bar and final report, `BL I1 X0 R2 D2` would mean one installatio
 The [host check](../tools/pixel_startup.py) validates the label, executable, endpoints, policy and stage bytes. Before launchd, on a fresh volume the [first process](../user/pixel_startup.h) creates and reads back a root-owned `/private/var/db/com.apple.xpc.launchd/disabled.plist` containing only `com.apple.PerfPowerServices = true`. The RAM profile discards this preference on reboot. On persistent Data the file can survive a reboot. The override leaves the original signed job cache and watchdog deadlines unchanged.
 
 On trace builds, `PPS1/0` means the file passed readback and the observer has seen no execution attempt. On a reopened Data volume the first stage leaves existing preferences alone, so `PPS0/0` is expected. A second digit of 1 means it saw an attempt before the execution refusal. Neither digit describes an actual client call. Silence cannot prove endpoint removal. Use `display-trace` for a control with the same tracing and no override.
+
+### Temporary watchdog comparison
+
+The question is whether the **original** SpringBoard can finish launching if it survives the first check-in deadline. Track the PID, elapsed time, main-queue callbacks, launch notifications and actual displayed frame. [Runs 104 and 105](boot-performance.md#did-the-four-new-measurements-cause-the-early-panic) lost their first SpringBoard at observer seconds 123 and 121.
+
+The opt-in profile pairs the [Mi 9 demo changes](comparison.md#assembled-kernels-and-the-watchdog). The [first process](../user/pixel_startup.h) requires existing Data. It mounts a RAM union over `/private/var/db/com.apple.xpc.launchd`, checks the file system both before creation and on the open file descriptor before writing, and reads back an exclusive `disabled.plist` containing the baseline PowerLog preference plus `com.apple.watchdogd`. Lower lookups still see the underlying configuration. The in-memory override disappears at reboot. The original job list and the migration preferences are untouched by this override.
+
+The [kernel](../drivers/coral_watchdog.h) retains the boot-stage service and omits the matching software timer. The physical sensor freshness check, LMH, battery, charging, temperature shutdown and ordinary panic return paths remain active. A hang may need a manual restart. `WD TRIAL` confirms the preference readback. `WD SEEN` means a process scan found watchdogd at least once. A short-lived daemon can escape the scan. Rebuild `data-trace` for ordinary supervision. Both profiles share the same output filename.
 
 ### Platform UUID
 
@@ -292,12 +301,26 @@ From [run 105](gallery.md#inside-springboard-startup--run-105), the Data profile
 | `UL T O`, `OP W D N` | Longest sampled installation or wrapper user-lock wait so far. Thread, owner if known, operation, whole seconds since descheduling, remaining deadline at observation and sample tick. A dash means no finite deadline was recorded. Until a match, these rows show MI and IX waits. |
 | `XB PK IX B` | SplashBoard, passd and installcoordinationd PIDs. Wrapper bundle open flags are 1 for PassbookDataMigrator and 2 for SpringBoard, combined across the boot. |
 | `MI LS`, `IX LS`, `PL MI/IX/XB/PK/SB`, `SB BB` | [Matched special-reply receives](../drivers/coral_ipc_sample.h) by caller and peer. The three counts are total, timed out and other non-success results. M is the longest observed duration in whole milliseconds. These include previous process lifetimes. Pending calls and asynchronous work can be absent. |
-| `MAIN Q N E` | [SpringBoard sampler](../user/launch.m) flags in hex. 1 for a main-thread constructor, 2 for a launch-finished notification, 4 for active, 8 for a shared-cache range. Q counts main-queue callbacks, N identifies a background sample within that PID, E is the thread-state result. |
+| `MAIN Q N E A` | [SpringBoard sampler](../user/launch.m) flags in hex. 1 for a main-thread constructor, 2 for a launch-finished notification, 4 for active, 8 for a shared-cache range. From run 106, 0x10 means the first entry is the program counter. Q counts main-queue callbacks, N identifies a background sample within that PID, E is the thread-state result. A gives seconds since publication when space permits. |
 | `MAIN RUN T` or `H C P W` | The kernel found the identified main thread without a wait flag, or recorded a wait hint, syscall, linked peer and age in seconds. RUN includes runnable threads. The lower SB line can describe a different thread. |
 
 The six numbered lines hold up to 18 shared-cache instruction indices. Each line starts with its row number, then three eight-digit hex fields. For the matching cache, add four times the index to its unslid base. Ignore empty padding. A saved return address usually points one instruction beyond the call. The [stack reader](../user/launch.m) walks a running thread and can return a partial chain. Match N and PID before counting fresh samples. The thread-state reader and the kernel wait sampler run independently.
 
 The [history buffer](../drivers/coral_history.h) retains 128 formatted pages. A matching exit pins the prior sample for the first SpringBoard exit and first abnormal wrapper exit. During the [existing 20-second return interval](../patches/0041-correlate-startup.patch), the report stays up for eight seconds, then each saved page appears for six seconds. An absent match falls back to the latest sample. `SB NO CHECKINS` combines the earlier page with a classification of the later watchdog exit description. The pages disappear on reset.
+
+### SpringBoard CPU accounting
+
+The [main thread](../user/launch.m) reports its identity before starting the background sampler. The [kernel](../drivers/coral_ipc_sample.h) checks that identity and reads XNU's thread CPU and runnable clocks without waiting for the scheduler lock. The [trace view](../drivers/coral_history.h) uses six installation rows when there is no active wrapper. If installer history also needs those rows the views alternate. The clock starts at attachment to each new SpringBoard task. A task change resets the readings. Eight distinct launches have separate storage.
+
+| Row | Denominator and interpretation |
+| --- | --- |
+| `CPU …S SAMPLE …S` | Elapsed and classified time. One in four successful scan intervals receives detailed accounting. Gaps can make a window longer than two seconds. |
+| `SBK` and `MTK` | Percent of classified kernel CPU for all SpringBoard threads and for the main thread respectively. E is a successful software instruction handler, S a supervisor call, V a user instruction or data abort and O everything else. O includes unclassified interrupted work and displaced thread tags. V alone does not establish a storage read. |
+| `MAIN U K R W` | Percent of elapsed wall time in user code, kernel code, runnable off CPU and non-runnable. A dash indicates missing or inconsistent clocks. W includes idle waits. R rounds to the nearest percent. |
+| `MT K ON OFF` | Kernel share of the main thread's CPU during the classified windows and the remaining CPU from the independent XNU ledger. Workloads differ across windows. |
+| `EMU K/S SB MT` | Thousands of successful software instruction returns per sampled second for the process and for the main thread. The main thread is included in the process count. |
+
+The [accounting hooks](../patches/0043-account-springboard-cpu.patch) consume the existing XNU time differences at user transitions and context switches. [Per-CPU counters](../drivers/coral_account.h) retain no task pointers. An attributed interval includes trap handling and associated kernel work through return or deschedule. It cannot isolate the cost of a particular instruction. The sampler's own overhead, interrupted work, incomplete windows and rounding also affect these numbers. Percentages can sum to 99 or 101.
 
 ### Reading a return after the bar
 

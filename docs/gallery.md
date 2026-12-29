@@ -475,3 +475,13 @@ The earlier boot still showed one wrapper exit when the bar looked full. Run 103
 | <img src="photos/ufs-trace-checkin-105.png" width="310" alt="The retained 120-second sample from SpringBoard 34 with the exit message classified as no successful check-ins."> | <img src="photos/ufs-trace-last-105.png" width="310" alt="The retained 239-second sample from SpringBoard 332, showing the main thread's UIKit and QuartzCore call sites."> |
 
 The [new observer](dsu.md#launch-trace) showed both saved samples during the existing restart delay. [Decoded stacks](boot-performance.md#springboard-before-the-first-frame) place SpringBoard in icon loading, application metadata and view layout on successive launches. The phone reported zero completed presentations. These are diagnostic screens. An iOS lock screen has yet to appear.
+
+## First Setup controls · run 106
+
+**The Pixel 4 XL displayed iOS controls 3 min 40 s after fastboot accepted the image.** The phone reused Data with the [temporary watchdog comparison](dsu.md#temporary-watchdog-comparison). SpringBoard 34 survived the earlier check-in deadlines. Setup 314 became the busiest sampled process.
+
+| Setup running at observer second 186 | First visible controls at 220.2 s from fastboot |
+| :---: | :---: |
+| <img src="photos/ufs-setup-process-106.png" width="310" alt="SpringBoard 34 and backboardd 65 remain running as Setup 314 leads the CPU sample."> | <img src="photos/ufs-setup-controls-106.png" width="310" alt="A white Home indicator and circled information button appear at the bottom of the dark Pixel display. The laptop screen reflects across the middle."> |
+
+The horizontal band across the middle is a reflection. The two controls at the bottom remained visible past both earlier panic times. They disappeared about 66 seconds after first appearing. [The last trace and hardware log](hardware.md#2026-12-29--run-106--first-setup-controls) document the gap between getting a frame and confirming interaction. The phone returned to Android after a manual restart.

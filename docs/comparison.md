@@ -64,6 +64,21 @@ The Mi 9 [RAM script defaults to interactive mode](https://github.com/not-exyy/h
 
 The [Coral watchdog](relay.md#reading-the-thermal-report) remains active. In a full-disk Cortex-A76 guest, thermalmonitord queried six providers that were absent from the I/O Registry. They were `AppleCLPC`, `ApplePMGR`, `AppleSMC`, `ApplePPM`, `AppleARMBacklight` and `IOPMPowerSource`. Some queries may have fallback paths. A failed lookup alone cannot identify the cause of a service timeout.
 
+### Assembled kernels and the watchdog
+
+Coral and Cepheus use the Snapdragon 855. The [Mi 9 hardware notes](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/guide/English/status.md) describe separate builds. They report a Home Screen and a 1080 × 2340 Adreno composition path. Coral uses its 1440 × 3040 panel and CPU composition. Those results do not specify a matching launch profile or a time to an interactive frame.
+
+We compared the run 105 assembled kernel against two source paths at [Cepheus 8205f62](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/tree/8205f6261fcad999bb2dd76b24e578662f9b92ca). Counts compare file contents at shared paths under XNU 12377.121.6. They exclude the hardware kit, firmware and private image.
+
+| Peer source | Shared paths | Byte-identical | Different |
+| --- | ---: | ---: | ---: |
+| Common Mi 9 kernel | 6,319 | 6,252 | 67 |
+| [Darwin integration](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/devices/cepheus/nabu/darwin-kernel-integration.patch) on [1aa639d](https://github.com/oosexgang/hakios-xnu-kernel/tree/1aa639d878bf7fb70117e820101906b38b6b9103) with the general board overlays before camera work | 6,327 | 6,115 | 212 |
+
+The common comparison matched 287 of 292 shared kernel files under `osfmk/kern`, 113 of 120 under `osfmk/arm64`, 38 of 40 under `osfmk/ipc`, 115 of 116 under `osfmk/vm` and all 35 under `bsd/vfs`. In particular, the core scheduler, thread state reader and synchronous exception handler matched. The scheduler's optional extra spill rule is inactive on Coral's performance-core boot. Both timer paths select interrupt 19. The CPU-kind allocation in `recount_startup` computes the same count for the physical topology. Neither comparison found a different algorithm for charging user and kernel time. File matches alone cannot establish runtime speed.
+
+The Mi 9 [UI demo](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/devices/cepheus/build-ram.sh#L116-L123) disables the launchd job and [omits the software timer](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/devices/cepheus/build-ram.sh#L155-L159). Its normal interactive recipe keeps supervision. The separate [resident builder](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/devices/cepheus/nabu/resident.py#L60-L68) removes the explicit zero from the input arguments. Its [watchdog driver](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/blob/8205f6261fcad999bb2dd76b24e578662f9b92ca/devices/cepheus/nabu/darwin-kernel-integration.patch#L12966-L12971) requires an explicit one. The [Coral comparison](dsu.md#temporary-watchdog-comparison) follows the paired UI demo changes without the demo gesture.
+
 ## Starting on a performance CPU
 
 The [Mi 9 port](https://github.com/not-exyy/hackios-xnu-kernel-cepheus/tree/3a3c33d22a643915d79405bdcf04f4825266c57d) targets the same Snapdragon 855. The following observations come from source inspection.

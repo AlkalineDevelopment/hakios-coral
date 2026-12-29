@@ -120,6 +120,42 @@ Each entry gives the observer second, user percentage and kernel percentage in t
 
 </details>
 
+### Did the four new measurements cause the early panic?
+
+The phone had already reproduced the early panic in run 104. The hashes of its kernel, APFS boot stage, ARM64 Image and fastboot package all matched run 103. The four additions in [4eefff7](https://github.com/AlkalineDevelopment/hakios-coral/commit/4eefff7) instrumented LaunchServices reuse, installation waits, launch images and SpringBoard exits for run 105. They did not extend any service deadline.
+
+| Run | First captured panic after fastboot | SpringBoard kills, observer seconds | Panic, observer seconds | First kill to panic |
+| --- | ---: | ---: | ---: | ---: |
+| [103](photos/ufs-panic-103.png) | 47 min 39.3 s | 2,713 and 2,774 | 2,833 | 120 s |
+| [104](photos/ufs-panic-104.png) | 4 min 28.1 s | 123 and 183 | 242 | 119 s |
+| [105](photos/ufs-panic-105.png) | 4 min 25.5 s | 121 and 181 | 239 | 118 s |
+
+Use one clock for each subtraction. The repeated boot removed 43 min 11.2 s before the first recorded panic. The two SpringBoard kills stayed about one minute apart. On the last two boots the report showed 23 heartbeats. The [explicit service expiry](../drivers/coral_watchdog.h#L181-L189) and a [lost daemon heartbeat](../drivers/coral_watchdog.h#L46-L60) take different paths. Only the first one matches these reports. Data reuse explains the shorter path to the failure. It does not establish that reading an old file killed SpringBoard or prove every migration plug-in succeeded.
+
+### Identifying kernel work
+
+Six of the 15 distinct run 105 stack samples began just after an instruction handled by the port's software compatibility path. Four began after a supervisor call. These are leads only. The old sampler could use a return address when the current program counter fell outside the shared cache, and [XNU briefly stops the thread for a state read](https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/osfmk/kern/thread_act.c#L849-L864). A delayed sample can appear on several pages.
+
+The linked run 105 kernel continued to update two shared debug counters after they finished logging. [The change](../patches/0042-bound-exception-logging.patch) stops writes after the 16 initial exception messages and after each instruction category's final logging milestone. The linked code branches around both updates at steady state. This saves shared writes. The time saved on the Pixel has not been isolated.
+
+The [CPU trace](dsu.md#springboard-cpu-accounting) measures the main thread independently of stack delivery. Compare its wall time running, queued and waiting before attributing a delay to any kernel path. The [Mi 9 comparison](comparison.md#assembled-kernels-and-the-watchdog) separates common XNU behavior from the board and launch profile.
+
+### Kernel time on the first Setup screen
+
+[Run 106](hardware.md#2026-12-29--run-106--first-setup-controls) followed one SpringBoard process through the previous two kill times. At the [last trace](photos/ufs-cpu-106.png) its main thread had been observed for 168 seconds, with 41 seconds of detailed windows. These counters are cumulative from attachment. The clocks include launch work before the diagnostic pages became visible.
+
+| Measurement | Physical reading |
+| --- | --- |
+| Main thread, percent of elapsed time | 27% user, 34% kernel, 0% runnable off CPU at display precision, 39% non-runnable |
+| Kernel share of main-thread CPU | 57% during detailed windows, 55% outside them |
+| Main thread, percent of sampled kernel CPU | 94% software instruction path, 2% supervisor calls, 4% VM aborts, 0% other |
+| Process, percent of sampled kernel CPU | 90% software instruction path, 6% supervisor calls, 3% VM aborts, 0% other |
+| Successful software instruction returns per sampled second | About 2.406 million across SpringBoard, including 1.475 million on the main thread |
+
+The common instruction path accounts for most of the sampled kernel CPU. The main thread also spent about 66 seconds non-runnable. No evidence assigns all of those waits to a single service. The last stack, sample 20, was 77 seconds old. Its preferences call chain cannot explain that whole interval. The next camera frame displayed [Setup controls](photos/ufs-setup-controls-106.png).
+
+This run changed the watchdog profile, logging and instrumentation together. It establishes that the original process lived long enough to reach a frame under this combination. It cannot isolate the logging speedup, prove successful supervised startup or extrapolate the main-thread percentages to the earlier 44-minute registration pass.
+
 ## Real cache and lock measurements
 
 The cache-size suggestions in the Coral performance notes were tested against seven archived A76 read streams. The table gives percent fewer 64 KiB fills relative to a cold, direct-mapped 4 MiB cache. The last column uses a different workload, the 63,989 lookups at 161 seconds in run 95. That comparison used a 4 MiB real cache plus simulated tags on the Pixel. It measures repeat reads, not elapsed time.
