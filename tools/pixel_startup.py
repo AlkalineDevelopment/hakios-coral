@@ -196,14 +196,14 @@ def check_volume_version(stage, current, migration_seed=False):
         raise ValueError("Unexpected fresh volume version or migration result")
 
 
-def check_display(stage, kernel, library):
+def check_display(stage, kernel, library, extend_idle=False):
     """The optional display component has exactly one consumer in the stage."""
     name = b"/private/preboot/libcoral-display.dylib"
     profile = name + b" SpringBoard\0"
     log = b"kern.hakios.coral_display\0"
     markers = (profile, b"CORAL DISPLAY PROFILE PASS", b"kern.exec_inject\0", log)
     if library is None:
-        if name in stage or any(m in stage for m in markers):
+        if extend_idle or name in stage or any(m in stage for m in markers):
             raise ValueError("Unexpected display component")
         return
     if any(stage.count(m) != 1 for m in markers) or stage.count(name + b" ") != 1:
@@ -215,8 +215,10 @@ def check_display(stage, kernel, library):
     required = (name + b"\0", log, b"BLSHOSDisplayInterface\0",
                 b"transitionToDisplayMode:withDuration:didChangeAlwaysOnBrightnessCurve:\0",
                 b"didCompleteTransitionToDisplayMode:withError:\0")
+    idle = (b"SBBacklightIdleTimer", b"_effectiveTimeoutForBaseTimeout:", b"five minutes later")
     if (stage.count(library) != 1 or any(m not in library for m in required)
-            or b"SBBacklightIdleTimer" in library or b"hw.backlight.power" in library
+            or any((token in library) != extend_idle for token in idle)
+            or b"hw.backlight.power" in library
             or b"coral_display\0" not in kernel or b"CORAL DISPLAY PROFILE PASS" not in kernel):
         raise ValueError("Display library or observer mismatch")
 
@@ -229,7 +231,7 @@ def audit(root, stage, kernel, image, setup_done, epoch, current=False, migratio
     check_volume_version(stage, current, migration_seed)
     if display_library is not None and (not setup_done or current or migration_seed):
         raise ValueError("Display profile requires fresh data with Setup preferences")
-    check_display(stage, kernel, display_library)
+    check_display(stage, kernel, display_library, watchdog_trial)
     if powerlog_off and display_library is None:
         raise ValueError("PowerLog comparison requires the display trace")
     check_powerlog(root, stage, image, powerlog_off, watchdog_trial)

@@ -55,6 +55,7 @@ void coral_vote_lock(void) { lck_mtx_lock(&coral_geni_lock); }
 void coral_vote_unlock(void) { lck_mtx_unlock(&coral_geni_lock); }
 bool coral_digitizer_allowed(void);
 unsigned coral_touch_activity(void);
+unsigned coral_keys_activity(void);
 unsigned coral_fts_progress(void);
 bool coral_fts_inherited(uint64_t *pins, uint32_t *vote);
 static unsigned coral_listening, coral_seen, coral_misses;
@@ -827,6 +828,7 @@ static struct coral_ufs_view coral_ufs_snapshot(const struct coral_tasks *tasks,
 {
     struct coral_ufs_view s={
         .seen=seen,.setup=setup,.jobs=coral_job_state(),.seconds=sec,.beats=coral_watchdog_beats(),
+        .touch_hid=coral_touch_activity(),.key_hid=coral_keys_activity(),
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
         .mac=coral_mac_state(),
 #endif

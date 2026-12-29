@@ -1,0 +1,88 @@
+--- a/drivers/board/buttons.c
++++ b/drivers/board/buttons.c
+@@ -61,4 +61,13 @@
+
+ #include "kernel.h"
++#include "coral_ufs_profile.h"
++#if CORAL_DSU && !defined(CORAL_BENCH)
++_Static_assert(HAKIOS_BUTTON_LOCK == 1 && HAKIOS_BUTTON_VOLUME_UP == 2 &&
++    HAKIOS_BUTTON_VOLUME_DOWN == 3, "physical HID button records");
++extern bool coral_keys_begin(unsigned usable);
++extern void coral_key_change(unsigned key, bool down);
++extern void coral_keys_retry(void);
++extern void coral_keys_end(void);
++#endif
+ #include "board.h"
+ #include "log.h"
+@@ -271,4 +280,16 @@
+ }
+
++/* Only the debounced PMIC path can reach the iOS consumer service.
++ * /dev/hakios-touch remains the reader for the standalone diagnostic. */
++static void
++physical_key(unsigned record, bool down)
++{
++#if CORAL_DSU && !defined(CORAL_BENCH)
++	coral_key_change(record, down);
++#else
++	hakios_touch_post(down ? HAKIOS_BUTTON_DOWN : HAKIOS_BUTTON_UP, record, 0, 0);
++#endif
++}
++
+ static void
+ button_look(struct button *b, bool pressed)
+@@ -302,5 +323,5 @@
+ 		printf("buttons: %s released at %s, after %llu ms\n", b->name, when, held / NSEC_PER_MSEC);
+ 	}
+-	hakios_touch_post(pressed ? HAKIOS_BUTTON_DOWN : HAKIOS_BUTTON_UP, b->record, 0, 0);
++	physical_key(b->record, pressed);
+ }
+
+@@ -323,5 +344,5 @@
+ 	b->last = false;
+ 	printf("buttons: %s let go: %s has not been read for %u looks in a row\n", b->name, p->name, p->unread);
+-	hakios_touch_post(HAKIOS_BUTTON_UP, b->record, 0, 0);
++	physical_key(b->record, false);
+ }
+
+@@ -360,6 +381,6 @@
+ 	printf("buttons: power PRESSED to wake the system (released before it was awake)\n");
+ 	power.presses++;
+-	hakios_touch_post(HAKIOS_BUTTON_DOWN, power.record, 0, 0);
+-	hakios_touch_post(HAKIOS_BUTTON_UP, power.record, 0, 0);
++	physical_key(power.record, true);
++	physical_key(power.record, false);
+ }
+
+@@ -592,7 +613,16 @@
+ 	}
+
++#if CORAL_DSU && !defined(CORAL_BENCH)
++	if (!coral_keys_begin(power.usable | (volume_up.usable << 1) | (volume_down.usable << 2))) {
++		printf("buttons: cannot publish physical keys as HID\n");
++		goto out;
++	}
++#endif
+ 	printf("buttons: step 5: watching%s%s%s, every %u ms: power is the side button\n", power.usable ? " power" : "",
+ 	    volume_up.usable ? " volume-up" : "", volume_down.usable ? " volume-down" : "", POLL_MS);
+ 	for (unsigned tick = 1;; tick++) {
++#if CORAL_DSU && !defined(CORAL_BENCH)
++		coral_keys_retry();
++#endif
+ 		buttons_poll();
+ 		publish_buttons(5);
+@@ -610,5 +640,5 @@
+ 					keys[k]->down = false;
+ 					printf("buttons: %s let go: it was held when the reads stopped\n", keys[k]->name);
+-					hakios_touch_post(HAKIOS_BUTTON_UP, keys[k]->record, 0, 0);
++					physical_key(keys[k]->record, false);
+ 				}
+ 			}
+@@ -617,4 +647,7 @@
+ 		delay_for_interval(POLL_MS, NSEC_PER_MSEC);
+ 	}
++#if CORAL_DSU && !defined(CORAL_BENCH)
++	coral_keys_end();
++#endif
+ out:
+ 	publish_buttons(stage);

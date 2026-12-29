@@ -17,7 +17,12 @@ git -C "$common" show "$COMMON_SHA:components/brightness/inject_backlight.c" > "
 # This file is identical at the pinned Cepheus and HakiOS revisions.
 [[ $(shasum -a 256 "$src" | cut -d' ' -f1) == e7144c0fc952a892190fb5e2c30873404e71a8d218fc7c04e0f07e20f3930ef0 ]]
 (cd "$work/display" && git apply --no-index "$repo/user/display.patch")
+if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then
+    [[ ${CORAL_DATA:-0} == 1 && ${CORAL_DATA_INIT:-0} == 0 ]] || exit 2
+    (cd "$work/display" && git apply --no-index "$repo/user/display-idle.patch")
+fi
 flags=(-Wall -Wextra -Werror -O2 -fblocks -fvisibility=hidden -DCORAL_DISPLAY_COMPONENT -Idrivers)
+if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then flags+=(-DCORAL_WD_TRIAL); fi
 for mode in WIDE NARROW MISMATCH; do
     xcrun --sdk macosx clang "${flags[@]}" -DCORAL_DISPLAY_TEST "-D$mode" \
         -fsanitize=address,undefined -fno-sanitize-recover=all -framework Foundation -framework CoreFoundation \

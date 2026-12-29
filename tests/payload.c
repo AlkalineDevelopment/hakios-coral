@@ -392,8 +392,13 @@ int main(int argc, char **argv)
     assert(!strcmp(a->commandLine,command));
     p.digitizer=true;
     assert(materialize(base,&p,19200000,0));
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+    assert(strlen(command)+sizeof(" coral_fts=4 buttons=1 buttons_steps=5")<=sizeof(command));
+    strcat(command," coral_fts=4 buttons=1 buttons_steps=5");
+#else
     assert(strlen(command)+sizeof(" coral_fts=4")<=sizeof(command));
     strcat(command," coral_fts=4");
+#endif
     assert(!strcmp(a->commandLine,command));
 #ifdef CORAL_DSU
     p.osm=true;

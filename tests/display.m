@@ -58,7 +58,14 @@ void coral_display_notify(unsigned event)
 int main(void)
 {
     @autoreleasepool {
-        assert([[SBBacklightIdleTimer new] _effectiveTimeoutForBaseTimeout:20]==20);
+        SBBacklightIdleTimer *timer=[SBBacklightIdleTimer new];
+        assert([timer _effectiveTimeoutForBaseTimeout:0]==0);
+        assert([timer _effectiveTimeoutForBaseTimeout:-1]==-1);
+#ifdef CORAL_WD_TRIAL
+        assert([timer _effectiveTimeoutForBaseTimeout:20]==320);
+#else
+        assert([timer _effectiveTimeoutForBaseTimeout:20]==20);
+#endif
         BLSHOSDisplayInterface *panel=[BLSHOSDisplayInterface new];
         void (^curve)(void)=^{ ++curves; };
 #ifdef MISMATCH

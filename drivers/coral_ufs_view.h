@@ -8,6 +8,7 @@
 struct coral_ufs_view {
     uint64_t storage,io,sweep,batches,battery,temperature,products;
     unsigned seen,jobs,setup,seconds,beats,processes,springboard,backboard,mac;
+    unsigned touch_hid,key_hid;
     unsigned clock_mode,mhz[3],peak_channel,heat,invalid;
     uint64_t skin;
     unsigned fcc;
@@ -130,7 +131,13 @@ static void coral_boot_checks(volatile uint32_t *fb,const struct coral_ufs_view 
             prefs=(s->seen&CORAL_SETUP_PREFS) ? "A50 PREFS UUID --" : "APPS 50 UUID --";
         if (s->seen&CORAL_MIGRATION_SEEDED)
             prefs=(s->seen&CORAL_HOST_UUID) ? "A50 SEED UUID OK" : "A50 SEED UUID --";
-        coral_cell(fb,SIDE,949,730,7,false,CORAL_SUBTLE,(s->seen&CORAL_APPS) ? prefs : "");
+        if (s->backboard && (s->touch_hid || s->key_hid)) {
+            unsigned k=s->key_hid,t=s->touch_hid;
+            snprintf(a,sizeof(a),"T%s%02X K%s%02X U%X P%X",
+                t&(1u<<24) ? "+" : "-",t&255,k&(1u<<24) ? "+" : "-",k&255,
+                (k>>8)&7,(k>>20)&7);
+            coral_cell(fb,SIDE,949,730,7,false,((t&k)&(1u<<24)) ? MINT : AMBER,a);
+        } else coral_cell(fb,SIDE,949,730,7,false,CORAL_SUBTLE,(s->seen&CORAL_APPS) ? prefs : "");
         coral_cell(fb,SIDE+740,949,480,7,true,CORAL_SUBTLE,b);
     }
     coral_rule(fb,1028);

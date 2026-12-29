@@ -277,8 +277,8 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     end(w);
     begin(w, "buttons");
 #if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
-    // N104AP's gesture interface. Coral has no physical Home key and
-    // its power and volume keys share a side. No events are generated.
+    // N104AP's gesture interface. Coral has no physical Home key.
+    // The verified PMIC and FTM5 drivers report the actual inputs.
     u32(w,"home-button-type",2);
 #endif
     end(w);
@@ -382,7 +382,13 @@ bool materialize(uint8_t *base, const struct plan *p, uint64_t clock, uint32_t m
 #endif
     static const char tsens[]=" coral_tsens=1";
     static const char gauge[]=" coral_gauge=1";
+#if defined(CORAL_DSU) && defined(CORAL_RAM_STARTUP)
+    // p->digitizer requires both the FTS wiring and the PMIC keys.
+    // The upstream key reader does not recognize our private FTS flag.
+    static const char digitizer[]=" coral_fts=4 buttons=1 buttons_steps=5";
+#else
     static const char digitizer[]=" coral_fts=4";
+#endif
 #ifdef CORAL_ACTIVE_CLOCKS
     static const char osm[]=" coral_osm=2";
 #else

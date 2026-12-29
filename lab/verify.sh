@@ -82,9 +82,13 @@ case "$kind" in
                     xcrun nm "$kernel" > "$work/coral-symbols"
                     for sym in coral_store_open coral_flow_savers coral_ulock_note coral_flow_read \
                             coral_history_page coral_history_available coral_launch_write coral_sb_reason \
-                            coral_charge_read coral_cause_tags coral_charge_target; do
+                            coral_charge_read coral_cause_tags coral_charge_target \
+                            coral_touch_begin coral_touch_send coral_keys_begin coral_key_change \
+                            coral_keys_activity hakios_buttons_init coral_fts_init; do
                         grep -q " _${sym}$" "$work/coral-symbols"
                     done
+                    grep -aFq 'Coral FTM5 touchscreen' "$kernel"
+                    grep -aFq 'Coral side and volume keys' "$kernel"
                 fi
                 options+=(--display-library "$lib") ;;
             *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;

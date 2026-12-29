@@ -1,0 +1,44 @@
+--- a/inject_backlight.c
++++ b/inject_backlight.c
+@@ -55,6 +55,6 @@
+ static mode_name_fn mode_name;
+ static bool trace;
++#endif
+ static timeout_fn original_timeout;
+-#endif
+ static SEL complete_sel;
+
+@@ -245,4 +245,6 @@
+ }
+
++#endif
++
+ static double
+ timeout(id self, SEL selector, double base)
+@@ -250,5 +252,5 @@
+ 	double t = original_timeout(self, selector, base);
+
+-	return t > 0 ? t + 24 * 60 * 60 : t;
++	return t > 0 ? t + 300.0 : t;
+ }
+
+@@ -267,8 +269,7 @@
+ 	original_timeout = (timeout_fn)method_getImplementation(m);     /* (kept before ours can be called) */
+ 	method_setImplementation(m, (IMP)timeout);
+-	say("hakios: SpringBoard: the idle timer dims and sleeps a day later\n");
+-}
+-
+-#endif
++	say("hakios: SpringBoard: the idle timer dims and sleeps five minutes later\n");
++}
++
+ __attribute__((constructor)) static void
+ backlight_init(void)
+@@ -280,6 +281,6 @@
+ 	char types[32] = "?", done_types[32] = "?", line[256];
+
+-#ifndef CORAL_DISPLAY_COMPONENT
+ 	idle_timer_init();
++#ifndef CORAL_DISPLAY_COMPONENT
+ 	mode_name_init();
+ #endif

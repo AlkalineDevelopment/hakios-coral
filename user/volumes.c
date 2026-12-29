@@ -203,6 +203,7 @@ static void check_profile(void)
 #endif
 #ifdef CORAL_RAM_STARTUP
         || !has_arg(args,"coral_reset_after=0") || !has_arg(args,"coral_tsens=1")
+        || !has_arg(args,"coral_fts=4") || !has_arg(args,"buttons=1") || !has_arg(args,"buttons_steps=5")
         || !has_arg(args,"coral_guard=1") || !has_arg(args,"coral_gauge=1")
 #else
         || !has_arg(args,"coral_reset_after=180")
