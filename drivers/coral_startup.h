@@ -87,6 +87,13 @@ extern void coral_thermal_off(void);
 #include "coral_service_health.h"
 #include "coral_bar.h"
 #include "coral_return_view.h"
+#ifdef CORAL_DATA
+#include "coral_launch.h"
+#include "coral_flow.h"
+static struct coral_launch_sample coral_launch_live,coral_launch_copy;
+static unsigned coral_launch_pid,coral_var_bits,coral_sb_reason;
+static void coral_capture_exit(unsigned pid,bool spring);
+#endif
 static bool coral_bar_log;
 static unsigned coral_display_events;
 static struct coral_exit_history coral_sb,coral_heat_exits,coral_dm_history,coral_pl_failures;
@@ -184,6 +191,20 @@ void coral_process_exit(proc_t proc,int rv)
 #if CORAL_DSU
     if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) return;
     const char *name=proc_best_name(proc);
+#ifdef CORAL_DATA
+    coral_flow_detach((unsigned)proc_pid(proc));
+    if (!strcmp(name,"SpringBoard")) {
+        const char *s=coral_exit_description(proc->p_exit_reason,OS_REASON_WATCHDOG);
+        uint64_t missing=0;
+        unsigned reason=s ? coral_watch_context(s,(unsigned)strlen(s)+1,&missing) : CORAL_WHY_NONE;
+        unsigned empty=0;
+        __atomic_compare_exchange_n(&coral_sb_reason,&empty,((unsigned)proc_pid(proc)<<8)|reason,
+                                     false,__ATOMIC_RELEASE,__ATOMIC_RELAXED);
+        coral_capture_exit((unsigned)proc_pid(proc),true);
+    } else if (coral_plugin_task(name) && (!WIFEXITED(rv) || WEXITSTATUS(rv))) {
+        coral_capture_exit((unsigned)proc_pid(proc),false);
+    }
+#endif
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
     if (coral_bar_log) {
         unsigned role=coral_server_role(name);
@@ -299,6 +320,8 @@ bool coral_present_begin(void);
 bool coral_trial_finished(void);
 void coral_present_done(void);
 bool coral_startup_end(bool timer, const char *log, const struct coral_return_info *info);
+bool coral_history_available(void);
+void coral_history_page(unsigned page);
 static void coral_summary(volatile uint32_t *fb, bool expanded);
 #if CORAL_DSU
 static void coral_ufs_end(volatile uint32_t *fb,bool timer,const char *reason,
@@ -348,6 +371,17 @@ void coral_logging_time(bool reply, bool outgoing)
 void coral_startup_line(const char *line)
 {
     if (!__atomic_load_n(&coral_listening,__ATOMIC_RELAXED)) return;
+#ifdef CORAL_DATA
+    if (!strncmp(line,"CORAL VAR ",10) && strlen(line)==14) {
+        unsigned value=1;
+        for (unsigned i=10;i<14;i++) {
+            if (line[i]<'0' || line[i]>'3') return;
+            value=value*4+(unsigned)(line[i]-'0');
+        }
+        __atomic_store_n(&coral_var_bits,value,__ATOMIC_RELEASE);
+        return;
+    }
+#endif
     coral_note_exit(coral_exits,line);
     unsigned event=coral_boot_event_for(line);
     if (event) __atomic_fetch_or(&coral_seen,event,__ATOMIC_RELEASE);
@@ -659,7 +693,40 @@ void coral_startup_close(void)
 
 #if defined(CORAL_NATIVE) && !defined(CORAL_BENCH)
 #include "coral_migration_watch.h"
+#ifdef CORAL_DATA
+#include "coral_history.h"
 #endif
+#endif
+bool coral_history_available(void)
+{
+#ifdef CORAL_DATA
+    return coral_bar_log && __atomic_load_n(&coral_page_latest,__ATOMIC_ACQUIRE)!=0 &&
+        __atomic_load_n(&coral_panel_users,__ATOMIC_ACQUIRE)==CORAL_PANEL_CLOSED;
+#else
+    return false;
+#endif
+}
+void coral_history_page(unsigned page)
+{
+#ifdef CORAL_DATA
+    if (!coral_history_available()) return;
+    unsigned latest=__atomic_load_n(&coral_page_latest,__ATOMIC_ACQUIRE);
+    unsigned first=__atomic_load_n(&coral_page_sb,__ATOMIC_ACQUIRE);
+    unsigned plugin=__atomic_load_n(&coral_page_pl,__ATOMIC_ACQUIRE);
+    unsigned id=page ? (plugin ? plugin : latest) : (first ? first : latest);
+    const char *title=page && plugin ? "PRIOR TO PL FAILURE" : "LAST SAMPLE";
+    if (!page && first) {
+        unsigned why=__atomic_load_n(&coral_sb_reason,__ATOMIC_ACQUIRE);
+        title=(why>>8)!=coral_pages[first].sb ? "PRIOR TO SB EXIT" :
+            (why&255)==CORAL_WHY_CHECKIN ? "SB NO CHECKINS" :
+            (why&255)==CORAL_WHY_MISSING ? "SB SENSOR REPORT" :
+            (why&255)==CORAL_WHY_OTHER ? "SB OTHER WD MESSAGE" : "SB NO WD TEXT";
+    }
+    coral_history_draw((volatile uint32_t *)vinfo.v_baseaddr,id,title);
+#else
+    (void)page;
+#endif
+}
 struct coral_tasks {
     unsigned springboard, backboard, total, setup, services, thermal, migrator;
 #if CORAL_DSU
@@ -1116,6 +1183,13 @@ static void coral_refresh(struct coral_tasks tasks)
         };
         coral_dsu_cache(&sample.cache);
         coral_bar_format(&progress,&sample);
+#ifdef CORAL_DATA
+        coral_history_collect(&sample,tasks.worker.pid);
+        if (tasks.springboard && sec>=42 && (coral_tick/3)%2) {
+            unsigned id=__atomic_load_n(&coral_page_latest,__ATOMIC_ACQUIRE);
+            progress=coral_pages[id].text;
+        }
+#endif
     }
 #endif
     lck_mtx_lock(&coral_view_lock);
@@ -1138,7 +1212,20 @@ static void coral_refresh(struct coral_tasks tasks)
         }
         coral_live_services(fb);
 #if CORAL_DSU
+#ifdef CORAL_DATA
+        static bool was_detail;
+        bool detail=coral_bar_log && tasks.springboard && sec>=42 && (coral_tick/3)%2;
+        if (detail) {
+            unsigned id=__atomic_load_n(&coral_page_latest,__ATOMIC_ACQUIRE);
+            coral_history_draw(fb,id,"LAUNCH TRACE");
+        } else {
+            if (was_detail) fill(fb,0,0,WIDTH,HEIGHT,DARK);
+            coral_live_ufs(fb,&tasks,sec,seen,setup,last_exit);
+        }
+        was_detail=detail;
+#else
         coral_live_ufs(fb,&tasks,sec,seen,setup,last_exit);
+#endif
 #else
         coral_temperature_row(fb);
         coral_gauge_row(fb,2640);
@@ -1177,6 +1264,9 @@ static void coral_view(void *arg, wait_result_t result)
         delay_for_interval(2,NSEC_PER_SEC);
         if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE)) break;
         struct coral_tasks tasks={0};
+#ifdef CORAL_DATA
+        coral_activity_begin();
+#endif
         proc_iterate(PROC_ALLPROCLIST,coral_task,&tasks,NULL,NULL);
         coral_refresh(tasks);
     }
@@ -1191,6 +1281,28 @@ static int coral_tsens_status SYSCTL_HANDLER_ARGS
     return SYSCTL_OUT(req,&v,sizeof(v));
 }
 SYSCTL_DECL(_kern_hakios);
+#ifdef CORAL_DATA
+static int coral_launch_write SYSCTL_HANDLER_ARGS
+{
+#pragma unused(oidp,arg1,arg2)
+    if (!__atomic_load_n(&coral_listening,__ATOMIC_ACQUIRE) || !coral_bar_log ||
+        !(__atomic_load_n(&coral_seen,__ATOMIC_ACQUIRE)&CORAL_DISPLAY_CONFIGURED) ||
+        !req->p || strcmp(proc_best_name(req->p),"SpringBoard")) return EPERM;
+    struct coral_launch_sample s;
+    if (!req->newptr || req->newlen!=sizeof(s) || req->oldptr) return EINVAL;
+    int error=SYSCTL_IN(req,&s,sizeof(s));
+    if (error) return error;
+    if (s.version!=1 || s.frames>CORAL_LAUNCH_DEPTH || s.flags>15 || !s.index) return EINVAL;
+    lck_mtx_lock(&coral_view_lock);
+    coral_launch_live=s;
+    coral_launch_pid=(unsigned)proc_pid(req->p);
+    lck_mtx_unlock(&coral_view_lock);
+    return 0;
+}
+SYSCTL_PROC(_kern_hakios, OID_AUTO, coral_launch,
+    CTLTYPE_OPAQUE | CTLFLAG_WR | CTLFLAG_ANYBODY | CTLFLAG_LOCKED,
+    NULL,0,coral_launch_write,"S,coral_launch_sample","Coral SpringBoard launch observation");
+#endif
 #if CORAL_DSU
 // Observation only. The display never depends on delivery of an event.
 static int coral_display_event_write SYSCTL_HANDLER_ARGS

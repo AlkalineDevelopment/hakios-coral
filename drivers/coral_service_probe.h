@@ -4,10 +4,11 @@
 #pragma once
 #include "coral_data_report.h"
 
-enum { CORAL_LS, CORAL_LS_OTHER, CORAL_MI, CORAL_CM, CORAL_SERVERS };
+enum { CORAL_LS, CORAL_LS_OTHER, CORAL_MI, CORAL_CM, CORAL_IX,
+       CORAL_SPLASH, CORAL_PASS, CORAL_BKS, CORAL_SERVERS };
 enum { CORAL_WRAPPER=CORAL_SERVERS, CORAL_MIGRATOR, CORAL_SPRING, CORAL_THERMAL, CORAL_WAITERS };
 struct coral_server_time {
-    uint64_t uid,at,all,perf;
+    uint64_t uid,at,all,perf,user;
     unsigned pid;
 };
 
@@ -19,7 +20,7 @@ struct coral_server_frame {
 };
 
 struct coral_server_rate {
-    unsigned pid,cpu,perf;
+    unsigned pid,cpu,perf,user;
     bool valid;
 };
 
@@ -43,6 +44,10 @@ static inline unsigned coral_server_role(const char *name)
     if (!strcmp(name,"installd") || !strcmp(name,"com.apple.mobile.installd")) return CORAL_MI;
     if (!strcmp(name,"containermanagerd") || !strcmp(name,"com.apple.containermanagerd"))
         return CORAL_CM;
+    if (!strcmp(name,"installcoordinationd")) return CORAL_IX;
+    if (!strcmp(name,"splashboardd")) return CORAL_SPLASH;
+    if (!strcmp(name,"passd")) return CORAL_PASS;
+    if (!strcmp(name,"backboardd")) return CORAL_BKS;
     return CORAL_SERVERS;
 }
 
@@ -88,6 +93,8 @@ static inline struct coral_server_report coral_server_rates(
             if (elapsed>UINT64_MAX/1000 || perf>all || all>elapsed*8) break;
             v->cpu=coral_core_pct(all,elapsed);
             v->perf=coral_core_pct(perf,elapsed);
+            if (n->user>=b->user && n->user-b->user<=all)
+                v->user=coral_core_pct(n->user-b->user,elapsed);
             v->valid=true;
             break;
         }

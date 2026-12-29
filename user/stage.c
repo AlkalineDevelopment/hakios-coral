@@ -82,6 +82,25 @@ static void restore_entry(const struct var_entry *e)
 static unsigned data_fresh;
 static const char data_ready[]="/private/var/.coral-data";
 static const char data_tag[]="coral-data-v1";
+// Inspect metadata once before launchd. A new template, a pending request
+// and existing preferences are different things. Do not read or seed values.
+static void data_inventory(void)
+{
+    static const char *const names[]={
+        "/private/var/datamigrator/migrate",
+        "/private/var/mobile/Library/Preferences/com.apple.migration.plist",
+        "/private/var/mobile/Library/Preferences/com.apple.DataMigration.plist",
+        "/private/var/root/Library/Preferences/com.apple.migration.plist"
+    };
+    char line[]="CORAL VAR 0000\n";
+    for (unsigned i=0;i<4;i++) {
+        struct stat64_head st={0};
+        long err=syscall6(340 /* lstat64 */,(long)names[i],(long)&st,0,0,0,0);
+        line[10+i]=err==-2 ? '0' : err || (st.mode&0170000)!=0100000 ? '3' :
+                   st.size ? '2' : '1';
+    }
+    say(line);
+}
 static void data_mount(void)
 {
     long err=syscall6(167,(long)"apfs",(long)"/private/var",0,(long)"/dev/coraldata,rw",0,0);
@@ -344,6 +363,7 @@ void start(void)
 #ifdef CORAL_DATA
     }
     data_finish();
+    data_inventory();
 #endif
 #endif
     const char *cache="/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e";

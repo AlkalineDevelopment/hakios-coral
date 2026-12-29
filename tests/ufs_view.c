@@ -216,13 +216,13 @@ static void check_services(void)
     assert(coral_server_role("containermanagerd")==CORAL_CM);
     assert(coral_server_role(NULL)==CORAL_SERVERS);
     struct coral_server_frame a={.at=1000},b={.at=3000};
-    coral_server_add(&a,CORAL_LS,(struct coral_server_time){12,1000,300,210,81});
-    coral_server_add(&a,CORAL_LS,(struct coral_server_time){11,1000,800,800,65});
-    coral_server_add(&a,CORAL_MI,(struct coral_server_time){13,1000,900,400,90});
+    coral_server_add(&a,CORAL_LS,(struct coral_server_time){12,1000,300,210,0,81});
+    coral_server_add(&a,CORAL_LS,(struct coral_server_time){11,1000,800,800,0,65});
+    coral_server_add(&a,CORAL_MI,(struct coral_server_time){13,1000,900,400,0,90});
     assert(a.task[CORAL_LS].pid==65 && a.task[CORAL_LS_OTHER].pid==81);
     // Second lsd becomes first. Installer has the same PID but a different incarnation.
-    coral_server_add(&b,CORAL_LS,(struct coral_server_time){12,3000,2800,2210,81});
-    coral_server_add(&b,CORAL_MI,(struct coral_server_time){14,3000,1000,500,90});
+    coral_server_add(&b,CORAL_LS,(struct coral_server_time){12,3000,2800,2210,0,81});
+    coral_server_add(&b,CORAL_MI,(struct coral_server_time){14,3000,1000,500,0,90});
     for (unsigned i=0;i<8;i++) b.idle[i]=i<4 ? 500 : 2000;
     struct coral_server_report r=coral_server_rates(&a,&b);
     assert(r.task[CORAL_LS].valid && r.task[CORAL_LS].cpu==125 && r.task[CORAL_LS].perf==100);
@@ -237,8 +237,8 @@ static void check_services(void)
     b.task[0].perf=210; b.task[0].all=300;
     r=coral_server_rates(&a,&b);
     assert(r.task[0].valid && !r.task[0].cpu);
-    coral_server_add(&b,CORAL_LS,(struct coral_server_time){14,3000,400,400,102});
-    coral_server_add(&b,CORAL_LS,(struct coral_server_time){10,3000,400,400,83});
+    coral_server_add(&b,CORAL_LS,(struct coral_server_time){14,3000,400,400,0,102});
+    coral_server_add(&b,CORAL_LS,(struct coral_server_time){10,3000,400,400,0,83});
     assert(b.extra && b.task[0].pid==83 && b.task[1].pid==81);
     const struct coral_manifest_directory dirs[]={{3,0},{10,1},{UINT64_MAX,0}};
     assert(coral_manifest_index(dirs,3,1)==3 && coral_manifest_index(dirs,3,3)==0);

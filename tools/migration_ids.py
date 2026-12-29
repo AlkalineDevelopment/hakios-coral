@@ -62,19 +62,31 @@ def manifest_directories(root):
         if not inode or inode in entries:
             raise ValueError("Ambiguous system bundle directory")
         entries[inode] = int(folder.suffix == ".appex")
+    # Keep the original A/E series comparable across runs. The framework
+    # pass between app plug-ins and ExtensionKit needs its own counter.
+    for parent in ("Frameworks", "PrivateFrameworks"):
+        for framework in (root / "System/Library" / parent).glob("*.framework"):
+            if framework.is_symlink() or not framework.is_dir():
+                continue
+            for subdir in ("PlugIns", "Extensions"):
+                for folder in _bundles(framework / subdir, ".appex"):
+                    inode = folder.stat().st_ino
+                    if not inode or inode in entries:
+                        raise ValueError("Ambiguous framework bundle directory")
+                    entries[inode] = 2
     return sorted(entries.items())
 
 
 def write_manifests(mounted, output):
     entries = manifest_directories(mounted / "root")
-    extensions = sum(kind for _, kind in entries)
-    if not 0 < extensions < len(entries) <= 4096:
+    apps, extensions, frameworks = (sum(kind == k for _, kind in entries) for k in range(3))
+    if not apps or not extensions or len(entries) > 4096:
         raise ValueError("Missing or oversized System manifest inventory")
     # Do not embed any app names, paths or identifiers.
     with output.open("x") as f:
         for inode, kind in entries:
             print(f"{{{inode}ULL,{kind}}},", file=f)
-    print(f"System manifest directories: {len(entries)-extensions} apps, {extensions} extensions")
+    print(f"System manifest directories: {apps} apps, {extensions} extensions, {frameworks} framework plug-ins")
 
 
 if __name__ == "__main__":

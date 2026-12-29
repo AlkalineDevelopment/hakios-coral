@@ -75,6 +75,16 @@ case "$kind" in
                 lib="$work/libcoral-display.dylib"
                 python3 -B "$common/tools/apfs/apfs.py" cat "$fw/test/$kind-stage.apfs" /libcoral-display.dylib > "$lib"
                 codesign --verify --strict "$lib"
+                if [[ ${CORAL_DATA:-0} == 1 ]]; then
+                    xcrun dyld_info -inits "$lib" | grep -F '_coral_launch_start'
+                    grep -aFq 'kern.hakios.coral_launch' "$lib"
+                    grep -aFq 'CORAL VAR ' "$fw/test/$kind-stage.apfs"
+                    xcrun nm "$kernel" > "$work/coral-symbols"
+                    for sym in coral_store_open coral_flow_savers coral_ulock_note coral_flow_read \
+                            coral_history_page coral_history_available coral_launch_write coral_sb_reason; do
+                        grep -q " _${sym}$" "$work/coral-symbols"
+                    done
+                fi
                 options+=(--display-library "$lib") ;;
             *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
         esac

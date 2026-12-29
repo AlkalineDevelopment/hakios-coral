@@ -88,8 +88,11 @@ static inline void coral_server_lines(struct coral_bar_text *out,const struct co
         coral_wait_line(line[12],r,CORAL_MIGRATOR,"DM");
         coral_wait_line(line[13],r,CORAL_SPRING,"SB");
         const unsigned order[]={CORAL_WRAPPER,CORAL_LS,CORAL_MI,CORAL_CM,CORAL_MIGRATOR,
-                                CORAL_SPRING,CORAL_THERMAL,CORAL_LS_OTHER};
-        const char *names[]={"PL","LS","MI","CM","DM","SB","TM","L2"};
+                                CORAL_SPRING,CORAL_THERMAL,CORAL_LS_OTHER,
+                                CORAL_IX,CORAL_SPLASH,CORAL_PASS,CORAL_BKS};
+        const char *names[]={"PL","LS","MI","CM","DM","SB","TM","L2","IX","XB","PK","BB"};
+        _Static_assert(sizeof(order)/sizeof(order[0])==CORAL_WAITERS &&
+                       sizeof(names)/sizeof(names[0])==CORAL_WAITERS,"waiter list");
         unsigned live[CORAL_WAITERS],count=0;
         for (unsigned j=0;j<CORAL_WAITERS;j++) if (r->wait[order[j]][2]) live[count++]=j;
         if (count) {

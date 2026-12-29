@@ -1,0 +1,113 @@
+--- a/kernel/patches/0004-mach.patch
++++ b/kernel/patches/0004-mach.patch
+@@ -773,7 +773,7 @@
+ +#include "../../bsd/dev/board/coral_ufs_profile.h"
+ +#ifdef CORAL_DATA
+ +extern void coral_reply_begin(ipc_port_t, uint32_t);
+-+extern void coral_reply_end(thread_t);
+++extern void coral_reply_end(thread_t, mach_msg_return_t);
+ +#endif
+  extern void coral_logging_attempt(void);
+  extern void coral_logging_time(bool reply, bool outgoing);
+@@ -784,7 +784,7 @@
+  	 */
+ +#ifdef CORAL_DATA
+ +	if (self->ith_special_reply_port && (void *)object == (void *)self->ith_special_reply_port) {
+-+		coral_reply_end(self);
+++		coral_reply_end(self, mr);
+ +	}
+ +#endif
+  	mach_msg_receive_results_complete(object);
+@@ -800,3 +800,29 @@
+  		ip_reference(dest_port);
+  		ip_mq_unlock(dest_port);
+
++diff --git a/bsd/kern/sys_ulock.c b/bsd/kern/sys_ulock.c
++--- a/bsd/kern/sys_ulock.c
+++++ b/bsd/kern/sys_ulock.c
++@@ -39,6 +39,10 @@
++ #include <sys/malloc.h>
++ #include <sys/sysproto.h>
++ #include <sys/pthread_shims.h>
+++#include <dev/board/coral_ufs_profile.h>
+++#ifdef CORAL_DATA
+++extern void coral_ulock_note(uint64_t, uint64_t, uint32_t, uint64_t);
+++#endif
++
++ #include <mach/mach_types.h>
++
++@@ -774,6 +778,11 @@
++ 	turnstile_update_inheritor_complete(ts, TURNSTILE_INTERLOCK_NOT_HELD);
++
++ 	if (wr == THREAD_WAITING) {
+++#ifdef CORAL_DATA
+++		/* No interlock is held here. The wait keeps a reference on its owner. */
+++		coral_ulock_note(thread_tid(self), owner_thread ? thread_tid(owner_thread) : 0,
+++		    opcode, deadline);
+++#endif
++ 		if (set_owner && owner_thread != THREAD_NULL) {
++ 			thread_handoff_parameter(owner_thread, ulock_wait_continue, ull, THREAD_HANDOFF_NONE);
++ 		} else {
+--- a/fs/apfs/apfs_rw.c
++++ b/fs/apfs/apfs_rw.c
+@@ -2313,6 +2313,9 @@
+ #ifdef CORAL_DATA
+ #include <dev/board/coral_apfs_sample.h>
+ #else
++#define coral_store_lookup apfs_rw_lookup
++#define coral_store_open apfs_rw_open
++#define coral_store_remove apfs_rw_remove
+ #define coral_store_create apfs_rw_create
+ #define coral_store_write apfs_rw_write
+ #define coral_store_rename apfs_rw_rename
+@@ -2321,10 +2324,10 @@
+
+ static const struct vnodeopv_entry_desc apfs_rw_vnodeop_entries[] = {
+ 	{ .opve_op = &vnop_default_desc, .opve_impl = (VOPFUNC)vn_default_error },
+-	{ .opve_op = &vnop_lookup_desc, .opve_impl = (VOPFUNC)apfs_rw_lookup },
++	{ .opve_op = &vnop_lookup_desc, .opve_impl = (VOPFUNC)coral_store_lookup },
+ 	{ .opve_op = &vnop_create_desc, .opve_impl = (VOPFUNC)coral_store_create },
+ 	{ .opve_op = &vnop_mknod_desc, .opve_impl = (VOPFUNC)apfs_rw_mknod },
+-	{ .opve_op = &vnop_open_desc, .opve_impl = (VOPFUNC)apfs_rw_open },
++	{ .opve_op = &vnop_open_desc, .opve_impl = (VOPFUNC)coral_store_open },
+ 	{ .opve_op = &vnop_close_desc, .opve_impl = (VOPFUNC)apfs_rw_close },
+ 	{ .opve_op = &vnop_getattr_desc, .opve_impl = (VOPFUNC)apfs_rw_getattr },
+ 	{ .opve_op = &vnop_setattr_desc, .opve_impl = (VOPFUNC)apfs_rw_setattr },
+@@ -2332,7 +2335,7 @@
+ 	{ .opve_op = &vnop_write_desc, .opve_impl = (VOPFUNC)coral_store_write },
+ 	{ .opve_op = &vnop_ioctl_desc, .opve_impl = (VOPFUNC)apfs_rw_ioctl },
+ 	{ .opve_op = &vnop_fsync_desc, .opve_impl = (VOPFUNC)apfs_rw_fsync },
+-	{ .opve_op = &vnop_remove_desc, .opve_impl = (VOPFUNC)apfs_rw_remove },
++	{ .opve_op = &vnop_remove_desc, .opve_impl = (VOPFUNC)coral_store_remove },
+ 	{ .opve_op = &vnop_link_desc, .opve_impl = (VOPFUNC)apfs_rw_link },
+ 	{ .opve_op = &vnop_rename_desc, .opve_impl = (VOPFUNC)coral_store_rename },
+ 	{ .opve_op = &vnop_renamex_desc, .opve_impl = (VOPFUNC)coral_store_renamex },
+--- a/arch/arm64/kernel/loader_return.c
++++ b/arch/arm64/kernel/loader_return.c
+@@ -594,6 +594,8 @@
+ static bool coral_reset_on_exit;
+ #include "../../bsd/dev/board/coral_return.h"
+ extern bool coral_startup_end(bool timer, const char *log, const struct coral_return_info *info);
++extern bool coral_history_available(void);
++extern void coral_history_page(unsigned page);
+ extern void psci_system_reset(void);
+
+ static void
+@@ -630,7 +632,16 @@
+ 		info.panic = panic_active() != 0;
+ 		info.caller = (uintptr_t)__builtin_return_address(0);
+ 		bool report = coral_startup_end(false, debug_buf_base, &info);
+-		delay_for_interval(report ? 20 : 8, NSEC_PER_SEC);
++		/* Reuse the existing 20 second window. Read only preformatted snapshots. */
++		if (report && coral_history_available()) {
++			delay_for_interval(8, NSEC_PER_SEC);
++			coral_history_page(0);
++			delay_for_interval(6, NSEC_PER_SEC);
++			coral_history_page(1);
++			delay_for_interval(6, NSEC_PER_SEC);
++		} else {
++			delay_for_interval(report ? 20 : 8, NSEC_PER_SEC);
++		}
+ 		psci_system_reset();
+ 		return;
+ 	}

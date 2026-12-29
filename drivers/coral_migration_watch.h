@@ -12,7 +12,7 @@ static const struct coral_manifest_directory coral_manifests[]={
 enum { CORAL_MANIFEST_COUNT=sizeof(coral_manifests)/sizeof(coral_manifests[0]) };
 _Static_assert(CORAL_MANIFEST_COUNT>0 && CORAL_MANIFEST_COUNT<=4096,"manifest inventory");
 static uint32_t coral_open_bits[(CORAL_MANIFEST_COUNT+31)/32];
-static unsigned coral_manifest_total,coral_distinct[2];
+static unsigned coral_manifest_total,coral_distinct[3];
 
 // Resolve only known System bundle directory IDs. An inode on a Cryptex
 // can have the same number, and PID 1 reads all 50 staged aliases itself.
@@ -26,7 +26,7 @@ static void coral_manifest_open(vnode_t vp,uint64_t directory)
     vnode_putname(name);
     if (!match) return;
     __atomic_fetch_add(&coral_manifest_total,1,__ATOMIC_RELAXED);
-    if (coral_manifest_first(coral_open_bits,i))
+    if (coral_manifests[i].extension<3 && coral_manifest_first(coral_open_bits,i))
         __atomic_fetch_add(&coral_distinct[coral_manifests[i].extension],1,__ATOMIC_RELAXED);
 }
 static const struct {
@@ -37,6 +37,7 @@ static const struct {
 };
 _Static_assert(sizeof(coral_plugins)/sizeof(coral_plugins[0])==57,"24B156 migration inventory");
 static uint64_t coral_opened[64];
+static unsigned coral_bundles_seen;
 void coral_bundle_open(vnode_t vp,uint64_t directory);
 void coral_bundle_open(vnode_t vp,uint64_t directory)
 {
@@ -57,7 +58,13 @@ void coral_bundle_open(vnode_t vp,uint64_t directory)
         if (!name) return;
         bool match=!strcmp(name,coral_plugins[i].executable) || !strcmp(name,"Info.plist");
         vnode_putname(name);
-        if (match) __atomic_store_n(&coral_opened[uid&63],(uid<<8)|(i+1),__ATOMIC_RELEASE);
+        if (match) {
+            __atomic_store_n(&coral_opened[uid&63],(uid<<8)|(i+1),__ATOMIC_RELEASE);
+            // The same wrapper can open both bundles while tasks overlap.
+            unsigned bit=!strcmp(coral_plugins[i].executable,"PassbookDataMigrator") ? 1 :
+                !strcmp(coral_plugins[i].executable,"SpringBoard") ? 2 : 0;
+            if (bit) __atomic_fetch_or(&coral_bundles_seen,bit,__ATOMIC_RELAXED);
+        }
         break;
     }
 }
@@ -79,7 +86,48 @@ static struct coral_server_frame coral_previous,coral_current;
 #include <sys/user.h>
 extern struct coral_data_report coral_data_snapshot(void);
 extern uint64_t coral_cluster_writes(void);
-extern void coral_wait_detail(task_t,uint64_t [3]);
+static unsigned coral_launch_sample_pid;
+static struct coral_focus coral_focus_now[CORAL_WAITERS],coral_install_wait;
+static unsigned coral_install_role,coral_install_tick;
+static unsigned coral_ls_reads,coral_ls_early,coral_ls_absent,coral_ls_removed;
+static unsigned coral_ls_mi,coral_ls_ix;
+
+// Only the existing observer writes this ledger. A gap, a reused PID or a
+// slot collision discards one interval. Keep numeric IDs and rates alone.
+static struct {
+    uint64_t uid,at,all,user;
+    unsigned tick;
+} coral_cost[2048];
+static unsigned coral_tick;
+static struct coral_server_rate coral_top,coral_sb_cost;
+static void coral_activity_begin(void)
+{
+    ++coral_tick;
+    memset(&coral_top,0,sizeof(coral_top));
+    memset(&coral_sb_cost,0,sizeof(coral_sb_cost));
+    memset(coral_focus_now,0,sizeof(coral_focus_now));
+    lck_mtx_lock(&coral_view_lock);
+    coral_launch_copy=coral_launch_live;
+    coral_launch_sample_pid=coral_launch_pid;
+    lck_mtx_unlock(&coral_view_lock);
+}
+static void coral_activity_cost(const struct coral_server_time *n,const char *name)
+{
+    if (!n->pid || !n->uid) return;
+    unsigned i=n->pid&2047;
+    if (coral_cost[i].uid==n->uid && coral_cost[i].tick+1==coral_tick &&
+        n->at>coral_cost[i].at && n->all>=coral_cost[i].all && n->user>=coral_cost[i].user) {
+        uint64_t dt=n->at-coral_cost[i].at,all=n->all-coral_cost[i].all,user=n->user-coral_cost[i].user;
+        if (dt<UINT64_MAX/1000 && all<=8*dt && user<=all) {
+            struct coral_server_rate rate={.valid=true,.pid=n->pid,
+                .cpu=coral_core_pct(all,dt),.user=coral_core_pct(user,dt)};
+            if (rate.cpu>coral_top.cpu) coral_top=rate;
+            if (!strcmp(name,"SpringBoard")) coral_sb_cost=rate;
+        }
+    }
+    coral_cost[i].uid=n->uid; coral_cost[i].at=n->at; coral_cost[i].tick=coral_tick;
+    coral_cost[i].all=n->all; coral_cost[i].user=n->user;
+}
 unsigned coral_current_syscall(thread_t thread);
 unsigned coral_current_syscall(thread_t thread)
 {
@@ -103,14 +151,38 @@ void coral_store_event(unsigned op,int error,unsigned long long bytes,bool db)
     if (bytes) __atomic_fetch_add(&coral_ls_written,bytes,__ATOMIC_RELAXED);
     if (db && !error) {
         if (op==1) __atomic_fetch_add(&coral_ls_created,1,__ATOMIC_RELAXED);
-        if (op==2) __atomic_fetch_add(&coral_ls_renamed,1,__ATOMIC_RELAXED);
+        if (op==2) {
+            __atomic_fetch_add(&coral_ls_renamed,1,__ATOMIC_RELAXED);
+            unsigned mask=coral_flow_savers((unsigned)proc_pid(p));
+            if (mask&1) __atomic_fetch_add(&coral_ls_mi,1,__ATOMIC_RELAXED);
+            if (mask&2) __atomic_fetch_add(&coral_ls_ix,1,__ATOMIC_RELAXED);
+        }
+        if (op==4) {
+            __atomic_fetch_add(&coral_ls_reads,1,__ATOMIC_RELAXED);
+            if (!__atomic_load_n(&coral_ls_created,__ATOMIC_RELAXED) &&
+                !__atomic_load_n(&coral_ls_renamed,__ATOMIC_RELAXED))
+                __atomic_fetch_add(&coral_ls_early,1,__ATOMIC_RELAXED);
+        }
+        if (op==5) __atomic_fetch_add(&coral_ls_absent,1,__ATOMIC_RELAXED);
+        if (op==6) __atomic_fetch_add(&coral_ls_removed,1,__ATOMIC_RELAXED);
     }
 }
 static void coral_observe_wait(unsigned role,task_t task)
 {
     uint64_t *sample=coral_current.wait[role];
     memset(sample,0,sizeof(coral_current.wait[role]));
-    coral_wait_detail(task,sample);
+    struct coral_focus *f=&coral_focus_now[role];
+    unsigned pid=(unsigned)task_pid(task);
+    coral_flow_attach(pid,role);
+    memset(f,0,sizeof(*f));
+    coral_wait_detail(task,sample,f,role==CORAL_SPRING && pid==coral_launch_sample_pid ?
+                      coral_launch_copy.main_tid : 0);
+    if ((role==CORAL_WRAPPER || role==CORAL_MI || role==CORAL_IX) &&
+        f->lock_thread && (!coral_install_wait.lock_thread || f->lock_age>coral_install_wait.lock_age)) {
+        coral_install_wait=*f;
+        coral_install_role=role;
+        coral_install_tick=coral_tick;
+    }
 }
 static void coral_peer_label(unsigned pid,char out[7])
 {
@@ -129,18 +201,23 @@ static void coral_peer_label(unsigned pid,char out[7])
 static void coral_server_observe(proc_t p,const char *name)
 {
     unsigned role=coral_server_role(name);
+#ifndef CORAL_DATA
     if (role==CORAL_SERVERS) return;
+#endif
     task_t t=proc_task(p);
     if (!t) return;
     struct recount_usage all={0},perf={0};
     recount_task_usage_cpu_kinds(t,&all,&perf,NULL);
     struct recount_times_mach a=recount_usage_times_mach(&all),b=recount_usage_times_mach(&perf);
+    struct coral_server_time measured={
+        .pid=(unsigned)proc_pid(p),.uid=proc_uniqueid(p),.at=mach_absolute_time(),
+        .all=a.rtm_user+a.rtm_system,.perf=b.rtm_user+b.rtm_system,.user=a.rtm_user};
 #ifdef CORAL_DATA
+    coral_activity_cost(&measured,name);
+    if (role==CORAL_SERVERS) return;
     unsigned prior=coral_current.task[CORAL_LS].pid;
 #endif
-    coral_server_add(&coral_current,role,(struct coral_server_time){
-        .pid=(unsigned)proc_pid(p),.uid=proc_uniqueid(p),.at=mach_absolute_time(),
-        .all=a.rtm_user+a.rtm_system,.perf=b.rtm_user+b.rtm_system});
+    coral_server_add(&coral_current,role,measured);
 #ifdef CORAL_DATA
     if (role==CORAL_LS && prior && prior==coral_current.task[CORAL_LS_OTHER].pid)
         memcpy(coral_current.wait[CORAL_LS_OTHER],coral_current.wait[CORAL_LS],sizeof(coral_current.wait[0]));

@@ -26,10 +26,18 @@ for mode in WIDE NARROW MISMATCH; do
 done
 name=libcoral-display.dylib
 out="$work/root/$name"
+observers=()
+if [[ ${CORAL_DATA:-0} == 1 ]]; then
+    observers+=(user/launch.m -framework Foundation)
+fi
 xcrun --sdk iphoneos clang "${flags[@]}" -target arm64e-apple-ios16.5 -dynamiclib \
-    -Wl,-fixup_chains -install_name "/private/preboot/$name" -framework CoreFoundation -lobjc "$src" -o "$out"
+    -Wl,-fixup_chains -install_name "/private/preboot/$name" -framework CoreFoundation -lobjc "$src" \
+    ${observers[@]+"${observers[@]}"} -o "$out"
 codesign --sign - --timestamp=none --identifier org.hakios.coral.display "$out"
 chmod 0555 "$out"
 codesign --verify --strict "$out"
 [[ $(xcrun lipo -archs "$out") == arm64e ]]
 xcrun dyld_info -inits "$out" | grep -F '_backlight_init'
+if [[ ${CORAL_DATA:-0} == 1 ]]; then
+    xcrun dyld_info -inits "$out" | grep -F '_coral_launch_start'
+fi
