@@ -91,6 +91,13 @@ if [[ ${1:-ram} == dsu ]]; then
                 if [[ ${CORAL_DATA_INIT:-0} == 1 ]]; then
                     echo '#define CORAL_DATA_INIT 1' >> "$stage/coral_ufs_profile.h"
                 fi
+                if [[ -n ${CORAL_REWRITE:-} ]]; then
+                    case $CORAL_REWRITE in 0|1) ;; *) echo "CORAL_REWRITE must be 0 or 1" >&2; exit 2 ;; esac
+                    git -C "$upstream" diff --exit-code "$COMMON_SHA" -- arch/arm64/tools/pacstrip.c fs/apfs tools/apfs
+                    echo '#define CORAL_REWRITE 1' >> "$stage/coral_ufs_profile.h"
+                    python3 -B "$repo/tools/cache_rewrite.py" "$lab/private/apple/24B156" "$upstream" \
+                        "$stage/coral_index.h" "$stage/coral_rewrite_data.h" "$lab/private/apple/24B156/test/rewrite.json"
+                fi
                 python3 -B "$repo/tools/data_template.py" "$lab/private/coral-ufs/coral-data.tmpl" \
                     "$stage/coral_var_image.h"
             fi

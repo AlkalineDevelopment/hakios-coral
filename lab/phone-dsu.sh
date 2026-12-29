@@ -8,10 +8,14 @@ a=$lab/artifacts
 export CORAL_SETUP_DONE=0 CORAL_CURRENT_VAR=0 CORAL_QUEUE_TEST=0 CORAL_ACTIVE_CLOCKS=0 CORAL_BAR_LOG=0
 export CORAL_MIGRATION_SEED=0 CORAL_DISPLAY=0 CORAL_POWERLOG_OFF=0
 export CORAL_BENCH=0 CORAL_NATIVE=0 CORAL_DATA=0 CORAL_DATA_INIT=0 CORAL_WD_TRIAL=0
+# Empty means no rewrite table at all. 0 and 1 build the same kernel.
+export CORAL_REWRITE=
 case "${1:-read}" in
-    data-init|data-trace|data-no-watchdog)
+    data-init|data-trace|data-emulate|data-no-watchdog)
         kind=dsu-startup; CORAL_SETUP_DONE=1; CORAL_ACTIVE_CLOCKS=1; CORAL_QUEUE_TEST=1
         CORAL_BAR_LOG=1; CORAL_POWERLOG_OFF=1; CORAL_DISPLAY=1; CORAL_NATIVE=1; CORAL_DATA=1
+        CORAL_REWRITE=1
+        if [[ $1 == data-emulate ]]; then CORAL_REWRITE=0; fi
         if [[ $1 == data-init ]]; then CORAL_DATA_INIT=1; fi
         if [[ $1 == data-no-watchdog ]]; then CORAL_WD_TRIAL=1; fi ;;
     read) kind=dsu ;;
@@ -29,7 +33,7 @@ case "${1:-read}" in
         if [[ $1 == performance || $1 == clocks || $1 == current-trace ]]; then CORAL_CURRENT_VAR=1; fi
         if [[ $1 == mi9-trace ]]; then CORAL_CURRENT_VAR=1; CORAL_BAR_LOG=1; CORAL_MIGRATION_SEED=1; fi
         if [[ $1 != clocks ]]; then CORAL_QUEUE_TEST=1; fi ;;
-    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace|data-init|data-trace|data-no-watchdog]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [read|bench|startup|setup-done|setup-current|queue-test|clocks|performance|performance-fresh|performance-trace|display-trace|powerlog-trace|native-trace|current-trace|mi9-trace|data-init|data-trace|data-emulate|data-no-watchdog]" >&2; exit 2 ;;
 esac
 [[ $# -le 1 ]] || exit 2
 if [[ $(uname -s) == Darwin ]]; then
@@ -40,6 +44,8 @@ if [[ $CORAL_DATA == 1 ]]; then
         -DCORAL_UFS_DRIVER=1 -DCORAL_DSU=1 -Idrivers -Iloader tests/data_bounds.c loader/request.c \
         -o "$a/test-data-bounds"
     "$a/test-data-bounds"
+    # With HAKIOS set the synthetic cache test cannot skip itself.
+    HAKIOS=${HAKIOS:-"$lab/hakios-dev"} python3 -B tests/test_rewrite.py -v
 fi
 python3 -B tests/test_storage.py -v
 python3 -B tests/test_dsu.py -v

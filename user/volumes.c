@@ -8,10 +8,17 @@
 _Static_assert(CORAL_HOLD==MONITOR_SECONDS, "monitor reset interval");
 #endif
 
-struct file_check { const char *path; unsigned bytes, crc; };
+struct file_check { const char *path; unsigned bytes, crc;
+#ifdef CORAL_REWRITE
+    unsigned rewritten;
+#endif
+};
 #include "ios_files.h"
 
 static struct volume_result result;
+#ifdef CORAL_REWRITE
+static unsigned rewriting;
+#endif
 #ifdef CORAL_BENCH
 extern unsigned run_benchmark(void);
 #endif
@@ -218,6 +225,12 @@ static void check_profile(void)
 #endif
         )
         finish_volumes(3,4);
+#ifdef CORAL_REWRITE
+    // The argument is the request, the sysctl is what the disk does.
+    rewriting=feature("kern.hakios.coral_rewrite");
+    if (rewriting>1 || !has_arg(args,rewriting ? "coral_rewrite=1" : "coral_rewrite=0")) finish_volumes(3,8);
+    say("CORAL REWRITE "); say_number(rewriting); say("\n");
+#endif
 #ifdef CORAL_BENCH
     for (unsigned i=0;!feature("kern.hakios.coral_guard");i++) {
         if (i>=40) finish_volumes(3,7);
@@ -270,6 +283,19 @@ static void check_cpu(void)
 }
 #endif
 
+#ifdef CORAL_REWRITE
+// One instruction in the largest code file, through APFS as dyld maps it.
+static void check_rewrite(void)
+{
+    uint32_t word=0;
+    long fd=syscall6(SYS_open,(long)CORAL_PROBE_FILE,0,0,0,0,0);
+    if (fd<0) finish_volumes(4,(unsigned)-fd);
+    long n=syscall6(153 /* pread */,fd,(long)&word,sizeof(word),(long)CORAL_PROBE_AT,0,0);
+    if (syscall6(SYS_close,fd,0,0,0,0,0)) finish_volumes(6,2);
+    if (n!=sizeof(word) || word!=(rewriting ? CORAL_PROBE_NOW : CORAL_PROBE_WAS)) finish_volumes(6,4);
+}
+#endif
+
 static void compare_file(const struct file_check *f)
 {
     say("CORAL CHECK "); say(f->path); say("\n");
@@ -286,7 +312,11 @@ static void compare_file(const struct file_check *f)
         for (long i=0;i<n;i++) crc=(crc>>8)^table[(crc^buffer[i])&255];
     }
     if (syscall6(SYS_close,fd,0,0,0,0,0)) finish_volumes(6,2);
-    if (total!=f->bytes || ~crc!=f->crc) finish_volumes(6,3);
+    unsigned expected=f->crc;
+#ifdef CORAL_REWRITE
+    if (rewriting) expected=f->rewritten;
+#endif
+    if (total!=f->bytes || ~crc!=expected) finish_volumes(6,3);
     result.bytes+=total;
     ++result.matched;
 }
@@ -312,6 +342,9 @@ void check_volumes(void)
             say("CORAL RELEASE "); say(result.release); say("\n");
         }
     }
+#ifdef CORAL_REWRITE
+    check_rewrite();
+#endif
 #ifdef CORAL_VMSTAT
     int fault=run_vmstat(&result);
     if (fault) finish_volumes(8,(unsigned)fault);
