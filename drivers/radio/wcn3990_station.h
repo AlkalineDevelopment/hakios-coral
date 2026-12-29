@@ -8,6 +8,13 @@
 #include "wcn3990_wpa_wire.h"
 #include "wcn3990_ap_wire.h"
 
+/* Coral: what becomes of data frames, for the log. Kinds and counts, never contents or addresses. */
+static struct {
+	uint32_t tx[8];                 /* by the firmware's word: 0 sent, 1 thrown away, 2 no answer, 3 put off */
+	uint32_t group, self, held, refused, kinds[32];
+	unsigned said;
+	uint64_t next;
+} coral_link;
 static unsigned coral_scan_frequency;   /* the last channel that the firmware said it went to, and when */
 static uint64_t coral_scan_heard;
 static void wcn3990_ap_htt_event(const uint8_t *p, unsigned size);
@@ -397,6 +404,21 @@ wcn3990_station_data_rx(const uint8_t *event, unsigned size)
 			unsigned length = wcn3990_le16(event + WCN3990_HTT_RX_HEADER + i * WCN3990_HTT_RX_ENTRY + 8);
 			unsigned frame_size = wcn3990_htt_rx_ethernet_ref(buffer, length, wcn3990_net.address,
 			    wcn3990_auth.bss->bssid, ethernet, &frame_ptr);
+			if (frame_size == 0) {
+				coral_link.refused++;
+				if (coral_link.said < 24) {
+					coral_link.said++;
+					tell("WCN3990: refused a frame: %u bytes, attention %#x, end %#x, start %#x, first %02x %02x, offload %u\n",
+					    length, wcn3990_le32(buffer + WCN3990_HTT_RX_ATTENTION),
+					    wcn3990_le32(buffer + WCN3990_HTT_RX_MSDU_END + 16),
+					    wcn3990_le32(buffer + WCN3990_HTT_RX_MSDU_START + 8),
+					    buffer[WCN3990_HTT_RX_PAYLOAD], buffer[WCN3990_HTT_RX_PAYLOAD + 1], offload);
+				}
+			} else if (frame_ptr[0] & 1) {
+				coral_link.group++;
+			} else {
+				coral_link.self++;
+			}
 			enum wcn3990_eapol_way way = frame_size != 0 ?
 			    wcn3990_eapol_rx_way(frame_ptr, frame_size, enterprise) : WCN3990_EAPOL_DROP;
 			if (enterprise && frame_size >= 18u && way != WCN3990_EAPOL_DATA && wcn3990_auth.eapol_rx_said < 64) {
@@ -419,6 +441,9 @@ wcn3990_station_data_rx(const uint8_t *event, unsigned size)
 					wcn3990_sta.received_frames++;
 				}
 			}
+		}
+		if (!deliver) {
+			coral_link.held++;
 		}
 		wcn3990_wmi_put32(buffer + WCN3990_HTT_RX_ATTENTION, 0);
 		FlushPoC_DcacheRegion(address + WCN3990_HTT_RX_ATTENTION, sizeof(uint32_t));
@@ -454,6 +479,7 @@ wcn3990_station_rx(const uint8_t *frame, unsigned length)
 		return;
 	}
 	if (endpoint == wcn3990_dma.htt_endpoint) {
+		coral_link.kinds[p[0] & 31]++;
 		if (p[0] == 0 && !wcn3990_sta.htt_version) {
 			wcn3990_sta.htt_minor = p[1];
 			wcn3990_sta.htt_major = p[2];
@@ -461,8 +487,10 @@ wcn3990_station_rx(const uint8_t *frame, unsigned length)
 		} else if (p[0] == 7) {
 			if (wcn3990_dma.data_tx_busy != 0) {
 				unsigned status = 0;
-				wcn3990_dma.data_tx_completed += wcn3990_htt_tx_complete_mask(p, size,
-				    &wcn3990_dma.data_tx_busy, &status);
+				const unsigned completed = wcn3990_htt_tx_complete_mask(p, size, &wcn3990_dma.data_tx_busy, &status);
+
+				wcn3990_dma.data_tx_completed += completed;
+				coral_link.tx[status & 7] += completed;
 			}
 		} else if (p[0] == WCN3990_HTT_RX_IN_ORDER) {
 			wcn3990_station_data_rx(p, size);
@@ -2623,6 +2651,21 @@ wcn3990_pdr_recover_thread(__unused void *parameter, __unused wait_result_t resu
 	thread_terminate(current_thread());
 }
 
+/* Every five seconds at first, then once a minute. With dsp_lock held. */
+static void
+coral_link_report(void)
+{
+	static unsigned reports;
+	const uint32_t *tx = coral_link.tx, *k = coral_link.kinds;
+
+	reports++;
+	coral_link.next = now_us() + (reports < 24 ? 5000000 : 60000000);
+	tell("WCN3990: link: out %u sent, %u thrown away, %u no answer, %u put off, %u other, busy %#x; in %u for all, %u for us, "
+	    "%u held back, %u refused; events peer map %u unmap %u addba %u delba %u tx %u in order %u offload %u\n", tx[0], tx[1],
+	    tx[2], tx[3], tx[4] + tx[5] + tx[6] + tx[7], wcn3990_dma.data_tx_busy, coral_link.group, coral_link.self,
+	    coral_link.held, coral_link.refused, k[3], k[4], k[5], k[6], k[7], k[WCN3990_HTT_RX_IN_ORDER], k[11]);
+}
+
 static unsigned
 wcn3990_station_idle_poll(void)
 {
@@ -2678,6 +2721,9 @@ wcn3990_station_idle_poll(void)
 		lck_spin_lock(&wcn3990_link_lock);
 		wcn3990_link_error = lost;
 		lck_spin_unlock(&wcn3990_link_lock);
+	}
+	if (joined && now_us() >= coral_link.next) {
+		coral_link_report();
 	}
 	unsigned received = wcn3990_sta.received_frames - before;
 	unsigned activity = received + (wcn3990_dma.data_tx_completed - before_tx) +
