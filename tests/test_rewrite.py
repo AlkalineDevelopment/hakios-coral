@@ -209,6 +209,37 @@ class CacheTest(unittest.TestCase):
         self.assertGreater(len(copy), 5000)
         self.assertIn(copy, source)
 
+    @unittest.skipUnless(sys.platform == "darwin", "needs transparent compression")
+    def test_compressed_files(self):
+        """24B156 stores its shared link-edit file compressed. Only that shape may pass."""
+        with tempfile.TemporaryDirectory(dir=self.dir) as td:
+            data, text = Path(td) / (MAIN + ".03.dylddata"), Path(td) / (MAIN + ".01")
+            names = []
+            for path, body in ((data, self.files[data.name]), (text, self.files[text.name])):
+                # Code-free, and large enough to be worth compressing.
+                plain = Path(td) / "plain"
+                plain.write_bytes(body + bytes(1 << 20))
+                run("ditto", "--hfsCompression", plain, path)
+                self.assertTrue(path.stat().st_flags & 0x20)
+                names.append(path)
+            out = Path(td) / "derived"
+            out.mkdir()
+            for path in names:
+                (out / path.name).write_bytes(path.read_bytes())
+            self.assertEqual(cache_rewrite.unchanged([self.source / MAIN, data], out), [data.name])
+            # The real file maps its one header page r-x. A second page is code.
+            for size, wanted in ((PAGE, False), (2 * PAGE, True)):
+                probe = Path(td) / "header"
+                probe.write_bytes(header([(0x180000000, size, 0, 5, False)]))
+                self.assertEqual(cache_rewrite.executable(probe), wanted)
+            with self.assertRaisesRegex(ValueError, "would have to change"):
+                cache_rewrite.unchanged([text], out)  # it maps code
+            body = bytearray(data.read_bytes())
+            body[-1] ^= 1
+            (out / data.name).write_bytes(body)
+            with self.assertRaisesRegex(ValueError, "would have to change"):
+                cache_rewrite.unchanged([data], out)
+
     def view(self, disk, header):
         """The complete disk after the kernel function, built with sanitizers."""
         with tempfile.TemporaryDirectory(dir=self.dir) as td:

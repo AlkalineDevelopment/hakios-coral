@@ -8,10 +8,13 @@ writes a table bound to the digest index and reads the cache back through the
 kernel's own function. The disk, its index and the mount stay as they are.
 """
 import argparse
+import filecmp
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
+import struct
 import subprocess
 import tempfile
 
@@ -56,6 +59,39 @@ def build(common, index, out):
     return pacstrip, table
 
 
+def executable(path):
+    """Does this cache file map code? The page with its own header is always r-x."""
+    with path.open("rb") as f:
+        head = f.read(24)
+        if len(head) != 24 or head[:16] != b"dyld_v1  arm64e\0":
+            raise ValueError(f"{path.name}: unexpected header")
+        at, count = struct.unpack_from("<II", head, 16)
+        if not 0 < count <= 64:
+            raise ValueError(f"{path.name}: unexpected mappings")
+        f.seek(at)
+        maps = f.read(32 * count)
+    if len(maps) != 32 * count:
+        raise ValueError(f"{path.name}: short mapping table")
+    return any((m[3] | m[4]) & 4 and (i or m[1] != 16384 or m[2])
+               for i, m in enumerate(struct.iter_unpack("<QQQII", maps)))
+
+
+def unchanged(names, derived):
+    """Files that iOS stores compressed have no blocks for the table to name.
+
+    That is safe only for a file without code which pacstrip left alone.
+    24B156 stores its shared link-edit data this way.
+    """
+    out = []
+    for path in names:
+        if not path.stat().st_flags & stat.UF_COMPRESSED:
+            continue
+        if executable(path) or not filecmp.cmp(path, Path(derived) / path.name, shallow=False):
+            raise ValueError(f"{path.name} is compressed and would have to change")
+        out.append(path.name)
+    return out
+
+
 def rewrite(programs, disk, part, mount, scratch, header, receipt, keep):
     """PART is the first page and the page count of the container that holds the cache."""
     pacstrip, table = programs
@@ -74,7 +110,8 @@ def rewrite(programs, disk, part, mount, scratch, header, receipt, keep):
         if "warning:" in log or "bad mapping table" in log:
             raise ValueError("pacstrip could not place all code sections")
         subprocess.run([table, disk, str(part[0]), str(part[1]), "/" + CACHE, derived,
-                        header, receipt, *keep], check=True)
+                        header, receipt, *keep,
+                        *("=" + n for n in unchanged(names, derived))], check=True)
 
 
 def generate(root, common, index, header, receipt):

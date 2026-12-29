@@ -159,6 +159,9 @@ static bool ends(const char *s,const char *tail)
     return a>=b && !strcmp(s+a-b,tail);
 }
 
+static char **same_name;
+static int same_count,same_seen;
+
 static int list(void *ctx,const char *name,size_t len,uint64_t id,uint8_t type)
 {
     (void)ctx;
@@ -169,6 +172,8 @@ static int list(void *ctx,const char *name,size_t len,uint64_t id,uint8_t type)
     memcpy(c->name,name,len);
     // pacstrip copies these unchanged. The symbols hold no loaded code.
     if (ends(c->name,".symbols") || ends(c->name,".atlas") || ends(c->name,".map")) return 0;
+    // Compared in full by cache_rewrite.py: no code and no difference.
+    for (int i=0;i<same_count;i++) if (!strcmp(c->name,same_name[i]+1)) { same_seen++; return 0; }
     if (type!=8) die("%s is not a file",c->name);
     c->inode=id;
     files++;
@@ -512,7 +517,9 @@ static uint32_t file_crc(const struct cache *c,void (*reader)(const struct cache
 
 int main(int argc,char **argv)
 {
-    if (argc<8) die("usage: DISK FIRST PAGES DIRECTORY DERIVED HEADER RECEIPT [IMAGE...]");
+    if (argc<8) die("usage: DISK FIRST PAGES DIRECTORY DERIVED HEADER RECEIPT [IMAGE...] [=UNCHANGED...]");
+    while (same_count<argc-8 && argv[argc-1-same_count][0]=='=') same_count++;
+    same_name=argv+argc-same_count;
     disk=open(argv[1],O_RDONLY|O_NOFOLLOW);
     struct stat st;
     if (disk<0 || fstat(disk,&st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size!=GROUPS*CHUNK)
@@ -545,7 +552,8 @@ int main(int argc,char **argv)
         if (!strcmp(cache[i].name,PREFIX)) main_file=&cache[i];
     }
     if (!main_file) die("no main cache file");
-    for (int i=8;i<argc;i++) keep_image(argv[i]);
+    if (same_seen!=same_count) die("an unchanged file is not on the disk");
+    for (int i=8;i<argc-same_count;i++) keep_image(argv[i]);
     const struct cache *probe=main_file;
     for (unsigned i=0;i<files;i++) {
         scan(&cache[i]);
