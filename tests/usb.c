@@ -54,7 +54,7 @@ static unsigned logs(char *out,unsigned room,uint32_t from)
     return n;
 }
 static unsigned steps;
-static bool modem(unsigned n) { if (!n || n>21) return false; steps=n; return true; }
+static bool modem(unsigned n) { if (!n || (n>21 && (n<101 || n>105))) return false; steps=n; return true; }
 static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record,stacks,modem};
 static const struct coral_usb_io plain={rd,wr,nap,text,logs,frames,record,stacks,NULL};
 static struct coral_usb u;

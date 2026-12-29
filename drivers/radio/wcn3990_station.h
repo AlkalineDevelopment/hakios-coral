@@ -8,6 +8,8 @@
 #include "wcn3990_wpa_wire.h"
 #include "wcn3990_ap_wire.h"
 
+static unsigned coral_scan_frequency;   /* the last channel that the firmware said it went to, and when */
+static uint64_t coral_scan_heard;
 static void wcn3990_ap_htt_event(const uint8_t *p, unsigned size);
 static bool wcn3990_ap_wmi_event(uint32_t id, const uint8_t *p, unsigned size);
 static void wcn3990_ap_data_rx(const uint8_t *buffer, unsigned length);
@@ -569,6 +571,8 @@ wcn3990_station_rx(const uint8_t *frame, unsigned length)
 			unsigned frequency = wcn3990_le32(event.data + 8);
 			wcn3990_sta.channels_2g += frequency >= 2412 && frequency <= 2484;
 			wcn3990_sta.channels_5g += frequency >= 5000 && frequency < 5900;
+			coral_scan_frequency = frequency;
+			coral_scan_heard = now_us();
 			return;
 		}
 		wcn3990_sta.event = type;
@@ -1133,6 +1137,22 @@ wcn3990_scan_log(void)
 	}
 }
 
+/* Coral: a scan without an end. Did the firmware stop talking, or did we stop listening? */
+static void
+coral_scan_stuck(void)
+{
+	tell("WCN3990: no end of the scan: last channel %u MHz, %llu ms ago, WMI credits %u\n", coral_scan_frequency,
+	    (now_us() - coral_scan_heard) / 1000, wcn3990_dma.wmi_credits);
+	for (unsigned i = 0; i < 2; i++) {
+		vm_offset_t reg = wcn3990_dma.ce + (i + 1) * WCN3990_CE_STRIDE;
+		const struct wcn3990_ce_desc *ring = (const void *)(wcn3990_dma.memory + i * WCN3990_RX_ENTRIES * sizeof(*ring));
+
+		tell("WCN3990: CE%u read %u write %u, ours first %u posted %u, there %u bytes, status %#x\n", i + 1,
+		    rd(reg + CE_DST_RD), rd(reg + CE_DST_WR), wcn3990_dma.first[i], wcn3990_dma.posted[i],
+		    ring[wcn3990_dma.first[i]].length, rd(reg + CE_MISC_IS));
+	}
+}
+
 static int
 wcn3990_scan_locked(const struct hakios_sta_scan *request, const struct hakios_sta_bss *probe_target)
 {
@@ -1192,6 +1212,7 @@ wcn3990_scan_locked(const struct hakios_sta_scan *request, const struct hakios_s
 			wcn3990_wmi_put32(p + 4, wcn3990_sta.id);
 			wcn3990_wmi_put32(p + 12, WCN3990_SCAN_VDEV);
 			error = ETIMEDOUT;
+			coral_scan_stuck();
 			if (!wcn3990_wmi_command(WCN3990_WMI_STOP_SCAN, stop, sizeof(stop)) ||
 			    !wcn3990_scan_wait(now_us() + 1000000)) {
 				tell("WCN3990: scan stop unconfirmed, station disabled until reboot\n");

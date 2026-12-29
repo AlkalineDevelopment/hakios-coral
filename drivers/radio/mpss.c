@@ -5139,11 +5139,51 @@ wait_for_image(void)
 }
 
 static bool modem_busy;
+static unsigned modem_lab;              /* 0, or a scan of coral_lab_scan() */
+#define CORAL_LAB_SCANS 5u
+
+/* "modem 101" to "modem 105": scans of some channels only, also after one that did not end. For the lab. */
+static void
+coral_lab_scan(unsigned kind)
+{
+	static const struct hakios_sta_scan all = { 0 };
+	static const char *const what[CORAL_LAB_SCANS] = { "2.4 GHz", "5 GHz without radar channels", "radar channels", "all",
+		"all but the last" };
+	uint16_t saved[WCN3990_SCAN_CHANNELS];
+	const unsigned count = wcn3990_reg.scan_count;
+	unsigned n = 0;
+
+	lck_mtx_lock(&dsp_lock);
+	memcpy(saved, wcn3990_reg.scan_frequencies, sizeof(saved));
+	for (unsigned i = 0; i < count; i++) {
+		const uint16_t f = saved[i];
+		const bool two = f < 3000, radar = f >= 5260 && f <= 5720;
+
+		if (kind == 1 ? two : kind == 2 ? !two && !radar : kind == 3 ? radar : kind == 4 || i + 1 < count) {
+			wcn3990_reg.scan_frequencies[n++] = f;
+		}
+	}
+	wcn3990_reg.scan_count = n;
+	wcn3990_sta.scan_blocked = false;
+	os_atomic_store(&wcn3990_sta.phase, HAKIOS_STA_IDLE, release);
+	tell("modem: lab scan of %s, %u channels\n", what[kind - 1], n);
+	const int error = n != 0 ? wcn3990_scan_locked(&all, NULL) : EINVAL;
+	memcpy(wcn3990_reg.scan_frequencies, saved, sizeof(saved));
+	wcn3990_reg.scan_count = count;
+	lck_mtx_unlock(&dsp_lock);
+	tell("modem: lab scan of %s: %d\n", what[kind - 1], error);
+}
 
 /* modem_step=N: the steps once the root is there, then back to the loader if modem_return=1 says so. */
 static void
 steps_thread(__unused void *parameter, __unused wait_result_t result)
 {
+	if (modem_lab != 0) {
+		coral_lab_scan(modem_lab);
+		modem_lab = 0;
+		os_atomic_store(&modem_busy, false, release);
+		thread_terminate(current_thread());
+	}
 	bool found = last_step >= 2 ? wait_for_image() : true;
 
 	if (!found) {
@@ -5173,7 +5213,9 @@ coral_modem_run(unsigned steps)
 	const struct hakios_board *board = hakios_board();
 	thread_t thread;
 
-	if (steps == 0 || steps > WCN3990_STEPS || board == NULL || strcmp(board->name, "coral") != 0 ||
+	const unsigned lab = steps > 100 && steps <= 100 + CORAL_LAB_SCANS ? steps - 100 : 0;
+
+	if (steps == 0 || (steps > WCN3990_STEPS && lab == 0) || board == NULL || strcmp(board->name, "coral") != 0 ||
 	    strcmp(board->soc, "sm8150") != 0 || board->ipc.ipcc == 0 || board->ipc.smem_size != SMEM_SIZE ||
 	    board->ipc.smem == 0 || board->ipc.smem_lock == 0 || board->ipc.aoss == 0 || board->rpmh.rsc == 0 ||
 	    board->rpmh.cmd_db == 0 || board->rpmh.cmd_db_size != CMD_DB_SIZE || board->rpmh.tcs_offset == 0) {
@@ -5186,11 +5228,19 @@ coral_modem_run(unsigned steps)
 	const bool on = dsp_started && link_runs && dms_quiet && !modem_gave_up && !steps_failed && steps > steps_done &&
 	    !wcn3990_sta.published;
 
-	if (!on && (dsp_started || link_runs || wcn3990_msa_attempted)) {
+	if (lab != 0) {
+		if (!dsp_started || !link_runs || steps_done < 20 || wcn3990_sta.published) {
+			os_atomic_store(&modem_busy, false, release);
+			return false;
+		}
+		modem_lab = lab;
+	} else if (!on && (dsp_started || link_runs || wcn3990_msa_attempted)) {
 		os_atomic_store(&modem_busy, false, release);
 		return false;
 	}
-	last_step = steps;
+	if (lab == 0) {
+		last_step = steps;
+	}
 	mpss_memory = CORAL_MPSS_MEMORY;
 	mpss_memory_size = CORAL_MPSS_MEMORY_SIZE;
 	smem_phys = board->ipc.smem;

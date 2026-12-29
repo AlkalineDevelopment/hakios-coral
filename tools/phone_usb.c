@@ -7,6 +7,7 @@
 // backboardd wait. stacks PID adds another program to it. memory lists what
 // the kernel itself holds, from 1 MiB up. modem N performs the first N steps of
 // drivers/radio/mpss.c: 2 only reads the firmware, 10 has it answer, 21 scans.
+// 101 to 105 repeat a scan with some of the channels.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
