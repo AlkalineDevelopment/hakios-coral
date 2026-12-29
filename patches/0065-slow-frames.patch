@@ -2,11 +2,11 @@ diff --git a/kernel/patches/0008-coral-hitch.patch b/kernel/patches/0008-coral-h
 new file mode 100644
 --- /dev/null
 +++ b/kernel/patches/0008-coral-hitch.patch
-@@ -0,0 +1,300 @@
+@@ -0,0 +1,301 @@
 +diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
 +--- a/osfmk/kern/exception.c
 ++++ b/osfmk/kern/exception.c
-+@@ -1107,4 +1107,207 @@
++@@ -1107,4 +1107,208 @@
 + 	ipc_port_release_send(saved_exc_actions[EXC_RPC_ALERT].port);
 + 
 + 	return ret;
@@ -20,6 +20,7 @@ new file mode 100644
 ++#include <kern/cpu_number.h>
 ++#include <arm/cpu_data_internal.h>
 ++#include <vm/vm_shared_region_xnu.h>
+++#include <kern/machine.h>
 ++#include <kern/ast.h>
 ++#define SKS_FRAMES   28
 ++
@@ -55,7 +56,7 @@ new file mode 100644
 ++		fp = next;
 ++	}
 ++	return n;
-+ }
+++}
 ++
 ++void coral_hitch_task(task_t task, uint64_t *slide, uint64_t *mh);
 ++void
@@ -132,7 +133,7 @@ new file mode 100644
 ++	}
 ++	task_unlock(task);
 ++	return nt;
-++}
++ }
 ++
 ++int coral_hitch_images(task_t task, uint64_t cache_lo, uint64_t cache_hi, char *s, int cap);
 ++int
