@@ -100,6 +100,21 @@ case "$kind" in
                 options+=(--display-library "$lib") ;;
             *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
         esac
+        grep -aFq 'coral_metal' "$lab/artifacts/xnu-dsu"
+        clients=${CORAL_METAL_CLIENTS-PosterBoard,MercuryPosterExtension}
+        case ${CORAL_GPU:-0} in
+            0) ;;
+            1)
+                # The files as they are inside the finished image
+                python3 -B tools/metal_bundle.py "$fw/test/$kind-stage.apfs" --apfs "$common/tools/apfs/apfs.py" \
+                    --compare "$lab/artifacts/metal/manifest.json" --extract "$work/HakiosMetal.bundle"
+                # Alone. In a bundle folder codesign asks for a resource seal.
+                cp "$work/HakiosMetal.bundle/HakiosMetal" "$work/plugin"
+                codesign --verify --strict "$work/plugin"
+                [[ $(xcrun lipo -archs "$work/plugin") == arm64e ]]
+                options+=(--metal "$work/HakiosMetal.bundle" --metal-clients "$clients") ;;
+            *) echo "CORAL_GPU must be 0 or 1" >&2; exit 2 ;;
+        esac
         case ${CORAL_POWERLOG_OFF:-0} in
             0) ;;
             1) [[ ${CORAL_DISPLAY:-0} == 1 ]] || exit 2
@@ -120,6 +135,9 @@ case "$kind" in
             -fno-sanitize-recover=all -I"$work" tests/job_cache.cpp -o "$work/job-cache"
         "$work/job-cache" "$fw/mounted/root/System/Library/xpc/launchd.plist"{,.sig}
         flags=(-DCORAL_DSU -DCORAL_PRIME -DCORAL_CORES=8 -DCORAL_UFS -DCORAL_RAM_STARTUP -I"$work")
+        if [[ ${CORAL_GPU:-0} == 1 ]]; then
+            flags+=(-DCORAL_GPU "-DCORAL_METAL_CLIENTS=\"$clients\"")
+        fi
         case ${CORAL_ACTIVE_CLOCKS:-0} in
             0) ;;
             1) flags+=(-DCORAL_ACTIVE_CLOCKS) ;;

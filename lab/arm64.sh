@@ -103,6 +103,18 @@ elif [[ $mode != probe ]]; then
             python3 -B tools/target_profile.py "$lab/private/apple/24B156/test/identity.bin" "$out/target_profile.h" \
                 --stage "$ramdisk" --unit "$lab/private/coral.unit" --create-unit
             flags+=(-DCORAL_RAM_STARTUP)
+            grep -aFq 'coral_metal' "$kernel"
+            if [[ ${CORAL_GPU:-0} == 1 ]]; then
+                # Programs besides backboardd that get a Metal device. A space
+                # would end the boot argument.
+                clients=${CORAL_METAL_CLIENTS-PosterBoard,MercuryPosterExtension}
+                [[ $clients =~ ^[A-Za-z0-9_.,-]{0,128}$ ]] || { echo "Invalid CORAL_METAL_CLIENTS" >&2; exit 2; }
+                flags+=(-DCORAL_GPU "-DCORAL_METAL_CLIENTS=\"$clients\"")
+                grep -aFq 'CORAL METAL ON' "$ramdisk"
+            elif grep -aFq 'CORAL METAL' "$ramdisk"; then
+                echo "Refusing a Metal stage for an image without CORAL_GPU=1" >&2
+                exit 1
+            fi
         fi
     fi
     profile=${mode#v}
