@@ -59,7 +59,10 @@ int main(void)
             assert([b setProperty:@YES forKey:@"DisplayBrightnessAuto"] && !automatic);
             assert([[b copyPropertyForKey:@"DisplayBrightnessAuto"] isEqual:@"theirs"]);
             assert(fabsf([[b copyPropertyForKey:@"DisplayBrightness"] floatValue]-0.3f)<1e-4f);
+            assert([[b copyPropertyForKey:@"CBBrightnessControlAvailable"] boolValue]);
+            assert(![[b copyPropertyForKey:@"CBAutoBrightnessAvailable"] boolValue]);
             sensor="light sensor";
+            assert([[b copyPropertyForKey:@"CBAutoBrightnessAvailable"] boolValue]);
             assert([b setProperty:@YES forKey:@"DisplayBrightnessAuto"] && automatic==1);
             assert([[b copyPropertyForKey:@"DisplayBrightnessAuto"] boolValue]);
             assert(fabsf([[b copyPropertyForKey:@"DisplayBrightness"] floatValue]-0.7f)<1e-4f);

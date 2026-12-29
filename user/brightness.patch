@@ -46,3 +46,15 @@
 +	if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
  		if (!read_value("hw.backlight.auto", &value)) {
  			return NULL;
+@@ -157,4 +174,11 @@
+ 		return CFRetain(value ? kCFBooleanTrue : kCFBooleanFalse);
+ 	}
++	/* Control Center's slider stays where it is, and its Auto-Brightness is not offered, unless these say so */
++	if (key_is(key, CFSTR("CBBrightnessControlAvailable"))) {
++		return CFRetain(kCFBooleanTrue);
++	}
++	if (key_is(key, CFSTR("CBAutoBrightnessAvailable"))) {
++		return CFRetain(has_sensor() ? kCFBooleanTrue : kCFBooleanFalse);
++	}
+ 	return NULL;
+ }
