@@ -208,6 +208,20 @@ int main(void)
     assert(!strcmp(line,"PrimaryUsage (object)"));
     trace_places=NULL; trace_count=0;
 
+    // A calibration is kept when iOS is sure of it and it has moved.
+    struct compass_kept none={0},good={COMPASS_KEPT,3,{-67.2f,4.9f,-72.7f}},other=good;
+    assert(!compass_sound(&none) && compass_sound(&good) && compass_better(&none,&good) && !compass_better(&good,&good));
+    other.bias[1]+=.9f;
+    assert(!compass_better(&good,&other));
+    other.bias[1]+=.2f;
+    assert(compass_better(&good,&other));
+    other.level=2;
+    assert(compass_sound(&other) && !compass_better(&good,&other) && !compass_better(&none,&other));
+    other.level=4;
+    assert(!compass_sound(&other));
+    other=good; other.bias[2]=NAN;
+    assert(!compass_sound(&other) && !compass_better(&none,&other));
+
     // Compared before anything is written.
     static uint32_t code[2] __attribute__((aligned(16384)))={1,2};
     struct coral_words p={(uintptr_t)code,2,{1,3},{5,6}};

@@ -72,3 +72,25 @@ static inline int motion_raise(struct motion_lift *s,double x,double y,double z)
     s->up=true;
     return 1;
 }
+
+// ---- the compass's calibration -----------------------------------------------------
+// The phone's own magnetism, as iOS worked it out: microtesla on each axis, and how
+// sure it is, 0 to 3.
+struct compass_kept { uint32_t version; int32_t level; float bias[3]; };
+enum { COMPASS_KEPT=1, COMPASS_SURE=3 };
+
+static inline bool compass_sound(const struct compass_kept *k)
+{
+    if (k->version!=COMPASS_KEPT || k->level<1 || k->level>COMPASS_SURE) return false;
+    for (int i=0;i<3;i++) if (!(fabsf(k->bias[i])<5000)) return false; // the sensor's range, and no NaN
+    return true;
+}
+
+// True when what iOS has now is worth writing down over what is kept.
+static inline bool compass_better(const struct compass_kept *kept,const struct compass_kept *now)
+{
+    if (!compass_sound(now) || now->level<COMPASS_SURE) return false;
+    if (!compass_sound(kept)) return true;
+    for (int i=0;i<3;i++) if (fabsf(now->bias[i]-kept->bias[i])>1) return true;
+    return false;
+}
