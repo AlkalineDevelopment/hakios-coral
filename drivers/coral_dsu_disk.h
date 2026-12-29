@@ -376,6 +376,18 @@ static const struct cdevsw dsu_chars={
     .d_mmap=eno_mmap,.d_strategy=eno_strat,.d_reserved_1=eno_getc,.d_reserved_2=eno_putc,.d_type=D_DISK
 };
 
+#if defined(CORAL_DATA) && defined(CORAL_NATIVE)
+// iokit/Kernel/BoardMedia.cpp of HakiOS common. System and Data together are
+// all the storage that iOS has.
+extern int hakios_media_publish(const char *name,uint64_t bytes,uint32_t block,int major,int minor);
+static dev_t coral_media_device;
+static void coral_media(__unused thread_call_param_t a,__unused thread_call_param_t b)
+{
+    (void)hakios_media_publish("disk0",DSU_BYTES+CORAL_VAR_BYTES,DSU_PAGE,major(coral_media_device),
+                               minor(coral_media_device));
+}
+#endif
+
 static void dsu_register(void)
 {
     bool ok=dsu_prepare_disk();
@@ -405,6 +417,17 @@ static void dsu_register(void)
     }
 #endif
     port.report.result=0;
+#if defined(CORAL_DATA) && defined(CORAL_NATIVE)
+    // Settings takes the phone's capacity from an IOMedia named disk0. Without
+    // one it subtracts the free space from nothing. IOKit is up by then.
+    coral_media_device=makedev(b,0);
+    thread_call_t media=thread_call_allocate(coral_media,NULL);
+    if (media) {
+        uint64_t when;
+        clock_interval_to_deadline(5,NSEC_PER_SEC,&when);
+        thread_call_enter_delayed(media,when);
+    }
+#endif
     // Begin after all identity checks, reference reads and the depth sweep.
     uint32_t trace=0;
     port.measure=PE_parse_boot_argn("coral_bar_log",&trace,sizeof(trace)) && trace==1;

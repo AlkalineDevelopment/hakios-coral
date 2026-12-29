@@ -1,0 +1,16 @@
+diff --git a/fs/apfs/apfs_vfsops.c b/fs/apfs/apfs_vfsops.c
+--- a/fs/apfs/apfs_vfsops.c
++++ b/fs/apfs/apfs_vfsops.c
+@@ -1185,7 +1185,11 @@
+ 	sp->f_files = am->am_vol.num_files + am->am_vol.num_dirs;
+ 	sp->f_ffree = 0;
+ 	/* (several volumes of one device are told apart by which container and volume) */
+-	sp->f_fsid.val[0] = (int32_t)vnode_specrdev(devvp);
++	/*
++	 * Programs know this number as st_dev, and it has to be another one for each volume: coreservicesd stops at the
++	 * second volume with the same. The first volume keeps the device's own, the rest take minors the device has not.
++	 */
++	sp->f_fsid.val[0] = (int32_t)(vnode_specrdev(devvp) ^ (((uint32_t)container << 16) | ((uint32_t)am->am_vol.index << 12)));
+ 	sp->f_fsid.val[1] = (int32_t)((vfs_typenum(mp) & 0xff) | (container << 8) | (am->am_vol.index << 20));
+ 	strlcpy(sp->f_fstypename, "apfs", sizeof(sp->f_fstypename));
+ 
