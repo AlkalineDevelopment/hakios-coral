@@ -80,9 +80,15 @@ static void slpi_worker(__unused void *arg,__unused wait_result_t r)
     for (unsigned i=0;i<15;i++) m[i]=link_get(aop+4*i);
     printf("CORAL SLPI AOP mailbox %#x v%u: its link %#x/%#x channel %#x/%#x box %#x+%#x, ours %#x/%#x %#x/%#x box %#x+%#x\n",
            m[0],m[1],m[3],m[4],m[5],m[6],m[8],m[7],m[9],m[10],m[11],m[12],m[14],m[13]);
-    uint64_t answer=0;
-    int rc=coral_lmh_transport.invoke(0x42000207,1,SLPI_PAS,0,0,0,&answer);
-    printf("CORAL SLPI TrustZone %s it (status %d, answer %llu)\n",!rc && answer ? "can start" : "does not know",rc,answer);
+    // Whether TrustZone knows an image, in both calling conventions. The GPU's
+    // (13) was accepted at the start, so it shows what a yes looks like.
+    static const struct { unsigned id; const char *name; } images[]={{1,"audio"},{4,"modem"},{SLPI_PAS,"sensors"},{13,"GPU"},{18,"compute"},{63,"none"}};
+    for (unsigned i=0;i<sizeof(images)/sizeof(*images);i++) {
+        uint64_t wide=0,narrow=0;
+        int a=coral_lmh_transport.invoke(0x42000207,1,images[i].id,0,0,0,&wide),b=coral_lmh_transport.invoke(0x02000207,1,images[i].id,0,0,0,&narrow);
+        printf("CORAL SLPI TrustZone on image %u (%s): 64 bit status %d answer %llu, 32 bit status %d answer %llu\n",images[i].id,
+               images[i].name,a,wide,b,narrow);
+    }
     ml_io_unmap(smem,SLPI_SMEM_BYTES);
     thread_terminate(current_thread());
 }

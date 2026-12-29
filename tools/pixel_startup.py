@@ -19,6 +19,10 @@ DOMAINS = Path(__file__).resolve().parents[1] / "drivers/coral_domains.h"
 UNAVAILABLE = frozenset("TG0V mic2 Prs0 TP1A TP2C TP3R TP4H TP5d TP0Z TN0n Tarc".split())
 POWERLOG = "com.apple.PerfPowerServices"
 WATCHDOG = "com.apple.watchdogd"
+# There is no Bluetooth driver, and the service quits at once. A program that
+# asked it something just then waited for good: chronod, behind it healthd and
+# SpringBoard's first screen (runs 117, 120 and 132). Off, a question fails.
+BLUETOOTH = "com.apple.bluetoothd"
 POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
 POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
                                 "com.apple.powerlog_mover"))
@@ -170,6 +174,14 @@ def powerlog_preferences(root, watchdog_trial=False):
                 or sum(j.get("Label") == WATCHDOG for j in jobs.values()) != 1):
             raise ValueError("Unexpected watchdog job or policy")
         disabled[WATCHDOG] = True
+        bt = jobs[f"/System/Library/LaunchDaemons/{BLUETOOTH}.plist"]
+        rules = policy["Version4"]["Daemon"]["Override"].get(BLUETOOTH, {})
+        if (bt.get("Label") != BLUETOOTH or bt.get("ProgramArguments") != ["/usr/sbin/bluetoothd"]
+                or "com.apple.server.bluetooth.le.att.xpc" not in bt.get("MachServices", {})
+                or bt.get("DisableAllowed", True) is not True or rules.get("DisableAllowed", True) is not True
+                or sum(j.get("Label") == BLUETOOTH for j in jobs.values()) != 1):
+            raise ValueError("Unexpected Bluetooth job or policy")
+        disabled[BLUETOOTH] = True
     return plistlib.dumps(disabled, fmt=plistlib.FMT_BINARY)
 
 
@@ -179,8 +191,8 @@ POWERLOG_ARGS = rb"exec_log=PerfPowerServices (coral_rewrite=[01] )?exec_deny=Pe
 
 def check_powerlog(root, stage, image, enabled, watchdog_trial=False):
     marker = b"CORAL WD OVERLAY PASS" if watchdog_trial else b"CORAL POWERLOG PREFERENCES PASS"
-    if (watchdog_trial and not enabled) or stage.count(WATCHDOG.encode()) != int(watchdog_trial):
-        raise ValueError("Unexpected watchdog preference")
+    if (watchdog_trial and not enabled) or any(stage.count(k.encode()) != int(watchdog_trial) for k in (WATCHDOG, BLUETOOTH)):
+        raise ValueError("Unexpected watchdog or Bluetooth preference")
     target = POWERLOG_PATH.encode()
     if any(stage.count(k) != int(enabled) for k in (target + b"\0", b"disabled.plist", marker,
                                                     POWERLOG.encode())):

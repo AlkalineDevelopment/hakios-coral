@@ -193,12 +193,14 @@ class PixelStartup(unittest.TestCase):
             raw = plistlib.dumps(example())
             jobs, rules = {}, {}
             for label, program, extra in (
-                    (startup.POWERLOG, "PerfPowerServices", dict(KeepAlive=True, MachServices=dict.fromkeys(
+                    (startup.POWERLOG, "libexec/PerfPowerServices", dict(KeepAlive=True, MachServices=dict.fromkeys(
                         startup.POWERLOG_ENDPOINTS, True))),
-                    (startup.WATCHDOG, "watchdogd", dict(LaunchEvents={"com.apple.iokit.matching": {
-                        "com.apple.driver.watchdog": {"IOProviderClass": "IOWatchdog"}}}))):
+                    (startup.WATCHDOG, "libexec/watchdogd", dict(LaunchEvents={"com.apple.iokit.matching": {
+                        "com.apple.driver.watchdog": {"IOProviderClass": "IOWatchdog"}}})),
+                    (startup.BLUETOOTH, "sbin/bluetoothd", dict(MachServices={
+                        "com.apple.server.bluetooth.le.att.xpc": True}))):
                 jobs[f"/System/Library/LaunchDaemons/{label}.plist"] = dict(
-                    Label=label, ProgramArguments=["/usr/libexec/" + program], **extra)
+                    Label=label, ProgramArguments=["/usr/" + program], **extra)
                 rules[label] = {}
             for name, data in (("System/Library/ThermalMonitor/N104AP-Info.plist", raw),
                                ("System/Library/xpc/launchd.plist", plistlib.dumps({"LaunchDaemons": jobs})),
