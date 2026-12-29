@@ -71,10 +71,11 @@ void coral_rate_wake(void)
     if (__atomic_load_n(&coral_rate_slow,__ATOMIC_SEQ_CST)) thread_wakeup(&coral_rate_slow);
 }
 static volatile uint32_t *coral_packet;     // Where a command is put together
+static enum coral_scan_way coral_rate_way;
 // With the command lock. A panel that refuses once stays at 90 Hz from then on.
 static bool coral_rate_set(bool fast)
 {
-    if (!coral_scan_rate(&coral_panel,coral_packet,fast)) {
+    if (!coral_scan_rate(&coral_panel,coral_packet,fast,coral_rate_way)) {
         if (!coral_rate_held) printf("CORAL PANEL refused %u Hz\n",fast ? 90 : 60);
         coral_rate_held=true;
         return false;
@@ -85,17 +86,33 @@ static bool coral_rate_set(bool fast)
     coral_touch_rate(fast);
     return true;
 }
-// The first changes are measured. A panel that did not follow is not asked again.
-static void coral_rate_look(bool fast)
+// Ask for a rate and measure for up to a second whether the panel follows.
+static bool coral_rate_try(bool fast,enum coral_scan_way way)
 {
+    lck_mtx_lock(&coral_command_lock);
+    bool sent=!coral_panel_left && coral_scan_rate(&coral_panel,coral_packet,fast,way);
+    lck_mtx_unlock(&coral_command_lock);
+    uint64_t want=coral_periods[fast];
     struct coral_scan look=coral_panel;
-    delay_for_interval(100,NSEC_PER_MSEC);
-    if (!coral_scan_measure(&look)) return;
-    uint64_t want=coral_periods[fast],off=look.period>want ? look.period-want : want-look.period;
-    printf("CORAL PANEL at %u Hz: %llu ns a frame\n",fast ? 90 : 60,look.period);
-    if (off<want/20) return;
-    coral_rate_held=true;
-    __atomic_store_n(&coral_panel.period,look.period,__ATOMIC_RELAXED);
+    for (unsigned i=0;sent && i<4;i++) {
+        bool known=coral_scan_measure(&look);
+        printf("CORAL PANEL asked for %u Hz, way %u, look %u: %llu ns a frame\n",fast ? 90 : 60,way,i,known ? look.period : 0);
+        if (known && look.period>want-want/20 && look.period<want+want/20) return true;
+    }
+    return false;
+}
+// Once at the start: the first way that works in both directions. Ends at 90 Hz.
+static bool coral_rate_find(void)
+{
+    for (enum coral_scan_way way=0;way<SCAN_WAYS;way++) {
+        bool down=coral_rate_try(false,way),up=coral_rate_try(true,way);
+        if (!down || !up) continue;
+        coral_rate_way=way;
+        printf("CORAL PANEL changes its rate, way %u\n",way);
+        return true;
+    }
+    printf("CORAL PANEL stays at 90 Hz\n");
+    return false;
 }
 static uint64_t coral_rate_quiet(bool *dim)
 {
@@ -108,14 +125,13 @@ static void coral_rate_thread(void *arg,wait_result_t result)
 {
 #pragma unused(arg,result)
     bool dim=true;
-    unsigned looks=0;
+    if (!coral_rate_find()) return;
     while (!__atomic_load_n(&coral_panel_left,__ATOMIC_ACQUIRE)) {
         uint64_t left=coral_rate_quiet(&dim);
-        bool slow=!left,changed=false,refused=false;
+        bool slow=!left,refused=false;
         lck_mtx_lock(&coral_command_lock);
-        if (slow!=coral_rate_slow && !coral_panel_left) refused=!(changed=coral_rate_set(!slow));
+        if (slow!=coral_rate_slow && !coral_panel_left) refused=!coral_rate_set(!slow);
         lck_mtx_unlock(&coral_command_lock);
-        if (changed && looks<4) { looks++; coral_rate_look(!slow); }
         // Declared before the last look, so a touch in between is not missed.
         // After a refusal the next try waits.
         assert_wait_timeout(&coral_rate_slow,THREAD_UNINT,(uint32_t)(left ? left : 1000),NSEC_PER_MSEC);
@@ -160,7 +176,7 @@ bool coral_scan_begin(uint32_t wide,uint32_t high,uint32_t *stride)
     if (PE_parse_boot_argn("fb_hz",&hz,sizeof(hz)) && hz==90) {
         // ABL leaves 60 Hz. Both periods have to be known before the rate may change later.
         if (coral_scan_measure(&coral_panel)) coral_periods[0]=coral_panel.period;
-        bool sent=coral_scan_rate(&coral_panel,coral_packet,true);
+        bool sent=coral_scan_rate(&coral_panel,coral_packet,true,SCAN_BARE);
         printf("CORAL PANEL 90 Hz command %s\n",sent ? "sent" : "FAILED");
         if (sent) delay_for_interval(60,NSEC_PER_MSEC);
     }

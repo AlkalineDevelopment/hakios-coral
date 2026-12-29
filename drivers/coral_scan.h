@@ -83,8 +83,9 @@ static inline enum coral_scan_code coral_scan_check(struct coral_scan *s,const s
 }
 
 // One command to the panel, a long write of up to four bytes, by DMA from the
-// end of the reservation, beside the pictures, as ABL sends its own.
-static inline bool coral_scan_command(const struct coral_scan *s,volatile uint32_t *packet,uint32_t data,unsigned bytes)
+// end of the reservation, beside the pictures, as ABL sends its own. `low` is
+// the link's low power mode.
+static inline bool coral_scan_command(const struct coral_scan *s,volatile uint32_t *packet,uint32_t data,unsigned bytes,bool low)
 {
     const struct coral_scan_io *io=s->io;
     uint32_t control=io->read(SCAN_DSI+DSI_CONTROL);
@@ -95,7 +96,7 @@ static inline bool coral_scan_command(const struct coral_scan *s,volatile uint32
     packet[1]=bytes<4 ? data|~0u<<8*bytes : data;
     uint32_t dma=io->read(SCAN_DSI+DSI_DMA_CONTROL),triggers=io->read(SCAN_DSI+DSI_TRIGGERS);
     io->write(SCAN_DSI+DSI_INTERRUPTS,io->read(SCAN_DSI+DSI_INTERRUPTS)|1);
-    io->write(SCAN_DSI+DSI_DMA_CONTROL,(dma&~(1u<<31|1u<<30|1u<<26))|1u<<28);
+    io->write(SCAN_DSI+DSI_DMA_CONTROL,(dma&~(1u<<31|1u<<30|1u<<26))|1u<<28|(low ? 1u<<26 : 0));
     io->write(SCAN_DSI+DSI_TRIGGERS,(triggers&~7u)|4);
     io->write(SCAN_DSI+DSI_DMA_BASE,CORAL_SCAN_FB+SCAN_COMMAND);
     io->write(SCAN_DSI+DSI_DMA_BYTES,8);
@@ -108,10 +109,16 @@ static inline bool coral_scan_command(const struct coral_scan *s,volatile uint32
     return done;
 }
 // 53 30 for 90 Hz against 53 20 for 60. Nothing else differs between the two
-// timings in the factory tree.
-static inline bool coral_scan_rate(const struct coral_scan *s,volatile uint32_t *packet,bool fast)
+// timings in the factory tree. Google's driver (dsi_panel_switch.c, read, not
+// copied) opens the panel's settings before and closes them after. It also loads
+// a color table for each rate, which is not done here.
+enum coral_scan_way { SCAN_BARE, SCAN_OPENED, SCAN_OPENED_LOW, SCAN_WAYS };
+static inline bool coral_scan_rate(const struct coral_scan *s,volatile uint32_t *packet,bool fast,enum coral_scan_way way)
 {
-    return coral_scan_command(s,packet,fast ? 0x3053 : 0x2053,2);
+    bool low=way==SCAN_OPENED_LOW,open=way!=SCAN_BARE;
+    if (open && !coral_scan_command(s,packet,0x5a5af0,3,low)) return false;
+    bool sent=coral_scan_command(s,packet,fast ? 0x3053 : 0x2053,2,low);
+    return (!open || coral_scan_command(s,packet,0xa5a5f0,3,low)) && sent;
 }
 // Brightness, high byte first: 4 to 1023 in the factory tree. 0 is black. The
 // panel's sunlight mode, 53 e0, is not used.
@@ -119,7 +126,7 @@ enum { CORAL_LIGHT_MIN=4, CORAL_LIGHT_MAX=1023 };
 static inline bool coral_scan_light(const struct coral_scan *s,volatile uint32_t *packet,uint32_t raw)
 {
     if (raw>CORAL_LIGHT_MAX) raw=CORAL_LIGHT_MAX;
-    return coral_scan_command(s,packet,0x51|(raw>>8)<<8|(raw&255)<<16,3);
+    return coral_scan_command(s,packet,0x51|(raw>>8)<<8|(raw&255)<<16,3,false);
 }
 
 // The shortest time between two starts that at least three agree with. A
