@@ -27,6 +27,9 @@ class RadioTests(unittest.TestCase):
     def test_low_power(self):
         self.assertIn("PASS low power only when the modem reads it back", self.run_c("dms_test", "-Wextra", "-Werror"))
 
+    def test_buses(self):
+        self.assertIn("PASS bus requests", self.run_c("buses_test", "-Wextra", "-Werror"))
+
     def test_wire_formats(self):
         """iPadOS-nabu's own tests, on this copy of its driver."""
         for name in ("ap", "mlme", "scan", "wpa"):

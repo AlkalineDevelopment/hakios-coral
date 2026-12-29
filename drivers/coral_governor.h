@@ -164,6 +164,7 @@ static void coral_mitigate(struct coral_mitigation *m,unsigned pending,uint64_t 
         m->previous=pop;
     }
     if (m->valid && coral_pop_limit(m->step)!=m->applied) {
+        __atomic_store_n(&coral_governor_mark,2,__ATOMIC_RELEASE);
         int rc=coral_pop_vote(&coral_lmh_transport,coral_lmh_buffer(&coral_lmh_mailbox),
                               coral_lmh_physical,m->step,&m->applied);
         if (rc) {
@@ -220,6 +221,7 @@ static void coral_governor(void *arg,wait_result_t result)
     struct coral_app_boost app={0};
     while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
         uint64_t start=mach_absolute_time();
+        __atomic_store_n(&coral_governor_mark,1,__ATOMIC_RELEASE);
         unsigned pending=__atomic_load_n(&coral_lmh_pending,__ATOMIC_ACQUIRE);
         if (__atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)!=CORAL_LMH_READY) {
             cooling.valid=false;
@@ -227,6 +229,7 @@ static void coral_governor(void *arg,wait_result_t result)
             coral_mitigate(&cooling,pending,start,thermal);
             checked=start;
         }
+        __atomic_store_n(&coral_governor_mark,3,__ATOMIC_RELEASE);
         struct coral_load_sample sample={0};
         bool valid=cooling.valid;
         if (demand) for (unsigned i=0;i<8;i++)
@@ -254,6 +257,7 @@ static void coral_governor(void *arg,wait_result_t result)
             history[pos]=sample;
             pos=(pos+1)%CORAL_LOAD_SAMPLES;
         }
+        __atomic_store_n(&coral_governor_mark,4,__ATOMIC_RELEASE);
         unsigned input=__atomic_load_n(&coral_cooling_input,__ATOMIC_ACQUIRE);
         uint64_t healthy=__atomic_load_n(&coral_healthy_at,__ATOMIC_ACQUIRE);
         bool fresh=valid && (input&CORAL_INPUT_VALID) &&
@@ -283,6 +287,7 @@ static void coral_governor(void *arg,wait_result_t result)
         // Never spin or try to catch up on missed deadlines.
         uint64_t now=mach_absolute_time(),deadline=start+interval;
         if (deadline<=now) deadline=now+interval;
+        __atomic_store_n(&coral_governor_mark,5,__ATOMIC_RELEASE);
         (void)assert_wait_deadline((event_t)&coral_governor_at,THREAD_UNINT,deadline);
         thread_block(THREAD_CONTINUE_NULL);
     }

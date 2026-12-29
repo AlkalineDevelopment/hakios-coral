@@ -14,8 +14,10 @@ static struct coral_usb coral_link;
 
 static uint32_t link_get(vm_offset_t at)
 {
+    __atomic_store_n(&coral_link_mark,1,__ATOMIC_RELEASE);
     uint32_t v=*(volatile uint32_t *)at;
     __asm__ volatile("dmb oshld" ::: "memory");
+    __atomic_store_n(&coral_link_mark,0,__ATOMIC_RELEASE);
     return v;
 }
 static void link_put(vm_offset_t at,uint32_t v)

@@ -131,6 +131,7 @@ static void coral_sensor_check(__unused thread_call_param_t a,__unused thread_ca
     if (!sampled ||
         !coral_sample_current(worker ? worker : coral_sensor_start,now,coral_sensor_limit)) {
         struct coral_guard_state s={
+            .mark=10*__atomic_load_n(&coral_governor_mark,__ATOMIC_ACQUIRE)+__atomic_load_n(&coral_link_mark,__ATOMIC_ACQUIRE),
             .temperature=__atomic_load_n(&coral_temperature,__ATOMIC_ACQUIRE),
             .battery=__atomic_load_n(&coral_battery,__ATOMIC_ACQUIRE),
             .skin=__atomic_load_n(&skin_reading,__ATOMIC_ACQUIRE),

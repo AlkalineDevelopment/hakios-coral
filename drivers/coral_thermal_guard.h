@@ -80,6 +80,10 @@ static inline unsigned coral_pop_step(unsigned step,unsigned rows,int before,int
 
 static inline bool coral_cell_trip(int cell100) { return cell100>=CORAL_CELL_SHUTDOWN; }
 
+// Where the governor's thread is: 1 temperatures, 2 TrustZone, 3 loads, 4 clocks, 5
+// asleep. And 1 while the cable's thread waits for a register. For the last screen.
+__attribute__((unused)) static uint32_t coral_governor_mark,coral_link_mark;
+
 static inline bool coral_sample_current(uint64_t last,uint64_t now,uint64_t limit)
 {
     return last && now>=last && limit && now-last<limit;

@@ -12,6 +12,7 @@ static bool coral_guard_begun;
 bool coral_startup_end(bool timer, const char *log, const struct coral_return_info *info);
 
 struct coral_guard_state {
+    unsigned mark;              // governor*10 + cable
     uint64_t temperature,battery,skin;
     unsigned fcc,lmh;
     bool worker;                // the governor stopped before the samples did
@@ -27,6 +28,7 @@ static void coral_guard_label(char out[24],const struct coral_guard_state *s)
     else if (s->skin>>60) snprintf(out,24,"GUARD SKIN E%u",(unsigned)(s->skin>>60));
     else if (count!=28) snprintf(out,24,"GUARD TSENS %u/28",count);
     else if (s->lmh>CORAL_LMH_READY) snprintf(out,24,"GUARD LMH E%u",s->lmh);
+    else if (s->worker && s->mark) snprintf(out,24,"GUARD NO GOVERNOR G%uU%u",s->mark/10%10,s->mark%10);
     else snprintf(out,24,"%s",s->worker ? "GUARD NO GOVERNOR" : "GUARD NO SAMPLES");
 }
 

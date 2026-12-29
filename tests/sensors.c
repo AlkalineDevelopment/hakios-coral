@@ -478,6 +478,9 @@ static void test_guard(void)
     coral_guard_label(out,&s); assert(!strcmp(out,"GUARD NO SAMPLES"));
     s.worker=true;
     coral_guard_label(out,&s); assert(!strcmp(out,"GUARD NO GOVERNOR"));
+    s.mark=51;
+    coral_guard_label(out,&s); assert(!strcmp(out,"GUARD NO GOVERNOR G5U1"));
+    s.mark=0;
     s.lmh=CORAL_LMH_FREQ_CAP;
     coral_guard_label(out,&s); assert(!strcmp(out,"GUARD LMH E20"));
     s.battery=UINT64_MAX;

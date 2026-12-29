@@ -943,6 +943,42 @@ nabu_proxy_power(void)
 	return error == NULL;
 }
 
+#include "coral_buses.h"
+
+/* Coral: the buses under our own registers and data, asked for once and kept. False: the modem is not started. */
+static bool
+coral_buses_on(void)
+{
+	uint32_t address[CORAL_BUSES], value[CORAL_BUSES];
+	const char *error;
+
+	if (cmd_db == NULL) {
+		cmd_db = (const struct cmd_db_header *)ml_io_map_unmappable(cmd_db_phys, CMD_DB_SIZE, VM_WIMG_WCOMB);
+	}
+	for (unsigned i = 0; i < CORAL_BUSES; i++) {
+		unsigned slave = 0, length = 0;
+		const struct cmd_db_entry *entry = hakios_cmd_db_find(cmd_db, CMD_DB_SIZE, coral_bus[i].name, CMD_DB_BCM, &slave);
+		const uint8_t *aux = entry != NULL ? hakios_cmd_db_data(cmd_db, CMD_DB_SIZE, slave, entry, &length) : NULL;
+
+		address[i] = entry != NULL ? entry->address : 0;
+		value[i] = coral_bus_word(aux, length, coral_bus[i].mib);
+		if (value[i] == 0 || address[i] >> 16 != 5) {
+			tell("modem: no bus clock manager %s in the database: not started\n", coral_bus[i].name);
+			return false;
+		}
+	}
+	need(&rsc);
+	if (rsc.base == 0) {
+		return false;
+	}
+	hakios_rpmh_lock();
+	error = hakios_rpmh_send_rsc(rsc.base, hakios_board()->rpmh.tcs_offset, address, value, CORAL_BUSES);
+	hakios_rpmh_unlock();
+	tell("modem: buses SH5 SN15 CN0 SN9 SN0 held at %u %u %u %u %u: %s\n", value[0] & 16383, value[1] & 16383,
+	    value[2] & 16383, value[3] & 16383, value[4] & 16383, error ?: "acknowledged");
+	return error == NULL;
+}
+
 /* The two rails at that level (Linux's proxy request), or given back (level 0). True: RPMh has said done. */
 static bool
 rails(uint32_t level)
@@ -1970,6 +2006,10 @@ step_start(void)
 	    "loaded, and ask TrustZone to authenticate the image and let the DSP out of reset");
 	bzero(&doorbell, sizeof(doorbell));
 	lck_mtx_lock(&dsp_lock);
+	if (!coral_buses_on()) {
+		lck_mtx_unlock(&dsp_lock);
+		return false;
+	}
 	if (!rmtfs_buffer_make() || !rmtfs_share(true)) {
 		printf("rmtfs: modem shared buffer unavailable\n");
 	}
