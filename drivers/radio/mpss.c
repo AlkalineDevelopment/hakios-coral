@@ -5199,10 +5199,10 @@ steps_thread(__unused void *parameter, __unused wait_result_t result)
 bool coral_modem_run(unsigned steps);
 
 /*
- * Coral: Wi-Fi starts by itself, once iOS has had the phone to itself for the busiest part of its start. The steps are
- * those of the cable. What fails is in the log, and the phone goes on without Wi-Fi. coral_wifi=0 leaves it to the cable.
+ * Coral: Wi-Fi starts by itself, before the lock screen is there. The steps are those of the cable. What fails is in the
+ * log, and the phone goes on without Wi-Fi. coral_wifi=0 leaves it to the cable. iOS's own switch works on the radio later.
  */
-#define CORAL_WIFI_AFTER_S 50u
+#define CORAL_WIFI_AFTER_S 20u
 
 static void
 wifi_by_itself(__unused void *parameter, __unused wait_result_t result)
@@ -5225,9 +5225,15 @@ hakios_mpss_init(void)
 	unsigned wanted = 1;
 	thread_t thread;
 
+	if (board == NULL || strcmp(board->name, "coral") != 0) {
+		return;
+	}
+	/* 2 MB in one piece, below 4 GB. While iOS starts there may be none (run 173), so it is taken now. */
+	if (!rmtfs_buffer_make()) {
+		tell("modem: no memory for its files yet, asked for again when it starts\n");
+	}
 	(void)PE_parse_boot_argn("coral_wifi", &wanted, sizeof(wanted));
-	if (wanted == 0 || board == NULL || strcmp(board->name, "coral") != 0 ||
-	    kernel_thread_start(wifi_by_itself, NULL, &thread) != KERN_SUCCESS) {
+	if (wanted == 0 || kernel_thread_start(wifi_by_itself, NULL, &thread) != KERN_SUCCESS) {
 		return;
 	}
 	thread_deallocate(thread);
