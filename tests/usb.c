@@ -41,6 +41,9 @@ static void wr(uint32_t off,uint32_t v)
 }
 static void nap(unsigned us) { (void)us; }
 static unsigned text(char *out,unsigned room) { return (unsigned)snprintf(out,room,"90HZ OK"); }
+static unsigned recording;
+static unsigned frames(char *out,unsigned room,uint32_t from) { (void)from; return room>2 ? (out[0]='H',out[1]='\n',2u) : 0; }
+static bool record(unsigned ms) { if (ms>200) return false; recording=ms; return true; }
 static unsigned logs(char *out,unsigned room,uint32_t from)
 {
     unsigned n=from<sizeof(logtext) ? (unsigned)sizeof(logtext)-from : 0;
@@ -48,7 +51,7 @@ static unsigned logs(char *out,unsigned room,uint32_t from)
     memcpy(out,logtext+from,n);
     return n;
 }
-static const struct coral_usb_io io={rd,wr,nap,text,logs};
+static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record};
 static struct coral_usb u;
 
 // One finished transfer of the kind the host's next step needs.

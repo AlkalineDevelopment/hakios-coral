@@ -318,6 +318,8 @@ bool hakios_gpu_done(uint32_t fence)
     return gpu_passed(&core,fence);
 }
 uint32_t hakios_gpu_last(void) { return core.fence; }
+uint32_t coral_gpu_working(void);
+uint32_t coral_gpu_working(void) { return core.fence && !gpu_passed(&core,core.fence); }
 
 // Work is queued and nothing has finished for long. A shorter wait that ran
 // out is only a slow frame at a low clock.

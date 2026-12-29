@@ -6,6 +6,7 @@
 #include <sys/msgbuf.h>
 #include <sys/sysproto.h>
 #include "coral_usb.h"
+#include "coral_hitch.h"
 
 static vm_offset_t coral_usb_regs,coral_usb_smmu;
 static unsigned coral_usb_code=1;       // 0 runs, else the step that stopped
@@ -72,7 +73,8 @@ static void link_restart(void)
 
 static unsigned link_begin(void)
 {
-    static const struct coral_usb_io io={link_read,link_write,link_pause,link_text,link_log};
+    static const struct coral_usb_io io={link_read,link_write,link_pause,link_text,link_log,
+                                            coral_hitch_read,coral_hitch_control};
     vm_offset_t gcc=ml_io_map(0x00100000,0x90000),room=coral_room();
     if (!gcc || !room) return 2;
     // Without its power domain and these two clocks no register answers.

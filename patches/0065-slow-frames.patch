@@ -1,0 +1,339 @@
+diff --git a/kernel/patches/0008-coral-hitch.patch b/kernel/patches/0008-coral-hitch.patch
+new file mode 100644
+--- /dev/null
++++ b/kernel/patches/0008-coral-hitch.patch
+@@ -0,0 +1,300 @@
++diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
++--- a/osfmk/kern/exception.c
+++++ b/osfmk/kern/exception.c
++@@ -1107,4 +1107,207 @@
++ 	ipc_port_release_send(saved_exc_actions[EXC_RPC_ALERT].port);
++ 
++ 	return ret;
+++}
+++
+++/*
+++ * Coral: what the slow-frame recorder (bsd/dev/board/coral_hitch.h) needs to know about threads. From Project Relish's
+++ * osfmk/kern/exception.c and osfmk/arm64/sweet_kstack.c, MIT.
+++ */
+++#include <kern/ast.h>
+++#include <kern/cpu_number.h>
+++#include <arm/cpu_data_internal.h>
+++#include <vm/vm_shared_region_xnu.h>
+++#include <kern/ast.h>
+++#define SKS_FRAMES   28
+++
+++static int
+++sks_walk(thread_t th, uint64_t *pcs)
+++{
+++	int n = 0;
+++	vm_offset_t lo = th->kernel_stack, hi = lo + kernel_stack_size;
+++	if (!lo) {
+++		return 0;
+++	}
+++	arm_kernel_saved_state_t ss;
+++	vm_offset_t ksp = (vm_offset_t)thread_get_kernel_state(th);
+++	if (ksp < lo || ksp >= hi || ml_nofault_copy(ksp, (vm_offset_t)&ss, sizeof(ss)) != sizeof(ss)) {
+++		return 0;
+++	}
+++	pcs[n++] = (uint64_t)(ss.lr);
+++	uint64_t fp = (uint64_t)(ss.fp);
+++	while (n < SKS_FRAMES && fp >= lo && fp + 16 <= hi && (fp & 7) == 0) {
+++		uint64_t fr[2];
+++		if (ml_nofault_copy((vm_offset_t)fp, (vm_offset_t)fr, sizeof(fr)) != sizeof(fr)) {
+++			break;
+++		}
+++		uint64_t pc = (uint64_t)(fr[1]);
+++		if (!pc) {
+++			break;
+++		}
+++		pcs[n++] = pc;
+++		uint64_t next = (uint64_t)(fr[0]);
+++		if (next <= fp) {
+++			break;
+++		}
+++		fp = next;
+++	}
+++	return n;
++ }
+++
+++void coral_hitch_task(task_t task, uint64_t *slide, uint64_t *mh);
+++void
+++coral_hitch_task(task_t task, uint64_t *slide, uint64_t *mh)
+++{
+++	vm_shared_region_t sr = vm_shared_region_get(task);
+++	*slide = 0;
+++	if (sr != NULL) {
+++		*slide = sr->sr_slide;
+++		vm_shared_region_deallocate(sr);
+++	}
+++	*mh = task->mach_header_vm_address;
+++}
+++
+++int coral_hitch_stacks(task_t task, uint32_t swap_tid, uint64_t *out, uint32_t *tids, char *how, int max_threads, int depth);
+++
+++int
+++coral_hitch_stacks(task_t task, uint32_t swap_tid, uint64_t *out, uint32_t *tids, char *how, int max_threads, int depth)
+++{
+++	vm_map_t map = get_task_map(task);
+++	processor_t self = current_processor();
+++	thread_t thread;
+++	int nt = 0, kicked = 0;
+++	bool first = true;
+++
+++	task_lock(task);
+++	queue_iterate(&task->threads, thread, thread_t, task_threads) {
+++		processor_t p = thread->last_processor;
+++		if ((thread->state & (TH_RUN | TH_WAIT)) == TH_RUN && p != PROCESSOR_NULL && p != self &&
+++		    p->active_thread == thread) {
+++			cause_ast_check(p);
+++			kicked++;
+++		}
+++	}
+++	if (kicked) {
+++		delay(20);
+++	}
+++	queue_iterate(&task->threads, thread, thread_t, task_threads) {
+++		const bool is_main = first, runs = (thread->state & (TH_RUN | TH_WAIT)) == TH_RUN;
+++		const uint32_t tid = (uint32_t)thread_tid(thread);
+++		first = false;
+++		if (nt >= max_threads) {
+++			break;
+++		}
+++		if (!is_main && tid != swap_tid && !runs) {
+++			continue;
+++		}
+++		arm_saved_state_t *ss = find_user_regs(thread);
+++		if (ss == NULL || !is_saved_state64(ss)) {
+++			continue;
+++		}
+++		uint64_t *o = out + (size_t)nt * (size_t)depth;
+++		uint64_t fp = get_saved_state_fp(ss);
+++		int i = 0;
+++		o[i++] = get_saved_state_pc(ss);
+++		o[i++] = get_saved_state_lr(ss);
+++		while (i < depth && fp != 0 && (fp & 7) == 0) {
+++			uint64_t frame[2];
+++			if (vm_map_read_user(map, fp, frame, sizeof(frame)) != KERN_SUCCESS) {
+++				break;
+++			}
+++			o[i++] = frame[1];
+++			if (frame[0] <= fp) {
+++				break;
+++			}
+++			fp = frame[0];
+++		}
+++		while (i < depth) {
+++			o[i++] = 0;
+++		}
+++		tids[nt] = tid;
+++		how[nt] = is_main ? (runs ? 'M' : 'm') : tid == swap_tid ? (runs ? 'S' : 's') : 'R';
+++		nt++;
+++	}
+++	task_unlock(task);
+++	return nt;
+++}
+++
+++int coral_hitch_images(task_t task, uint64_t cache_lo, uint64_t cache_hi, char *s, int cap);
+++int
+++coral_hitch_images(task_t task, uint64_t cache_lo, uint64_t cache_hi, char *s, int cap)
+++{
+++	vm_map_t map = get_task_map(task);
+++	uint64_t info = task->all_image_info_addr;
+++	struct {
+++		uint32_t version, count;
+++		uint64_t array;
+++	} head;
+++	int n = 0;
+++
+++	if (info == 0 || vm_map_read_user(map, info, &head, sizeof(head)) != KERN_SUCCESS || head.array == 0) {
+++		return snprintf(s, cap, "img none (no dyld image list)\n");
+++	}
+++	for (uint32_t i = 0; i < head.count && i < 4096 && n < cap - 300; i++) {
+++		uint64_t e[3];  /* load address, path, mod date */
+++		char path[220];
+++		if (vm_map_read_user(map, head.array + 24ull * i, e, sizeof(e)) != KERN_SUCCESS) {
+++			break;
+++		}
+++		if (e[0] >= cache_lo && e[0] < cache_hi) {
+++			continue;
+++		}
+++		path[0] = 0;
+++		if (e[1] == 0 || vm_map_read_user(map, e[1], path, sizeof(path)) != KERN_SUCCESS) {
+++			strlcpy(path, "?", sizeof(path));
+++		}
+++		path[sizeof(path) - 1] = 0;
+++		n += snprintf(s + n, cap - n, "img 0x%llx %s\n", e[0], path);
+++	}
+++	return n;
+++}
+++
+++int coral_hitch_blocked(task_t task, uint32_t swap_tid, char *s, int cap);
+++int
+++coral_hitch_blocked(task_t task, uint32_t swap_tid, char *s, int cap)
+++{
+++	static uint64_t pcs[SKS_FRAMES];
+++	thread_t th;
+++	int len = 0;
+++	bool first = true;
+++
+++	task_lock(task);
+++	queue_iterate(&task->threads, th, thread_t, task_threads) {
+++		const bool want = first || (uint32_t)thread_tid(th) == swap_tid;
+++		first = false;
+++		if (!want || (th->state & TH_WAIT) == 0) {
+++			continue;
+++		}
+++		const int n = sks_walk(th, pcs);
+++		if (n == 0 || len > cap - 60) {
+++			continue;       /* waiting with no kernel stack: a message, nothing to explain */
+++		}
+++		len += scnprintf(s + len, (size_t)(cap - len), "K %u %u 0x%llx", (uint32_t)thread_tid(th), th->block_hint,
+++		    (uint64_t)VM_KERNEL_UNSLIDE_OR_PERM(th->wait_event));
+++		for (int i = 0; i < n && i < 16; i++) {
+++			len += scnprintf(s + len, (size_t)(cap - len), " %llx", (uint64_t)VM_KERNEL_UNSLIDE(pcs[i]));
+++		}
+++		len += scnprintf(s + len, (size_t)(cap - len), "\n");
+++	}
+++	task_unlock(task);
+++	return len;
+++}
+++
+++void coral_hitch_kname(uint32_t tid, char *b);
+++void
+++coral_hitch_kname(uint32_t tid, char *b)
+++{
+++	thread_t th;
+++	b[0] = 0;
+++	task_lock(kernel_task);
+++	queue_iterate(&kernel_task->threads, th, thread_t, task_threads) {
+++		if ((uint32_t)thread_tid(th) == tid) {
+++			thread_get_thread_name(th, b);
+++			break;
+++		}
+++	}
+++	task_unlock(kernel_task);
+++}
++diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
++--- a/osfmk/kern/sched_prim.c
+++++ b/osfmk/kern/sched_prim.c
++@@ -840,7 +840,61 @@
++ 
++ 	thread_unlock(thread);
++ }
+++
+++/* Coral: the slow-frame recorder of Project Relish (bsd/dev/board/coral_hitch.h). Off, a load and a branch. */
+++struct coral_hev {
+++	uint64_t ts;            /* mach time; written last */
+++	uint32_t tid;           /* kind 0: the thread switched to; 1: the thread woken */
+++	int32_t pid;            /* its process; -1: the idle thread */
+++	uint32_t arg;           /* kind 0: ticks it waited for a CPU; 1: the waking thread */
+++	uint8_t kind;
+++	uint8_t hint;           /* kind 0: what the thread switched away from waits on (block_hint_t) */
+++	uint8_t pri;
+++	uint8_t flag;           /* kind 0: 1 = the thread switched away from blocked, 0 = still runnable; 1: from an interrupt */
+++};
+++#define CORAL_HEV_CPUS  8
+++extern int coral_hitch_on;
+++extern struct coral_hev *coral_hitch_ring[CORAL_HEV_CPUS];
+++extern uint32_t coral_hitch_head[CORAL_HEV_CPUS], coral_hitch_mask;
+++int coral_hitch_on;
+++struct coral_hev *coral_hitch_ring[CORAL_HEV_CPUS];
+++uint32_t coral_hitch_head[CORAL_HEV_CPUS], coral_hitch_mask;
++ 
+++static void
+++coral_hitch_event(uint8_t kind, thread_t self, thread_t thread, uint64_t now, uint8_t flag)
+++{
+++	const int cpu = cpu_number();
+++	if (cpu < 0 || cpu >= CORAL_HEV_CPUS || coral_hitch_ring[cpu] == NULL) {
+++		return;
+++	}
+++	const uint32_t h = coral_hitch_head[cpu];
+++	struct coral_hev *e = &coral_hitch_ring[cpu][h & coral_hitch_mask];
+++	const bool idle = (thread->state & TH_IDLE) != 0;
+++	__atomic_store_n(&e->ts, 0, __ATOMIC_RELEASE);
+++	e->tid = (uint32_t)thread_tid(thread);
+++	e->pid = idle ? -1 : task_pid(get_threadtask(thread));
+++	e->kind = kind;
+++	e->pri = (uint8_t)thread->sched_pri;
+++	if (kind == 0) {
+++		const uint64_t since = thread->last_made_runnable_time;
+++		const uint64_t waited = since != THREAD_NOT_RUNNABLE && now > since ? now - since : 0;
+++		e->arg = waited > UINT32_MAX ? UINT32_MAX : (uint32_t)waited;
+++		e->hint = (uint8_t)self->block_hint;
+++		e->flag = (self->state & TH_WAIT) != 0;
+++	} else {
+++		e->arg = (uint32_t)thread_tid(self);
+++		e->hint = 0;
+++		e->flag = flag;
+++	}
+++	__atomic_store_n(&e->ts, now, __ATOMIC_RELEASE);
+++	__atomic_store_n(&coral_hitch_head[cpu], h + 1, __ATOMIC_RELEASE);
+++}
+++#define CORAL_HITCH_EVENT(kind, self, thread, now, flag) do { \
+++	if (__improbable(coral_hitch_on)) { \
+++	        coral_hitch_event(kind, self, thread, now, flag); \
+++	} \
+++} while (0)
+++
++ /*
++  *	thread_unblock:
++  *
++@@ -997,6 +1051,7 @@
++ 	}
++ #endif /* KPERF */
++ 
+++	CORAL_HITCH_EVENT(1, current_thread(), thread, mach_absolute_time(), ml_at_interrupt_context() ? 1 : 0);
++ 	KERNEL_DEBUG_CONSTANT_IST(KDEBUG_TRACE,
++ 	    MACHDBG_CODE(DBG_MACH_SCHED, MACH_MAKE_RUNNABLE) | DBG_FUNC_NONE,
++ 	    (uintptr_t)thread_tid(thread), thread->sched_pri, thread->wait_result,
++@@ -3154,6 +3209,7 @@
++ 			timer_update(&thread->runnable_timer, ctime);
++ 			recount_switch_thread(&snap, self, get_threadtask(self));
++ 
+++			CORAL_HITCH_EVENT(0, self, thread, ctime, 0);
++ 			KERNEL_DEBUG_CONSTANT_IST(KDEBUG_TRACE,
++ 			    MACHDBG_CODE(DBG_MACH_SCHED, MACH_STACK_HANDOFF) | DBG_FUNC_NONE,
++ 			    self->reason, (uintptr_t)thread_tid(thread), self->sched_pri, thread->sched_pri, 0);
++@@ -3300,6 +3356,7 @@
++ 	timer_update(&thread->runnable_timer, ctime);
++ 	recount_switch_thread(&snap, self, get_threadtask(self));
++ 
+++	CORAL_HITCH_EVENT(0, self, thread, ctime, 0);
++ 	KERNEL_DEBUG_CONSTANT_IST(KDEBUG_TRACE,
++ 	    MACHDBG_CODE(DBG_MACH_SCHED, MACH_SCHED) | DBG_FUNC_NONE,
++ 	    self->reason, (uintptr_t)thread_tid(thread), self->sched_pri, thread->sched_pri, 0);
+diff --git a/kernel/patches/series b/kernel/patches/series
+--- a/kernel/patches/series
++++ b/kernel/patches/series
+@@ -33,3 +33,7 @@
+ 
+ # File systems: the root in memory, APFS and ramfs registered, paths and attributes Darwin asks for.
+ 0007-vfs.patch                  bsd/vfs/ bsd/miscfs/ bsd/dev/memdev.c bsd/sys/disk_private.h
++
++# Coral: the slow-frame recorder, on top of 0004 in the same two files (so no pattern of its own: kernel/export.sh would
++# write its lines into 0004).
++0008-coral-hitch.patch          coral-hitch-has-no-files-of-its-own
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -55,6 +55,9 @@
+ void * coral_scan_frame(void);
+ void coral_scan_present(void * pixels);
+ bool coral_scan_clock(uint64_t now, uint64_t * next, uint64_t * period);
++#endif
++#if CORAL_USB
++void coral_hitch_swap(uint64_t now);     /* bsd/dev/board/coral_hitch.h: a frame handed over, on its maker's thread */
+ #endif
+ }
+ 
+@@ -2355,6 +2358,9 @@
+ 
+ 	uint64_t now = mach_absolute_time(), period, pause;
+ 
++#if CORAL_USB
++	coral_hitch_swap(now);
++#endif
+ 	/* (a frame that is late on the panel was late here already, or it was not: for telling whose it is) */
+ 	nanoseconds_to_absolutetime(NSEC_PER_SEC / refreshHz() * 5 / 4, &period);
+ 	nanoseconds_to_absolutetime(FRAME_PAUSE * NSEC_PER_MSEC, &pause);

@@ -202,6 +202,7 @@ extern void coral_vote_lock(void);
 extern void coral_vote_unlock(void);
 extern uint64_t coral_touch_begin(void);
 extern void coral_touch_send(void *bytes,unsigned length);
+extern void coral_hitch_touch(void);       // coral_hitch.h, in builds with CORAL_USB
 extern void coral_touch_end(void);
 
 // Only stage and error are needed by the panic display. Do not take the
@@ -366,6 +367,9 @@ static unsigned scan_contacts(void)
                     unsigned n=coral_digitizer_encode(&frame,&state,s,mach_absolute_time(),sender);
                     if (!n) return 85;
                     coral_touch_send(&frame,n);
+#if CORAL_USB
+                    coral_hitch_touch();
+#endif
                 } else hakios_touch_post(type,s.id,s.x,s.y);
                 r->contacts++;
             }

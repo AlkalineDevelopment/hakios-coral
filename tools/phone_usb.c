@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // The Mac's end of drivers/coral_usb.h. Build:
 //   clang -O2 -framework IOKit -framework CoreFoundation tools/phone_usb.c -o phone-usb
-// phone-usb status | log | restart. Control requests only, no driver.
+// phone-usb status | log | restart | record MS | frames. Control requests only,
+// no driver. record 25 notes why frames come 25 ms late, record 0 stops it.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/usb/IOUSBLib.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../drivers/coral_usb.h"
 
@@ -48,9 +50,10 @@ static int ask(IOUSBDeviceInterface182 **d,uint8_t type,uint8_t what,uint16_t va
 int main(int argc,char **argv)
 {
     static char data[USB_LOG_MOST];
-    const char *what=argc==2 ? argv[1] : "";
-    if (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart")) {
-        fprintf(stderr,"Usage: phone-usb status|log|restart\n");
+    const char *what=argc>=2 ? argv[1] : "";
+    bool record=argc==3 && !strcmp(what,"record");
+    if (!record && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames")))) {
+        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS\n");
         return 2;
     }
     IOUSBDeviceInterface182 **d=find();
@@ -64,6 +67,13 @@ int main(int argc,char **argv)
     } else if (!strcmp(what,"log")) {
         for (uint32_t at=0;(n=ask(d,0xc0,CORAL_USB_LOG,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
             fwrite(data,1,(size_t)n,stdout);
+    } else if (!strcmp(what,"frames")) {
+        n=ask(d,0xc0,CORAL_USB_FRAMES,0,0,data,512);
+        if (n>0) fwrite(data,1,(size_t)n,stdout);
+        for (uint32_t at=1;n>0 && (n=ask(d,0xc0,CORAL_USB_FRAMES,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
+            fwrite(data,1,(size_t)n,stdout);
+    } else if (record) {
+        n=ask(d,0x40,CORAL_USB_RECORD,(uint16_t)atoi(argv[2]),0,NULL,0);
     } else {
         n=ask(d,0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,NULL,0);
         if (!n) puts("Restarting. Android follows in about half a minute");
