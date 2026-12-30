@@ -127,6 +127,10 @@ static void frames(void)
     struct coral_meter_view v={.mhz=427,.busy=38,.ram=75u<<12|5,.skin=31};
     coral_meter_text(a,b,&m,&v);
     assert(!strcmp(a,"F58 MAX50 G4.0 C5.0") && !strcmp(b,"427 38% R2597 T1200 S31"));
+    v=(struct coral_meter_view){.mhz=585,.busy=100,.l3=1613,.ram=954u<<12|11,.skin=42};
+    coral_meter_text(a,b,&m,&v);
+    assert(!strcmp(b,"585 100% R7980 T15264 L1613 S42"));   // The longest there is, 31 characters
+    v=(struct coral_meter_view){.mhz=427,.busy=38,.ram=75u<<12|5,.skin=31};
     // A clock that ticks is no frame rate. The last answer stays.
     for (unsigned i=0;i<2;i++) coral_meter_frame(&m,t+=700000);
     unsigned kept=m.fps;

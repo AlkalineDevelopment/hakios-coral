@@ -12,7 +12,7 @@ struct coral_meter {
     unsigned frames,gaps,worst;
     unsigned fps,longest,wait_tenths,draw_tenths;   // Of the last second with movement
 };
-struct coral_meter_view { unsigned mhz,busy; uint32_t ram; int skin; unsigned hz,panel; int ma; unsigned charge,usb; };
+struct coral_meter_view { unsigned mhz,busy,l3; uint32_t ram; int skin; unsigned hz,panel; int ma; unsigned charge,usb; };
 
 static inline void coral_meter_frame(struct coral_meter *m,uint64_t now)
 {
@@ -45,7 +45,8 @@ static inline void coral_meter_frame(struct coral_meter *m,uint64_t now)
 
 // Frames a second and the longest gap in ms, then the average wait for the
 // GPU and the copy to the panel in ms. Below, the GPU's clock and load, the
-// RAM step and the traffic in MiB/s, and the skin sensor.
+// RAM step and the traffic in MiB/s, the processors' shared cache in MHz where
+// the governor has it, and the skin sensor.
 static inline void coral_meter_text(char a[CORAL_METER_LINE],char b[CORAL_METER_LINE],
                                     const struct coral_meter *m,const struct coral_meter_view *v)
 {
@@ -54,9 +55,11 @@ static inline void coral_meter_text(char a[CORAL_METER_LINE],char b[CORAL_METER_
     unsigned w=m->wait_tenths<999 ? m->wait_tenths : 999,d=m->draw_tenths<999 ? m->draw_tenths : 999;
     snprintf(a,CORAL_METER_LINE,"F%u MAX%u G%u.%u C%u.%u",m->fps<999 ? m->fps : 999,
         m->longest<999 ? m->longest : 999,w/10,w%10,d/10,d%10);
-    if (code && code!=3) snprintf(b,CORAL_METER_LINE,"%u %u%% RAM E%u S%d",v->mhz,v->busy,code,v->skin);
-    else snprintf(b,CORAL_METER_LINE,"%u %u%% R%u T%u%s S%d",v->mhz,v->busy,at && at<=11 ? step[at-1] : 0,
-        ((v->ram>>12)&4095)*16,code ? "?" : "",v->skin);
+    char l3[8]="";
+    if (v->l3) snprintf(l3,sizeof(l3)," L%u",v->l3%10000);
+    if (code && code!=3) snprintf(b,CORAL_METER_LINE,"%u %u%% RAM E%u%s S%d",v->mhz,v->busy,code,l3,v->skin);
+    else snprintf(b,CORAL_METER_LINE,"%u %u%% R%u T%u%s%s S%d",v->mhz,v->busy,at && at<=11 ? step[at-1] : 0,
+        ((v->ram>>12)&4095)*16,code ? "?" : "",l3,v->skin);
 }
 
 // The panel's rate or the code that kept it as it was, the current into the

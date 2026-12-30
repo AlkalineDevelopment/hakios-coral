@@ -282,6 +282,17 @@ static void coral_governor(void *arg,wait_result_t result)
             }
             if (changed) last[g]=mach_absolute_time();
         }
+        // The cache they share follows the fastest group that works.
+        unsigned shared=0;
+        for (unsigned g=0;g<3 && fresh;g++) {
+            unsigned mhz=!demand || util[g]>=CORAL_L3_IDLE ?
+                coral_l3_for(g,coral_rates[g][coral_clock_steps[g].level]) : 0;
+            if (mhz>shared) shared=mhz;
+        }
+        if (!fresh) coral_l3.raised=0;      // At once, as the processors without their sensors
+        uint64_t sampled;
+        absolutetime_to_nanoseconds(sample.at,&sampled);
+        (void)coral_l3_vote(&coral_l3,shared,sampled/NSEC_PER_USEC);
         if (cut) __atomic_add_fetch(fresh ? &coral_reductions : &coral_input_drops,1,__ATOMIC_RELAXED);
         if (fresh) __atomic_store_n(&coral_governor_at,sample.at,__ATOMIC_RELEASE);
         // Never spin or try to catch up on missed deadlines.

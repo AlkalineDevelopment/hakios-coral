@@ -266,6 +266,8 @@ static const volatile uint32_t *coral_osm_base;
 static volatile uint32_t *coral_clock_domains[CORAL_OSM_GROUPS];
 static struct coral_steps coral_clock_steps[CORAL_OSM_GROUPS];
 static unsigned coral_clock_mode,coral_reductions,coral_input_drops,coral_peak_channel;
+#include "coral_l3.h"
+static struct coral_l3 coral_l3;             // Only the governor writes it once that runs
 static struct coral_osm_sample coral_osm_samples[CORAL_OSM_GROUPS];
 static uint32_t coral_osm_mhz[CORAL_OSM_GROUPS];
 void coral_clock_snapshot(uint32_t out[CORAL_OSM_GROUPS]);
@@ -281,6 +283,42 @@ static thread_call_t coral_monitor;
 #include <kern/processor.h>
 #include "coral_lmh_smc.h"
 #include "coral_governor.h"
+
+// The best of three walks through 1 MiB, in tenths of a nanosecond a line.
+static unsigned coral_l3_tenths(const uint32_t *lines)
+{
+    uint64_t best=UINT64_MAX;
+    unsigned at=0;
+    for (unsigned i=0;i<3;i++) {
+        uint64_t from=mach_absolute_time(),ns;
+        at=coral_l3_walk(lines,at,CORAL_L3_LINES);
+        absolutetime_to_nanoseconds(mach_absolute_time()-from,&ns);
+        if (ns<best) best=ns;
+    }
+    return (unsigned)(best*10/CORAL_L3_LINES);
+}
+static void coral_l3_begin(void)
+{
+    volatile uint32_t *base=(volatile uint32_t *)ml_io_map_with_prot(
+        CORAL_L3_FIRST,CORAL_L3_SPAN,VM_PROT_READ|VM_PROT_WRITE);
+    if (!coral_l3_init(&coral_l3,base)) {
+        printf("CORAL L3 stays as the bootloader left it: %#x, request %u\n",base ? base[0] : 0,
+               base ? base[CORAL_OSM_REQUEST/4] : 0);
+        return;
+    }
+    unsigned left=coral_l3_mhz(&coral_l3),top=(coral_l3.khz[coral_l3.count-1]+500)/1000,before=0,after=0;
+    uint32_t *lines=kalloc_data(CORAL_L3_LINES*64,Z_WAITOK);
+    if (lines) {
+        coral_l3_chain(lines);
+        before=coral_l3_tenths(lines);
+        (void)coral_l3_vote(&coral_l3,top,0);
+        delay(300);
+        after=coral_l3_tenths(lines);
+        kfree_data(lines,CORAL_L3_LINES*64);
+    }
+    printf("CORAL L3 %u steps up to %u MHz. The bootloader left it at %u: %u.%u ns a line, %u.%u at %u\n",
+           coral_l3.count,top,left,before/10,before%10,after/10,after%10,coral_l3_mhz(&coral_l3));
+}
 
 // Read one counter per CPU group, separately from any request changes.
 // A request is a table selection, not evidence of the achieved rate.
@@ -707,7 +745,7 @@ static struct coral_meter_view coral_meter_now(void)
 {
     uint64_t skin=__atomic_load_n(&skin_reading,__ATOMIC_RELAXED);
     uint64_t power=__atomic_load_n(&coral_power,__ATOMIC_ACQUIRE);
-    struct coral_meter_view v={.ram=coral_ram_state(),.skin=(int)(skin&16383)/100,.hz=coral_panel_hz(),
+    struct coral_meter_view v={.ram=coral_ram_state(),.l3=coral_l3_mhz(&coral_l3),.skin=(int)(skin&16383)/100,.hz=coral_panel_hz(),
         .panel=__atomic_load_n(&coral_panel_code,__ATOMIC_ACQUIRE),.ma=(int16_t)power,.charge=(unsigned)(power>>16),
         .usb=__atomic_load_n(&coral_usb_code,__ATOMIC_ACQUIRE)};
 #if CORAL_GPU
@@ -1631,6 +1669,7 @@ static void coral_sensors_init(void)
                 }
                 coral_clock_domains[i]=base+(domain-base);
             }
+            if (coral_clock_mode==survey) coral_l3_begin();
         }
     }
 #endif

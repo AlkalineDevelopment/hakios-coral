@@ -5,12 +5,15 @@
 #include <stdio.h>
 #include <string.h>
 #include "../drivers/coral_clock_control.h"
+#include "../drivers/coral_l3.h"
 
 typedef int kern_return_t,wait_result_t,thread_t;
 typedef void *event_t;
 enum { KERN_SUCCESS, THREAD_UNINT, THREAD_CONTINUE_NULL, REASON_CLPC_SYSTEM,
        TH_NONE=-2730, NSEC_PER_USEC=1000, NSEC_PER_MSEC=1000000 };
 static struct coral_steps coral_clock_steps[3];
+static struct coral_l3 coral_l3;
+static uint32_t cache[1024];
 static uint32_t sensor[2][64],regs[3][1024],ack[2];
 static uintptr_t coral_tm[2];
 static volatile uint32_t *coral_clock_domains[3];
@@ -133,6 +136,14 @@ static void setup(void)
         r[(CORAL_OSM_LUT+i*CORAL_OSM_STRIDE)/4]=r[(CORAL_OSM_LUT+(i-1)*CORAL_OSM_STRIDE)/4];
         assert(coral_steps_init(&coral_clock_steps[g],r,g));
     }
+    // The shared cache with this phone's speeds, at the lowest
+    static const unsigned shared[]={300000,403200,499200,614400,710400,806400,902400,998400,1075200,1171200,1267200,
+                                    1344000,1420800,1536000,1612800,1612800};
+    cache[0]=1;
+    cache[CORAL_OSM_REQUEST/4]=0;
+    for (unsigned i=0;i<16;i++)
+        cache[(CORAL_OSM_LUT+i*CORAL_OSM_STRIDE)/4]=shared[i]==300000 ? 0 : 0x40000000u+shared[i]/19200;
+    assert(coral_l3_init(&coral_l3,cache) && coral_l3_mhz(&coral_l3)==300);
     for (unsigned c=0;c<2;c++) {
         coral_tm[c]=(uintptr_t)sensor[c];
         for (unsigned ch=0;ch<16;ch++) sensor[c][40+ch]=TSENS_VALID|500;
@@ -248,7 +259,7 @@ static void thread_block(int action)
     assert(coral_clock_mode==2 && !reset && !off);
     switch (++step) {
     case 2:
-        assert(a==17 && b==16 && c==19 && coral_governor_live());
+        assert(a==17 && b==16 && c==19 && coral_governor_live() && coral_l3_mhz(&coral_l3)==1613);
         sensor[0][49]=TSENS_VALID|800; // A9. No private reset or half-speed limit.
         break;
     case 22:
@@ -303,7 +314,7 @@ static void thread_block(int action)
         assert(a==17 && b==16 && c==19 && coral_governor_live());
         break;
     case 183:
-        assert(!a && !b && !c && !coral_governor_live());
+        assert(!a && !b && !c && !coral_governor_live() && coral_l3_mhz(&coral_l3)==300);
         sensor[0][49]=TSENS_VALID|640;
         break;
     case 203:
