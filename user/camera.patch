@@ -1583,7 +1583,7 @@ index 33ccc01..c80bf3b 100644
  };
  
 diff --git a/components/camera/src/inject_capture.c b/components/camera/src/inject_capture.c
-index f1baa66..d14cb96 100644
+index f1baa66..584388f 100644
 --- a/components/camera/src/inject_capture.c
 +++ b/components/camera/src/inject_capture.c
 @@ -353,7 +353,9 @@ no_stabilization(__unused id self, __unused SEL selector)
@@ -1596,7 +1596,7 @@ index f1baa66..d14cb96 100644
  typedef BOOL (*start_fn)(id, SEL, id *);
  static start_fn original_audio_start;
  
-@@ -364,17 +366,52 @@ audio_source_start(id self, SEL selector, id *error)
+@@ -364,17 +366,54 @@ audio_source_start(id self, SEL selector, id *error)
  	id made = error != NULL ? *error : NULL;
  	static bool said;
  
@@ -1618,9 +1618,11 @@ index f1baa66..d14cb96 100644
  }
  
 +/*
-+ * Coral: a film is told from which time on the microphone records, and leaves out every sound until it has been. The
-+ * microphone's node says so once its hardware runs, which here is never; the silence is ready at once. Told later and not
-+ * from within, as the node does: whoever asks holds the lock the answer takes.
++ * Coral: a film is told from which time on the microphone records, and leaves out all before. The microphone's node says
++ * so once its hardware runs, which here is never. The silence runs since the camera is there, and for that case the node's
++ * own answer is no time at all, kCMTimeZero. With "from now on" a Live Photo, which begins a second and a half before it
++ * is asked for, came out two pictures long. Told later and not from within, as the node does: whoever asks holds the lock
++ * the answer takes.
 + */
 +typedef void (^ready_block)(CMTime from, int64_t settings);
 +typedef void (*prepare_fn)(id, SEL, int, int64_t, BOOL, ready_block);
@@ -1635,7 +1637,7 @@ index f1baa66..d14cb96 100644
 +		original_prepare(self, selector, orientation, settings, quiet, ready);
 +		return;
 +	}
-+	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ ready(from, settings); });
++	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ ready(kCMTimeZero, settings); });
 +	say("hakios: cameracaptured: a film begins, with silence for its sound\n");
 +}
 +
@@ -1651,7 +1653,7 @@ index f1baa66..d14cb96 100644
  /* A photograph's quality prioritization, "speed" at the most: one frame, no SIS bracket nothing here fuses */
  typedef int (*int_getter)(id, SEL);
  static int_getter original_quality;
-@@ -449,6 +486,13 @@ no_hdr(__unused id self, __unused SEL selector)
+@@ -449,6 +488,13 @@ no_hdr(__unused id self, __unused SEL selector)
  	return NO;
  }
  
@@ -1665,7 +1667,7 @@ index f1baa66..d14cb96 100644
  /* A photograph's noise reduction (BWGNRNode) is the iPhone's and never hands the picture back: passed by */
  static void
  gnr_render(id self, __unused SEL selector, void *sample_buffer, __unused id input)
-@@ -542,6 +586,23 @@ camera_init(void)
+@@ -542,6 +588,23 @@ camera_init(void)
  	if (replace("BWAudioSourceNode", "start:", "B@:^@", (IMP)audio_source_start, &was)) {
  		original_audio_start = (start_fn)was;
  	}
@@ -1689,7 +1691,7 @@ index f1baa66..d14cb96 100644
  	if (replace("FigCaptureStillImageSettings", "qualityPrioritization", "i@:", (IMP)quality_prioritization, &was)) {
  		original_quality = (int_getter)was;
  	}
-@@ -551,6 +612,14 @@ camera_init(void)
+@@ -551,6 +614,14 @@ camera_init(void)
  	replace("FigCaptureSourceVideoFormat", "usesPacked10BitFirmwareStillImageOutputPixelFormat", "B@:",
  	    (IMP)no_packed_stills, NULL);
  	replace("FigCaptureSourceVideoFormat", "isHDRSupported", "B@:", (IMP)no_hdr, NULL);
