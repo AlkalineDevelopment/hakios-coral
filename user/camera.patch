@@ -1,16 +1,87 @@
 diff --git a/components/camera/src/camera_device.c b/components/camera/src/camera_device.c
-index 0224877..79aa3bb 100644
+index 0224877..d9b3a7b 100644
 --- a/components/camera/src/camera_device.c
 +++ b/components/camera/src/camera_device.c
-@@ -49,6 +49,7 @@
+@@ -49,6 +49,8 @@
  #include <time.h>
  #include <unistd.h>
  #include "camera_isp.h"
 +#include "camera_gpu.h"
++#include "camera_focus.h"
  
  void hakios_camera_say(const char *format, ...) __attribute__((format(printf, 1, 2)));
  
-@@ -489,7 +490,7 @@ static const struct camera {
+@@ -137,7 +139,11 @@ static CFStringRef port_front;          /* kFigCapturePortType_FrontFacingCamera
+  */
+ enum {
+ 	MD_PORT, MD_PTS, MD_EXPOSURE, MD_AGC, MD_ISP_DGAIN, MD_SENSOR_DGAIN, MD_ISO_BASE, MD_FRAME_RATE, MD_LUX, MD_SNR,
+-	MD_AF_STATUS, MD_FOCUSING, MD_AE_STABLE, MD_AE_LOCKED, MD_AWB_STABLE, MD_AWB_LOCKED, MD_AF_LOCKED, MD_ZOOM, MD_KEYS
++	MD_AF_STATUS, MD_FOCUSING, MD_AE_STABLE, MD_AE_LOCKED, MD_AWB_STABLE, MD_AWB_LOCKED, MD_AF_LOCKED, MD_ZOOM,
++	/* Coral: where the lens is and what became of a focus asked for; the lens's opening; and the sensor's part and its
++	 * lines' time, without which every frame's lens matrix and motion were given up (FigMotionProcessingUtilities) */
++	MD_FOCUS_AT, MD_AF_STABLE, MD_FOCUS_COMMAND, MD_FOCUS_BEGUN, MD_FOCUS_DONE, MD_TARGET_F, MD_RAW_RECT, MD_SENSOR_RECT, MD_CROP_RECT,
++	MD_SKEW, MD_FRAME_SKEW, MD_QUADRA, MD_KEYS
+ };
+ static const char *const md_names[MD_KEYS] = {
+ 	"kFigCaptureStreamMetadata_PortType", "kFigCaptureSampleBufferAttachmentKey_OriginalPresentationTimeStamp",
+@@ -147,6 +153,8 @@ static const char *const md_names[MD_KEYS] = {
+ 	"kFigCaptureStreamMetadata_FocusingMethod", "kFigCaptureStreamMetadata_AEStable", "kFigCaptureStreamMetadata_AELocked",
+ 	"kFigCaptureStreamMetadata_AWBStable", "kFigCaptureStreamMetadata_AWBLocked", "kFigCaptureStreamMetadata_AFLocked",
+ 	"kFigCaptureStreamMetadata_ZoomFactor",
++	"=CurrentFocusPosition", "=AFStable", "=FocusNowCommandID", "=DidStartFocusOperation", "=DidCompleteFocusOperation", "=TargetFNumber",
++	"=SensorRawValidBufferRect", "=TotalSensorCropRect", "=RawCropRect", "=RollingShutterSkew", "=FrameRollingShutterSkew", "=QuadraBinningFactor",
+ };
+ static CFStringRef md_key[MD_KEYS];
+ static CFStringRef md_attachment;       /* kFigCaptureSampleBufferAttachmentKey_MetadataDictionary */
+@@ -167,6 +175,11 @@ find_functions(void)
+ 	port = dlsym(RTLD_DEFAULT, "kFigCaptureSampleBufferAttachmentKey_MetadataDictionary");
+ 	md_attachment = port != NULL ? *port : NULL;
+ 	for (int i = 0; i < MD_KEYS; i++) {
++		/* (with "=" the key itself, as CMCapture's own constants have it) */
++		if (md_names[i][0] == '=') {
++			md_key[i] = CFStringCreateWithCString(NULL, md_names[i] + 1, kCFStringEncodingUTF8);
++			continue;
++		}
+ 		port = dlsym(RTLD_DEFAULT, md_names[i]);
+ 		md_key[i] = port != NULL ? *port : NULL;
+ 		if (md_key[i] == NULL) {
+@@ -258,6 +271,19 @@ new_dict(void)
+ 	return CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+ }
+ 
++/* a rectangle from the corner, as CGRectCreateDictionaryRepresentation() makes it */
++static CFDictionaryRef
++rect_of(double width, double height)
++{
++	CFMutableDictionaryRef d = (CFMutableDictionaryRef)new_dict();
++
++	put(d, "X", number_f(0));
++	put(d, "Y", number_f(0));
++	put(d, "Width", number_f(width));
++	put(d, "Height", number_f(height));
++	return d;
++}
++
+ static bool
+ key_is(CFStringRef key, const char *name)
+ {
+@@ -306,6 +332,15 @@ static const struct prop stream_props[] = {
+ 	{ "FocusNow", "Collection", "WriteOnly" }, { "PeakTrackingFocusNow", "Collection", "WriteOnly" },
+ 	{ "LockAFNow", "Boolean", "WriteOnly" }, { "ManualFocusNow", "Collection", "WriteOnly" },
+ 	{ "AFWindowParams", "Collection", "ReadWrite" }, { "AutoFocusMode", "Number", "ReadWrite" },
++	/*
++	 * Coral: what the graph's autofocus (fsbp_Autofocus) sets on every frame. One of them refused, and it leaves off
++	 * there and then: no tap ever came to the lens or the exposure, and it tried again at the next frame.
++	 */
++	{ "AEWindowParams", "Collection", "WriteOnly" }, { "Apply3AWindowSettings", "Boolean", "WriteOnly" },
++	{ "AEStability", "Number", "WriteOnly" }, { "AEConvergenceSpeed", "Number", "WriteOnly" },
++	{ "AEFaceDetectionMetering", "Collection", "WriteOnly" }, { "MatrixFocusParams", "Collection", "WriteOnly" },
++	{ "HistogramParams", "Collection", "WriteOnly" }, { "AFSearchPositions", "Collection", "WriteOnly" },
++	{ "FaceDetectionConfiguration", "Collection", "WriteOnly" },
+ }, device_props[] = {
+ 	{ "StreamArray", "Collection", "ReadOnly" }, { "Clock", "Clock", "ReadOnly" }, { "ClientIsActive", "Boolean", "ReadWrite" },
+ 	{ "SupportedSynchronizedStreamsGroups", "Collection", "ReadOnly" }, { "MemoryPoolID", "Number", "ReadWrite" },
+@@ -489,7 +524,7 @@ static const struct camera {
  	 */
  	{ false, "Back Camera", "com.apple.avfoundation.avcapturedevice.built-in_video:0", 4.25, 1.8, 1.4, 68.0,
  	  { { 4224, 3168, 60, true, 0, 0, 4032, 3024 }, { 4224, 3168, 30, true, 2304, 1728, 4224, 2376 },
@@ -19,7 +90,7 @@ index 0224877..79aa3bb 100644
  	{ true, "Front Camera", "com.apple.avfoundation.avcapturedevice.built-in_video:1", 2.71, 2.2, 1.0, 70.0,
  	  { { 4032, 3024, 30, true, 0, 0, 4032, 3024 }, { 4032, 3024, 30, true, 2112, 1584, 4032, 2268 },
  	    { 4032, 2272, 30, true, 0, 0, 4032, 2268 } }, 0x0514, 1.0 },
-@@ -508,6 +509,56 @@ sensor_of(const struct camera *camera, const struct hakios_camera_frame *head)
+@@ -508,6 +543,56 @@ sensor_of(const struct camera *camera, const struct hakios_camera_frame *head)
  	return camera->front && head->darwin_front != HAKIOS_CAMERA_NONE ? head->darwin_front : head->darwin_back;
  }
  
@@ -76,7 +147,70 @@ index 0224877..79aa3bb 100644
  struct stream {
  	CFArrayRef      formats;
  	CFDictionaryRef supported;
-@@ -787,6 +838,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+@@ -524,6 +609,11 @@ struct stream {
+ 	bool            af_now;         /* a focus asked for (AutoFocusNow and the like): a search at the next frame */
+ 	bool            af_locked;      /* LockAFNow: no search but one asked for */
+ 	float           af_window[4];   /* AFWindowParams: where to focus, as fractions of the frame (x0, y0, x1, y1) */
++	float           ae_window[4];   /* AEWindowParams: the light that counts */
++	bool            ae_locked, awb_locked;
++	float           ae_bias;        /* ExposureBias, in stops: the little sun beside the focus square */
++	int64_t         af_command;     /* FocusNow's CommandID: the frames say it is begun and done */
++	uint32_t        drawing;        /* moving pictures the GPU has (moving_done()) */
+ 	struct output   out[OUTPUTS];
+ 	pthread_mutex_t lock;
+ 	pthread_t       worker;
+@@ -714,25 +804,27 @@ dict_number(CFDictionaryRef d, const char *name, double otherwise)
+ 	return n;
+ }
+ 
+-/* AFWindowParams: the first window, as fractions of the frame; none (or not one) is the middle */
++/* AFWindowParams, AEWindowParams: the first window, as fractions of the frame; none (or not one) is the middle */
+ static void
+-af_window(struct stream *s, CFTypeRef value)
++window_of(float to[4], CFTypeRef value)
+ {
+ 	CFDictionaryRef w = NULL;
+ 	double x0, y0, width, height;
+ 
+ 	if (value != NULL && CFGetTypeID(value) == CFArrayGetTypeID() && CFArrayGetCount(value) > 0) {
+-		w = CFArrayGetValueAtIndex(value, 0);
++		value = CFArrayGetValueAtIndex(value, 0);
++	}
++	if (value != NULL && CFGetTypeID(value) == CFDictionaryGetTypeID()) {
++		w = value;
+ 	}
+-	if (w == NULL || CFGetTypeID(w) != CFDictionaryGetTypeID() || !((width = dict_number(w, "width", 0)) > 0) ||
+-	    !((height = dict_number(w, "height", 0)) > 0)) {
+-		s->af_window[0] = s->af_window[1] = 0.3f;
+-		s->af_window[2] = s->af_window[3] = 0.7f;
++	if (w == NULL || !((width = dict_number(w, "width", 0)) > 0) || !((height = dict_number(w, "height", 0)) > 0)) {
++		to[0] = to[1] = 0.3f;
++		to[2] = to[3] = 0.7f;
+ 		return;
+ 	}
+ 	x0 = dict_number(w, "hStart", 0) / 1000;
+ 	y0 = dict_number(w, "vStart", 0) / 1000;
+-	/* (at most the whole frame: isp_sharpness() takes fractions of it, and a NaN start is its left or top) */
++	/* (at most the whole frame, and a NaN start is its left or top) */
+ 	width = width > 1000 ? 1 : width / 1000;
+ 	height = height > 1000 ? 1 : height / 1000;
+ 	x0 = isnan(x0) ? 0 : x0;
+@@ -748,10 +840,10 @@ af_window(struct stream *s, CFTypeRef value)
+ 	}
+ 	x0 = x0 < 0 ? 0 : x0 + width > 1 ? 1 - width : x0;
+ 	y0 = y0 < 0 ? 0 : y0 + height > 1 ? 1 - height : y0;
+-	s->af_window[0] = (float)x0;
+-	s->af_window[1] = (float)y0;
+-	s->af_window[2] = (float)(x0 + width);
+-	s->af_window[3] = (float)(y0 + height);
++	to[0] = (float)x0;
++	to[1] = (float)y0;
++	to[2] = (float)(x0 + width);
++	to[3] = (float)(y0 + height);
+ }
+ 
+ static OSStatus
+@@ -787,6 +879,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
  		 * NaN: 1, not a NaN crop) */
  		double base = s->camera->base_zoom > 0 ? s->camera->base_zoom : 1;
  
@@ -86,7 +220,112 @@ index 0224877..79aa3bb 100644
  		s->zoom_asked = (float)zoom;
  		zoom = zoom / base;
  		zoom = !(zoom >= 1) ? 1 : zoom > MAX_ZOOM ? MAX_ZOOM : zoom;
-@@ -1091,7 +1145,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+@@ -883,6 +978,34 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+ 		torch_set(s, value);
+ 		return 0;
+ 	}
++	if (key_is(key, "AEWindowParams")) {
++		float was[4];
++
++		memcpy(was, s->ae_window, sizeof(was));
++		window_of(s->ae_window, value);
++		if (memcmp(was, s->ae_window, sizeof(was)) != 0) {
++			say("stream: the light of %.2f %.2f to %.2f %.2f counts", s->ae_window[0], s->ae_window[1], s->ae_window[2], s->ae_window[3]);
++		}
++		return 0;
++	}
++	if (key_is(key, "ExposureBias")) {
++		double stops = 0;
++
++		if (value != NULL && CFGetTypeID(value) == CFNumberGetTypeID()) {
++			CFNumberGetValue(value, kCFNumberDoubleType, &stops);
++		}
++		s->ae_bias = !(fabs(stops) <= 8) ? 0 : (float)stops;
++		say_once("stream: set", key, value);
++		return 0;
++	}
++	if (key_is(key, "LockAENow") || key_is(key, "UnlockAENow")) {
++		s->ae_locked = key_is(key, "LockAENow");
++		return 0;
++	}
++	if (key_is(key, "LockAWBNow") || key_is(key, "UnlockAWBNow")) {
++		s->awb_locked = key_is(key, "LockAWBNow");
++		return 0;
++	}
+ 	if (key_is(key, "AutoFocusNow") || key_is(key, "ContinuousAutoFocusNow") || key_is(key, "FocusNow") ||
+ 	    key_is(key, "PeakTrackingFocusNow") || key_is(key, "LockAFNow") || key_is(key, "ManualFocusNow") ||
+ 	    key_is(key, "AFWindowParams") || key_is(key, "AutoFocusMode")) {
+@@ -897,12 +1020,15 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+ 			say_value("stream: focus:", key, value);        /* (an empty window, the middle: often, unsaid) */
+ 		}
+ 		if (key_is(key, "AFWindowParams")) {
+-			af_window(s, value);
++			window_of(s->af_window, value);
+ 		} else if (key_is(key, "LockAFNow")) {
+ 			s->af_locked = true;
+ 		} else if (key_is(key, "AutoFocusNow") || key_is(key, "ContinuousAutoFocusNow") || key_is(key, "FocusNow") ||
+ 		    key_is(key, "PeakTrackingFocusNow")) {
+ 			s->af_locked = false;
++			if (value != NULL && CFGetTypeID(value) == CFDictionaryGetTypeID()) {
++				s->af_command = (int64_t)dict_number(value, "CommandID", 0);
++			}
+ 			s->af_now = true;
+ 		}
+ 		return 0;
+@@ -1054,7 +1180,7 @@ md_put(CFMutableDictionaryRef m, int key, CFTypeRef value)
+ /* the frame's metadata, as H10ISP's stream gives them (see md_names) */
+ static CFDictionaryRef
+ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const struct isp_stats *st, CFStringRef port,
+-    const struct stream *st_of)
++    const struct stream *st_of, const struct coral_focus *af)
+ {
+ 	CFMutableDictionaryRef m;
+ 	double exposure = f->exposure_lines * (double)f->line_ns / 1e9, analog = f->gain_unity ? (double)f->gain / f->gain_unity : 1;
+@@ -1076,13 +1202,36 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+ 	md_put(m, MD_FRAME_RATE, number_f(fps));
+ 	md_put(m, MD_LUX, number_i((int64_t)(lux + 0.5)));
+ 	md_put(m, MD_SNR, number_f(40 - 10 * log10(total < 1 ? 1 : total)));
+-	md_put(m, MD_AF_STATUS, number_i(0));
+-	md_put(m, MD_FOCUSING, number_i(0));
+-	md_put(m, MD_AE_STABLE, CFRetain(kCFBooleanTrue));
+-	md_put(m, MD_AE_LOCKED, CFRetain(kCFBooleanFalse));
+-	md_put(m, MD_AWB_STABLE, CFRetain(kCFBooleanTrue));
+-	md_put(m, MD_AWB_LOCKED, CFRetain(kCFBooleanFalse));
+-	md_put(m, MD_AF_LOCKED, CFRetain(kCFBooleanFalse));
++	{
++		/* (2: a search over the lens's way, which a photograph waits for) */
++		const bool lens = f->focus <= FOCUS_NEAR, searching = lens && (af->state == FOCUS_TO_END || af->state == FOCUS_RUN || af->state == FOCUS_CHECK);
++		const bool focused = !lens || af->state == FOCUS_WATCH || af->state == FOCUS_CALM;
++		/* (from the first line to the last, in seconds) */
++		const double skew = (double)f->height * f->line_ns / 1e9;
++
++		md_put(m, MD_AF_STATUS, number_i(searching ? 2 : 0));
++		md_put(m, MD_FOCUSING, number_i(0));
++		md_put(m, MD_AE_STABLE, CFRetain(isp->settled ? kCFBooleanTrue : kCFBooleanFalse));
++		md_put(m, MD_AE_LOCKED, CFRetain(st_of != NULL && st_of->ae_locked ? kCFBooleanTrue : kCFBooleanFalse));
++		md_put(m, MD_AWB_STABLE, CFRetain(kCFBooleanTrue));
++		md_put(m, MD_AWB_LOCKED, CFRetain(st_of != NULL && st_of->awb_locked ? kCFBooleanTrue : kCFBooleanFalse));
++		md_put(m, MD_AF_LOCKED, CFRetain(st_of != NULL && st_of->af_locked ? kCFBooleanTrue : kCFBooleanFalse));
++		/* (0 to 255, as the iPhone's lens positions are) */
++		md_put(m, MD_FOCUS_AT, number_i(lens ? f->focus / 4 : 64));
++		md_put(m, MD_AF_STABLE, CFRetain(focused ? kCFBooleanTrue : kCFBooleanFalse));
++		if (st_of != NULL && st_of->af_command != 0) {
++			md_put(m, MD_FOCUS_COMMAND, number_i(st_of->af_command));
++			md_put(m, MD_FOCUS_BEGUN, CFRetain(kCFBooleanTrue));
++			md_put(m, MD_FOCUS_DONE, CFRetain(focused ? kCFBooleanTrue : kCFBooleanFalse));
++		}
++		md_put(m, MD_TARGET_F, number_f(st_of != NULL ? st_of->camera->f_number : 1.8));
++		md_put(m, MD_RAW_RECT, rect_of(f->width, f->height));
++		md_put(m, MD_SENSOR_RECT, rect_of(f->width, f->height));
++		md_put(m, MD_CROP_RECT, rect_of(f->width, f->height));
++		md_put(m, MD_SKEW, number_f(skew));
++		md_put(m, MD_FRAME_SKEW, number_f(skew));
++		md_put(m, MD_QUADRA, number_i(1));
++	}
+ 	/*
+ 	 * The zoom the picture was made with: the source node takes it for what the ISP applied
+ 	 * (-[BWMultiStreamCameraSourceNode _ispAppliedZoomFactorFromSampleBufferMetadataDictionary:outputIndex:])
+@@ -1091,7 +1240,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
  	/* (in the units it asked in: the sensor's zoom times the camera's base, or what it asked when that was less) */
  	{
  		double base = st_of != NULL && st_of->camera->base_zoom > 0 ? st_of->camera->base_zoom : 1, asked = st_of != NULL ? st_of->zoom_asked : 0;
@@ -95,42 +334,565 @@ index 0224877..79aa3bb 100644
  
  		md_put(m, MD_ZOOM, number_f(asked > 0 && asked < applied ? asked : applied));
  	}
-@@ -1168,7 +1222,13 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
- 	struct render_job job = { isp, f, raw, pb, pf, width, height, 8, strcmp(out->name, "StillImage") == 0 && pf != PF_BGRA };
+@@ -1111,18 +1260,16 @@ planes_drawable(CVPixelBufferRef pb, uint32_t pf, uint32_t width, uint32_t heigh
+ 	    CVPixelBufferGetHeightOfPlane(pb, 1) >= ((size_t)height + 1) / 2;
+ }
+ 
+-/* True: a picture went to the output (no buffer free, or one of a shape this does not draw: false) */
+-static bool
+-deliver(struct stream *s, struct output *out, const struct isp *isp, const struct hakios_camera_frame *f, const uint8_t *raw,
+-    CFDictionaryRef metadata, pthread_mutex_t *lock, dispatch_qos_class_t qos)
++/*
++ * A buffer of the output's to draw into, or none. LOCK: the stream's, taken here for the graph's pool and nothing else;
++ * NULL: the caller holds it.
++ */
++static CVPixelBufferRef
++take_buffer(struct stream *s, struct output *out, pthread_mutex_t *lock)
+ {
+-	CVPixelBufferRef pb = NULL;
++	CVPixelBufferRef pb;
+ 	uint32_t pf, width, height;
+ 
+-	/*
+-	 * (LOCK: the stream's, taken here for the graph's pool and for its handler and nothing else, the picture made
+-	 * without it -- a photograph made on its own queue, the frames going on meanwhile; NULL: the caller holds it)
+-	 */
+ 	if (lock != NULL) {
+ 		pthread_mutex_lock(lock);
+ 		pb = s->graph_running && out->handler != NULL && out->config != NULL ? output_buffer(out) : NULL;
+@@ -1131,7 +1278,7 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 		pb = output_buffer(out);
+ 	}
+ 	if (pb == NULL) {
+-		return false;
++		return NULL;
+ 	}
+ 	pf = CVPixelBufferGetPixelFormatType(pb);
+ 	width = (uint32_t)CVPixelBufferGetWidth(pb);
+@@ -1143,8 +1290,17 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 			    pf >> 8 & 255, pf & 255);
+ 		}
+ 		CVPixelBufferRelease(pb);
+-		return false;
++		return NULL;
+ 	}
++	return pb;
++}
++
++/* the picture made by the processor; false: the buffer is not one it can write */
++static bool
++draw_here(struct output *out, const struct isp *isp, const struct hakios_camera_frame *f, const uint8_t *raw, CVPixelBufferRef pb,
++    dispatch_qos_class_t qos)
++{
++	const uint32_t pf = CVPixelBufferGetPixelFormatType(pb), width = (uint32_t)CVPixelBufferGetWidth(pb), height = (uint32_t)CVPixelBufferGetHeight(pb);
+ 	/*
+ 	 * (the planes the pieces will write, there and as large as they are drawn: a buffer that cannot be locked,
+ 	 * or whose planes are not, would have them write through a null or short plane -- it is let go, and the frame
+@@ -1161,7 +1317,6 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 		if (locked) {
+ 			CVPixelBufferUnlockBaseAddress(pb, 0);
+ 		}
+-		CVPixelBufferRelease(pb);
+ 		return false;
+ 	}
+ 
+@@ -1169,22 +1324,9 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  	uint64_t began = mach_absolute_time();
  
--	dispatch_apply_f(job.pieces, dispatch_get_global_queue(qos, 0), &job, render_piece);
-+	const bool drawn = pf != PF_BGRA && coral_gpu_draw(isp, f, raw, pb, pf == PF_420V);
-+
-+	if (drawn) {
-+		__atomic_store_n(&job.done, job.pieces, __ATOMIC_RELEASE);
-+	} else {
-+		dispatch_apply_f(job.pieces, dispatch_get_global_queue(qos, 0), &job, render_piece);
-+	}
- 	/*
- 	 * Under iOS 27 here the preview showed the picture in bands, the rest of each frame black, at 6.5 frames a second;
- 	 * with one piece the whole picture, at 0.9. The pieces now count themselves, each with a release as it ends and
-@@ -1198,8 +1258,8 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
- 		if (tb.denom == 0) {
- 			mach_timebase_info(&tb);
- 		}
+ 	dispatch_apply_f(job.pieces, dispatch_get_global_queue(qos, 0), &job, render_piece);
+-	/*
+-	 * Under iOS 27 here the preview showed the picture in bands, the rest of each frame black, at 6.5 frames a second;
+-	 * with one piece the whole picture, at 0.9. The pieces now count themselves, each with a release as it ends and
+-	 * this thread with an acquire, and wait here if any is not done: with that the whole picture shows, at 8 a second
+-	 * (logs/085827-run.log in hakios-sm7325) -- and the wait was never needed, dispatch_apply_f came back with every
+-	 * piece done. What the bands were is then the order of the pieces' writes as the frame's next readers see them,
+-	 * the window server and the kernel's display reading the same pages; the release and acquire put them in order.
+-	 */
+-	for (unsigned waited = 0; __atomic_load_n(&job.done, __ATOMIC_ACQUIRE) < job.pieces && waited < 1000; waited++) {
+-		static int told;
+-
+-		if (waited == 0 && !told) {
+-			told = 1;
+-			say("%s: dispatch_apply came back with %u of %u pieces done: the rest waited for", out->name,
+-			    __atomic_load_n(&job.done, __ATOMIC_ACQUIRE), job.pieces);
+-		}
++	/* (each piece counts itself with a release as it ends and this thread takes the count with an acquire: the pieces'
++	 * writes are there for whoever reads the picture next) */
++	while (__atomic_load_n(&job.done, __ATOMIC_ACQUIRE) < job.pieces) {
+ 		usleep(200);
+ 	}
+ 	if (!job.still) {
+@@ -1192,38 +1334,33 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 		render_busy += __atomic_load_n(&job.busy, __ATOMIC_RELAXED);
+ 		render_cpu_ns += __atomic_load_n(&job.cpu_ns, __ATOMIC_RELAXED);
+ 	}
+-	if (job.still) {
+-		static mach_timebase_info_data_t tb;
+-
+-		if (tb.denom == 0) {
+-			mach_timebase_info(&tb);
+-		}
 -		say("%s: %ux%u made of every pixel in %.0f ms", out->name, width, height,
 -		    (double)(mach_absolute_time() - began) * tb.numer / tb.denom / 1e6);
-+		say("%s: %ux%u made of every pixel in %.0f ms%s", out->name, width, height,
-+		    (double)(mach_absolute_time() - began) * tb.numer / tb.denom / 1e6, drawn ? " by the GPU" : "");
- 	}
+-	}
  	CVPixelBufferUnlockBaseAddress(pb, 0);
++	return true;
++}
++
++/* a picture to the graph, and the buffer is not the caller's any more (LOCK as in take_buffer()) */
++static void
++give_buffer(struct stream *s, struct output *out, CVPixelBufferRef pb, CFDictionaryRef metadata, uint64_t time, pthread_mutex_t *lock)
++{
++	const uint32_t pf = CVPixelBufferGetPixelFormatType(pb);
++	bool given = false;
++
  	CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVAttachmentMode_ShouldPropagate);
-@@ -1610,6 +1670,8 @@ worker(void *context)
+ 	CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+ 	CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2,
+ 	    kCVAttachmentMode_ShouldPropagate);
+-
+ 	if (metadata != NULL) {
+ 		CFMutableDictionaryRef m = CFDictionaryCreateMutableCopy(NULL, 0, metadata);
+ 
+ 		CVBufferSetAttachment(pb, md_attachment, m, kCVAttachmentMode_ShouldPropagate);
+ 		CFRelease(m);
+ 	}
+-
+-	CMTime pts = CMClockMakeHostTimeFromSystemUnits(f->time);
+-
+ 	if (lock != NULL) {
+ 		pthread_mutex_lock(lock);
+-		if (s->graph_running && out->handler != NULL) {
+-			((pixel_buffer_handler)out->handler)(pb, pts);
+-		}
+-		pthread_mutex_unlock(lock);
+-	} else {
+-		((pixel_buffer_handler)out->handler)(pb, pts);
++	}
++	if (s->graph_running && out->handler != NULL) {
++		((pixel_buffer_handler)out->handler)(pb, CMClockMakeHostTimeFromSystemUnits(time));
++		given = true;
+ 	}
+ 	/*
+ 	 * The moving picture's buffers are kept for HELD frames after they are given. The preview's pool
+@@ -1232,7 +1369,7 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 	 * the window server copying it), and the next frame drawn into it showed as bands of two frames,
+ 	 * torn across. Kept, they make the pool take others. (One kept was not enough.)
+ 	 */
+-	if (strcmp(out->name, "StillImage") != 0) {
++	if (given && strcmp(out->name, "StillImage") != 0) {
+ 		if (out->held[out->held_next] != NULL) {
+ 			CVPixelBufferRelease(out->held[out->held_next]);
+ 		}
+@@ -1241,13 +1378,108 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 	} else {
+ 		CVPixelBufferRelease(pb);
+ 	}
+-	if (out->delivered++ == 0) {
+-		say("%s: the first picture given (%ux%u %c%c%c%c)", out->name, width, height, pf >> 24, pf >> 16 & 255,
++	if (given && out->delivered++ == 0) {
++		say("%s: the first picture given (%zux%zu %c%c%c%c)", out->name, CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb), pf >> 24, pf >> 16 & 255,
+ 		    pf >> 8 & 255, pf & 255);
+ 	}
++	if (lock != NULL) {
++		pthread_mutex_unlock(lock);
++	}
++}
++
++/* True: a picture went to the output (no buffer free, or one of a shape this does not draw: false). It is there when this returns. */
++static bool
++deliver(struct stream *s, struct output *out, const struct isp *isp, const struct hakios_camera_frame *f, const uint8_t *raw,
++    CFDictionaryRef metadata, pthread_mutex_t *lock, dispatch_qos_class_t qos)
++{
++	CVPixelBufferRef pb = take_buffer(s, out, lock);
++	const uint64_t began = mach_absolute_time();
++
++	if (pb == NULL) {
++		return false;
++	}
++	const bool still = strcmp(out->name, "StillImage") == 0;
++	const bool drawn = CVPixelBufferGetPixelFormatType(pb) != PF_BGRA && coral_gpu_draw(isp, f, raw, pb);
++
++	if (!drawn && !draw_here(out, isp, f, raw, pb, qos)) {
++		CVPixelBufferRelease(pb);
++		return false;
++	}
++	if (still) {
++		static mach_timebase_info_data_t tb;
++
++		if (tb.denom == 0) {
++			mach_timebase_info(&tb);
++		}
++		say("%s: %zux%zu made of every pixel in %.0f ms%s", out->name, CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb),
++		    (double)(mach_absolute_time() - began) * tb.numer / tb.denom / 1e6, drawn ? " by the GPU" : "");
++	}
++	give_buffer(s, out, pb, metadata, f->time, lock);
+ 	return true;
+ }
+ 
++/*
++ * Coral: the moving pictures of a frame, all sizes at once by the GPU, and the next frame is read meanwhile. The stream's
++ * lock is held. False: the GPU does not draw, and nothing was given.
++ */
++struct moving {
++	struct stream *s;
++	CFDictionaryRef metadata;
++	uint64_t time;
++	unsigned count;
++	struct output *out[OUTPUTS];
++	CVPixelBufferRef pb[OUTPUTS];
++};
++static void
++moving_done(void *context, bool drawn)
++{
++	struct moving *m = context;
++
++	for (unsigned i = 0; i < m->count; i++) {
++		if (drawn) {
++			give_buffer(m->s, m->out[i], m->pb[i], m->metadata, m->time, &m->s->lock);
++		} else {
++			CVPixelBufferRelease(m->pb[i]);
++		}
++	}
++	if (m->metadata != NULL) {
++		CFRelease(m->metadata);
++	}
++	__atomic_sub_fetch(&m->s->drawing, 1, __ATOMIC_RELEASE);
++	free(m);
++}
++static bool
++deliver_moving(struct stream *s, const struct isp *isp, const struct hakios_camera_frame *f, const uint8_t *raw, CFDictionaryRef metadata)
++{
++	struct moving *m = calloc(1, sizeof(*m));
++
++	if (m == NULL) {
++		return false;
++	}
++	m->s = s;
++	m->time = f->time;
++	m->metadata = metadata != NULL ? CFRetain(metadata) : NULL;
++	for (int i = 0; i < OUTPUTS; i++) {
++		struct output *out = &s->out[i];
++
++		if (strcmp(out->name, "StillImage") == 0 || out->handler == NULL || out->config == NULL || !(out->enabled || i == 0)) {
++			continue;
++		}
++		if ((m->pb[m->count] = take_buffer(s, out, NULL)) != NULL) {
++			m->out[m->count++] = out;
++		}
++	}
++	__atomic_add_fetch(&s->drawing, 1, __ATOMIC_RELAXED);
++	if (m->count == 0 || coral_gpu_begin(isp, f, raw, m->pb, m->count, moving_done, m)) {
++		if (m->count == 0) {
++			moving_done(m, false);
++		}
++		return true;
++	}
++	moving_done(m, false);
++	return false;
++}
++
+ /*
+  * A photograph made on a queue of its own: the whole sensor, every pixel demosaiced, 4224x2376 in some 225 ms -- made
+  * on the frames' thread it held them up for that long, seven frames of the preview lost at every photograph, and its
+@@ -1351,218 +1583,78 @@ colour_temperature(const struct isp *isp)
+ }
+ 
+ /*
+- * Focus, where the camera has a lens motor (the frames' focus is a position, not HAKIOS_CAMERA_NO_FOCUS:
+- * the wide camera's): by contrast, as there is nothing else to go by -- the sensor's phase-detection
+- * pixels are not read. A search climbs from where the lens is: a step of AF_STEP one way, on that way
+- * while the middle of the picture gets sharper, back the other way if the first step was not, until
+- * two steps in a row are less sharp than the sharpest (or the travel, AF_NEAR to AF_FAR, ends); then
+- * around the sharpest in steps of AF_FINE, and there it stays. Each place is measured two frames after
+- * the lens was told to go there (it settles in less than one). The lens is only ever moved a step at a
+- * time: thrown across its travel it knocked, audibly, against its stop at 0. In focus, it stays until
+- * the middle has been a good deal less sharp or quite differently lit for a second, and then until
+- * the picture has kept still for a third of one: no searching while the phone is being moved.
+- * A focus asked for (a tap: AutoFocusNow, on the window AFWindowParams gave) sweeps instead: the
+- * lens is walked to the nearer end of its travel, then measured towards the other in steps of
+- * AF_STEP until it is past the sharpest (two steps in a row well under it), then around the sharpest
+- * -- it finds what was tapped however far out of focus it was, where the climb gave up on the flat
+- * of the curve.
++ * Focus, where the camera has a lens motor (the frames' focus is a position, not HAKIOS_CAMERA_NO_FOCUS). Coral: which way
++ * the lens goes is camera_focus.h's, by contrast; here it is given the frames and its answers are sent.
+  */
+-enum { AF_WATCH, AF_STEADY, AF_CLIMB, AF_SWEEP, AF_FINE_SEARCH, AF_SETTLE };
+-#define AF_NEAR         16              /* (off the stop at 0) */
+-#define AF_FAR          768             /* (its module file's actuator region goes to 700; near 1023 the PM8008i's LDO5 said over-current) */
+-#define AF_STEP         48
+-#define AF_FINE         12
+-
+-struct af {
+-	int             state;
+-	uint32_t        at, target;     /* where the lens was told to go; where it is going a step at a time */
+-	unsigned        wait;           /* frames before the next measurement */
+-	int             way;            /* +1 nearer, -1 further */
+-	bool            turned;
+-	unsigned        worse;          /* steps in a row less sharp than the sharpest */
+-	uint32_t        start, best, fine_to;
+-	float           best_sharpness;
+-	float           sharpness, level;       /* in focus: the middle's, to watch */
+-	float           last_sharpness, last_level;
+-	unsigned        unlike, steady, steps;
+-	bool            now;            /* asked for: no waiting for the picture to keep still */
+-	bool            sweep;          /* ... and the whole travel measured */
+-	float           sum_sharpness, sum_level;
+-	unsigned        measured;
+-	unsigned        tick;           /* (frames while watching: a measurement every 4th) */
+-};
+-
+ static void
+-af_go(int device, struct af *af, uint32_t target)
++focus_frame(int device, struct coral_focus *af, const struct hakios_camera_frame *f, const uint8_t *raw, const float window[4],
++    bool settled, bool asked, bool locked, float seconds)
+ {
+-	struct hakios_camera_command c = { .command = HAKIOS_CAMERA_FOCUS };
++	const enum focus_state before = af->state;
++	const bool watching = before == FOCUS_WATCH && !asked;
++	int to;
+ 
+-	af->target = target < AF_NEAR ? AF_NEAR : target > AF_FAR ? AF_FAR : target;
+-	c.a = af->at < af->target ? (af->target - af->at > AF_STEP ? af->at + AF_STEP : af->target) :
+-	    (af->at - af->target > AF_STEP ? af->at - AF_STEP : af->target);
+-	af->at = c.a;
+-	/*
+-	 * The lens settles in a few milliseconds; what is spoilt is the frame being exposed while it moved
+-	 * (written at a frame's end, the next one's exposure has begun): one frame let go by before a
+-	 * measurement, none on the way.
+-	 */
+-	af->wait = af->at == af->target ? 1 : 0;
+-	af->steps++;
+-	af->sum_sharpness = af->sum_level = 0;
+-	af->measured = 0;
+-	(void)write(device, &c, sizeof(c));
+-}
+-
+-static void
+-af_frame(int device, struct af *af, const struct hakios_camera_frame *f, const uint8_t *raw, const float window[4], bool locked)
+-{
+-	float level, sharpness;
+-	unsigned needed = f->gain >= 16 * f->gain_unity ? 2 : 1;      /* (in the dark, two frames to a measurement) */
+-
+-	if (f->focus == HAKIOS_CAMERA_NO_FOCUS) {
++	if (f->focus == HAKIOS_CAMERA_NO_FOCUS || f->focus > FOCUS_NEAR || (watching && f->sequence % 3 != 0)) {
+ 		return;
+ 	}
+-	if (af->at == 0 && af->target == 0) {
+-		af->at = af->target = f->focus;         /* (where the kernel put it) */
+-	}
+-	if (af->wait > 0) {
+-		af->wait--;
+-		return;
++	struct focus_view v = { .d = coral_focus_measure(raw, f->width, f->height, f->stride, f->bayer, window), .at = (int)f->focus,
++		.settled = settled, .asked = asked, .locked = locked, .seconds = watching ? seconds * 3 : seconds };
++
++	to = coral_focus_frame(af, &v);
++	if (to != FOCUS_STAY) {
++		struct hakios_camera_command c = { .command = HAKIOS_CAMERA_FOCUS, .a = (uint32_t)to };
++
++		(void)write(device, &c, sizeof(c));
+ 	}
+-	if (af->at != af->target) {
+-		af_go(device, af, af->target);          /* (the next step of a longer way) */
+-		return;
++	if (af->state == FOCUS_CHECK && before == FOCUS_RUN) {
++		char text[200];
++		size_t n = 0;
++
++		for (int i = 0; i < af->points && n < sizeof(text) - 16; i++) {
++			n += (size_t)snprintf(text + n, sizeof(text) - n, " %d:%.1f", af->point[i].at, af->point[i].v * 1000);
++		}
++		say("focus: run %u:%s", af->runs, text);
+ 	}
+-	/*
+-	 * In focus and watching for the scene to change, every 4th frame is enough to see it (an eighth of a second):
+-	 * measuring every one took 3.8 ms of each frame on the phone, 28.11. A focus being looked for measures every frame.
+-	 */
+-	if (af->state == AF_WATCH && !af->now && (++af->tick & 3) != 0) {
+-		return;
++	if (af->state == FOCUS_WATCH && before != FOCUS_WATCH) {
++		say("focus: the lens at %d, %s (%.2f, doubt %.2f, light %.0f), frame %u", af->at, af->found ? "sharp" : "NOTHING TO SEE", af->reference * 1000,
++		    v.d.doubt * 1000, v.d.level, af->frames);
+ 	}
+-	sharpness = isp_sharpness(f, raw, window[0], window[1], window[2], window[3], &level);
+-	af->sum_sharpness += sharpness;
+-	af->sum_level += level;
+-	if (++af->measured < needed) {
+-		return;
++	if (before == FOCUS_WATCH && af->state == FOCUS_CALM) {
++		say("focus: another picture (%.2f for %.2f, light %.0f for %.0f)", focus_together(&v.d) * 1000, af->reference * 1000, v.d.level, af->light);
+ 	}
+-	sharpness = af->sum_sharpness / af->measured;
+-	level = af->sum_level / af->measured;
+-	af->sum_sharpness = af->sum_level = 0;
+-	af->measured = 0;
+-	switch (af->state) {
+-	case AF_WATCH:
+-		if (locked || (af->sharpness > 0 && sharpness > af->sharpness * 0.6f && level > af->level * 0.7f &&
+-		    level < af->level * 1.4f)) {
+-			af->unlike = 0;
+-			return;
+-		}
+-		if (af->sharpness > 0 && ++af->unlike < 30) {
+-			return;
+-		}
+-		af->state = AF_STEADY;
+-		af->steady = 0;
+-		af->last_sharpness = sharpness;
+-		af->last_level = level;
+-		return;
+-	case AF_STEADY:
+-		if (fabsf(sharpness - af->last_sharpness) < 0.15f * af->last_sharpness && fabsf(level - af->last_level) < 0.1f * af->last_level) {
+-			af->steady++;
+-		} else {
+-			af->steady = 0;
+-		}
+-		af->last_sharpness = sharpness;
+-		af->last_level = level;
+-		if (af->steady < 10 && !af->now) {
+-			return;
+-		}
+-		af->now = false;
+-		if (af->sweep) {
+-			af->sweep = false;
+-			af->state = AF_SWEEP;
+-			af->best_sharpness = -1;
+-			af->worse = 0;
+-			af->steps = 0;
+-			af->way = af->at - AF_NEAR < AF_FAR - af->at ? 1 : -1;
+-			af_go(device, af, af->way > 0 ? AF_NEAR : AF_FAR);     /* (walked there a step at a time) */
+-			return;
+-		}
+-		af->state = AF_CLIMB;
+-		af->best = af->start = af->at;
+-		af->best_sharpness = sharpness;
+-		af->way = af->at + AF_STEP > AF_FAR ? -1 : 1;
+-		af->turned = false;
+-		af->worse = 0;
+-		af->steps = 0;
+-		af_go(device, af, (uint32_t)((int)af->at + af->way * AF_STEP));
+-		return;
+-	case AF_CLIMB: {
+-		int next = (int)af->at + af->way * AF_STEP;
+-		bool end = next < AF_NEAR || next > AF_FAR;
+-
+-		if (sharpness > af->best_sharpness * 1.02f) {
+-			af->best = af->at;
+-			af->best_sharpness = sharpness;
+-			af->worse = 0;
+-		} else {
+-			af->worse++;
+-		}
+-		if (af->worse < 2 && !end) {
+-			af_go(device, af, (uint32_t)next);
+-			return;
+-		}
+-		next = (int)af->best - af->way * AF_STEP;
+-		if (!af->turned && af->best == af->start && next >= AF_NEAR && next <= AF_FAR) {
+-			/* not sharper that way at all: the other way, from where it started */
+-			af->turned = true;
+-			af->way = -af->way;
+-			af->worse = 0;
+-			af_go(device, af, (uint32_t)next);
+-			return;
+-		}
+-		af->state = AF_FINE_SEARCH;
+-		af->fine_to = af->best + 2 * AF_FINE > AF_FAR ? AF_FAR : af->best + 2 * AF_FINE;
+-		af_go(device, af, af->best > 2 * AF_FINE + AF_NEAR ? af->best - 2 * AF_FINE : AF_NEAR);
+-		return;
++}
++
++/* a part of the picture as the sensor's frame has it: under the zoom, and the other way round where the picture is turned */
++static void
++window_in_frame(float to[4], const float window[4], const struct isp *isp, const struct hakios_camera_frame *f)
++{
++	float w[4];
++
++	memcpy(w, window, sizeof(w));
++	if (f->upside_down) {
++		w[0] = 1 - window[2];
++		w[1] = 1 - window[3];
++		w[2] = 1 - window[0];
++		w[3] = 1 - window[1];
+ 	}
+-	case AF_SWEEP:
+-		say("focus: sweep: %u %.4f", af->at, sharpness);
+-		if (sharpness > af->best_sharpness) {
+-			af->best = af->at;
+-			af->best_sharpness = sharpness;
+-			af->worse = 0;
+-		} else if (sharpness < af->best_sharpness * 0.85f) {
+-			af->worse++;
+-		}
+-		if (af->worse < 2 && (int)af->at + af->way * AF_STEP >= AF_NEAR && (int)af->at + af->way * AF_STEP <= AF_FAR) {
+-			af_go(device, af, (uint32_t)((int)af->at + af->way * AF_STEP));
+-			return;
+-		}
+-		af->state = AF_FINE_SEARCH;
+-		af->fine_to = af->best + 2 * AF_FINE > AF_FAR ? AF_FAR : af->best + 2 * AF_FINE;
+-		af_go(device, af, af->best > 2 * AF_FINE + AF_NEAR ? af->best - 2 * AF_FINE : AF_NEAR);
+-		return;
+-	case AF_FINE_SEARCH:
+-		if (sharpness > af->best_sharpness) {
+-			af->best = af->at;
+-			af->best_sharpness = sharpness;
+-		}
+-		if (af->at + AF_FINE <= af->fine_to) {
+-			af_go(device, af, af->at + AF_FINE);
+-			return;
+-		}
+-		af->state = AF_SETTLE;
+-		af_go(device, af, af->best);
+-		return;
+-	case AF_SETTLE:
+-		af->state = AF_WATCH;
+-		af->sharpness = sharpness;
+-		af->level = level;
+-		af->unlike = 0;
+-		say("focus: the lens at %u after %u moves (sharpness %.3f)", af->at, af->steps, sharpness);
+-		return;
++	/* (and never so small that its noise says more than its edges) */
++	for (int i = 0; i < 2; i++) {
++		float middle = 0.5f + ((w[i] + w[i + 2]) / 2 - 0.5f) / isp->zoom, half = (w[i + 2] - w[i]) / 2 / isp->zoom;
++
++		half = half < 0.1f ? 0.1f : half;
++		middle = middle < half ? half : middle > 1 - half ? 1 - half : middle;
++		to[i] = middle - half;
++		to[i + 2] = middle + half;
+ 	}
+ }
++/* the longest a frame may be: as few a second as the graph allows, a fifteenth of a second at most */
++static uint32_t
++longest_frame(const struct hakios_camera_frame *f, double min_fps)
++{
++	double lines = f->line_ns ? 1e9 / f->line_ns / (min_fps > 15 ? min_fps : 15) : 0;
++
++	return lines <= f->frame_lines_min ? f->frame_lines_min : lines >= f->frame_lines_max ? f->frame_lines_max : (uint32_t)lines;
++}
+ 
+ /* the sensor's colour tuning, when the image has one (fw/camera-<chip>.isp, components/camera/tools/camtuning.py: the chip in lower case) */
+ static void
+@@ -1606,12 +1698,16 @@ worker(void *context)
+ 	struct hakios_camera_frame head;
+ 	struct isp isp;
+ 	struct isp_stats st;
+-	uint8_t *buffer = NULL;
++	uint8_t *buffer = NULL, *own = NULL;
  	size_t bytes = 0;
  	uint32_t tuned_for = ~0u;
  	bool switched = false;
 +	uint64_t lens_asked = 0;        /* (when another lens was asked for: 0, none) */
 +	uint64_t lens_since = 0;        /* (the first picture through the one in use) */
  	float lux = -1, cct = -1;
- 	struct af af = { 0 };
+-	struct af af = { 0 };
++	struct coral_focus af = { 0 };
++	double frame_seconds = 1.0 / 30;
++	uint64_t frame_time = 0;
  	int device = open(HAKIOS_CAMERA_DEVICE, O_RDWR), failures = 0;
-@@ -1631,6 +1693,14 @@ worker(void *context)
+ 
+ 	pthread_setname_np("hakios-camera");
+@@ -1631,6 +1727,14 @@ worker(void *context)
  		return NULL;
  	}
  	isp_init(&isp);
@@ -145,7 +907,7 @@ index 0224877..79aa3bb 100644
  	/* (where a frame's time goes, said every 60 frames: the read, the statistics and exposure, the focus, each output) */
  	mach_timebase_info_data_t tb;
  	mach_timebase_info(&tb);
-@@ -1652,7 +1722,7 @@ worker(void *context)
+@@ -1652,7 +1756,7 @@ worker(void *context)
  				}
  				continue;
  			}
@@ -154,7 +916,28 @@ index 0224877..79aa3bb 100644
  				/* another camera's frames (the kernel's last sensor): changed, and the next ones are this one's */
  				if (!switched) {
  					struct hakios_camera_command c = { .command = HAKIOS_CAMERA_SENSOR, .a = sensor_of(s->camera, &head), .b = ~0u };
-@@ -1695,6 +1765,14 @@ worker(void *context)
+@@ -1674,7 +1778,8 @@ worker(void *context)
+ 				continue;
+ 			}
+ 			bytes = head.header_bytes + (size_t)head.stride * head.height;
+-			buffer = malloc(bytes);
++			own = malloc(bytes);
++			buffer = own;
+ 			if (buffer == NULL) {
+ 				say("no memory for a frame of %zu bytes", bytes);
+ 				break;
+@@ -1682,6 +1787,10 @@ worker(void *context)
+ 			say("frames of %ux%u from the kernel (the %s)", head.width, head.height, s->camera->name);
+ 			continue;
+ 		}
++		/* (where the GPU reads it, one after the other) */
++		if ((buffer = coral_gpu_room(bytes)) == NULL) {
++			buffer = own;
++		}
+ 		uint64_t r0 = mach_absolute_time();
+ 		n = read(device, buffer, bytes);
+ 		uint64_t r1 = mach_absolute_time();
+@@ -1695,8 +1804,17 @@ worker(void *context)
  		 * five of them in a row ended the frames for good)
  		 */
  		if (n >= (ssize_t)sizeof(head) && !same_shape(f, &head)) {
@@ -165,11 +948,37 @@ index 0224877..79aa3bb 100644
 +			lens_since = 0;
 +			/* (its exposure and its focus are its own: what was asked of the other says nothing here) */
 +			isp.asked = false;
-+			af = (struct af){ .now = true };
++			af = (struct coral_focus){ 0 };
  			say("the kernel's frames changed shape (%ux%u, camera %u): sized again", f->width, f->height, f->sensor);
- 			free(buffer);
+-			free(buffer);
++			free(own);
++			own = NULL;
  			buffer = NULL;
-@@ -1730,7 +1808,22 @@ worker(void *context)
+ 			continue;
+ 		}
+@@ -1717,8 +1835,20 @@ worker(void *context)
+ 		if (window_start == 0) window_start = r0;
+ 		t_wait += r0 - mark;
+ 		t_read += r1 - r0;
++		if (frame_time != 0 && f->time > frame_time) {
++			double since = (double)(f->time - frame_time) * tb.numer / tb.denom / 1e9;
++
++			frame_seconds = since < 0.01 ? 0.01 : since > 0.5 ? 0.5 : since;
++		}
++		frame_time = f->time;
++		/* (the window is one of the picture, and the picture the middle of the frame, turned or not) */
++		window_in_frame(isp.light_window, s->ae_window, &isp, f);
++		isp.bias = s->ae_bias;
++		isp.max_frame_lines = longest_frame(f, s->min_fps);
+ 		isp_measure(&isp, f, raw, &st);
+-		isp_awb(&isp, &st);
++		if (!s->awb_locked) {
++			isp_awb(&isp, &st);
++		}
+ 		if (f->sensor != tuned_for) {
+ 			tuned_for = f->sensor;
+ 			load_tuning(&isp, f);
+@@ -1730,25 +1860,44 @@ worker(void *context)
  		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
  		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
  		isp_tune(&isp, lux, cct);
@@ -191,51 +1000,153 @@ index 0224877..79aa3bb 100644
 +			}
 +		}
  		isp.turned = f->upside_down;
- 		if (isp_ae(&isp, f, &st, &c)) {
+-		if (isp_ae(&isp, f, &st, &c)) {
++		if (!s->ae_locked && isp_ae(&isp, f, &st, &c)) {
  			(void)write(device, &c, sizeof(c));
-@@ -1744,7 +1837,24 @@ worker(void *context)
  		}
+-		if (s->af_now) {
+-			s->af_now = false;
+-			/* (whatever it was doing: at once, from the next frame) */
+-			af.state = AF_STEADY;
+-			af.now = true;
+-			af.sweep = true;
+-		}
  		uint64_t a0 = mach_absolute_time();
  		t_stats += a0 - r1;
 -		af_frame(device, &af, f, raw, s->af_window, s->af_locked);
 +		{
-+			/* (the window is one of the picture, and the picture the middle of the frame) */
 +			float window[4];
++			const bool asked = s->af_now;
 +
-+			for (int i = 0; i < 4; i++) {
-+				window[i] = 0.5f + (s->af_window[i] - 0.5f) / isp.zoom;
++			s->af_now = false;
++			window_in_frame(window, s->af_window, &isp, f);
++			focus_frame(device, &af, f, raw, window, isp.settled || s->ae_locked, asked, s->af_locked, (float)frame_seconds);
++			if (asked) {
++				say("focus: asked for, %.2f %.2f to %.2f %.2f of the picture", s->af_window[0], s->af_window[1], s->af_window[2],
++				    s->af_window[3]);
 +			}
-+			/* (and never so small that its noise says more than its edges) */
-+			for (int i = 0; i < 2; i++) {
-+				float middle = (window[i] + window[i + 2]) / 2, half = (window[i + 2] - window[i]) / 2;
-+
-+				half = half < 0.1f ? 0.1f : half;
-+				middle = middle < half ? half : middle > 1 - half ? 1 - half : middle;
-+				window[i] = middle - half;
-+				window[i + 2] = middle + half;
-+			}
-+			af_frame(device, &af, f, raw, window, s->af_locked);
 +		}
  		t_af += mach_absolute_time() - a0;
  		s->frames++;
  
-@@ -1843,6 +1953,11 @@ worker(void *context)
+-		CFDictionaryRef metadata = frame_metadata(&isp, f, &st, s->port, s);
++		CFDictionaryRef metadata = frame_metadata(&isp, f, &st, s->port, s, &af);
+ 
+ 		/*
+ 		 * Only once the graph has started the stream. Its PixelBufferHandler blocks hand the buffer
+@@ -1767,6 +1916,13 @@ worker(void *context)
+ 		}
+ 		pthread_mutex_lock(&s->lock);
+ 		uint64_t d_first = mach_absolute_time();
++		const uint64_t g0 = mach_absolute_time();
++		const bool by_gpu = s->graph_running && deliver_moving(s, &isp, f, raw, metadata);
++
++		if (by_gpu) {
++			t_out[0] += mach_absolute_time() - g0;
++			n_out[0]++;
++		}
+ 		for (int i = 0; s->graph_running && i < OUTPUTS; i++) {
+ 			struct output *out = &s->out[i];
+ 
+@@ -1780,7 +1936,7 @@ worker(void *context)
+ 			if (out->handler == NULL || out->config == NULL || !(out->enabled || i == 0)) {
+ 				continue;
+ 			}
+-			if (still && s->stills_wanted == 0) {
++			if (still ? s->stills_wanted == 0 : by_gpu) {
+ 				continue;
+ 			}
+ 			uint64_t d0 = mach_absolute_time();
+@@ -1843,7 +1999,16 @@ worker(void *context)
  			    (double)f->gain / f->gain_unity, isp.digital, st.mean[1], isp.wb[0], isp.wb[2], lux, cct);
  		}
  	}
+-	free(buffer);
 +	if (s->frames > 0) {
 +		memcpy(kept[which].wb, isp.wb, sizeof(isp.wb));
 +		kept[which].cct = cct;
 +		kept[which].at = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 +	}
- 	free(buffer);
++	/* (what the GPU still draws goes to this stream) */
++	while (__atomic_load_n(&s->drawing, __ATOMIC_ACQUIRE) != 0) {
++		usleep(1000);
++	}
++	free(own);
  	close(device);
  	if (isp.tuning != NULL) {
+ 		/* (isp_load_tuning()'s: else a start of the camera's -- a turn to the other one -- leaves a tuning behind each time) */
+@@ -2108,6 +2273,7 @@ stream_create(CFAllocatorRef allocator, const struct camera *camera, CFStringRef
+ 	s->zoom = 1;
+ 	s->af_window[0] = s->af_window[1] = 0.3f;
+ 	s->af_window[2] = s->af_window[3] = 0.7f;
++	memcpy(s->ae_window, s->af_window, sizeof(s->ae_window));
+ 	s->max_fps = 30;
+ 	s->camera = camera;
+ 	s->port = port;
 diff --git a/components/camera/src/camera_isp.c b/components/camera/src/camera_isp.c
-index c73b9b7..19f67d3 100644
+index c73b9b7..fb95ef3 100644
 --- a/components/camera/src/camera_isp.c
 +++ b/components/camera/src/camera_isp.c
-@@ -371,8 +371,11 @@ isp_awb(struct isp *isp, const struct isp_stats *s)
+@@ -141,9 +141,11 @@ void
+ isp_measure(const struct isp *isp, const struct hakios_camera_frame *f, const uint8_t *raw, struct isp_stats *s)
+ {
+ 	uint32_t cells_w = f->width / 2, cells_h = f->height / 2;
+-	double sum[3] = { 0, 0, 0 }, grey[2] = { 0, 0 }, neutral[2] = { 0, 0 };
++	double sum[3] = { 0, 0, 0 }, inside = 0, grey[2] = { 0, 0 }, neutral[2] = { 0, 0 };
+ 	float gains[3] = { 1, 1, 1 };
+ 	int r, b;
++	const float *w = isp != NULL && isp->light_window[2] > isp->light_window[0] ? isp->light_window : NULL;
++	uint32_t in = 0;
+ 
+ 	memset(s, 0, sizeof(*s));
+ 	cell_places(f->bayer, &r, &b);
+@@ -165,6 +167,10 @@ isp_measure(const struct isp *isp, const struct hakios_camera_frame *f, const ui
+ 			sum[0] += v[r];
+ 			sum[1] += g;
+ 			sum[2] += v[b];
++			if (w != NULL && cx >= w[0] * cells_w && cx < w[2] * cells_w && cy >= w[1] * cells_h && cy < w[3] * cells_h) {
++				inside += g;
++				in++;
++			}
+ 			/*
+ 			 * The white balance leaves out a cell with a colour near white -- a lamp, a screen:
+ 			 * green, the most sensitive, stops there first and the cell would count as magenta --
+@@ -213,6 +219,8 @@ isp_measure(const struct isp *isp, const struct hakios_camera_frame *f, const ui
+ 	for (int c = 0; c < 3; c++) {
+ 		s->mean[c] = s->cells ? sum[c] / s->cells : 0;
+ 	}
++	/* (what is asked for counts three times as much as the rest) */
++	s->light = in > 8 ? (inside / in * 3 + s->mean[1]) / 4 : s->mean[1];
+ 	for (int c = 0; c < 2; c++) {
+ 		s->grey[c] = s->grey_cells ? grey[c] / s->grey_cells : 0;
+ 		s->neutral[c] = s->neutral_cells ? neutral[c] / s->neutral_cells : 0;
+@@ -235,13 +243,14 @@ bool
+ isp_ae(struct isp *isp, const struct hakios_camera_frame *f, const struct isp_stats *s, struct hakios_camera_command *c)
+ {
+ 	double now = (double)f->exposure_lines * f->gain / f->gain_unity * isp->digital, ratio, want;
+-	double target = 0.15 * WHITE, mean = s->mean[1] * isp->digital > 0.5 ? s->mean[1] * isp->digital : 0.5;
++	double target = 0.15 * WHITE * exp2(isp->bias), mean = s->light * isp->digital > 0.5 ? s->light * isp->digital : 0.5;
+ 	double bright = s->bright * isp->digital;
+ 	uint32_t fast = f->frame_lines_min - f->margin, longest = isp->max_frame_lines ? isp->max_frame_lines : 2 * f->frame_lines_min;
+ 	uint32_t lines, gain, frame_lines = 0;
+ 	double digital = 1;
+ 
+ 	if (isp->asked && (f->exposure_lines != isp->asked_lines || f->gain != isp->asked_gain)) {
++		isp->settled = false;
+ 		return false;                   /* (the last change not in the frames yet) */
+ 	}
+ 	/* (the measured levels are the sensor's: digital gain is applied to the picture only) */
+@@ -249,6 +258,9 @@ isp_ae(struct isp *isp, const struct hakios_camera_frame *f, const struct isp_st
+ 	if (bright * ratio > 0.9 * WHITE && bright > 0) {
+ 		ratio = 0.9 * WHITE / bright > target / mean * 0.5 ? 0.9 * WHITE / bright : target / mean * 0.5;
+ 	}
++	/* (near enough, or the sensor and the numbers have no more to give) */
++	isp->settled = (ratio > 0.75 && ratio < 1.33) || (ratio > 1 && isp->digital >= 4) ||
++	    (ratio < 1 && f->exposure_lines <= 4 && f->gain <= f->gain_unity);
+ 	ratio = ratio < 0.25 ? 0.25 : ratio > 4 ? 4 : ratio;
+ 	if (ratio > 0.94 && ratio < 1.06) {
+ 		return false;
+@@ -371,8 +383,11 @@ isp_awb(struct isp *isp, const struct isp_stats *s)
  	}
  	r = r < 0.5f ? 0.5f : r > 4 ? 4 : r;
  	b = b < 0.5f ? 0.5f : b > 4 ? 4 : b;
@@ -249,7 +1160,7 @@ index c73b9b7..19f67d3 100644
  }
  
  /* the part of the sensor's cells the picture shows: its middle, in the picture's proportions, 1/zoom of it each way */
-@@ -1337,12 +1340,15 @@ tune_set(const uint8_t **p, const uint8_t *end, struct isp_tune_set *set, size_t
+@@ -1337,12 +1352,15 @@ tune_set(const uint8_t **p, const uint8_t *end, struct isp_tune_set *set, size_t
  	return true;
  }
  
@@ -267,7 +1178,7 @@ index c73b9b7..19f67d3 100644
  	const uint8_t *p, *end;
  	bool good = false;
  
-@@ -1351,10 +1357,10 @@ isp_load_tuning(struct isp *isp, const char *path)
+@@ -1351,10 +1369,10 @@ isp_load_tuning(struct isp *isp, const char *path)
  		free(isp->tuning);
  		isp->tuning = NULL;
  	}
@@ -281,7 +1192,7 @@ index c73b9b7..19f67d3 100644
  		good = memcmp(p, "RWCISP02", 8) == 0;
  		p += 8;
  		good = good && tune_set(&p, end, &t->ccm, 9) && tune_set(&p, end, &t->lsc, 4 * LSC_W * LSC_H) && end - p >= 4;
-@@ -1367,9 +1373,6 @@ isp_load_tuning(struct isp *isp, const char *path)
+@@ -1367,9 +1385,6 @@ isp_load_tuning(struct isp *isp, const char *path)
  			memcpy(t->ref, p, t->refs * 12);
  		}
  	}
@@ -291,6 +1202,28 @@ index c73b9b7..19f67d3 100644
  	if (!good) {
  		if (t != NULL) {
  			free(t->file);
+diff --git a/components/camera/src/camera_isp.h b/components/camera/src/camera_isp.h
+index 33ccc01..1b7d1d1 100644
+--- a/components/camera/src/camera_isp.h
++++ b/components/camera/src/camera_isp.h
+@@ -16,6 +16,7 @@
+ 
+ struct isp_stats {
+ 	double          mean[3];        /* R, G, B above black, in 10-bit steps */
++	double          light;          /* green's mean with the part that counts most (light_window) */
+ 	double          bright;         /* the level of green that 1 % of the cells are above */
+ 	uint32_t        hist[64];       /* green above black, 16 steps a bin */
+ 	uint32_t        cells;
+@@ -79,6 +80,9 @@ struct isp {
+ 	uint32_t        asked_lines, asked_gain, asked_frame_lines;     /* what AE asked for last */
+ 	bool            asked;
+ 	uint32_t        max_frame_lines;        /* the longest frame AE may ask for (0: twice the shortest) */
++	float           light_window[4];        /* the part whose light counts most, as fractions of the frame (none: all of it) */
++	float           bias;                   /* brighter or darker than it would be, in stops */
++	bool            settled;                /* the light is as it should be, or as near as the sensor gets */
+ 	struct isp_tuning *tuning;              /* isp_load_tuning()'s, or none */
+ };
+ 
 diff --git a/components/camera/src/inject_capture.c b/components/camera/src/inject_capture.c
 index f1baa66..869937c 100644
 --- a/components/camera/src/inject_capture.c

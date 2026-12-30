@@ -316,6 +316,13 @@ class FirmwareTest(unittest.TestCase):
                 adsp_firmware.files(folder)
 
 
+class FocusTest(unittest.TestCase):
+    def test_on_a_made_up_lens(self):
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-O2", ROOT / "tests/focus.c", "-lm", "-o", f"{td}/focus"], check=True)
+            self.assertIn("FOCUS PASS", subprocess.run([f"{td}/focus"], stdout=subprocess.PIPE, text=True).stdout)
+
+
 COMMON = LAB / "hakios-dev"
 
 

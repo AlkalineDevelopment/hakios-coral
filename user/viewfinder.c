@@ -9,7 +9,7 @@
 #include "hear.h"
 #include <objc/message.h>
 
-enum { BACK_WIDE=2 };           // CAMCaptureDevice: the one rear camera by itself
+enum { BACK=0, BACK_WIDE=2 };   // CAMCaptureDevice: whichever rear camera fits, and the one there is
 typedef CFArrayRef (*factors_fn)(id,SEL,long mode,long device);
 static factors_fn theirs;
 
@@ -36,7 +36,7 @@ static CFArrayRef factors(id self,SEL sel,long mode,long device)
     what_it_has(self);
     if (told<12) { told++; motion_note("camera: buttons for mode %ld, camera %ld: %ld",mode,device,list ? (long)CFArrayGetCount(list) : -1); }
     double first=0;
-    if (device!=BACK_WIDE || !list || CFArrayGetCount(list)!=1 ||
+    if ((device!=BACK && device!=BACK_WIDE) || !list || CFArrayGetCount(list)!=1 ||
         !CFNumberGetValue(CFArrayGetValueAtIndex(list,0),kCFNumberDoubleType,&first) || first!=1) return list;
     if (!both) {
         const double steps[2]={1,2};
@@ -61,6 +61,9 @@ static id made(id self,SEL sel,long host)
         Ivar v=class_getInstanceVariable(object_getClass(has),absent[i]);
         if (v) *((uint8_t *)has+ivar_getOffset(v))=0;
     }
+    // Buttons for the zoom and not a slider, as on every iPhone with more than one step
+    Ivar v=has ? class_getInstanceVariable(object_getClass(has),"_zoomControlSupported") : NULL;
+    if (v) *((uint8_t *)has+ivar_getOffset(v))=1;
     return has;
 }
 __attribute__((constructor)) static void coral_viewfinder_start(void)

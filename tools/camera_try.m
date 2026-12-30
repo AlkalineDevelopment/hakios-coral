@@ -105,7 +105,7 @@ static int test(void)
         struct hakios_camera_frame f={.width=W,.height=H,.stride=STRIDE,.format=1,.bayer=bayer,.black=64,.gain=256,.gain_unity=256,
             .sequence=1+bayer*8+turned*4+zoom,.time=1};
         CVPixelBufferRef pb=room(W,H);
-        if (!coral_gpu_draw(&isp,&f,raw,pb,false)) return 2;
+        if (!coral_gpu_draw(&isp,&f,raw,pb)) return 2;
         uint8_t *rgb=rgb_of(pb);
         for (unsigned q=0;q<4;q++) {
             unsigned seen=turned ? 3-q : q;
@@ -165,7 +165,7 @@ int main(int argc,char **argv)
         fprintf(stderr,"%ux%u, green %.0f, white balance %.2f %.2f, %.0f K, digital %.2f\n",w,h,st.mean[1],isp.wb[0],isp.wb[2],isp_cct(&isp),isp.digital);
         CVPixelBufferRef a=room(ow,oh),b=room(ow,oh);
         NSString *base=[@(argv[1]) stringByDeletingPathExtension];
-        if (!coral_gpu_draw(&isp,&f,raw,a,false)) return 1;
+        if (!coral_gpu_draw(&isp,&f,raw,a)) return 1;
         save(a,[base stringByAppendingString:@"-gpu.png"]);
         by_processor(&isp,&f,raw,b);
         save(b,[base stringByAppendingString:@"-cpu.png"]);
