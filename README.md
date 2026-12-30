@@ -42,6 +42,10 @@ clang -O2 -framework IOKit -framework CoreFoundation -framework CoreGraphics -fr
 
 A small sign at the top of the screen shows who touched it last: `USER` for a person, `RC` for the Mac. [All commands and settings](docs/hands.md). It is only in builds with `CORAL_USB=1`, because whoever holds the cable controls the phone.
 
+| A person | The Mac |
+| :---: | :---: |
+| <img src="docs/images/sign-user.png" width="300" alt="The top of the iOS Home Screen with a small green sign above it: USER"> | <img src="docs/images/sign-rc.png" width="300" alt="The same place with an orange sign: RC"> |
+
 ## Build the board into HakiOS
 
 Use a Mac with full Xcode, an iPhoneOS SDK and Homebrew. Keep downloaded sources, build products and private logs outside this checkout.

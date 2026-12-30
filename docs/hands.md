@@ -28,6 +28,11 @@ Places are pixels of the last picture, or of iOS's own screen before the first o
 - **Who is touching** shows at the top of the screen: `USER` for 5 seconds after a person's touch, `RC` (remote
   control) for 30 seconds after the last request of the Mac, whose steps are often many seconds apart. The later of the
   two wins. The Mac's touches wait until no person has touched the screen for 5 seconds, and give up after half a minute.
+
+  | A person | The Mac |
+  | :---: | :---: |
+  | <img src="images/sign-user.png" width="300" alt="The top of the iOS Home Screen with a small green sign above it: USER"> | <img src="images/sign-rc.png" width="300" alt="The same place with an orange sign: RC"> |
+
 - What else the cable can do is on the pages about [smoothness](smoothness.md#measuring) (why frames were late) and
   [metal](metal.md).
 - The code is in `drivers/coral_hands.h`, `drivers/coral_usb_service.h` and `drivers/coral_fts.c`. `tests/hands.c`
