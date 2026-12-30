@@ -73,7 +73,7 @@ extern void hakios_memory_line(char *, size_t);
 extern uint32_t coral_ram_state(void);
 
 #define LOG_BYTES       (4u << 20)
-#define DEPTH           72
+#define DEPTH           128
 #define EVERY           10      /* ms: asked to record from less than this, every frame is sampled from its start */
 #define STACKS          640
 #define THREADS         128

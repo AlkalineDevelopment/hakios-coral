@@ -1,0 +1,140 @@
+diff --git a/kernel/patches/series b/kernel/patches/series
+--- a/kernel/patches/series
++++ b/kernel/patches/series
+@@ -52,3 +52,6 @@
+ 
+ # Coral: which threads are at home on the big cores and which on the small ones, on top of 0004.
+ 0013-coral-homes.patch  coral-homes-has-no-files-of-its-own
++
++# Coral: a running thread is held for the moment in which the recorder reads its stack, on top of 0008.
++0014-coral-still.patch  coral-still-has-no-files-of-its-own
+diff --git a/kernel/patches/0014-coral-still.patch b/kernel/patches/0014-coral-still.patch
+new file mode 100644
+--- /dev/null
++++ b/kernel/patches/0014-coral-still.patch
+@@ -0,0 +1,125 @@
++diff --git a/osfmk/arm/cpu_common.c b/osfmk/arm/cpu_common.c
++--- a/osfmk/arm/cpu_common.c
+++++ b/osfmk/arm/cpu_common.c
++@@ -674,6 +674,8 @@ cpu_signal_handler_internal(boolean_t disable_signal)
++ 			ml_interrupt_masked_debug_start(ast_check, DBG_INTR_TYPE_IPI);
++ 			ast_check(current_processor());
++ 			ml_interrupt_masked_debug_end();
+++			extern void coral_hitch_still(void);
+++			coral_hitch_still();    /* Coral: the recorder reads this one's stack now */
++ 		}
++ 		if (cpu_signal & SIGPTimerLocal) {
++ 			os_atomic_andnot(&cpu_data_ptr->cpu_signal, SIGPTimerLocal, acquire);
++diff --git a/osfmk/kern/exception.c b/osfmk/kern/exception.c
++--- a/osfmk/kern/exception.c
+++++ b/osfmk/kern/exception.c
++@@ -1170,27 +1170,79 @@ coral_hitch_task(task_t task, uint64_t *slide, uint64_t *mh)
++ 
++ int coral_hitch_stacks(task_t task, uint32_t swap_tid, uint64_t *out, uint32_t *tids, char *how, int max_threads, int depth);
++ 
+++/* A thread that runs on while its stack is read has another one a microsecond later: four of five came out cut off (run 263).
+++ * So its processor waits, in the signal that brought it into the kernel, until the stack is read, and never for longer than
+++ * 120 us. Only while the recorder takes samples. */
+++#define CORAL_STILL_CPUS 8
+++static struct {
+++	uint32_t want, there;
+++} __attribute__((aligned(64))) coral_still[CORAL_STILL_CPUS];
+++
+++static uint64_t
+++coral_still_until(uint64_t microseconds)
+++{
+++	uint64_t ticks;
+++	nanoseconds_to_absolutetime(microseconds * NSEC_PER_USEC, &ticks);
+++	return mach_absolute_time() + ticks;
+++}
+++
+++void coral_hitch_still(void);
+++void
+++coral_hitch_still(void)
+++{
+++	const int cpu = cpu_number();
+++	if (cpu < 0 || cpu >= CORAL_STILL_CPUS || os_atomic_load(&coral_still[cpu].want, acquire) == 0) {
+++		return;
+++	}
+++	const uint64_t until = coral_still_until(120);
+++	os_atomic_store(&coral_still[cpu].there, 1, release);
+++	while (os_atomic_load(&coral_still[cpu].want, acquire) != 0 && mach_absolute_time() < until) {
+++	}
+++	os_atomic_store(&coral_still[cpu].there, 0, release);
+++}
+++
+++/* The number of the processor that waits now, or -1: read it as it is then */
+++static int
+++coral_still_begin(processor_t p)
+++{
+++	const int cpu = p->cpu_id;
+++	if (cpu < 0 || cpu >= CORAL_STILL_CPUS) {
+++		return -1;
+++	}
+++	const uint64_t until = coral_still_until(30);
+++	os_atomic_store(&coral_still[cpu].want, 1, release);
+++	cause_ast_check(p);
+++	while (mach_absolute_time() < until) {
+++		if (os_atomic_load(&coral_still[cpu].there, acquire) != 0) {
+++			return cpu;
+++		}
+++	}
+++	os_atomic_store(&coral_still[cpu].want, 0, release);
+++	return -1;
+++}
+++
+++static void
+++coral_still_end(int cpu)
+++{
+++	if (cpu < 0) {
+++		return;
+++	}
+++	os_atomic_store(&coral_still[cpu].want, 0, release);
+++	const uint64_t until = coral_still_until(200);
+++	while (os_atomic_load(&coral_still[cpu].there, acquire) != 0 && mach_absolute_time() < until) {
+++	}
+++}
+++
++ int
++ coral_hitch_stacks(task_t task, uint32_t swap_tid, uint64_t *out, uint32_t *tids, char *how, int max_threads, int depth)
++ {
++ 	vm_map_t map = get_task_map(task);
++ 	processor_t self = current_processor();
++ 	thread_t thread;
++-	int nt = 0, kicked = 0;
+++	int nt = 0;
++ 	bool first = true;
++ 
++ 	task_lock(task);
++-	queue_iterate(&task->threads, thread, thread_t, task_threads) {
++-		processor_t p = thread->last_processor;
++-		if ((thread->state & (TH_RUN | TH_WAIT)) == TH_RUN && p != PROCESSOR_NULL && p != self &&
++-		    p->active_thread == thread) {
++-			cause_ast_check(p);
++-			kicked++;
++-		}
++-	}
++-	if (kicked) {
++-		delay(20);
++-	}
++ 	queue_iterate(&task->threads, thread, thread_t, task_threads) {
++ 		const bool is_main = first, runs = (thread->state & (TH_RUN | TH_WAIT)) == TH_RUN;
++ 		const uint32_t tid = (uint32_t)thread_tid(thread);
++@@ -1205,6 +1257,9 @@ coral_hitch_stacks(task_t task, uint32_t swap_tid, uint64_t *out, uint32_t *tids
++ 		if (ss == NULL || !is_saved_state64(ss)) {
++ 			continue;
++ 		}
+++		processor_t p = thread->last_processor;
+++		const bool on = runs && p != PROCESSOR_NULL && p != self && p->active_thread == thread;
+++		const int still = on ? coral_still_begin(p) : -1;
++ 		uint64_t *o = out + (size_t)nt * (size_t)depth;
++ 		uint64_t fp = get_saved_state_fp(ss);
++ 		int i = 0;
++@@ -1221,6 +1276,7 @@ coral_hitch_stacks(task_t task, uint32_t swap_tid, uint64_t *out, uint32_t *tids
++ 			}
++ 			fp = frame[0];
++ 		}
+++		coral_still_end(still);
++ 		while (i < depth) {
++ 			o[i++] = 0;
++ 		}

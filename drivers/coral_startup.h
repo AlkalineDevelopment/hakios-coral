@@ -331,7 +331,7 @@ bool coral_cache_run(unsigned what)
     static int busy;
     if (what>2 || !coral_cache.base || __atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) return false;
     bool ok=what==2 || coral_cache_turn(&coral_cache,what,coral_cache_pause);
-    uint64_t best=UINT64_MAX;
+    uint64_t best=UINT64_MAX,tenths=0;
     uint32_t *lines=kalloc_data(CORAL_CACHE_LINES*64,Z_WAITOK);
     if (lines) {
         unsigned at=0;
@@ -343,10 +343,10 @@ bool coral_cache_run(unsigned what)
             if (ns<best) best=ns;
         }
         kfree_data(lines,CORAL_CACHE_LINES*64);
-        best=best*10/CORAL_CACHE_LINES;
+        tenths=best*10/CORAL_CACHE_LINES;
     }
     printf("CORAL CACHE before the RAM: the processors' part is %s%s, %llu.%llu ns a line of 4 MiB\n",
-           coral_cache_is_on(&coral_cache) ? "on" : "off",ok ? "" : ", NOT AS ASKED",lines ? best/10 : 0,lines ? best%10 : 0);
+           coral_cache_is_on(&coral_cache) ? "on" : "off",ok ? "" : ", NOT AS ASKED",tenths/10,tenths%10);
     __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
     return ok;
 }
