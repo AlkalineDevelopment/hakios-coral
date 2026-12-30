@@ -4,9 +4,10 @@
 // TERT_TDM_RX_0. The numbers are the factory device tree's (qcom,msm-dai-tdm-
 // tert-rx, tert_tdm*) and the vendor partition's mixer paths.
 //
-// The amplifiers are coral_speaker.h's. They stay powered down until somebody at the
-// cable allows more, and in a build without CORAL_CHIPS nothing here has a way to them.
-// So the whole way from iOS can be measured without a sound. tests/sound.c.
+// The amplifiers are coral_speaker.h's, on whenever iOS plays. phone-usb sound 6 keeps
+// them powered down for the rest of the run, so that the whole way from iOS can be tested
+// without a sound. In a build without CORAL_CHIPS nothing here has a way to them.
+// tests/sound.c.
 #include "coral_ufs_profile.h"
 #if CORAL_AUDIO
 #include <kern/clock.h>
@@ -35,8 +36,9 @@ static const struct hakios_board *coral_sound_board(void)
 }
 
 static unsigned coral_sound_level;
-// How far under Android's level the loudest of iOS is, in eighths of a dB, and how often that was changed
-enum { LOUD_FIRST=40, LOUD_LEAST=6, LOUD_MOST=102 };
+// How far under Android's level the loudest of iOS is, in eighths of a dB, and how often that was changed.
+// 16 dB was chosen by ear on 2026-12-30: a ringtone at its full volume, clear on both speakers.
+enum { LOUD_FIRST=16, LOUD_LEAST=6, LOUD_MOST=102 };
 static uint32_t loud_below=LOUD_FIRST*8,loud_changes;
 static bool coral_sound_argument(const char *name,void *to,int bytes)
 {
@@ -55,7 +57,7 @@ static bool coral_sound_argument(const char *name,void *to,int bytes)
 #if CORAL_CHIPS
 #include "coral_speaker.h"
 extern const struct coral_io *coral_chip_pins(void);    // coral_chips.c
-static struct coral_speakers speakers;
+static struct coral_speakers speakers={.aloud=true};
 // One at a time on their wires: the watcher looks after them while the cable may ask for something.
 static LCK_GRP_DECLARE(speakers_group,"coral-speakers");
 static LCK_MTX_DECLARE(speakers_lock,&speakers_group);
@@ -137,7 +139,7 @@ bool coral_sound_loud(unsigned db)
 
 // From coral_audio.c's thread, with the DSP on. 1 runs the port's clocks for
 // three seconds, 2 has the DSP take a tone, 4 is what iOS plays, 0 stops that. 3 is the
-// tone through the speakers. 5 allows the amplifiers to be powered up from now on, 6 not.
+// tone through the speakers. 6 keeps the amplifiers off from now on, 5 allows them again.
 bool coral_sound_run(unsigned what);
 bool coral_sound_run(unsigned what)
 {

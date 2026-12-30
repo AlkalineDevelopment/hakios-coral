@@ -219,7 +219,7 @@ int main(int argc,char **argv)
     memcpy(first_smmu,smmu,sizeof(smmu));
     pthread_create(&t,NULL,plays,NULL);
     NEED(!coral_sound_run(3) && !coral_sound_run(5) && !commands);
-    NEED(!coral_sound_loud(5) && !coral_sound_loud(103) && loud_below==320);
+    NEED(!coral_sound_loud(5) && !coral_sound_loud(103) && loud_below==128);
     unsigned level=fault==NO_ANSWER || fault==CLOCK_REFUSED || fault==PORT_REFUSED || fault==STILL_PINS ? 1 : 2;
     NEED(coral_sound_run(level));
     UNTIL(said("sound: LEVEL DONE") || said("sound: STOPPED SHORT"));

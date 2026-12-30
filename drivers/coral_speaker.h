@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Both speaker amplifiers for coral_sound.c, as HakiOS's board/audio.h wants a driver for
-// them. They are found, set up and read back whenever sound starts. But they are powered
-// up only after somebody at the cable has allowed it for this run (phone-usb sound 5):
-// until then all goes its way as if they played, and nobody can hear a thing. tests/amps.c.
+// them. They are found, set up and read back when the sound starts, and powered up only
+// while something plays. Without aloud (phone-usb sound 6) they never are: all goes its
+// way as if they played, and nobody can hear a thing. tests/amps.c.
 #pragma once
 #include "coral_amps.h"
 
