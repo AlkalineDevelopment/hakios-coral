@@ -75,7 +75,7 @@ extern uint32_t coral_ram_state(void);
 #define LOG_BYTES       (2u << 20)
 #define DEPTH           32
 #define EVERY           10      /* ms: asked to record from less than this, every frame is sampled from its start */
-#define STACKS          96
+#define STACKS          640
 #define THREADS         128
 #define WAITS           12
 #define KTEXT           3000
@@ -638,7 +638,8 @@ h_record(uint64_t from, uint64_t to)
 	    sampled ? hs_free : vm_page_free_count, vm_page_free_target);
 	if (sampled) {
 		h_put("%s", hs_k);
-		for (int k = 0; k < 14; k++) {
+		/* in a frame that hangs hardly two samples are alike */
+		for (int k = 0; k < (gap >= 100000 ? 300 : 14); k++) {
 			struct hstack *b = NULL;
 			for (uint32_t i = 0; i < hs_n; i++) {
 				if (hs[i].n != 0 && (b == NULL || hs[i].n > b->n)) {
