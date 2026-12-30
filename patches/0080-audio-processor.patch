@@ -1,5 +1,4 @@
 diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
-index 14c206b7..b5084c71 100644
 --- a/drivers/board/adsp.c
 +++ b/drivers/board/adsp.c
 @@ -87,6 +87,10 @@
@@ -13,7 +12,7 @@ index 14c206b7..b5084c71 100644
   */
  #include <kern/clock.h>
  #include <kern/kalloc.h>
-@@ -123,7 +127,13 @@ extern lck_mtx_t hakios_smem_alloc_lock;
+@@ -123,7 +127,13 @@
  
  static LCK_GRP_DECLARE(adsp_lock_group, "hakios-adsp");
  
@@ -27,7 +26,7 @@ index 14c206b7..b5084c71 100644
  
  static uint32_t last_step, pause_ms = 2200, listen_seconds = 3;
  static uint32_t step;                   /* the one being performed */
-@@ -154,7 +164,11 @@ say_line(const char *line, bool aloud)
+@@ -154,7 +164,11 @@
  			loader_log_putc(*c);
  		}
  	}
@@ -39,7 +38,7 @@ index 14c206b7..b5084c71 100644
  	lck_mtx_unlock(&say_lock);
  }
  
-@@ -281,7 +295,11 @@ put(struct block *b, const char *name, uint32_t offset, uint32_t value)
+@@ -281,7 +295,11 @@
  #define SMEM_PHYS               ((unsigned long)hakios_board()->ipc.smem)       /* the SoC file's ipc { } */
  #define SMEM_SIZE               (hakios_board()->ipc.smem_size)
  #define SMEM_US                 0
@@ -52,7 +51,7 @@ index 14c206b7..b5084c71 100644
  
  #include "smem.h"                    /* the area's structures, its partitions and their items */
  
-@@ -290,9 +308,15 @@ put(struct block *b, const char *name, uint32_t offset, uint32_t value)
+@@ -290,9 +308,15 @@
   * ours -- the Wi-Fi's <617 616> are in the same order; taken the other way round, the DSP made
   * our item its own and never said "up" --, and qcom,smem-id of qcom,lpass@3700000).
   */
@@ -68,7 +67,7 @@ index 14c206b7..b5084c71 100644
  
  static const volatile uint8_t *smem;
  
-@@ -463,8 +487,13 @@ static struct block aoss = { "mailbox", 0, 0x400 };              /* where: the S
+@@ -463,8 +487,13 @@
  #undef IPCC_GLINK
  #undef IPCC_SMP2P
  #define IPCC_LPASS              0u
@@ -82,14 +81,14 @@ index 14c206b7..b5084c71 100644
  #define CORAL_RING_AOP          (1u << 0)
  
  static struct block ipcc = { "ipcc", 0, 0x1000 };                /* where: the SoC file's ipc { }, at the start */
-@@ -692,10 +721,30 @@ rails(uint32_t level)
+@@ -692,10 +721,30 @@
  static bool
  rails_locked(uint32_t level)
  {
 -	static const char *const names[2] = { "lcx.lvl", "lmx.lvl" };
  	uint32_t addresses[2] = { 0, 0 }, values[2] = { 0, 0 }, done = 0;
  	uint64_t began;
- 
++
 +#ifdef CORAL_AUDIO_DSP
 +	/*
 +	 * dt: vdd_cx of qcom,lpass@17300000 is the whole chip's CX, at 385, which is level 384 there. Its clock is the crystal. We are one voter
@@ -97,7 +96,7 @@ index 14c206b7..b5084c71 100644
 +	 * take it back would take CX from the display, the storage and the USB too. (iPadOS-nabu, the same SoC, keeps it.)
 +	 */
 +	int corner = level == 0 ? -1 : rail_position("cx.lvl", 384, &addresses[0]);
-+
+ 
 +	if (level == 0) {
 +		return true;
 +	}
@@ -114,7 +113,7 @@ index 14c206b7..b5084c71 100644
  	for (unsigned r = 0; r < 2; r++) {
  		int position = level == 0 ? 0 : rail_position(names[r], level, &addresses[r]);
  
-@@ -708,6 +757,7 @@ rails_locked(uint32_t level)
+@@ -708,6 +757,7 @@
  		}
  		values[r] = (uint32_t)position;
  	}
@@ -122,7 +121,7 @@ index 14c206b7..b5084c71 100644
  	need(&rsc);
  	/* (the boot loader leaves the trigger set after its last request, done: idle is what the status says) */
  	if (rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_STATUS) == 0) {
-@@ -715,8 +765,13 @@ rails_locked(uint32_t level)
+@@ -715,8 +765,13 @@
  		    rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_STATUS), rd(rsc.base + RSC_TCS(RPMH_TCS) + TCS_CONTROL));
  		return false;
  	}
@@ -136,115 +135,161 @@ index 14c206b7..b5084c71 100644
  	snprintf(last_write, sizeof(last_write), "step %u asked RPMh for the audio DSP's rails at level %u", step, level);
  	hold();
  	wr(rsc.base + RSC_IRQ_CLEAR, 1u << RPMH_TCS);
-@@ -778,9 +833,48 @@ step_survey(void)
+@@ -778,56 +833,47 @@
  #define ADSP_MEMORY_SIZE        adsp_memory_size
  static uint32_t adsp_memory, adsp_memory_size;  /* the board's adsp { } memory and memory_size */
  static const char *adsp_firmware = "fw";        /* ... and its firmware directory */
+-#include "coral_slpi_image.h"           /* Coral: made by tools/slpi_firmware.py */
+-static uint32_t charge_counter_divisor = 1;     /* ... and what its battery manager counts charge in */
+-#define PAS_ADSP                12              /* dt: qcom,pas-id */
+-
+-/*
+- * A file of /fw on the root file system, read whole into memory of ours: the system image, where
+- * userland/build.sh puts fw-audio/ when it makes that image. It is compressed there, which the file
+- * system undoes and the reading of the small image's memory below does not; and it is there only
+- * once the root is mounted, so only adsp=1, which waits for that on its own thread, finds it so.
+- */
++/* Coral: each file packed by itself, as LZ4 without a frame. */
 +#ifdef CORAL_AUDIO_DSP
-+#include "coral_adsp_image.h"           /* made by tools/adsp_firmware.py: each file packed by itself, as LZ4 without a frame */
-+extern size_t lz4raw_decode_buffer(uint8_t *to, size_t to_size, const uint8_t *from, size_t from_size, void *work);     /* osfmk/vm/lz4.c */
++#include "coral_adsp_image.h"           /* made by tools/adsp_firmware.py */
++#define coral_files     coral_adsp_files
++#define coral_image     coral_adsp_image
++#else
++#include "coral_slpi_image.h"           /* made by tools/slpi_firmware.py */
++#define coral_files     coral_slpi_files
++#define coral_image     coral_slpi_image
++#endif
 +
 +/* A file of the image, unpacked into memory of ours. NULL: not there, no memory, or not the bytes that were packed. */
-+static const uint8_t *
+ static const uint8_t *
+-root_file(const char *name, uint64_t *size)
 +coral_unpack(const char *name, uint64_t *size)
-+{
-+	for (unsigned i = 0; i < sizeof(coral_adsp_files) / sizeof(coral_adsp_files[0]); i++) {
-+		uint32_t bytes = coral_adsp_files[i].bytes, sum = 0;
+ {
+-	char path[64];
+-	vfs_context_t context = vfs_context_kernel();
+-	vnode_t vnode = NULLVP;
+-	struct vnode_attr attributes;
+-	uint8_t *data;
+-	int left = 0, error;
++	for (unsigned i = 0; i < sizeof(coral_files) / sizeof(coral_files[0]); i++) {
++		uint32_t bytes = coral_files[i].bytes;
 +		uint8_t *data;
-+
-+		if (strcmp(name, coral_adsp_files[i].name) != 0 || bytes == 0) {
+ 
+-	if (rootvnode == NULLVP) {
++		if (strcmp(name, coral_files[i].name) != 0 || bytes == 0) {
 +			continue;
 +		}
 +		if ((data = kalloc_data(bytes, Z_WAITOK)) == NULL) {
 +			return NULL;
 +		}
-+		if (lz4raw_decode_buffer(data, bytes, coral_adsp_image + coral_adsp_files[i].at, coral_adsp_files[i].packed, NULL) == bytes) {
-+			for (uint32_t b = 0; b < bytes; b++) {
-+				sum = sum * 31 + data[b];
-+			}
-+			if (sum == coral_adsp_files[i].sum) {
-+				*size = bytes;
-+				return data;
-+			}
++		if (coral_unpack_file(&coral_files[i], coral_image, data)) {
++			*size = bytes;
++			return data;
 +		}
 +		printf("adsp: %u: %s DOES NOT UNPACK to the %u bytes it was made of\n", step, name, bytes);
 +		kfree_data(data, bytes);
-+		return NULL;
-+	}
+ 		return NULL;
+ 	}
+-	snprintf(path, sizeof(path), "/%s/%s", adsp_firmware, name);
+-	if (vnode_lookup(path, 0, &vnode, context) != 0) {
+-		return NULL;
+-	}
+-	VATTR_INIT(&attributes);
+-	VATTR_WANTED(&attributes, va_data_size);
+-	if (vnode_getattr(vnode, &attributes, context) != 0 || attributes.va_data_size == 0 ||
+-	    attributes.va_data_size > ADSP_MEMORY_SIZE) {
+-		vnode_put(vnode);
+-		return NULL;
+-	}
+-	data = kalloc_data(attributes.va_data_size, Z_WAITOK);
+-	if (data == NULL) {
+-		vnode_put(vnode);
+-		return NULL;
+-	}
+-	error = vn_rdwr(UIO_READ, vnode, (caddr_t)data, (int)attributes.va_data_size, 0, UIO_SYSSPACE, 0,
+-	    vfs_context_ucred(context), &left, vfs_context_proc(context));
+-	vnode_put(vnode);
+-	if (error != 0 || left != 0) {
+-		printf("adsp: %u: %s: read error %d, %d bytes left\n", step, path, error, left);
+-		kfree_data(data, attributes.va_data_size);
+-		return NULL;
+-	}
+-	*size = attributes.va_data_size;
+-	return data;
 +	return NULL;
-+}
-+#else
- #include "coral_slpi_image.h"           /* Coral: made by tools/slpi_firmware.py */
-+#endif
- static uint32_t charge_counter_divisor = 1;     /* ... and what its battery manager counts charge in */
+ }
++static uint32_t charge_counter_divisor = 1;     /* ... and what its battery manager counts charge in */
 +#ifdef CORAL_AUDIO_DSP
 +#define PAS_ADSP                1               /* dt: qcom,pas-id of qcom,lpass@17300000 */
 +#else
- #define PAS_ADSP                12              /* dt: qcom,pas-id */
++#define PAS_ADSP                12              /* dt: qcom,pas-id */
 +#endif
  
- /*
-  * A file of /fw on the root file system, read whole into memory of ours: the system image, where
-@@ -788,6 +882,7 @@ static uint32_t charge_counter_divisor = 1;     /* ... and what its battery mana
-  * system undoes and the reading of the small image's memory below does not; and it is there only
-  * once the root is mounted, so only adsp=1, which waits for that on its own thread, finds it so.
-  */
-+#ifndef CORAL_AUDIO_DSP
- static const uint8_t *
- root_file(const char *name, uint64_t *size)
- {
-@@ -829,6 +924,8 @@ root_file(const char *name, uint64_t *size)
- 	return data;
- }
- 
-+#endif
-+
  static bool from_root;                  /* a file of the image came from the root (for the log) */
  
- /* For the sound (board/sound.c): a file of /fw on the root, read whole into memory of ours, and given back. */
-@@ -842,6 +939,9 @@ hakios_adsp_fw_file(const char *name, uint64_t *size)
+@@ -842,23 +888,7 @@
  	 * their system image has no /fw): a copy, so that the caller gives back what it was given either way
  	 * (hakios_adsp_fw_free()). Then the root's, as on 16.5.
  	 */
-+#ifdef CORAL_AUDIO_DSP
-+	return coral_unpack(name, size);
-+#else
- 	uint64_t found = 0;
- 	const uint8_t *in_image = NULL;
- 	uint8_t *copy;
-@@ -859,6 +959,7 @@ hakios_adsp_fw_file(const char *name, uint64_t *size)
- 		return copy;
- 	}
- 	return NULL;                            /* (Coral: nothing of ours is on the root) */
-+#endif
+-	uint64_t found = 0;
+-	const uint8_t *in_image = NULL;
+-	uint8_t *copy;
+-
+-	/* Coral: what tools/slpi_firmware.py packed */
+-	for (unsigned i = 0; i < sizeof(coral_slpi_files) / sizeof(coral_slpi_files[0]); i++) {
+-		if (strcmp(name, coral_slpi_files[i].name) == 0) {
+-			in_image = coral_slpi_image + coral_slpi_files[i].at;
+-			found = coral_slpi_files[i].bytes;
+-		}
+-	}
+-	if (in_image != NULL && found != 0 && (copy = kalloc_data(found, Z_WAITOK)) != NULL) {
+-		memcpy(copy, in_image, found);
+-		*size = found;
+-		return copy;
+-	}
+-	return NULL;                            /* (Coral: nothing of ours is on the root) */
++	return coral_unpack(name, size);        /* (Coral: nothing of ours is on the root) */
  }
  
  void
-@@ -879,6 +980,15 @@ static const uint8_t *
+@@ -879,31 +909,13 @@
  image_file(const char *name, uint64_t *size, bool *owned)
  {
  	*owned = false;
-+#ifdef CORAL_AUDIO_DSP
+-	for (unsigned i = 0; i < sizeof(coral_slpi_files) / sizeof(coral_slpi_files[0]); i++) {
+-		if (strcmp(name, coral_slpi_files[i].name) == 0) {
+-			*size = coral_slpi_files[i].bytes;
+-			return coral_slpi_image + coral_slpi_files[i].at;
+-		}
+-	}
+-	{
+-		const uint8_t *data = hakios_image_file("fw", name, size, NULL);  /* (board/image.c) */
+-
+-		if (data != NULL) {
+-			return data;
+-		}
+-	}
+-	{
+-		const uint8_t *data = root_file(name, size);
 +	const uint8_t *unpacked = coral_unpack(name, size);
-+
+ 
+-		if (data != NULL) {
+-			from_root = true;
+-			*owned = true;
+-			return data;
+-		}
 +	*owned = unpacked != NULL;
 +	if (unpacked == NULL) {
-+		printf("adsp: %u: no %s in this kernel: it was built without CORAL_AUDIO=1\n", step, name);
-+	}
++		printf("adsp: %u: no %s in this kernel: it was built without this processor\n", step, name);
+ 	}
+-	printf("adsp: %u: no fw/%s in the small image nor /%s/%s on the root: put the phone's /vendor/firmware_mnt/image/%s into "
+-	    "fw-audio/ and run SYSTEM=1 userland/build.sh (or ADSP=1, for the small image)\n", step, name, adsp_firmware, name, name);
+-	return NULL;
 +	return unpacked;
-+#else
- 	for (unsigned i = 0; i < sizeof(coral_slpi_files) / sizeof(coral_slpi_files[0]); i++) {
- 		if (strcmp(name, coral_slpi_files[i].name) == 0) {
- 			*size = coral_slpi_files[i].bytes;
-@@ -904,6 +1014,7 @@ image_file(const char *name, uint64_t *size, bool *owned)
- 	printf("adsp: %u: no fw/%s in the small image nor /%s/%s on the root: put the phone's /vendor/firmware_mnt/image/%s into "
- 	    "fw-audio/ and run SYSTEM=1 userland/build.sh (or ADSP=1, for the small image)\n", step, name, adsp_firmware, name, name);
- 	return NULL;
-+#endif
  }
  
  #include "mdt.h"                    /* the header file and its segments, checked */
-@@ -954,7 +1065,7 @@ step_firmware(void)
+@@ -954,7 +966,7 @@
  	announce("find the audio DSP's image in the small image or on the root, and check it against its own header");
  	image_forget();
  	image.segments = 0;
@@ -253,7 +298,7 @@ index 14c206b7..b5084c71 100644
  	if (header == NULL) {
  		return false;
  	}
-@@ -993,7 +1104,7 @@ step_firmware(void)
+@@ -993,7 +1005,7 @@
  			uint64_t file_size = 0;
  			bool owned = false;
  
@@ -262,7 +307,7 @@ index 14c206b7..b5084c71 100644
  			image.segment[image.segments].file = image_file(name, &file_size, &owned);
  			if (image.segment[image.segments].file == NULL) {
  				goto fail;
-@@ -1195,7 +1306,7 @@ dsp_shutdown(const char *why)
+@@ -1195,7 +1207,7 @@
  	need(&ipcc);
  	doorbells();
  	dsp_started = false;
@@ -271,7 +316,7 @@ index 14c206b7..b5084c71 100644
  	if (rails_asked) {
  		rails(0);
  		rails_asked = false;
-@@ -1429,6 +1540,9 @@ step_our_item(void)
+@@ -1429,6 +1441,9 @@
  	for (uint32_t word = 0; word < 4; word++) {
  		smem_poke(our_item + SMP2P_AT_NAME(0) + 4 * word, name[word]);
  	}
@@ -281,7 +326,7 @@ index 14c206b7..b5084c71 100644
  	bzero(name, sizeof(name));
  	strlcpy((char *)name, "sleepstate", sizeof(name));
  	for (uint32_t word = 0; word < 4; word++) {
-@@ -1436,6 +1550,7 @@ step_our_item(void)
+@@ -1436,6 +1451,7 @@
  	}
  	smem_poke(our_item + SMP2P_AT_VALUE(1), 1u << 12);      /* (Android's smp2p_sleepstate.c: awake) */
  	smem_poke(our_item + SMP2P_AT_COUNTS, 16 | 2u << 16);
@@ -289,7 +334,7 @@ index 14c206b7..b5084c71 100644
  	smem_poke(our_item + SMP2P_AT_VERSION, SMP2P_RESTART_ACKS << 8);
  	hakios_barrier();
  	smem_poke(our_item + SMP2P_AT_VERSION, SMP2P_RESTART_ACKS << 8 | SMP2P_VERSION);
-@@ -1488,7 +1603,7 @@ step_start(void)
+@@ -1488,7 +1504,7 @@
  		return false;
  	}
  	rails_asked = true;
@@ -298,7 +343,7 @@ index 14c206b7..b5084c71 100644
  		rails(0);
  		rails_asked = false;
  		lck_mtx_unlock(&dsp_lock);
-@@ -1501,7 +1616,7 @@ step_start(void)
+@@ -1501,7 +1517,7 @@
  	if (result != 0 || answer != 0) {
  		printf("adsp: %u: TRUSTZONE DOES NOT START THE AUDIO DSP: the call returns %d, its answer is %#llx\n", step, result,
  		    answer);
@@ -307,7 +352,7 @@ index 14c206b7..b5084c71 100644
  		rails(0);
  		rails_asked = false;
  		lck_mtx_unlock(&dsp_lock);
-@@ -1683,6 +1798,11 @@ glink_find(void)
+@@ -1683,6 +1699,11 @@
  	}
  	glink.ours = smem_item(ITEM_GLINK_OUR_QUEUE, &glink.ours_size);
  	glink.theirs = smem_item(ITEM_GLINK_THEIR_QUEUE, &glink.theirs_size);
@@ -319,7 +364,7 @@ index 14c206b7..b5084c71 100644
  	return glink.ours != 0 && glink.theirs != 0 && glink_queues_usable(glink.ours_size, glink.theirs_size);
  }
  
-@@ -3023,7 +3143,9 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
+@@ -3023,7 +3044,9 @@
  			} else if (from == CHANNEL_PMIC) {
  				battmgr_input(packet->data, packet->length);
  			} else if (from == CHANNEL_FASTRPC) {
@@ -329,7 +374,7 @@ index 14c206b7..b5084c71 100644
  			} else {
  				apr_input(packet->data, packet->length);
  			}
-@@ -3086,6 +3208,22 @@ step_queues(void)
+@@ -3086,6 +3109,22 @@
  	{
  		uint32_t cacheline = 0, size = 0, partition = smem_partition(SMEM_US, SMEM_ADSP, &cacheline, &size);
  
@@ -352,7 +397,7 @@ index 14c206b7..b5084c71 100644
  		if (partition != 0 && smem_item(ITEM_GLINK_DESCRIPTOR, &size) != 0 && smem_item(ITEM_GLINK_OUR_QUEUE, &size) == 0) {
  			if (!item_make(partition, ITEM_GLINK_OUR_QUEUE, 0x4000)) {
  				return false;
-@@ -3102,6 +3240,13 @@ step_queues(void)
+@@ -3102,6 +3141,13 @@
  		    "the DSP's %#x of %u)\n", step, glink.descriptor, glink.ours, glink.ours_size, glink.theirs, glink.theirs_size);
  		return false;
  	}
@@ -366,7 +411,7 @@ index 14c206b7..b5084c71 100644
  	head = smem_word(glink.descriptor + GLINK_THEIR_HEAD);
  	tail = smem_word(glink.descriptor + GLINK_THEIR_TAIL);
  	printf("adsp: %u: our queue: %u bytes at %#lx, written to %#x, read by the DSP to %#x; the DSP's: %u bytes at %#lx, written "
-@@ -3165,6 +3310,19 @@ step_link(void)
+@@ -3165,6 +3211,19 @@
  	doorbell.since = began = now_us();
  	glink_say(GLINK_VERSION, GLINK_VERSION_1, glink.features, NULL, 0);
  	lck_mtx_unlock(&glink_lock);
@@ -386,7 +431,7 @@ index 14c206b7..b5084c71 100644
  	link_wanted = link_runs = true;
  	if (kernel_thread_start(link_thread, NULL, &thread) != KERN_SUCCESS) {
  		link_wanted = link_runs = false;
-@@ -3262,6 +3420,9 @@ step_apr(void)
+@@ -3262,6 +3321,9 @@
  static bool (*const steps[STEPS])(void) = {
  	step_survey, step_firmware, step_mailbox, step_header, step_image, step_our_item, step_start, step_queues, step_link,
  	step_qrtr,
@@ -396,7 +441,7 @@ index 14c206b7..b5084c71 100644
  };
  
  static bool keep;                       /* the DSP and the link stay up while the system runs (adsp_keep, adsp=1) */
-@@ -3283,8 +3444,10 @@ void
+@@ -3283,8 +3345,10 @@
  hakios_adsp_stop(void)
  {
  	battmgr_stop();
@@ -407,7 +452,7 @@ index 14c206b7..b5084c71 100644
  	hakios_sound_dsp_down();               /* the amplifiers, the stream and the port first, while the DSP still listens */
  	hakios_mic_dsp_down();                 /* ... and the microphones' path: its stream, its votes and clocks, the codec */
  	lck_mtx_lock(&dsp_lock);
-@@ -3337,6 +3500,7 @@ run_steps(void)
+@@ -3337,6 +3401,7 @@
  	printf("adsp: over after step %u; %s\n", done, last_write);
  }
  
@@ -415,7 +460,7 @@ index 14c206b7..b5084c71 100644
  static void
  whole_thread(__unused void *parameter, __unused wait_result_t result)
  {
-@@ -3365,12 +3529,14 @@ whole_thread(__unused void *parameter, __unused wait_result_t result)
+@@ -3365,12 +3430,14 @@
  	}
  	thread_terminate(current_thread());
  }
@@ -430,7 +475,7 @@ index 14c206b7..b5084c71 100644
  	uint32_t on = 0;
  	thread_t thread;
  
-@@ -3378,6 +3544,7 @@ hakios_adsp_init(void)
+@@ -3378,6 +3445,7 @@
  	if (last_step == 0 && (!PE_parse_boot_argn("adsp", &on, sizeof(on)) || on != 1)) {
  		return;
  	}
@@ -438,7 +483,7 @@ index 14c206b7..b5084c71 100644
  	if (!hakios_board_has(HAKIOS_HAS_ADSP) || board->adsp.firmware == NULL || board->adsp.memory == 0 ||
  	    board->adsp.memory_size == 0) {
  		printf("adsp: adsp=1 and adsp_step=N are for a phone's audio DSP: this board's board.dts lists no \"adsp\" with "
-@@ -3397,6 +3564,18 @@ hakios_adsp_init(void)
+@@ -3397,6 +3465,18 @@
  	adsp_firmware = board->adsp.firmware;
  	adsp_memory = board->adsp.memory;
  	adsp_memory_size = board->adsp.memory_size;
@@ -457,7 +502,7 @@ index 14c206b7..b5084c71 100644
  	if (board->adsp.charge_counter_divisor != 0) {
  		charge_counter_divisor = board->adsp.charge_counter_divisor;
  	}
-@@ -3432,3 +3611,4 @@ hakios_adsp_init(void)
+@@ -3432,3 +3512,4 @@
  	}
  	printf("adsp: the system goes on starting\n");
  }

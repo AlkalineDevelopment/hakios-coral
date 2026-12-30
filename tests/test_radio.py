@@ -9,6 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import firmware_pack  # noqa: E402
 import wlan_firmware  # noqa: E402
 
 LAB = Path(os.environ.get("CORAL_LAB", Path.home() / "Developer/coral-lab"))
@@ -78,12 +79,14 @@ class RadioTests(unittest.TestCase):
                 (Path(td) / source).write_bytes(b"not the phone's")
             with self.assertRaises(ValueError):
                 wlan_firmware.files(Path(td))
-        empty = wlan_firmware.header([], None)
-        self.assertIn('{"",0,0}', empty)
+        empty = firmware_pack.header("wlan", "x", [], None)
+        self.assertIn('{"",0,0,0,0}', empty)
         self.assertNotIn("incbin", empty)
-        filled = wlan_firmware.header([("a", 0, 5)], Path("/x/y.bin"))
-        self.assertIn('{"a",0u,5u}', filled)
+        filled = firmware_pack.header("wlan", "x", [("a", 0, 5, 9, 0x10)], Path("/x/y.bin"))
+        self.assertIn('{"a",0u,5u,9u,0x10u}', filled)
         self.assertIn('.incbin \\"/x/y.bin\\"', filled)
+        with self.assertRaises(ValueError):
+            firmware_pack.header("wlan", "x", [("a", 0, 5, 9, 0x10)], Path('/x/"y.bin'))
 
 
 if __name__ == "__main__":

@@ -200,7 +200,7 @@ class DriverTest(unittest.TestCase):
         table, image = adsp_firmware.pack(found)
         head = found[0][1]
         (self.at / "coral_adsp_image.h").write_text(
-            "#pragma once\nstatic const struct { const char *name; uint32_t at,packed,bytes,sum; } coral_adsp_files[]={\n" +
+            "#pragma once\n#include \"coral_unpack.h\"\nstatic const struct coral_packed_file coral_adsp_files[]={\n" +
             "".join(f'{{"{n}",{a}u,{p}u,{b}u,{s}u}},\n' for n, a, p, b, s in table) + "};\n" +
             f"static const uint8_t coral_adsp_image[]={{{','.join(map(str, image))}}};\n" +
             f"static const uint8_t fw_header[]={{{','.join(map(str, head))}}};\n")

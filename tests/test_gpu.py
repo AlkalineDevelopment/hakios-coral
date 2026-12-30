@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LAB = Path(os.environ.get("CORAL_LAB", "~/Developer/coral-lab")).expanduser().resolve()
 sys.path.insert(0, str(ROOT / "tools"))
 import gpu_firmware  # noqa: E402
+import firmware_pack  # noqa: E402
 import slpi_firmware  # noqa: E402
 CORE, LEVELS, GMU, SMMU, STREAMS, ZAP, CLOCK, SWITCH, RPMH, POOL = (1 << i for i in range(10))
 
@@ -262,8 +263,9 @@ class GpuTests(unittest.TestCase):
         found = slpi_firmware.files(write(good, "good"))
         self.assertEqual([x[0] for x in found], ["slpi.mdt", "slpi.b02", "slpi.b04"])
         table, image = slpi_firmware.pack(found)
-        for (name, at, size), (_, data) in zip(table, found):
-            self.assertEqual((at % 16, image[at:at + size]), (0, data), name)
+        for (name, at, packed, size, _), (_, data) in zip(table, found):
+            self.assertEqual((at % 16, size, firmware_pack.unpack(image[at:at + packed], size)), (0, len(data), data), name)
+        self.assertEqual(len(slpi_firmware.digest(found)), 64)
         for n, row in enumerate(((1, base - 16, 5, 16, 0), (1, base + 4095, 5, 16, 0), (1, base + slpi_firmware.MEMORY_BYTES - 8, 5, 16, 0),
                                  (1, base + 8192, 34, 33, 0))):
             with self.assertRaises(ValueError):

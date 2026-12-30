@@ -60,7 +60,7 @@ The plug-in is part of the boot image, so nothing has to be copied to the phone 
 
 | Limit | Allowed | Used |
 | --- | ---: | ---: |
-| Unpacked kernel image | 64 MiB, and its end below the device tree | 48.2 MB with the GPU driver |
+| Unpacked kernel image | 64 MiB. The bootloader puts the image at `80080000` and the device tree at `84500000`, 68.5 MiB later, and the firmware owns what follows from `85700000` | 48.2 MB with the GPU driver |
 | Boot partition, compressed | 64 MiB | 23.5 MB |
 
 The largest image that has started on this phone had 47.0 MB (run 33).

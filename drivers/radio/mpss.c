@@ -1156,8 +1156,12 @@ wlan_file(const char *name, uint64_t *size)
 		if (coral_wlan_files[i].bytes != 0 && strcmp(plain, coral_wlan_files[i].name) == 0) {
 			uint8_t *data = kalloc_data(coral_wlan_files[i].bytes, Z_WAITOK);
 
+			if (data != NULL && !coral_unpack_file(&coral_wlan_files[i], coral_wlan_image, data)) {
+				printf("wifi: %s DOES NOT UNPACK\n", plain);
+				kfree_data(data, coral_wlan_files[i].bytes);
+				data = NULL;
+			}
 			if (data != NULL) {
-				memcpy(data, coral_wlan_image + coral_wlan_files[i].at, coral_wlan_files[i].bytes);
 				*size = coral_wlan_files[i].bytes;
 			}
 			return data;

@@ -172,7 +172,7 @@ if [[ ${CORAL_SENSORS:-0} == 1 ]]; then
         "$lab/private/google/vendor-image/out/etc/sensors" "$lab/artifacts/coral-slpi.bin" "$stage/coral_slpi_image.h"
 else
     # The driver's file is always compiled, and does nothing without the switch.
-    printf '%s\n' 'static const struct { const char *name; uint32_t at,bytes; } coral_slpi_files[]={{"",0,0}};' \
+    printf '%s\n' '#include "coral_unpack.h"' 'static const struct coral_packed_file coral_slpi_files[]={{"",0,0,0,0}};' \
         'static const uint8_t coral_slpi_image[1];' > "$stage/coral_slpi_image.h"
 fi
 # The modem's and the Wi-Fi's driver takes the place of HakiOS's files of the same names.
