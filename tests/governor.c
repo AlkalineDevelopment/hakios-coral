@@ -63,6 +63,12 @@ static void sched_perfcontrol_update_recommended_cores_reason(uint64_t mask,int 
     assert(mask && mask<=255 && reason==REASON_CLPC_SYSTEM && !opts);
     recommended=(unsigned)mask;
 }
+static uint64_t avoided[2];
+static void sched_perfcontrol_edge_cpu_rotation_bitmasks_set(uint32_t set,uint64_t preferred,uint64_t avoid)
+{
+    assert(set<2 && !preferred && avoid<=1 && avoid!=avoided[set]);     // Told once, not all the time
+    avoided[set]=avoid;
+}
 static void hakios_barrier(void) {}
 static uintptr_t ml_io_map(unsigned addr,size_t len)
 {
@@ -136,6 +142,9 @@ static void setup(void)
         r[(CORAL_OSM_LUT+i*CORAL_OSM_STRIDE)/4]=r[(CORAL_OSM_LUT+(i-1)*CORAL_OSM_STRIDE)/4];
         assert(coral_steps_init(&coral_clock_steps[g],r,g));
     }
+    // Of equal speed or more it stays the first choice.
+    assert(!coral_prime_slow(16,19) && !coral_prime_slow(16,16) && coral_prime_slow(16,14) && coral_prime_slow(16,5));
+    assert(!coral_prime_slow(6,5) && !coral_prime_slow(0,0));
     // The shared cache with this phone's speeds, at the lowest
     static const unsigned shared[]={300000,403200,499200,614400,710400,806400,902400,998400,1075200,1171200,1267200,
                                     1344000,1420800,1536000,1612800,1612800};
@@ -263,7 +272,7 @@ static void thread_block(int action)
         sensor[0][49]=TSENS_VALID|800; // A9. No private reset or half-speed limit.
         break;
     case 22:
-        assert(a==17 && b==16 && c==19);
+        assert(a==17 && b==16 && c==19 && !avoided[0] && !avoided[1]);
         assert(!coral_limit_low_mhz[0] && !coral_limit_low_mhz[1]);
         regs[1][CORAL_LMH_LIMIT/4]=73;
         interrupts[1](NULL,65);
@@ -285,11 +294,11 @@ static void thread_block(int action)
         coral_cooling_input=CORAL_INPUT_VALID|63;
         break;
     case 64:
-        assert(a==4 && b==16 && c==0);
+        assert(a==4 && b==16 && c==0 && avoided[0]==1 && avoided[1]==1);
         coral_cooling_input=0;
         break;
     case 65:
-        assert(!a && !b && !c && !coral_governor_live());
+        assert(!a && !b && !c && !coral_governor_live() && !avoided[0] && !avoided[1]);
         coral_cooling_input=CORAL_INPUT_VALID;
         sensor[0][49]=TSENS_VALID|1100;
         break;

@@ -164,6 +164,15 @@ static inline unsigned coral_clock_ceiling(const struct coral_steps *s,unsigned 
     return row;
 }
 
+// The fastest processor is the first the scheduler takes. The heat steps for the skin
+// hold only that one down, from 40 degrees on, and it is then slower than the three
+// beside it: 1402 of 2842 MHz at 44 degrees, where they still have 2419 (run 248, an
+// app's drawing thread was on it in nine late frames of ten).
+static inline bool coral_prime_slow(unsigned big_ceiling,unsigned prime_ceiling)
+{
+    return coral_rates[2][prime_ceiling]<coral_rates[1][big_ceiling];
+}
+
 // What Android's INTERACTION hint asks for while a finger is down and until
 // the scroll it started ends, from this phone's powerhint.json: a floor for
 // each policy and a boost of 30% of the room that is left. A policy's load is

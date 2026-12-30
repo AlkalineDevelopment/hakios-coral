@@ -219,6 +219,7 @@ static void coral_governor(void *arg,wait_result_t result)
     if (!demand) interval=thermal;
     unsigned pos=0;
     struct coral_app_boost app={0};
+    bool avoided=false;
     while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
         uint64_t start=mach_absolute_time();
         __atomic_store_n(&coral_governor_mark,1,__ATOMIC_RELEASE);
@@ -263,9 +264,11 @@ static void coral_governor(void *arg,wait_result_t result)
         bool fresh=valid && (input&CORAL_INPUT_VALID) &&
             coral_sample_current(healthy,mach_absolute_time(),coral_sensor_limit/2);
         bool cut=false;
+        unsigned ceiling[3]={0};
         for (unsigned g=0;g<3;g++) {
             struct coral_steps *s=&coral_clock_steps[g];
             unsigned cap=fresh ? coral_clock_ceiling(s,g,input&63,cooling.limit[g]) : 0;
+            ceiling[g]=cap;
             uint64_t ns;
             absolutetime_to_nanoseconds(sample.at-last[g],&ns);
             unsigned row=demand ? coral_clock_level(s,g,util[g],cap,ns/NSEC_PER_USEC,touched) :
@@ -281,6 +284,15 @@ static void coral_governor(void *arg,wait_result_t result)
                 return;
             }
             if (changed) last[g]=mach_absolute_time();
+        }
+        // XNU's own way to rest a hot core: threads go to it only while none of the
+        // others is free, and leave it when one is. A set has no use for the bit of a
+        // processor that is not its own, so both sets are told.
+        bool slow=coral_prime_slow(ceiling[1],ceiling[2]);
+        if (slow!=avoided) {
+            uint64_t mask=slow ? coral_logical_mask(1u<<7) : 0;
+            for (unsigned set=0;set<2;set++) sched_perfcontrol_edge_cpu_rotation_bitmasks_set(set,0,mask);
+            avoided=slow;
         }
         // The cache they share follows the fastest group that works.
         unsigned shared=0;

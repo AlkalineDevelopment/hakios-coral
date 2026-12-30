@@ -93,7 +93,7 @@ struct hstack {
 struct hthread {
 	uint32_t tid, switches, tracked;
 	int pid;
-	uint64_t cpu, big, runq, blocked;
+	uint64_t cpu, big, prime, runq, blocked;
 	uint64_t off;                           /* blocked since (0: not known to be) */
 	uint8_t hint, pri, cpus;
 	bool seen, on;
@@ -383,6 +383,7 @@ h_replay(uint64_t from, uint64_t to)
 		if (o != NULL) {
 			o->cpu += ts - since[b];
 			o->big += b < 4 ? ts - since[b] : 0;
+			o->prime += b == 0 ? ts - since[b] : 0;
 			o->on = false;
 			o->off = v.flag ? ts : 0;
 			o->hint = v.flag ? v.hint : 0;
@@ -407,6 +408,7 @@ h_replay(uint64_t from, uint64_t to)
 		if (on[cpu] != NULL) {
 			on[cpu]->cpu += to - since[cpu];
 			on[cpu]->big += cpu < 4 ? to - since[cpu] : 0;
+			on[cpu]->prime += cpu == 0 ? to - since[cpu] : 0;
 		} else if (isidle[cpu]) {
 			idle += to - since[cpu];
 		}
@@ -604,8 +606,8 @@ h_record(uint64_t from, uint64_t to)
 			break;
 		}
 		b->tracked = 1;
-		h_put("C %u %d %s %u %u %u %u %u %u %02x\n", b->tid, b->pid, h_name(b->pid, nb, sizeof(nb)), us(b->cpu), us(b->big),
-		    us(b->runq), us(b->blocked), b->switches, b->pri, b->cpus);
+		h_put("C %u %d %s %u %u %u %u %u %u %02x %u\n", b->tid, b->pid, h_name(b->pid, nb, sizeof(nb)), us(b->cpu), us(b->big),
+		    us(b->runq), us(b->blocked), b->switches, b->pri, b->cpus, us(b->prime));
 		if (b->pid == 0) {
 			h_kname(b->tid);
 		}
