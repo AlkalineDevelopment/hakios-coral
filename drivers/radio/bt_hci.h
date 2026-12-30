@@ -177,6 +177,12 @@ bt_answer_here(const uint8_t *c, unsigned n, uint32_t quirks, uint8_t *event, un
 		if (data < coral_bt_vendor_bytes(op)) {
 			data = coral_bt_vendor_bytes(op);
 		}
+		/* These two are paired by the sub-number, which comes first in the answer (its _BCM_SubOpcodeChecker). An answer
+		 * with another one belongs to nothing: bluetoothd waited 15 seconds for it and began again (run 178). */
+		if ((op == 0xfce9 || op == 0xfd23) && n >= 5) {
+			data++;
+			first = sub;
+		}
 		return bt_command_complete(event, room, op, data, first);
 	}
 }

@@ -23,6 +23,9 @@ main(void)
 			assert(n >= 7 + coral_bt_vendor_bytes((uint16_t)op) && n == bt_h4_length(event, n));
 			assert(event[1] == 0x0e && event[4] == command[1] && event[5] == command[2] && event[6] == 0);
 			assert(event[n] == 0xa5);
+			if (op == 0xfce9 || op == 0xfd23) {
+				assert(n >= 8 + coral_bt_vendor_bytes((uint16_t)op) && event[7] == sub);
+			}
 		}
 	}
 	assert(coral_bt_vendor_bytes(0xfdda) == 4 && coral_bt_vendor_bytes(0x0c03) == 0);
