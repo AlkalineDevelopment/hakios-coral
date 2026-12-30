@@ -107,9 +107,10 @@ static int shot(IOUSBDeviceInterface182 **d,const char *file)
         have+=(uint32_t)n;
     }
     bool ok=packed && pixels && have==s.bytes && picture_unpack(packed,have,pixels,s.wide,s.high) && png(file,pixels,s.wide,s.high);
-    if (ok) printf("%u x %u, %u bytes, light %u%s\n",s.wide,s.high,s.bytes,s.light,s.flags&HANDS_TORN ? ", moved while it was taken" : "");
-    if (ok && s.quiet<HANDS_NEVER) printf("a person touched it %u s ago\n",s.quiet/1000);
-    else fprintf(stderr,"No whole picture: %u of %u bytes\n",have,s.bytes);
+    if (ok) {
+        printf("%u x %u, %u bytes, light %u%s\n",s.wide,s.high,s.bytes,s.light,s.flags&HANDS_TORN ? ", moved while it was taken" : "");
+        if (s.quiet<HANDS_NEVER) printf("a person touched it %u s ago\n",s.quiet/1000);
+    } else fprintf(stderr,"No whole picture: %u of %u bytes\n",have,s.bytes);
     free(packed);
     free(pixels);
     return ok ? 0 : -1;
