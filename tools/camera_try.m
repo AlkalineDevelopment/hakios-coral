@@ -91,7 +91,16 @@ static int test(void)
     enum { W=256,H=192,STRIDE=320 };
     static const float light[4][3]={{0.18f,0.18f,0.18f},{0.4f,0.1f,0.08f},{0.08f,0.35f,0.12f},{0.06f,0.12f,0.45f}};
     int bad=0;
-    for (unsigned bayer=0;bayer<4;bayer++) for (unsigned turned=0;turned<2;turned++) for (unsigned zoom=1;zoom<=2;zoom++) {
+    // The three sensors begin with red. For any other the processor draws.
+    struct hakios_camera_frame odd={.width=W,.height=H,.stride=STRIDE,.format=1,.bayer=1,.black=64,.gain=256,.gain_unity=256};
+    struct isp any;
+    isp_init(&any);
+    uint8_t *none=calloc(1,STRIDE*H);
+    CVPixelBufferRef refused=room(W,H);
+    if (coral_gpu_draw(&any,&odd,none,refused)) return 2;
+    free(none); CVPixelBufferRelease(refused);
+    // 254: a width the last step cannot write by fours
+    for (unsigned narrow=0;narrow<2;narrow++) for (unsigned turned=0;turned<2;turned++) for (unsigned zoom=1;zoom<=2;zoom++) {
         uint8_t *raw=calloc(1,STRIDE*H);
         struct isp isp;
         isp_init(&isp);
@@ -100,22 +109,23 @@ static int test(void)
         isp.zoom=zoom;
         for (uint32_t y=0;y<H;y++) for (uint32_t x=0;x<W;x++) {
             const float *l=light[(y>=H/2)*2+(x>=W/2)];
-            unsigned site=(y&1)*2+(x&1),k=site==bayer ? 0 : site==3-bayer ? 2 : 1;
+            unsigned site=(y&1)*2+(x&1),k=!site ? 0 : site==3 ? 2 : 1;
             put(raw,STRIDE,x,y,(unsigned)(64+959*l[k]/isp.wb[k]+0.5f));
         }
-        struct hakios_camera_frame f={.width=W,.height=H,.stride=STRIDE,.format=1,.bayer=bayer,.black=64,.gain=256,.gain_unity=256,
-            .sequence=1+bayer*8+turned*4+zoom,.time=1};
-        CVPixelBufferRef pb=room(W,H);
+        struct hakios_camera_frame f={.width=W,.height=H,.stride=STRIDE,.format=1,.black=64,.gain=256,.gain_unity=256,
+            .sequence=1+narrow*8+turned*4+zoom,.time=1};
+        const unsigned wide=narrow ? W-2 : W;
+        CVPixelBufferRef pb=room(wide,H);
         if (!coral_gpu_draw(&isp,&f,raw,pb)) return 2;
         uint8_t *rgb=rgb_of(pb);
         for (unsigned q=0;q<4;q++) {
             unsigned seen=turned ? 3-q : q;
-            const uint8_t *o=rgb+(((seen>>1 ? H*3/4 : H/4)*W)+(seen&1 ? W*3/4 : W/4))*4;
+            const uint8_t *o=rgb+(((seen>>1 ? H*3/4 : H/4)*wide)+(seen&1 ? W*3/4 : W/4))*4;
             for (unsigned k=0;k<3;k++) {
                 float v=light[q][k];
                 v=v<=0.0031308f ? 12.92f*v : 1.055f*powf(v,1/2.4f)-0.055f;
                 v+=0.18f*(v*v*(3-2*v)-v);
-                if (fabsf(v*255-o[k])>3) { printf("order %u turned %u zoom %u field %u colour %u: %u, expected %.0f\n",bayer,turned,zoom,q,k,o[k],v*255); bad++; }
+                if (fabsf(v*255-o[k])>3) { printf("narrow %u turned %u zoom %u field %u colour %u: %u, expected %.0f\n",narrow,turned,zoom,q,k,o[k],v*255); bad++; }
             }
         }
         free(rgb); free(raw); CVPixelBufferRelease(pb);

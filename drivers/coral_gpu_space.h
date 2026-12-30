@@ -21,12 +21,13 @@ enum {
 enum {
     CORAL_PTE_TABLE=3, CORAL_PTE_PAGE=3, CORAL_PTE_USER=1<<6, CORAL_PTE_READONLY=1<<7,
     CORAL_PTE_SHARED=2<<8, CORAL_PTE_USED=1<<10,
+    CORAL_PTE_KEPT=3<<2,            // Attribute 3: the same for the CPU, and kept in the system cache before the RAM
     CORAL_PTE_BUFFER=CORAL_PTE_PAGE|CORAL_PTE_USER|CORAL_PTE_SHARED|CORAL_PTE_USED
 };
 
 struct coral_gpu_space {
     volatile uint64_t *table;       // CORAL_GPU_TABLES tables of 512 entries, contiguous
-    uint64_t physical;
+    uint64_t physical,attribute;    // CORAL_PTE_KEPT or 0, for every buffer
     void (*clean)(const volatile void *start,uint64_t bytes);
     uint64_t dirty_low,dirty_high;  // Entries written since the last commit
     struct { uint64_t start,bytes; } hole[CORAL_GPU_HOLES];
@@ -124,7 +125,7 @@ static inline bool coral_space_set(struct coral_gpu_space *s,uint64_t address,ui
 static inline bool coral_space_map(struct coral_gpu_space *s,uint64_t address,uint64_t physical,bool readonly)
 {
     if (!physical || physical&4095 || physical>=CORAL_GPU_PA_LIMIT) return false;
-    return coral_space_set(s,address,physical|CORAL_PTE_BUFFER|(readonly ? CORAL_PTE_READONLY : 0));
+    return coral_space_set(s,address,physical|CORAL_PTE_BUFFER|s->attribute|(readonly ? CORAL_PTE_READONLY : 0));
 }
 
 // The walker reads memory, not this processor's cache.

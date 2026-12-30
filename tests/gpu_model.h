@@ -12,7 +12,7 @@
 enum { OK, BAD_AHB, NO_GCC, GX_ALREADY, NO_RAIL, BAD_FUSE, NO_CX, NO_SNOC, NO_RCG, NO_CXO, GMU_RUNS,
        CLIENTPD, PASS_THROUGH, STREAM_TAKEN, BANK_TAKEN, PAGE64K, TLB_STUCK, SMR_DROPS, SEQ_DROPS, TCM_DROPS, NO_RESULT,
        GMU_FAULTS, NO_HFI, NO_ACK, NACK, NO_GX, GX_HALF, REGS_DROP, NO_INIT, CP_FAULTS, ZAP_INIT, ZAP_MEM,
-       ZAP_AUTH, ZAP_ANSWER, STAYS_SECURE, NO_FENCE, WRONG_WORD, LAST_PAGE, HANG_NOW, HALT_STUCK, RESUME_FAILS, FLAWS };
+       ZAP_AUTH, ZAP_ANSWER, STAYS_SECURE, NO_FENCE, WRONG_WORD, LAST_PAGE, HANG_NOW, HALT_STUCK, RESUME_FAILS, KEEP_STUCK, KEEP_TAKEN, FLAWS };
 static int flaw;
 
 // ---- memory --------------------------------------------------------------
@@ -35,7 +35,7 @@ static uint8_t *ram(uint64_t pa)
 // ---- registers -----------------------------------------------------------
 static struct {
     uint32_t gcc[4],cc[0x1600/4],gmu[0x9800],rsc[0x800/4],pdc[0x6000/4],seq[8],gpu[0x40000/4],smmu[0x10000/4];
-    uint32_t itcm[4096],dtcm[4096];
+    uint32_t itcm[4096],dtcm[4096],keep[KEEP_BYTES/4];
     bool gx,running,secure,zapped,zap_ready,fresh,halted;
     unsigned steps[CORAL_STEP_COUNT],last,secured[4],resumed,polls,messages,level,buffers,parked;
     uint64_t clock;
@@ -58,7 +58,9 @@ static uint64_t walk(unsigned bank,uint64_t va,bool write,bool user,bool *ok)
         if ((entry&3)!=3) goto fault;
         at=entry&UINT64_C(0xffffff000);
     }
-    assert((entry&0x71c)==(CORAL_PTE_SHARED|CORAL_PTE_USED));   // Attribute 0, shared, accessed
+    // Shared, accessed, and attribute 0 or, for a client's buffer when the GPU has its slice, 3
+    const bool kept=(hw.gpu[GBIF_SLICE]&0x1ffffff)==(12|12<<5|12<<10|12<<15|12<<20) && hw.keep[12*0x1000/4+1]==1;
+    assert((entry&0x700)==(CORAL_PTE_SHARED|CORAL_PTE_USED) && (entry&0x1c)==(bank==GPU_BANK && va>=CORAL_GPU_VA && kept ? CORAL_PTE_KEPT : 0));
     if ((user && !(entry&CORAL_PTE_USER)) || (write && (entry&CORAL_PTE_READONLY))) goto fault;
     *ok=true;
     return at|(va&4095);
@@ -183,6 +185,7 @@ static uint32_t *reg_at(uint32_t a,bool write)
         assert(i<3 || a==GCC_REG(0x71154));
         return &hw.gcc[i];
     }
+    if (a>=KEEP && a<KEEP+KEEP_BYTES) return &hw.keep[(a-KEEP)/4];
     if (a==CORAL_GPU_FUSE) { static uint32_t fuse; assert(!write); fuse=flaw==BAD_FUSE ? 0xe0000000 : 0x20000000; return &fuse; }
     assert(runs(hw.gcc[0]));
     if (a>=CORAL_GPU_CC && a<CORAL_GPU_CC+sizeof(hw.cc)) return &hw.cc[(a-CORAL_GPU_CC)/4];
@@ -196,7 +199,7 @@ static uint32_t *reg_at(uint32_t a,bool write)
     if (a>=GMU_REG(0) && a<GMU_REG(0)+sizeof(hw.gmu)) return &hw.gmu[(a-GMU_REG(0))/4];
     assert(a>=GPU_REG(0) && a<GPU_REG(0)+sizeof(hw.gpu));
     unsigned n=(a-GPU_REG(0))/4;
-    assert(hw.gx || (n>=0x3c03 && n<=0x3c06));      // The bus side is on CX
+    assert(hw.gx || (n>=0x3c02 && n<=0x3c06));      // The bus side is on CX
     return &hw.gpu[n];
 }
 
@@ -213,6 +216,15 @@ static void model_write(uint32_t a,uint32_t v)
     uint32_t *p=reg_at(a,true);
     unsigned gmu=(a-GMU_REG(0))/4;
     bool inside=a>=GMU_REG(0) && a<RSC_REG(0)+sizeof(hw.rsc);
+    if (a>=KEEP && a<KEEP+KEEP_BYTES) {
+        const uint32_t slice=(a-KEEP)/0x1000,off=(a-KEEP)&0xfff;
+        *p=v;
+        if (slice>=32) { assert(slice==0x21 && off/8>=11 && off/8<=12 && !(hw.keep[off/8*0x400+1]&1)); return; }
+        assert(!off && (slice==11 || slice==12) && (v&~1u)==2);
+        // It takes effect when the lowest bit goes away, and with its size set
+        if (!(v&1)) { assert(hw.keep[(0x21004+8*slice)/4]==(slice==12 ? 10240u<<16|0x18 : 2048u<<16|0x18) && hw.keep[(0x21000+8*slice)/4]==0xfff0000); hw.keep[slice*0x400+1]=flaw==KEEP_STUCK ? 2 : 1; }
+        return;
+    }
     if (p>=hw.gcc && p<hw.gcc+4) {
         unsigned i=(unsigned)(p-hw.gcc);
         bool stuck=(i==0 && flaw==NO_GCC) || (i==2 && (flaw==NO_SNOC || !cx())) || i==1;
@@ -369,6 +381,7 @@ static void power_on(void)
     memset(tables,0,sizeof(tables));
     memset(metadata,0xa5,sizeof(metadata));
     memset(region,0xa5,sizeof(region));
+    if (flaw==KEEP_TAKEN) { hw.keep[12*0x400+1]=1; hw.keep[(0x21004+8*12)/4]=1; }       // On, and of another size
     hw.gcc[0]=flaw==BAD_AHB || flaw==NO_GCC ? 0x80000000 : 1;
     hw.gcc[1]=hw.gcc[2]=hw.gcc[3]=0x80000000;
     hw.cc[0x106c/4]=1;

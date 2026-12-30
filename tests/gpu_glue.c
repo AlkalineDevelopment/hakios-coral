@@ -213,10 +213,19 @@ int main(void)
         assert(!hakios_gpu_submit(&at,&word,1) && !hakios_gpu_recover());
     }
 
+    // Without its part of the system cache the GPU works as before.
+    for (flaw=KEEP_STUCK;flaw<=KEEP_TAKEN;flaw++) {
+        fresh();
+        coral_gpu_init();
+        assert(hakios_gpu_ready() && !core.kept && !core.walks_kept && !space.attribute && !hw.gpu[GBIF_SLICE]);
+        hakios_gpu_stop();
+    }
+    lost=0;
     flaw=OK;
     fresh();
     coral_gpu_init();
     assert(hakios_gpu_ready() && metal && started && worker && look().named && look().step==CORAL_STEP_READY);
+    assert(core.kept && core.walks_kept && space.attribute==CORAL_PTE_KEPT && (hw.gpu[GBIF_SLICE]&0x1ffffff)==0xc6318c);
     assert(contiguous==1 && !mapped && !space.live && hw.secured[0]==1 && core.fence==3 && painted);
     uint64_t v;
     assert(hakios_gpu_parameter(3,&v) && v==(CORAL_GPU_CHIPID|1ull<<32) && hakios_gpu_parameter(1,&v) && v==640);

@@ -69,7 +69,7 @@ enum {
     RBBM_INT=0x201, RBBM_STATUS=0x210, CP_RING=0x800, CP_RING_CFG=0x802, CP_READ=0x806,
     CP_WRITE=0x807, CP_SQE=0x808, CP_FAULT=0x821, CP_INT=0x823, CP_PROTECT=0x824,
     CP_SQE_AT=0x830, CP_IB1=0x928, CP_IB1_LEFT=0x92a, CP_IB2=0x92b, CP_IB2_LEFT=0x92d,
-    CP_CLOCK=0x980, GBIF_HALT=0x3c45, GBIF_HALTED=0x3c46, CP_SCRATCH2=0x885,
+    CP_CLOCK=0x980, GBIF_SLICE=0x3c02, GBIF_HALT=0x3c45, GBIF_HALTED=0x3c46, CP_SCRATCH2=0x885,
 };
 enum { BANK_CTL=0, BANK_TCR2=0x10, BANK_TTBR0=0x20, BANK_TTBR1=0x28, BANK_TCR=0x30, BANK_ID=0x34,
        BANK_MAIR0=0x38, BANK_MAIR1=0x3c, BANK_FSR=0x58, BANK_FAR=0x60, BANK_SYNDROME=0x68,
@@ -103,6 +103,7 @@ struct coral_gpu {
     void (*note)(uint32_t fence,uint64_t ticks);        // Told of each one's time (gpu_times)
     uint64_t ticks,busy;
     bool cx,streams,gmu,gx,core,zapped;
+    bool kept,walks_kept;           // Its slices of the system cache are on
 };
 
 static inline uint32_t gpu_read(const struct coral_gpu *g,uint32_t reg) { return g->io->read(reg); }
@@ -280,7 +281,7 @@ static inline bool gpu_bank(struct coral_gpu *g,unsigned bank,uint64_t root,unsi
 {
     uint32_t b=BANK_REG(bank),gr1=CORAL_GPU_SMMU+0x1000+4*bank;
     uint32_t control=bank==GPU_BANK ? 0x1127 : 0x1027;  // The GPU goes on after a fault
-    uint32_t tcr=size|(2u<<12)|(1u<<23);
+    uint32_t tcr=size|(2u<<12)|(1u<<23)|(bank==GPU_BANK && g->walks_kept ? 1u<<10 : 0);
     gpu_write(g,b+BANK_CTL,0);
     gpu_write(g,gr1+0x800,1);
     gpu_write(g,gr1,(1u<<16)|(15u<<12)|(3u<<8)|(bank+1));
@@ -311,6 +312,25 @@ static inline bool gpu_bank(struct coral_gpu *g,unsigned bank,uint64_t root,unsi
 static inline uint32_t gpu_faults(const struct coral_gpu *g,unsigned bank)
 {
     return gpu_read(g,BANK_REG(bank)+BANK_FSR)&FSR_FAULTS;
+}
+
+// ---- the system cache --------------------------------------------------------
+
+// 3 MiB before the RAM, in four banks, that every part of the chip goes through. A part
+// keeps something there only with a slice of its own. The phone's device tree gives the GPU
+// slice 12, and 11 for the walks through its page tables. Their sizes are Linux's for SM8150
+// (llcc-qcom.c): 2560 and 512 KiB at most, any of the ways. True if the slice is on.
+enum { KEEP=0x09600000, KEEP_BYTES=0x24000, KEEP_SLICE=12, KEEP_WALKS=11 };
+static inline bool gpu_keep(const struct coral_gpu *g,unsigned slice,unsigned kib)
+{
+    const uint32_t control=KEEP+slice*0x1000,state=control+4,ways=KEEP+0x21000+8*slice,size=ways+4;
+    const uint32_t want=(kib*1024/4/64)<<16|1u<<4|1u<<3;    // Lines of a bank, priority 1, never more
+    if (gpu_read(g,state)&1) return gpu_read(g,size)==want; // On already
+    gpu_write(g,size,want);
+    gpu_write(g,ways,0xfffu<<16);
+    gpu_write(g,control,2|1);
+    gpu_write(g,control,2);
+    return gpu_wait(g,state,3,1,1000);
 }
 
 // ---- GMU -----------------------------------------------------------------
@@ -635,6 +655,8 @@ static inline void gpu_registers(struct coral_gpu *g)
         {CP_SQE_AT,GPU_VA_SQE},{CP_SQE_AT+1,0},{CP_RING,GPU_VA_RING},{CP_RING+1,0},{CP_RING_CFG,0x800020c},
     };
     for (unsigned i=0;i<sizeof(setup)/sizeof(*setup);i++) gpu_write(g,GPU_REG(setup[i].reg),setup[i].v);
+    // The slice's number for each of the five kinds of traffic
+    if (g->kept) gpu_write(g,GPU_REG(GBIF_SLICE),(gpu_read(g,GPU_REG(GBIF_SLICE))&~0x1ffffffu)|KEEP_SLICE*0x108421u);
 }
 
 static inline bool gpu_core(struct coral_gpu *g)

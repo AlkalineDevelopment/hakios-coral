@@ -76,7 +76,7 @@ enum { CORAL_GPU_RECOVERIES=8, CORAL_GPU_HUNG_MS=4000, CORAL_GPU_HEAT_WAIT_MS=80
 // Only what the driver uses. The GMU window stops before the clock block.
 static struct { uint32_t base,bytes; vm_offset_t va; } window[]={
     {0x02c00000,0x40000,0},{CORAL_GPU_GMU,0x26000,0},{CORAL_GPU_CC,0x9000,0},{CORAL_GPU_SMMU,0x10000,0},
-    {0x0b290000,0x8000,0},{0x0b490000,0x4000,0},{0x00170000,0x4000,0},{0x00784000,0x4000,0},
+    {0x0b290000,0x8000,0},{0x0b490000,0x4000,0},{0x00170000,0x4000,0},{0x00784000,0x4000,0},{KEEP,KEEP_BYTES,0},
 };
 
 static vm_offset_t place(uint32_t address)
@@ -657,6 +657,13 @@ static bool start(void)
     vm_offset_t region=ml_io_map_unmappable(trunc_page(CORAL_GPU_ZAP),zap,VM_WIMG_IO);
     if (!core.meta || !region) return fail(0x500);
     core.zap=(volatile uint32_t *)(region+(CORAL_GPU_ZAP&PAGE_MASK));
+    // Before the first buffer has a page
+    core.kept=gpu_keep(&core,KEEP_SLICE,2560);
+    core.walks_kept=core.kept && gpu_keep(&core,KEEP_WALKS,512);
+    space.attribute=core.kept ? CORAL_PTE_KEPT : 0;
+    printf("CORAL GPU system cache %s, for page walks %s; slices on:",core.kept ? "on" : "NOT TO BE HAD",core.walks_kept ? "too" : "not");
+    for (unsigned n=0;n<32;n++) if (core_read(KEEP+n*0x1000+4)&1) printf(" %u (%u KiB)",n,(core_read(KEEP+0x21004+8*n)>>16)/4);
+    printf("\n");
     bool up=coral_gpu_bring_up(&core,physical_read);
     // TrustZone owns the region now. Leave no mapping of it behind.
     ml_io_unmap(region,zap);

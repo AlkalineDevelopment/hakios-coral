@@ -12,15 +12,15 @@
 #include "camera_gpu.h"
 
 struct picture {
-    uint32_t width,height,bayer;
+    uint32_t width,height;
     float black,white,noise,wb[3],ccm[9],crop[4];
     uint32_t out_width,out_height,turned,video;
     float sharp;
     uint32_t shading;
 };
-_Static_assert(sizeof(struct picture)==4*28,"as camera.metal has it");
-enum { UNPACK, COLOURS, LIGHT, TINT, SHOW, SCALE, STEPS };
-static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_light",@"coral_tint",@"coral_show",@"coral_scale"};
+_Static_assert(sizeof(struct picture)==4*27,"as camera.metal has it");
+enum { UNPACK, COLOURS, LIGHT, TINT, SHOW, SHOW_FOUR, SCALE, STEPS };
+static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_light",@"coral_tint",@"coral_show",@"coral_show_four",@"coral_scale"};
 
 extern void hakios_camera_say(const char *format,...) __attribute__((format(printf,1,2)));
 #define say hakios_camera_say
@@ -36,6 +36,7 @@ static struct {
     // What is worked on: for the moving picture, and for a photograph of every pixel, four times as large
     struct canvas {
         id<MTLTexture> sensor,light,smooth,colour,tint;
+        id<MTLTexture> sensor_four,light_four,smooth_four;      // The same memory, four pixels as one: for writing
         uint32_t width,height;
         struct { id<MTLBuffer> memory; id<MTLTexture> words,grid; bool busy; } room[ROOMS];
         uint32_t room_stride,room_height;
@@ -76,15 +77,29 @@ static id<MTLTexture> made(MTLPixelFormat format,uint32_t width,uint32_t height)
     d.storageMode=MTLStorageModePrivate;
     return [gpu.device newTextureWithDescriptor:d];
 }
+// One number for each pixel, and a second texture of the same memory with four of them in one
+static id<MTLTexture> made_twice(uint32_t width,uint32_t height,id<MTLTexture> __strong *four)
+{
+    const NSUInteger row=(width*2+255)&~255u;
+    id<MTLBuffer> memory=[gpu.device newBufferWithLength:row*height options:MTLResourceStorageModePrivate];
+    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:width/4 height:height mipmapped:NO];
+    d.usage=MTLTextureUsageShaderWrite;
+    d.storageMode=MTLStorageModePrivate;
+    *four=[memory newTextureWithDescriptor:d offset:0 bytesPerRow:row];
+    d.pixelFormat=MTLPixelFormatR16Float;
+    d.width=width;
+    d.usage=MTLTextureUsageShaderRead;
+    return *four ? [memory newTextureWithDescriptor:d offset:0 bytesPerRow:row] : nil;
+}
 static bool gpu_textures(struct canvas *c,const struct hakios_camera_frame *f)
 {
     if (c->width==f->width && c->height==f->height) return true;
     c->width=0;
-    c->sensor=made(MTLPixelFormatR16Float,f->width+2*PAD,f->height+2*PAD);
-    c->light=made(MTLPixelFormatR16Float,f->width,f->height);
-    c->smooth=made(MTLPixelFormatR16Float,f->width,f->height);
-    c->colour=made(MTLPixelFormatRGBA16Float,f->width/2+1,f->height/2+1);
-    c->tint=made(MTLPixelFormatRGBA16Float,f->width/2+1,f->height/2+1);
+    c->sensor=made_twice(f->width+2*PAD,f->height+2*PAD,&c->sensor_four);
+    c->light=made_twice(f->width,f->height,&c->light_four);
+    c->smooth=made_twice(f->width,f->height,&c->smooth_four);
+    c->colour=made(MTLPixelFormatRGBA16Float,f->width/2,f->height/2);
+    c->tint=made(MTLPixelFormatRGBA16Float,f->width/2,f->height/2);
     if (!c->sensor || !c->light || !c->smooth || !c->colour || !c->tint) { say("GPU: NO MEMORY for %ux%u",f->width,f->height); return false; }
     c->width=f->width;
     c->height=f->height;
@@ -148,7 +163,8 @@ static id<MTLTexture> plane(CVPixelBufferRef pb,size_t n,MTLPixelFormat format)
 {
     IOSurfaceRef s=CVPixelBufferGetIOSurface(pb);
     if (!s) return nil;
-    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:CVPixelBufferGetWidthOfPlane(pb,n)
+    const size_t in_one=format!=MTLPixelFormatRGBA8Unorm ? 1 : n ? 2 : 4;
+    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:CVPixelBufferGetWidthOfPlane(pb,n)/in_one
                                                                               height:CVPixelBufferGetHeightOfPlane(pb,n) mipmapped:NO];
     d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite;
     return [gpu.device newTextureWithDescriptor:d iosurface:s plane:n];
@@ -158,7 +174,7 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                      void (*done)(void *context,bool drawn),void *context)
 {
     bool ok=false;
-    if (f->format!=1 || f->width%4 || f->height%2 || f->stride%4 || !count) return false;
+    if (f->format!=1 || f->bayer || f->width%4 || f->height%2 || f->stride%4 || !count) return false;
     for (unsigned i=0;i<count;i++) if (CVPixelBufferGetPlaneCount(pictures[i])!=2) return false;
     struct canvas *on=&gpu.canvas[f->width>WIDE ? WHOLE : MOVING];
     pthread_mutex_lock(&gpu_lock);
@@ -167,7 +183,7 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
             const CFAbsoluteTime began=CFAbsoluteTimeGetCurrent();
             // Four frames made into one have the noise of a quarter of the gain
             const float gain=(f->gain_unity ? (float)f->gain/f->gain_unity*isp->digital : 1)/(isp->merged>1 ? isp->merged : 1);
-            struct picture p={.width=f->width,.height=f->height,.bayer=f->bayer,.black=f->black,.white=1023-f->black,
+            struct picture p={.width=f->width,.height=f->height,.black=f->black,.white=1023-f->black,
                 .noise=gain<=1 ? 0 : gain>=32 ? 1 : log2f(gain)/5,.turned=isp->turned,.shading=isp->lsc.on};
             p.sharp=0.7f-0.5f*p.noise;
             memcpy(p.wb,isp->wb,sizeof(p.wb));
@@ -175,29 +191,31 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
             const int room=gpu_room(on,f);
             if (room>=0) gpu_fill(on,room,isp,f,raw);
             id<MTLTexture> planes[8]={nil};
-            bool all=room>=0 && count<=4;
+            bool all=room>=0 && count<=4,four[4];
             for (unsigned i=0;all && i<count;i++) {
-                planes[i*2]=plane(pictures[i],0,MTLPixelFormatR8Unorm);
-                planes[i*2+1]=plane(pictures[i],1,MTLPixelFormatRG8Unorm);
+                four[i]=CVPixelBufferGetWidth(pictures[i])%4==0;
+                planes[i*2]=plane(pictures[i],0,four[i] ? MTLPixelFormatRGBA8Unorm : MTLPixelFormatR8Unorm);
+                planes[i*2+1]=plane(pictures[i],1,four[i] ? MTLPixelFormatRGBA8Unorm : MTLPixelFormatRG8Unorm);
                 all=planes[i*2] && planes[i*2+1];
             }
             id<MTLCommandBuffer> commands=all ? [gpu.queue commandBuffer] : nil;
             id<MTLComputeCommandEncoder> e=[commands computeCommandEncoder];
             if (e) {
                 [e setBytes:&p length:sizeof(p) atIndex:1];
-                [e setTexture:on->sensor atIndex:0];
+                [e setTexture:on->sensor_four atIndex:0];
                 [e setTexture:on->room[room].words atIndex:1];
                 [e setTexture:on->room[room].grid atIndex:2];
                 go(e,UNPACK,p.width/4+2,p.height+2*PAD);
-                [e setTexture:on->light atIndex:1];
+                [e setTexture:on->sensor atIndex:0];
+                [e setTexture:on->light_four atIndex:1];
                 [e setTexture:on->colour atIndex:2];
-                go(e,COLOURS,p.width/2+1,p.height/2+1);
+                go(e,COLOURS,p.width/4,p.height/2);
                 [e setTexture:on->light atIndex:0];
-                [e setTexture:on->smooth atIndex:1];
-                go(e,LIGHT,p.width/2,p.height/2);
+                [e setTexture:on->smooth_four atIndex:1];
+                go(e,LIGHT,p.width/4,p.height/2);
                 [e setTexture:on->colour atIndex:0];
                 [e setTexture:on->tint atIndex:1];
-                go(e,TINT,p.width/2+1,p.height/2+1);
+                go(e,TINT,p.width/2,p.height/2);
                 [e setTexture:on->smooth atIndex:0];
                 for (unsigned i=0;i<count;i++) {
                     p.out_width=(uint32_t)CVPixelBufferGetWidth(pictures[i]);
@@ -207,7 +225,7 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                     [e setBytes:&p length:sizeof(p) atIndex:1];
                     [e setTexture:planes[i*2] atIndex:2];
                     [e setTexture:planes[i*2+1] atIndex:3];
-                    go(e,SHOW,(p.out_width+1)/2,(p.out_height+1)/2);
+                    go(e,four[i] ? SHOW_FOUR : SHOW,four[i] ? p.out_width/4 : (p.out_width+1)/2,(p.out_height+1)/2);
                 }
                 [e endEncoding];
                 on->room[room].busy=true;
