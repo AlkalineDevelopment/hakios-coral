@@ -72,8 +72,11 @@ static inline int coral_cam_code(const struct coral_cam_rail *r)
     return (int)((r->uv-base)/step);
 }
 static inline uint8_t coral_cam_select(unsigned n) { return n<=15 ? (uint8_t)(0x1f+n) : n==CAM_BUCK ? 0x31 : 0x33; }
-static inline uint8_t coral_cam_enable(unsigned n) { return (uint8_t)(0x10+(n-1)/4); }
-static inline uint8_t coral_cam_bit(unsigned n) { return (uint8_t)(2u<<(n-1)%4*2); }
+// The LDOs share four switch registers. The two converters have the fifth to
+// themselves, they do not go on counting (Linux: max77826-regulator.c). Until run
+// 190 they did here, the boost stayed off and no camera answered.
+static inline uint8_t coral_cam_enable(unsigned n) { return n<=15 ? (uint8_t)(0x10+(n-1)/4) : 0x14; }
+static inline uint8_t coral_cam_bit(unsigned n) { return n<=15 ? (uint8_t)(2u<<(n-1)%4*2) : n==CAM_BUCK ? 0x02 : 0x08; }
 
 // ---- the whole --------------------------------------------------------------
 enum coral_cam_code { CAM_OK, CAM_UNKNOWN, CAM_PMIC_SILENT, CAM_PMIC_WRITE, CAM_VOLTAGE, CAM_RAIL_IN_USE, CAM_NO_RESET,

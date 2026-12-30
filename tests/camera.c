@@ -32,7 +32,11 @@ static bool rail_is(unsigned n,uint32_t uv)
 {
     uint8_t v=pmic[coral_cam_select(n)]&(n==CAM_BUCK ? 0xff : 0x7f);
     uint32_t is=n<=3 ? 600000+12500u*v : n<=15 ? 800000+25000u*v : n==CAM_BUCK ? 500000+6250u*v : 2600000+12500u*v;
-    return pmic[coral_cam_enable(n)]&coral_cam_bit(n) && is==uv;
+    // The switches as Linux has them, apart from the driver's: four LDOs a register from 0x10 on,
+    // the converters in 0x14 alone.
+    static const uint8_t at[18]={0,0x10,0x10,0x10,0x10,0x11,0x11,0x11,0x11,0x12,0x12,0x12,0x12,0x13,0x13,0x13,0x14,0x14};
+    static const uint8_t bit[18]={0,2,8,32,128,2,8,32,128,2,8,32,128,2,8,32,2,8};
+    return pmic[at[n]]&bit[n] && is==uv;
 }
 // The device tree's voltages again, written down apart from the driver's.
 static bool powered(void)
