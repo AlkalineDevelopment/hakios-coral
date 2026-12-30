@@ -7,6 +7,10 @@
 #include <objc/runtime.h>
 #include <string.h>
 #include "hear.h"
+#if CORAL_CAMERA_LOG
+#include "crash.h"
+#include "lines.h"
+#endif
 #include <objc/message.h>
 
 enum { BACK=0, BACK_WIDE=2 };   // CAMCaptureDevice: whichever rear camera fits, and the one there is
@@ -109,7 +113,11 @@ __attribute__((constructor)) static void coral_viewfinder_start(void)
     Method m=c ? class_getInstanceMethod(c,sel_registerName("significantZoomFactorsForMode:device:")) : NULL;
     const char *types=m ? method_getTypeEncoding(m) : NULL;
 #if CORAL_CAMERA_LOG
-    if (motion_wanted()) hear(HEAR_ALL);
+    if (motion_wanted()) {
+        lines_to_notes();
+        crash_watch();
+        hear(HEAR_ALL);
+    }
 #endif
     bool ok=motion_wanted() && types && !strcmp(types,"@32@0:8q16q24");
     if (ok) theirs=(factors_fn)method_setImplementation(m,(IMP)factors);
