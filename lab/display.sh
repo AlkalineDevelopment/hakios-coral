@@ -94,7 +94,7 @@ while read -r library; do
             component "$library" "${sources[@]}"
             if [[ ${CORAL_DATA:-0} == 1 ]]; then grep -F '_coral_launch_start' "$work/display/inits"; fi
             if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; grep -F '_coral_motion_fix' "$work/display/inits"; grep -F '_coral_dictation_start' "$work/display/inits"; fi ;;
-        libcoral-edr.dylib) component "$library" -framework CoreFoundation -framework IOKit -lobjc user/edr.c user/sensors.c "$light" ;;
+        libcoral-edr.dylib) component "$library" "-DCORAL_CAMERA_LOG=${CORAL_CAMERA_LOG:-0}" -framework CoreFoundation -framework IOKit -lobjc user/edr.c user/sensors.c "$light" ;;
         libcoral-location.dylib) component "$library" -framework CoreFoundation user/location.c "$work/display/CoreGPS.tbd" ;;
         libcoral-gnss.dylib)
             component "$library" -std=c++17 -lc++ user/gnss.cpp "$work/display/libPCITransport.tbd" "$work/display/libTelephonyUtilDynamic.tbd" ;;

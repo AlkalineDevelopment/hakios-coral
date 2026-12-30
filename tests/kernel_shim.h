@@ -92,6 +92,63 @@ static inline int kernel_thread_start(void (*fn)(void *,wait_result_t),void *arg
     return pthread_detach(*t);
 }
 
+// Waiting for something and waking whoever waits, as assert_wait() and thread_block() do it
+// together: nothing that is woken between the two is lost.
+#define THREAD_UNINT 0
+#define THREAD_AWAKENED 0
+#define THREAD_CONTINUE_NULL NULL
+#define OSMemoryBarrier() __sync_synchronize()
+typedef const volatile void *event_t;
+static pthread_mutex_t shim_wait_lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t shim_wait_ring=PTHREAD_COND_INITIALIZER;
+static struct shim_waiter { event_t event; bool woken; struct shim_waiter *next; } *shim_waiters;
+static _Thread_local struct shim_waiter shim_me;
+static _Thread_local struct timespec shim_until;
+static unsigned shim_blocks;                                // How often a thread slept so
+static inline void shim_wait_end(void)
+{
+    for (struct shim_waiter **p=&shim_waiters;*p;p=&(*p)->next) if (*p==&shim_me) { *p=shim_me.next; break; }
+    shim_me.event=NULL;
+}
+static inline wait_result_t assert_wait_timeout(event_t event,int how,uint32_t n,uint64_t scale)
+{
+    (void)how;
+    clock_gettime(CLOCK_REALTIME,&shim_until);
+    uint64_t ns=(uint64_t)shim_until.tv_nsec+n*scale/SPEED;
+    shim_until.tv_sec+=(time_t)(ns/NSEC_PER_SEC);
+    shim_until.tv_nsec=(long)(ns%NSEC_PER_SEC);
+    pthread_mutex_lock(&shim_wait_lock);
+    assert(!shim_me.event);
+    shim_me=(struct shim_waiter){event,false,shim_waiters};
+    shim_waiters=&shim_me;
+    pthread_mutex_unlock(&shim_wait_lock);
+    return 0;
+}
+static inline void clear_wait(thread_t t,int why)
+{
+    (void)t; (void)why;
+    pthread_mutex_lock(&shim_wait_lock);
+    shim_wait_end();
+    pthread_mutex_unlock(&shim_wait_lock);
+}
+static inline wait_result_t thread_block(void *then)
+{
+    (void)then;
+    pthread_mutex_lock(&shim_wait_lock);
+    shim_blocks++;
+    while (!shim_me.woken && pthread_cond_timedwait(&shim_wait_ring,&shim_wait_lock,&shim_until)!=ETIMEDOUT) { }
+    shim_wait_end();
+    pthread_mutex_unlock(&shim_wait_lock);
+    return 0;
+}
+static inline void thread_wakeup(event_t event)
+{
+    pthread_mutex_lock(&shim_wait_lock);
+    for (struct shim_waiter *w=shim_waiters;w;w=w->next) if (w->event==event) w->woken=true;
+    pthread_cond_broadcast(&shim_wait_ring);
+    pthread_mutex_unlock(&shim_wait_lock);
+}
+
 int thread_terminate(thread_t t);
 int thread_terminate(thread_t t) { (void)t; pthread_exit(NULL); }
 

@@ -100,13 +100,27 @@ static struct {
     uint32_t words,descriptor,fifo,read;
     bool version,qrtr_hello;
 } peer;
-static void peer_state(uint32_t v) { put32(peer.words+SMP2P_AT_VALUE(0),v); }
+// Its two interrupts here, SPI 156 for GLINK and 158 for SMP2P. In one case there are none to be had.
+static void (*volatile rings_to[2])(void *context,uint32_t intid);
+kern_return_t gic_v3_spi_attach(uint32_t intid,bool edge,void (*handler)(void *context,uint32_t intid),void *context);
+kern_return_t gic_v3_spi_attach(uint32_t intid,bool edge,void (*handler)(void *context,uint32_t intid),void *context)
+{
+    NEED(edge && !context && (intid==188 || intid==190) && !rings_to[intid==190]);
+    if (fault==OWN_DESCRIPTOR && intid==190) return 5;
+    rings_to[intid==190]=handler;
+    return KERN_SUCCESS;
+}
+void gic_v3_spi_detach(uint32_t intid);
+void gic_v3_spi_detach(uint32_t intid) { NEED(rings_to[intid==190]); rings_to[intid==190]=NULL; }
+static void peer_rings(unsigned n) { void (*to)(void *,uint32_t)=rings_to[n]; if (to) to(NULL,n ? 190 : 188); }
+static void peer_state(uint32_t v) { put32(peer.words+SMP2P_AT_VALUE(0),v); peer_rings(1); }
 static void peer_say(uint16_t command,uint16_t a,uint32_t b,const void *more,uint32_t bytes)
 {
     struct glink_message m={command,a,b};
     uint32_t head=get32(peer.descriptor+GLINK_THEIR_HEAD);
     head+=glink_queue_put(smem_bytes+peer.fifo,FIFO,head,&m,sizeof(m),more,bytes);
     put32(peer.descriptor+GLINK_THEIR_HEAD,head%FIFO);
+    peer_rings(0);
 }
 static void peer_open(uint16_t channel,const char *name)
 {
@@ -436,6 +450,12 @@ int main(int argc,char **argv)
         NEED(said("HELLO FROM NODE 5") && said("\"apr_audio_svc\" IS OPEN") && said("CORAL AUDIO 11 of 11 steps, the DSP is on"));
         NEED(cx_vote==9 && xo_vote==3 && said("looked for again after our version")==(fault!=GOOD));
         NEED(coral_dsp_apr(3,0,0,0x1290c,NULL,0,500,&a) && a.opcode==0x1290d && a.words[0]==1);
+        // With its rings the link sleeps: ten looks a second for a lost one, and not a thousand
+        NEED(said(fault==OWN_DESCRIPTOR ? "NO INTERRUPTS: looks every" : "waits for the processor's rings"));
+        usleep(100000);
+        unsigned before=shim_blocks;
+        usleep(250000);                             // Ten seconds here
+        NEED(fault==OWN_DESCRIPTOR ? shim_blocks==before : shim_blocks-before>20 && shim_blocks-before<220);
         go(11);                                     // On already: nothing is asked again
         NEED(said("on already") && pas_start==1 && votes==1);
         NEED(coral_audio_sound(2));

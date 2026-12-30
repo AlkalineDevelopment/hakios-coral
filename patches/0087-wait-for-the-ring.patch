@@ -1,0 +1,218 @@
+diff --git a/drivers/board/adsp.c b/drivers/board/adsp.c
+index 94c4bff..62fd0fb 100644
+--- a/drivers/board/adsp.c
++++ b/drivers/board/adsp.c
+@@ -96,6 +96,8 @@
+ #include <kern/kalloc.h>
+ #include <kern/locks.h>
++#include <kern/sched_prim.h>
+ #include <kern/thread.h>
+ #include <libkern/libkern.h>
++#include <libkern/OSAtomic.h>
+ #include <os/atomic_private.h>
+ #include <mach/mach_types.h>
+@@ -514,4 +516,15 @@ doorbells(void)
+ }
+ 
++/* Coral: what the link's thread waits for (link_rest()) */
++static volatile uint32_t link_rings;
++static thread_t link_thread_is;
++
++static void
++link_ring(void)
++{
++	OSIncrementAtomic((volatile SInt32 *)&link_rings);
++	thread_wakeup((event_t)&link_rings);
++}
++
+ static uint32_t our_box;                /* where in the message memory our mailbox is; 0: not open */
+ 
+@@ -2036,4 +2049,7 @@ glink_pump(void)
+ 					}
+ 					channel->last = packet;
++					if (current_thread() != link_thread_is) {
++						link_ring();    /* (Coral: it is the link's thread that hands it on) */
++					}
+ 				}
+ 				channel->our_intents[intent].fill = 0;
+@@ -2989,4 +3005,42 @@ battmgr_stop(void)
+ static volatile bool link_wanted, link_runs;
+ 
++/*
++ * Coral: it slept a millisecond between two looks, for as long as the phone was on: a twentieth of a small core and a
++ * thousand times out of its rest each second, for each of the two processors. Both ring when they have written something
++ * (dt: the interrupts of qcom,glink and qcom,smp2p), and so does glink_pump() here when another thread has taken a
++ * packet out of the queue. A look every 100 ms remains, for a ring that is lost.
++ */
++extern kern_return_t gic_v3_spi_attach(uint32_t intid, bool edge, void (*handler)(void *context, uint32_t intid), void *context);
++extern void gic_v3_spi_detach(uint32_t intid);
++#ifdef CORAL_AUDIO_DSP
++#define CORAL_INTID_GLINK       (32 + 156)
++#define CORAL_INTID_SMP2P       (32 + 158)
++#else
++#define CORAL_INTID_GLINK       (32 + 170)
++#define CORAL_INTID_SMP2P       (32 + 172)
++#endif
++
++static void
++link_rang(__unused void *context, uint32_t intid)
++{
++	OSIncrementAtomic((volatile SInt32 *)(intid == CORAL_INTID_GLINK ? &doorbell.glink : &doorbell.smp2p));
++	link_ring();
++}
++
++static void
++link_rest(uint32_t seen, bool rings)
++{
++	if (!rings) {
++		sleep_us(1000);
++		return;
++	}
++	assert_wait_timeout((event_t)&link_rings, THREAD_UNINT, 100, NSEC_PER_MSEC);
++	if (link_rings != seen || !link_wanted) {
++		clear_wait(current_thread(), THREAD_AWAKENED);  /* (rung since the look began) */
++	} else {
++		thread_block(THREAD_CONTINUE_NULL);
++	}
++}
++
+ static void
+ link_thread(__unused void *parameter, __unused wait_result_t result)
+@@ -2994,11 +3048,20 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
+ 	struct smp2p words, last;
+ 	struct glink_packet *packet;
+-	bool gave_up = false;
++	bool gave_up = false, rings;
++	uint32_t seen = link_rings;
+ 
+ 	link_thread_is = current_thread();
++	rings = gic_v3_spi_attach(CORAL_INTID_GLINK, true, link_rang, NULL) == KERN_SUCCESS;
++	if (rings && gic_v3_spi_attach(CORAL_INTID_SMP2P, true, link_rang, NULL) != KERN_SUCCESS) {
++		gic_v3_spi_detach(CORAL_INTID_GLINK);
++		rings = false;
++	}
++	printf("adsp: link: %s\n", rings ? "waits for the processor's rings" : "NO INTERRUPTS: looks every millisecond");
+ 	bzero(&last, sizeof(last));
+ 	dsp_words(&last);
+ 	while (link_wanted) {
+-		sleep_us(1000);
++		link_rest(seen, rings);
++		seen = link_rings;
++		OSMemoryBarrier();
+ 		doorbells();
+ 		if (dsp_words(&words) && memcmp(&words, &last, sizeof(words)) != 0) {
+@@ -3057,4 +3120,8 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
+ 		lck_mtx_unlock(&qrtr_calling);
+ 	}
++	if (rings) {
++		gic_v3_spi_detach(CORAL_INTID_GLINK);
++		gic_v3_spi_detach(CORAL_INTID_SMP2P);
++	}
+ 	link_runs = false;
+ 	thread_terminate(current_thread());
+diff --git a/drivers/board/fastrpc.c b/drivers/board/fastrpc.c
+index 844c1f9..589eaf5 100644
+--- a/drivers/board/fastrpc.c
++++ b/drivers/board/fastrpc.c
+@@ -34,6 +34,8 @@
+ #include <kern/kalloc.h>
+ #include <kern/locks.h>
++#include <kern/sched_prim.h>
+ #include <kern/thread.h>
+ #include <libkern/libkern.h>
++#include <libkern/OSAtomic.h>
+ #include <mach/vm_param.h>
+ #include <pexpert/pexpert.h>
+@@ -393,5 +395,7 @@ hakios_fastrpc_input(const uint8_t *data, uint32_t length)
+ 		frpc.answers++;
+ 		__asm__ volatile ("dmb ish");
++		OSMemoryBarrier();
+ 		frpc.answered = true;
++		thread_wakeup((event_t)&frpc.answered);
+ 	} else if (frpc.strays++ < 8) {
+ 		tell("fastrpc: an answer for context %#llx (value %d) while %#llx is outstanding\n", context, value, frpc.context);
+@@ -462,5 +466,11 @@ frpc_call(uint32_t handle, uint32_t scalars, struct frpc_arg *args, bool kernel,
+ 			return ECANCELED;
+ 		}
+-		sleep_ms(1);
++		/* (Coral: hakios_fastrpc_input() wakes this. One of these calls waits for as long as the DSP wants nothing) */
++		assert_wait_timeout((event_t)&frpc.answered, THREAD_UNINT, 500, NSEC_PER_MSEC);
++		if (frpc.answered) {
++			clear_wait(current_thread(), THREAD_AWAKENED);
++		} else {
++			thread_block(THREAD_CONTINUE_NULL);
++		}
+ 	}
+ 	flush(pool, at);
+diff --git a/drivers/board/sound.c b/drivers/board/sound.c
+index 73d8752..7722f04 100644
+--- a/drivers/board/sound.c
++++ b/drivers/board/sound.c
+@@ -76,4 +76,5 @@
+ #include <kern/clock.h>
+ #include <kern/locks.h>
++#include <kern/sched_prim.h>
+ #include <kern/thread.h>
+ #include <libkern/libkern.h>
+@@ -805,4 +806,5 @@ events(uint8_t service, __unused uint16_t port, uint32_t opcode, uint32_t token,
+ 		OSIncrementAtomic((volatile SInt32 *)&written_done);
+ 		OSBitOrAtomic(1u << (token & 31), &returned);
++		thread_wakeup((event_t)&returned);
+ 		return true;
+ 	}
+@@ -812,4 +814,5 @@ events(uint8_t service, __unused uint16_t port, uint32_t opcode, uint32_t token,
+ 		OSIncrementAtomic((volatile SInt32 *)&written_done);
+ 		OSBitOrAtomic(1u << (token & 31), &returned);
++		thread_wakeup((event_t)&returned);
+ 		return true;
+ 	}
+@@ -1051,4 +1054,5 @@ static uint64_t fed_frames, silent_frames, darwin_frames, dropped_frames;
+ static volatile bool cut_off;                   /* the amplifiers given up on: none of Darwin's sound goes to the DSP */
+ static volatile uint32_t darwin_peak;              /* the largest sample since the amplifiers last started */
++static volatile bool guard_on;                  /* the amplifiers are on: what the guard lets through is heard */
+ 
+ /* From the writer's thread, under board/audio.c's lock: never waits. */
+@@ -1075,10 +1079,24 @@ darwin_sink(const int16_t *frames, uint32_t count)
+ 	if (sound) {
+ 		last_sound_us = now_us();
++		if (!guard_on) {
++			thread_wakeup((event_t)&last_sound_us);         /* (Coral: the watcher, to start the amplifiers) */
++		}
+ 	}
+ 	return taken;
+ }
+ 
++/* Coral: until something is there, or so many ms. It was looked for every 2 ms by the feeder and every 5 ms by the watcher. */
++static void
++rest_until(volatile void *event, const volatile uint32_t *there, uint32_t ms)
++{
++	assert_wait_timeout((event_t)(uintptr_t)event, THREAD_UNINT, ms, NSEC_PER_MSEC);
++	if ((there != NULL && *there != 0) || stopping) {
++		clear_wait(current_thread(), THREAD_AWAKENED);
++	} else {
++		thread_block(THREAD_CONTINUE_NULL);
++	}
++}
++
+ static uint32_t guard_periods;                  /* periods through the guard */
+-static volatile bool guard_on;                  /* the amplifiers are on: what the guard lets through is heard */
+ 
+ /* tenths of a dB as text: "-5.7" */
+@@ -1204,5 +1222,9 @@ feeder_thread(__unused void *parameter, __unused wait_result_t result)
+ 			}
+ 		}
+-		sleep_ms(2);
++		if (unsent != 0) {
++			sleep_ms(2);
++		} else {
++			rest_until(&returned, &returned, 40);
++		}
+ 	}
+ 	say("sound: the feeder stops: %u periods written (%u could not be sent), %u given back (%u with an error), %u underflows; "
+@@ -1364,5 +1386,5 @@ watch(void)
+ 			}
+ 		}
+-		sleep_ms(5);
++		rest_until(&last_sound_us, NULL, on ? 20 : 50);
+ 	}
+ 	guard_off(true);
