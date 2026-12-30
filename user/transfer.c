@@ -149,6 +149,13 @@ static const struct entry entries[]={        // iOS 27.2.1, 24B156
     {0x18f02f924,{0xd503237f,0xd103c3ff,0x6d053bef,0x6d0633ed},(const void *)rotate,(const void *)rotate_theirs},
     {0x18f2c0ac4,{0xd503237f,0xd10643ff,0x6d0f3bef,0x6d1033ed},(const void *)rotate_part,(const void *)rotate_part_theirs},
 };
+// Apple's chips keep pictures packed in memory in a way of their own, and CMCapture has a table of
+// which chips do. This GPU does not: FigCapturePlatformSupportsUniversalCompression and the one for
+// packing with loss say no. With a yes, no buffer for a film could be made (-6680).
+static const struct coral_words packing[]={
+    {0x1b0adeea4,2,{0xd01ee108,0xf940b508},{0x52800000,0xd65f03c0}},
+    {0x1b0ab6974,2,{0xd01ee248,0xf940b508},{0x52800000,0xd65f03c0}},
+};
 __attribute__((constructor)) static void coral_transfer_start(void)
 {
     size_t length=0;
@@ -156,5 +163,7 @@ __attribute__((constructor)) static void coral_transfer_start(void)
     int put[3]={-1,-1,-1};
     if (strcmp(getprogname(),"cameracaptured") || !cache) return;
     for (unsigned i=0;i<3;i++) put[i]=entry_put(&entries[i],cache-CORAL_CACHE_BASE);
-    hakios_camera_say("transfer: VideoToolbox's scaling and turning are ours: %d %d %d",put[0],put[1],put[2]);
+    int packs[2];
+    for (unsigned i=0;i<2;i++) packs[i]=coral_words_put(&packing[i],cache-CORAL_CACHE_BASE);
+    hakios_camera_say("transfer: VideoToolbox's scaling and turning are ours: %d %d %d, no packed pictures: %d %d",put[0],put[1],put[2],packs[0],packs[1]);
 }
