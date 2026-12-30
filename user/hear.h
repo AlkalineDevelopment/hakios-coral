@@ -30,12 +30,20 @@ static bool hear_telling(const char *text)
     for (unsigned i=0;i<sizeof(words)/sizeof(words[0]);i++) if (strstr(text,words[i])) return true;
     return false;
 }
+// "<<<< Class >>>> -[Class method:with:many:parts:]: what it is about": from the method's last
+// letters on. A line of the log holds 225.
+static const char *hear_short(const char *text)
+{
+    const char *end=strncmp(text,"<<<<",4) ? NULL : strstr(text,"]: ");
+    if (!end || end-text<60) return text;
+    return end-40;
+}
 static void hear(uint8_t level)
 {
     static os_log_hook before;
     before=_os_log_set_hook(level,^(uint8_t type,os_log_message message) {
         char *text=type==HEAR_ALL || type>=HEAR_ERRORS ? _os_log_copy_message_string(message) : NULL;
-        if (text && *text && (type>=HEAR_ERRORS || hear_telling(text)) && !hear_enough(text)) motion_note("%s: %.200s",type>=HEAR_ERRORS ? "error" : "says",text);
+        if (text && *text && (type>=HEAR_ERRORS || hear_telling(text)) && !hear_enough(text)) motion_note("%s: %.200s",type>=HEAR_ERRORS ? "error" : "says",hear_short(text));
         free(text);
         if (before) before(type,message);
     });

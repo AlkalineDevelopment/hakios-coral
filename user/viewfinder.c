@@ -75,6 +75,10 @@ static id made(id self,SEL sel,long host)
     }
     return has;
 }
+// HEVC in software takes five seconds for a photograph and is far too slow for a film. Until the
+// phone's own encoder has a driver the app is told what is so, and uses JPEG and H.264, as it
+// does on an iPhone without one.
+static BOOL no_hevc(__unused id self,__unused SEL sel) { return 0; }
 __attribute__((constructor)) static void coral_viewfinder_start(void)
 {
     Class c=objc_getClass("CAMCaptureCapabilities");
@@ -91,5 +95,9 @@ __attribute__((constructor)) static void coral_viewfinder_start(void)
              class_getInstanceVariable(c,"_backWideDualSupported");
     if (one) made_by_them=(made_fn)method_setImplementation(n,(IMP)made);
     const bool two=one && class_getInstanceVariable(c,"_backQuadraWideSupported");
-    motion_note("camera: zoom buttons %s, %s",two ? "1x and 2x" : "NOT THERE",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
+    Method h=c ? class_getInstanceMethod(c,sel_registerName("isHEVCEncodingSupported")) : NULL;
+    types=h ? method_getTypeEncoding(h) : NULL;
+    const bool plain=one && types && !strcmp(types,"B16@0:8");
+    if (plain) (void)method_setImplementation(h,(IMP)no_hevc);
+    motion_note("camera: %s, zoom buttons %s, %s",plain ? "JPEG and H.264" : "HEVC AS IT IS",two ? "1x and 2x" : "NOT THERE",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
 }
