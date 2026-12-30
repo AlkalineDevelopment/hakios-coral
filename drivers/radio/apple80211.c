@@ -43,7 +43,7 @@ type_name(int32_t type)
 		{ 50, "ASSOCIATION_STATUS" }, { 51, "COUNTRY_CODE" }, { 54, "RADIO_INFO" }, { 57, "MCS" }, { 66, "MCS_INDEX_SET" },
 		{ 79, "STA_STATS" }, { 80, "ROAM_THRESH" }, { 83, "PMK_CACHE" }, { 85, "IE" }, { 86, "SCAN_REQ_MULTIPLE" }, { 87, "BTCOEX_MODE" },
 		{ 90, "SCANCACHE_CLEAR" }, { 94, "VIRTUAL_IF_CREATE" }, { 95, "VIRTUAL_IF_DELETE" }, { 96, "WOW_ENABLED" },
-		{ 103, "CURRENT_NETWORK" }, { 106, "RSSI_BOUNDS" }, { 107, "ROAM" }, { 207, "CHANNELS_INFO" },
+		{ 103, "CURRENT_NETWORK" }, { 106, "RSSI_BOUNDS" }, { 107, "ROAM" }, { 207, "CHANNELS_INFO" }, { 564, "FILTER_MONITOR_EVENTS" },
 		{ 254, "HW_SUPPORTED_CHANNELS" },
 	};
 
@@ -1069,6 +1069,18 @@ set(const struct apple80211req *request, char *said, size_t said_size)
 		snprintf(said, said_size, " (country: %c%c)", src[0], src[1]);
 		return 0;
 	}
+	/*
+	 * What wifid tells a driver of the phone around it: the display (365), its properties (383), a network that moves
+	 * (471), antennas (473), its heartbeat (481), a charger (483), the foreground application (485), the interface counted
+	 * (512), a protocol cleaned up (560), the events it wants (564), orientation (571), accessories (572), a real-time
+	 * application (582). This radio changes nothing for any of them. The list is HakiOS's for the sm7150 phones.
+	 * 564 must not be refused: wifid then stops setting itself up before it listens for en0's address, takes the network
+	 * for one that leads nowhere and leaves it 60 s after every join of its own (found by ProjectRelish, and here).
+	 */
+	case 365: case 383: case 471: case 473: case 481: case 483: case 485: case 512: case 560: case 564: case 571:
+	case 572: case 582:
+		snprintf(said, said_size, " (taken)");
+		return 0;
 	default:
 		return EOPNOTSUPP;
 	}

@@ -55,3 +55,11 @@ Where to look next:
 3. Whether iPadOS-nabu sees it too. Nothing in its code or notes speaks of it.
 
 When the cause is fixed, patch 0073 goes.
+
+## The connection that ended after a minute
+
+Until run 182 `wifid` left the network 60 s after every join of its own and joined again 3 s later. It was not the
+radio. The driver refused request 564 (FILTER_MONITOR_EVENTS). `wifid` then stops setting itself up before it listens
+for the address of `en0`, takes the network for one that leads nowhere, and leaves. ProjectRelish found the same on its
+phone. The driver now takes 564 and the other notices of its kind (`drivers/radio/apple80211.c`). They change nothing
+in this radio.
