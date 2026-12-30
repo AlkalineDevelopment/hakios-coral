@@ -108,9 +108,19 @@ The trial file is `/private/var/db/hakios-metal-cache/trial`. PID 1 writes and s
 
 `/private/var/db/hakios-metal-cache` on Data belongs to root with mode 1777. Each user has a private folder inside. File names start with a hash of the compiler, so another build never takes an old file, and backboardd removes files of other builds. A file with a wrong sum, length, owner or mode is compiled again. The read-only seed in the bundle is looked up second.
 
+## Drawing in tiles
+
+The Adreno 640 has 1 MiB of memory of its own. A pass that fits is drawn there tile by tile and written to the RAM once. `CORAL_TILES` chooses at build time:
+
+| `CORAL_TILES` | Passes with several draws |
+| --- | --- |
+| 0 | Drawn straight into the RAM |
+| 1, the default | Drawn in tiles |
+| 2 | For comparing: by turns in tiles, in tiles with the GPU first sorting which triangles touch which tile, and straight into the RAM. The sorting won nothing (run 255) |
+
+Programs that read what they have just drawn find that memory at 1 MiB on this chip and at 0 on the one the plug-in was written for ([`patches/metal/0009`](../patches/metal/0009-tile-memory-base.patch)). With the wrong address black boxes flickered while something moved. The gain is on the page about [smoothness](smoothness.md#what-helped).
+
 ## Not shown yet
 
-- A successful GPU startup, the union mount over `Extensions` and dyld loading the plug-in on the phone.
-- Correct rendering and frame times with Metal enabled.
 - How long the variants with function constants take to compile on this phone.
-- Memory pressure from 12 MiB more of RAM disk plus the plug-in in every program that asks for Metal.
+- How much memory pressure comes from 12 MiB more of RAM disk plus the plug-in in every program that asks for Metal.
