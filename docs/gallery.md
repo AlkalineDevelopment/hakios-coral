@@ -1,6 +1,6 @@
 # Coral boot photographs
 
-The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. Current entries document significant results on the physical phone, and the [last one](#ios-on-the-pixel--run-188) shows where it stands. Earlier paired entries show the Cortex-A76 guest on the left and the Pixel on the right. The [hardware log](hardware.md) records intermediate attempts, versions and checksums. Click an image for full resolution.
+The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. Current entries document significant results on the physical phone, and the [last one](#a-day-of-making-it-smoother--runs-266-to-269) shows where it stands. Earlier paired entries show the Cortex-A76 guest on the left and the Pixel on the right. The [hardware log](hardware.md) records intermediate attempts, versions and checksums. Click an image for full resolution.
 
 ## 01 · Bootloader handoff
 
@@ -553,4 +553,43 @@ These are no longer photographs. The phone sends its own screen [over the USB ca
 - **Sensors.** Rotation, compass, light, proximity, steps and Raise to Wake come from the phone's own sensor processor.
 - **Speed and heat.** Google's clock rules, heat limits and app launch boost for this phone.
 
-This is the last entry for now. Later work is described on the page of each part.
+## A day of making it smoother · runs 266 to 269
+
+The version [published on 2026-12-29](https://github.com/AlkalineDevelopment/hakios-coral/commit/4503e8cbcf7d2142a0ac6981c26ce6786cf96be2) and the one of the next day, through the same gestures on the same phone. The first has the icon fix that followed it. Each was started fresh and left alone until 290 seconds after its start. A late frame is one that missed its turn on the 90 Hz panel.
+
+| Late frames in 1000 | Published | Now | |
+| --- | ---: | ---: | ---: |
+| App Library | 429 | **170** | −60 % |
+| Settings, main list | 124 | **62** | −50 % |
+| Settings > General | 47 | **32** | −32 % |
+| Swiping between home pages | 20 | **14** | −30 % |
+| Settings > Apps | 65 | **63** | −3 % |
+| Opening and closing apps | 99 | **96** | −3 % |
+
+| Hitches of 35 ms and more | Published | Now | |
+| --- | ---: | ---: | ---: |
+| Opening the search keyboard | 76 | **11** | −86 % |
+| App Library | 92 | **16** | −83 % |
+| Settings > Apps | 31 | **13** | −58 % |
+| Opening and closing apps | 31 | 35 | +13 % |
+| Home pages, Settings and General together | 5 | 9 | |
+| **All together** | **235** | **84** | **−64 %** |
+
+The keyboard freezes the screen for **282 ms** when it opens, down from 415 ms (−32 %). In the App Library the same gestures now show 1056 frames, up from 722.
+
+### Where it comes from
+
+Each of these was measured by itself during the day:
+
+| Change | Before | After | |
+| --- | ---: | ---: | ---: |
+| Reading memory just past the processors' own caches, with their part of the [last cache](smoothness.md#what-helped) on | 125 ns | **53 ns** | −58 % |
+| What Settings gets done in a second with that cache, Apps page | 902 million instructions | **964 million** | +7 % |
+| GPU time of a frame in Settings, drawn [in tiles](metal.md#drawing-in-tiles) | 6.6 ms | **4.8 ms** | −27 % |
+| The same in the App Library | 9.4 ms | **7.9 ms** | −16 % |
+| The same while apps open | 6.1 ms | **5.2 ms** | −15 % |
+| Wakes of the kernel's own threads per frame | 77 | **32** | −58 % |
+| of these, Bluetooth's receiver | 47 | **2** | −96 % |
+| A screenshot [over the cable](hands.md) | 6.1 s | **0.3 s** | 20 times faster |
+
+What helped, what did not, and how it is measured is on the page about [smoothness](smoothness.md).

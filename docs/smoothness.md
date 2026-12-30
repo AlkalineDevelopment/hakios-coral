@@ -6,24 +6,26 @@ brought, and which suspicions turned out wrong. Run numbers are starts of the ph
 
 ## Where it stands
 
-| Late frames in 1000 | Before (run 250) | Run 262 |
+| Late frames in 1000 | Published on 2026-12-29 | A day later (runs 266 to 269) |
 |---|---|---|
-| Home pages | 97 | 92 |
-| App Library | 162 | 138 |
-| Settings, the main list | 145 | 93 |
-| Settings > General | 72 | 51 |
-| Opening apps | 77 | 77 |
+| Home pages | 20 | 14 |
+| App Library | 429 | 170 |
+| Settings, the main list | 124 | 62 |
+| Settings > General | 47 | 32 |
+| Settings > Apps | 65 | 63 |
+| Opening and closing apps | 99 | 96 |
 
-A late frame is one that comes after more than one refresh. The same start measured twice differs by up to 10 %, and a
-phone that is 4 °C cooler does better than any single change below. Later runs only looked at Settings.
+A late frame is one that comes after more than one refresh. The [gallery](gallery.md#a-day-of-making-it-smoother--runs-266-to-269)
+has the long ones too. The same start measured twice differs by up to 10 %, and a phone that is 4 °C cooler does better
+than any single change below.
 
 - **Settings** is bound by the processor. Its main thread needs 6 to 9 ms a frame on average and 15 to 25 ms where rows
   are built.
 - **Settings > Apps** had 32 to 51 late frames in 1000 in six passes (run 265). The first visit of all is much worse:
   iOS draws each app's icon and compiles GPU programs for it. It keeps the result, also over a restart.
 - **The App Library** is bound by the GPU.
-- **The keyboard** stops everything for about a quarter of a second when it opens (245 to 290 ms, runs 259 to 263), and
-  longer the first time. The program that shows it builds it on its main thread, in many small steps.
+- **The keyboard** stops everything for 282 ms when it opens, 415 ms in the published version, and longer the first
+  time. The program that shows it builds it on its main thread, in many small steps.
 
 ## What helped
 
