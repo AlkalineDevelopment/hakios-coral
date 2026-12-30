@@ -1,0 +1,88 @@
+--- a/components/metal/plugin/include/hakios-metal/a6xx.hpp
++++ b/components/metal/plugin/include/hakios-metal/a6xx.hpp
+@@ -1420,6 +1420,9 @@ inline constexpr uint32_t kSysmemPerCcuDepthCacheSize = 0x10000;  // not-in-head
+ inline constexpr uint32_t kSysmemPerCcuColorCacheSize = 0x10000;  // not-in-headers: freedreno_devices.h __info14 .sysmem_per_ccu_color_cache_size (65536)
+ // tiled rendering: the on-chip memory and the tile grid (a6xx_gen4 / adreno_7c3 in freedreno_devices.py)
+ inline constexpr uint32_t kGmemBytes = kIsA640 ? 1024 * 1024 : 512 * 1024;                // not-in-headers: freedreno_devices.py adreno_7c3 gmem_size (Linux a6xx_gpu adreno_7c3 SZ_512K)
++// where the processors that read textures find that memory (the kernel's GMEM_BASE, UCHE_GMEM_RANGE_MIN): Linux answers 0
++// for the A650 family, which the A635 is of, and 1 MiB for every A6xx before it. The RB's own addresses in it start at 0.
++inline constexpr uint32_t kGmemBase = kIsA640 ? 0x100000 : 0;      // not-in-headers: Linux adreno_gpu.c adreno_gpu_init
+ inline constexpr uint32_t kGmemCcuColorCacheFraction = 4;          // not-in-headers: freedreno_devices.py a6xx_gen4 gmem_ccu_color_cache_fraction QUARTER
+ inline constexpr uint32_t kTileAlignW = 32, kTileAlignH = 16;      // not-in-headers: freedreno_devices.py a6xx_gen4 tile_align_w/h
+ inline constexpr uint32_t kGmemAlignW = 16, kGmemAlignH = 4;       // not-in-headers: freedreno_devices.py a6xx_gen4 gmem_align_w/h (the event blit's granule)
+--- a/components/metal/plugin/src/fake_gpu.cpp
++++ b/components/metal/plugin/src/fake_gpu.cpp
+@@ -595,11 +595,11 @@ bool FakeGpu::check2d(const uint32_t* d, const char* what, uint32_t i, bool samp
+         const uint32_t ccu = reg(REG_A6XX_RB_CCU_CNTL);
+         const uint64_t cache = uint64_t(fieldOf(ccu, A6XX_RB_CCU_CNTL_COLOR_OFFSET__MASK, A6XX_RB_CCU_CNTL_COLOR_OFFSET__SHIFT)) << A6XX_RB_CCU_CNTL_COLOR_OFFSET__SCALE |
+                                uint64_t(fieldOf(ccu, A6XX_RB_CCU_CNTL_COLOR_OFFSET_HI__MASK, A6XX_RB_CCU_CNTL_COLOR_OFFSET_HI__SHIFT)) << 21;
+-        if (pitch != uint64_t(binW) * bpp || base + uint64_t(binW) * binH * bpp > cache ||
++        if (pitch != uint64_t(binW) * bpp || base < kGmemBase || base - kGmemBase + uint64_t(binW) * binH * bpp > cache ||
+             fieldOf(d[2], A6XX_TEX_CONST_2_TYPE__MASK, A6XX_TEX_CONST_2_TYPE__SHIFT) != A6XX_TEX_2D ||
+             fieldOf(d[5], A6XX_TEX_CONST_5_DEPTH__MASK, A6XX_TEX_CONST_5_DEPTH__SHIFT) != 1) {
+             fault(who + text(": a GMEM read of pitch %llu at %#llx: ", pitch, base) + text("not the %llu-pixel bin's rows, ", binW) +
+-                  "past the colour cache, or not a 2D of one layer");
++                  "before GMEM, past the colour cache, or not a 2D of one layer");
+             return false;
+         }
+         return true;
+@@ -2863,7 +2863,7 @@ int FakeGpu::call(uint32_t request, void* data, size_t size) {
+         case kParamChipId: p->value = kChipId | kSpeedBin << 32; return 0;
+         case kParamMaxFreq: p->value = kMaxFrequencyHz; return 0;
+         case kParamTimestamp: p->value = uint64_t(nowNs()); return 0;
+-        case kParamGmemBase: p->value = 0; return 0;
++        case kParamGmemBase: p->value = a6xx::kGmemBase; return 0;
+         case kParamPriorities: p->value = 1; return 0;
+         case kParamPpPgtable: p->value = 0; return 0;
+         case kParamFaults: p->value = stats_.recoveries; return 0;
+--- a/components/metal/plugin/src/render.cpp
++++ b/components/metal/plugin/src/render.cpp
+@@ -709,7 +709,7 @@ bool stageTextures(const Stage& fs, const Bindings& b, const RenderPass& pass, S
+             if (gmem != nullptr) {
+                 // In a tile the attachment is its bin in GMEM, which the fetch reads where the draws before it in the
+                 // tile left it (tu_emit_input_attachments' patch for GMEM): GMEM's layout, the bin's width a row, the bin
+-                // at GMEM's base (0 on this chip: the kernel's GMEM_BASE, as Linux answers for the A650 family) plus the
++                // at GMEM's base (kGmemBase: with another chip's a blended layer finds nothing of what lies under it) plus the
+                 // attachment's place; the TP takes the tile's corner off the coordinates (SP_TP_WINDOW_OFFSET). No
+                 // swap: GMEM holds the components in the RB's order, and the store puts the swap back.
+                 // A multisample one keeps its descriptor's sample count, its row the bin's width of all its samples
+@@ -718,7 +718,7 @@ bool stageTextures(const Stage& fs, const Bindings& b, const RenderPass& pass, S
+                 d.dword[0] |= A6XX_TEX_CONST_0_TILE_MODE(TILE6_2);
+                 d.dword[2] = A6XX_TEX_CONST_2_TYPE(A6XX_TEX_2D) | A6XX_TEX_CONST_2_PITCH(gmem->binW * a.texture->info().bytesPerPixel * a.texture->samples());
+                 d.dword[3] = 0;
+-                d.dword[4] = gmem->base[kt.fbTarget - 1u];
++                d.dword[4] = kGmemBase + gmem->base[kt.fbTarget - 1u];
+                 d.dword[5] &= A6XX_TEX_CONST_5_DEPTH__MASK;
+                 for (uint32_t w = 6; w < 16; w++) d.dword[w] = 0;
+             }
+--- a/components/metal/plugin/tests/render_test.cpp
++++ b/components/metal/plugin/tests/render_test.cpp
+@@ -5062,7 +5062,7 @@ TEST(a_draw_that_reads_its_target_gets_the_target_as_a_texture_and_a_barrier_bef
+     CHECK(d.size() == 64 && memcmp(d.data(), want.dword, 64) == 0);
+     CHECK_EQ(r.fake->stats().faults, 0u);
+     // In GMEM the fetch reads the attachment's bin where the draws before it in the tile left it: GMEM's layout
+-    // (TILE6_2), the bin's rows (64 pixels of 4 bytes), at the bin's place (0), no swap; and with no barrier, which would
++    // (TILE6_2), the bin's rows (64 pixels of 4 bytes), at GMEM's base, the bin's place there 0, no swap; and with no barrier, which would
+     // flush a tile's colour to memory the fetch no longer reads
+     auto g = r.gmemCommandBuffer();
+     CHECK(g->draw(fb, pass, wholeDraw(6), Bindings{}, Bindings{}));
+@@ -5078,7 +5078,9 @@ TEST(a_draw_that_reads_its_target_gets_the_target_as_a_texture_and_a_barrier_bef
+     CHECK_EQ((gw[0] & A6XX_TEX_CONST_0_TILE_MODE__MASK) >> A6XX_TEX_CONST_0_TILE_MODE__SHIFT, uint32_t(TILE6_2));
+     CHECK_EQ(gw[0] & A6XX_TEX_CONST_0_SWAP__MASK, 0u);
+     CHECK_EQ((gw[2] & A6XX_TEX_CONST_2_PITCH__MASK) >> A6XX_TEX_CONST_2_PITCH__SHIFT, 64u * 4);
+-    CHECK(gw[4] == 0 && (gw[5] & A6XX_TEX_CONST_5_BASE_HI__MASK) == 0);
++    CHECK(gw[4] == kGmemBase && (gw[5] & A6XX_TEX_CONST_5_BASE_HI__MASK) == 0);
++    uint64_t kernelBase = 1;
++    CHECK(r.gpu->param(kParamGmemBase, &kernelBase) == 0 && kernelBase == kGmemBase);
+     pm4::Stream gb;
+     std::string gwhy;
+     auto gt = newBuffer(*r.gpu, render::kTableBytes, &gwhy);
+@@ -7376,7 +7378,7 @@ TEST(a_draw_in_a_multisample_tile_fetches_its_bin_and_tests_its_depth_there) {
+     CHECK_EQ((t[0] & A6XX_TEX_CONST_0_TILE_MODE__MASK) >> A6XX_TEX_CONST_0_TILE_MODE__SHIFT, uint32_t(TILE6_2));
+     CHECK_EQ(t[0] & A6XX_TEX_CONST_0_SAMPLES__MASK, A6XX_TEX_CONST_0_SAMPLES(MSAA_FOUR));
+     CHECK_EQ(t[2], A6XX_TEX_CONST_2_TYPE(A6XX_TEX_2D) | A6XX_TEX_CONST_2_PITCH(plan.binW * 16));
+-    CHECK_EQ(t[4], plan.base[0]);
++    CHECK_EQ(t[4], kGmemBase + plan.base[0]);
+     CHECK_EQ(e.reg(REG_A6XX_RB_DEPTH_BUFFER_INFO + 5), plan.depthBase);
+     CHECK_EQ(e.reg(REG_A6XX_RB_STENCIL_INFO + 5), plan.stencilBase);
+     // and through the command buffer, on the model: the fetch's descriptor and the bins judged in every tile
