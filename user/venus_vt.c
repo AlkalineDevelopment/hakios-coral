@@ -373,6 +373,7 @@ struct HakiosVenusDecoder {
 	CVPixelBufferPoolRef pool;
 	uint32_t pool_width;
 	uint32_t pool_height;
+	uint32_t told_width, told_height;       /* the size the session's own pool was made for */
 	struct HakiosVenusPendingFrame pending[VENUS_MAX_PENDING_FRAMES];
 	size_t pending_count;
 	uint32_t submitted, decoded, emit_errors, reported_errors, handover_drops;
@@ -416,6 +417,7 @@ static void *(*vt_video_decoder_get_cm_base_object)(void *);
 static OSStatus (*vt_decoder_session_emit_decoded_frame)(void *, void *, OSStatus,
     VTDecodeInfoFlags, CVImageBufferRef);
 static OSStatus (*vt_decoder_session_set_pixel_buffer_attrs)(void *, CFDictionaryRef);
+static CVPixelBufferPoolRef (*vt_decoder_session_get_pixel_buffer_pool)(void *);
 static OSStatus (*vt_decomp_session_create)(CFAllocatorRef, CMVideoFormatDescriptionRef,
     CFDictionaryRef, CFDictionaryRef, const VTDecompressionOutputCallbackRecord *,
     VTDecompressionSessionRef *);
@@ -883,6 +885,29 @@ venus_vt_close_fd(struct HakiosVenusDecoder *dec)
 	venus_vt_close_fd_ex(dec, false, true);
 }
 
+static void venus_vt_set_session_pixel_buffer_attrs(void *session, uint32_t width, uint32_t height);
+
+/*
+ * Coral: the session's own pool, as Apple's decoders take it. The session converts a picture for a
+ * client that wants another format (BGRA for a thumbnail) only if somebody has asked for this pool.
+ */
+static CVPixelBufferPoolRef
+venus_vt_pool(struct HakiosVenusDecoder *dec, uint32_t width, uint32_t height)
+{
+	if (dec->session && vt_decoder_session_get_pixel_buffer_pool) {
+		if (dec->told_width != width || dec->told_height != height) {
+			venus_vt_set_session_pixel_buffer_attrs(dec->session, width, height);
+			dec->told_width = width;
+			dec->told_height = height;
+		}
+		CVPixelBufferPoolRef pool = vt_decoder_session_get_pixel_buffer_pool(dec->session);
+		if (pool) {
+			return pool;
+		}
+	}
+	return venus_vt_get_pixel_buffer_pool(dec, width, height);
+}
+
 static OSStatus
 venus_vt_dequeue_one(struct HakiosVenusDecoder *dec, uint32_t timeout_ms,
     bool *got_eos, bool *timed_out)
@@ -981,7 +1006,7 @@ venus_vt_dequeue_one(struct HakiosVenusDecoder *dec, uint32_t timeout_ms,
 	}
 	uint32_t out_w = dq.crop_w ? dq.crop_w : dq.width;
 	uint32_t out_h = dq.crop_h ? dq.crop_h : dq.height;
-	CVPixelBufferPoolRef pool = venus_vt_get_pixel_buffer_pool(dec, out_w, out_h);
+	CVPixelBufferPoolRef pool = venus_vt_pool(dec, out_w, out_h);
 	CVPixelBufferRef image = NULL;
 	OSStatus status = copy_nv12_to_pixel_buffer(pool, dec->out_buf, dq.output_bytes,
 	    out_w, out_h, dq.stride, dq.scanlines, dq.crop_x, dq.crop_y, &image);
@@ -1499,6 +1524,8 @@ venus_vt_begin_session(void *decoder, void *session, CMVideoFormatDescriptionRef
 	}
 	venus_vt_registry_update(dec, true, (uint64_t)width * (uint64_t)height, venus_vt_now_ns(), 0);
 	venus_vt_set_session_pixel_buffer_attrs(session, dec->width, dec->height);
+	dec->told_width = dec->width;
+	dec->told_height = dec->height;
 	venus_vt_say("%s %ux%u: session started%s\n", codec == VENUS_CODEC_H264 ? "H.264" : "HEVC",
 	    dec->width, dec->height, reused ? " (reused warm slot)" : "");
 	pthread_mutex_unlock(&dec->lock);
@@ -2009,6 +2036,7 @@ HakiosVTRegisterVenusDecoder(void)
 	vt_video_decoder_get_cm_base_object = dlsym(vt, "VTVideoDecoderGetCMBaseObject");
 	vt_decoder_session_emit_decoded_frame = dlsym(vt, "VTDecoderSessionEmitDecodedFrame");
 	vt_decoder_session_set_pixel_buffer_attrs = dlsym(vt, "VTDecoderSessionSetPixelBufferAttributes");
+	vt_decoder_session_get_pixel_buffer_pool = dlsym(vt, "VTDecoderSessionGetPixelBufferPool");
 	vt_decomp_session_create = dlsym(vt, "VTDecompressionSessionCreate");
 	vt_decomp_session_decode_frame = dlsym(vt, "VTDecompressionSessionDecodeFrame");
 	vt_decomp_session_wait_async = dlsym(vt, "VTDecompressionSessionWaitForAsynchronousFrames");

@@ -102,8 +102,8 @@ while read -r library; do
             component "$library" ${tuning[@]+"${tuning[@]}"} "-DCORAL_CAMERA_LOG=${CORAL_CAMERA_LOG:-0}" -Iuser -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
                 -framework VideoToolbox user/venus_vt.c \
                 user/capture.c "$camera/inject_capture.c" "$camera/camera_device.c" "$camera/camera_isp.c" ;;
-        libcoral-video.dylib)
-            component "$library" -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox user/venus_vt.c ;;
+        libcoral-video.dylib|libcoral-media.dylib)
+            component "$library" "-DCORAL_CAMERA_LOG=${CORAL_CAMERA_LOG:-0}" -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox user/venus_vt.c user/listen.c ;;
         libcoral-viewfinder.dylib)
             component "$library" "-DCORAL_CAMERA_LOG=${CORAL_CAMERA_LOG:-0}" -framework CoreFoundation -lobjc "$camera/inject_camera_app.c" user/viewfinder.c user/apps.c user/dictation.m ;;
         libcoral-apps.dylib) component "$library" -framework CoreFoundation -lobjc user/apps.c user/dictation.m ;;

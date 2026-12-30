@@ -13,6 +13,7 @@ libcoral-gnss.dylib gpsd lock _coral_gnss_start
 libcoral-network.dylib configd lock _coral_network_start
 libcoral-bluetooth.dylib bluetoothd lock _coral_bluetooth_start
 libcoral-capture.dylib cameracaptured lock _coral_capture_start _capture_init _hakios_venus_vt_constructor
-libcoral-video.dylib videocodecd lock _hakios_venus_vt_constructor
+libcoral-video.dylib videocodecd lock _hakios_venus_vt_constructor _coral_listen_start
+libcoral-media.dylib mediaplaybackd lock _hakios_venus_vt_constructor _coral_listen_start
 libcoral-viewfinder.dylib Camera lock _camera_app_init _coral_viewfinder_start _coral_apps_start _coral_dictation_start
 libcoral-apps.dylib *.app lock _coral_apps_start _coral_dictation_start
