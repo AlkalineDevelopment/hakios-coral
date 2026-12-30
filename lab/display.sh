@@ -54,6 +54,8 @@ if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then
     (cd "$work/display" && git apply --no-index "$repo/user/display-idle.patch")
 fi
 flags=(-Wall -Wextra -Werror -O2 -fblocks -fvisibility=hidden -DCORAL_DISPLAY_COMPONENT -Idrivers)
+# Which brightness iOS asks for and sets, in phone-usb log. Many lines: for one test
+if [[ ${CORAL_BRIGHTNESS_LOG:-0} == 1 ]]; then flags+=(-DCORAL_BRIGHTNESS_LOG=1); fi
 if [[ ${CORAL_WD_TRIAL:-0} == 1 ]]; then flags+=(-DCORAL_WD_TRIAL); fi
 for mode in WIDE NARROW MISMATCH; do
     xcrun --sdk macosx clang "${flags[@]}" -DCORAL_DISPLAY_TEST "-D$mode" \

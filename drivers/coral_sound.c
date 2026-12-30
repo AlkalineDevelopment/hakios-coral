@@ -35,14 +35,17 @@ static const struct hakios_board *coral_sound_board(void)
 }
 
 static unsigned coral_sound_level;
+// How far under Android's level the loudest of iOS is, in eighths of a dB, and how often that was changed
+enum { LOUD_FIRST=40, LOUD_LEAST=6, LOUD_MOST=102 };
+static uint32_t loud_below=LOUD_FIRST*8,loud_changes;
 static bool coral_sound_argument(const char *name,void *to,int bytes)
 {
     static const struct { const char *name; uint32_t value; } fixed[]={
         {"sound_secs",3},{"sound_pause",0},{"sound_gain",0},
-        {"sound_below",320},                            // 40 dB under Android's level, until it has been heard
     };
     uint32_t v=coral_sound_level;
-    bool found=!strcmp(name,"sound");
+    bool found=!strcmp(name,"sound") || !strcmp(name,"sound_below");
+    if (found && name[5]) v=loud_below;
     for (unsigned i=0;!found && i<sizeof(fixed)/sizeof(fixed[0]);i++)
         if (!strcmp(name,fixed[i].name)) { v=fixed[i].value; found=true; }
     if (found) memcpy(to,&v,bytes<4 ? (size_t)bytes : 4);
@@ -89,6 +92,14 @@ static const uint8_t *no_file(__unused const char *name,uint64_t *size)
 #define hakios_adsp_apr coral_dsp_apr
 #define hakios_adsp_apr_events coral_dsp_apr_events
 #define hakios_adsp_fw_file no_file
+// The watcher follows iOS's volume whenever that has changed, and ours in the same way.
+static bool volume_or_loud(uint32_t *under,bool *muted,uint32_t *generation)
+{
+    bool any=hakios_audio_volume(under,muted,generation);
+    *generation+=__atomic_load_n(&loud_changes,__ATOMIC_ACQUIRE);
+    return any;
+}
+#define hakios_audio_volume volume_or_loud
 #define hakios_adsp_fw_free(data,size) ((void)(data))
 #define hakios_speaker_prepare speakers_prepare
 #define hakios_speaker_start speakers_start
@@ -103,6 +114,17 @@ static const uint8_t *no_file(__unused const char *name,uint64_t *size)
 #define hakios_audio_dsp_memory coral_audio_dsp_memory
 #define hakios_audio_dsp_memory_put coral_audio_dsp_memory_put
 #include "sound.c"
+
+// From phone-usb loud N, at once and for this run.
+bool coral_sound_loud(unsigned db);
+bool coral_sound_loud(unsigned db)
+{
+    if (db<LOUD_LEAST || db>LOUD_MOST) return false;
+    loud_below=below=db*8;                                  // (no lock: a tone holds it as long as it lasts)
+    __atomic_add_fetch(&loud_changes,1,__ATOMIC_RELEASE);
+    printf("CORAL SPEAKER the loudest is %u dB under Android's level\n",db);
+    return true;
+}
 
 // From coral_audio.c's thread, with the DSP on. 1 runs the port's clocks for
 // three seconds, 2 has the DSP take a tone, 4 is what iOS plays, 0 stops that. 3 is the

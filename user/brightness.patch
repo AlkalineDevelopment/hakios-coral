@@ -1,6 +1,31 @@
 --- a/inject_brightness.c
 +++ b/inject_brightness.c
-@@ -110,4 +110,14 @@
+@@ -49,5 +49,6 @@ static void
+ say(const char *text)
+ {
+-	write(2, text, strlen(text));
++	/* Coral: standard error leads nowhere in a service. Its lines go to the kernel's notes */
++	(void)sysctlbyname("kern.hakios.sensors_note", NULL, NULL, (void *)(uintptr_t)text, strlen(text));
+ }
+ 
+@@ -104,10 +105,29 @@ trace_key(const char *what, int which, CFTypeRef key, CFTypeRef value)
+ 		snprintf(line, sizeof(line), "hakios-brightness: %s: %s %s %s = %g\n", process, class_names[which], what, k, number);
+ 	} else {
+-		snprintf(line, sizeof(line), "hakios-brightness: %s: %s %s %s%s\n", process, class_names[which], what, k,
+-		    value != NULL ? " (not a number)" : "");
++		CFStringRef whole = value != NULL ? CFCopyDescription(value) : NULL;
++		char v[160] = "";
++
++		if (whole != NULL) {
++			CFStringGetCString(whole, v, sizeof(v), kCFStringEncodingUTF8);
++			CFRelease(whole);
++			for (char *c = v; *c != '\0'; c++) {
++				*c = *c == '\n' ? ' ' : *c;
++			}
++		}
++		snprintf(line, sizeof(line), "hakios-brightness: %s: %s %s %s %s\n", process, class_names[which], what, k, v);
+ 	}
+ 	say(line);
  }
  
 +/* Coral: this image starts the sensor processor. backboardd asks before the light sensor's first reading can be there. */
@@ -15,7 +40,7 @@
 +
  /* What the kernel is told, for a property of ours (any other is not looked at). */
  static void
-@@ -116,8 +126,12 @@
+@@ -116,8 +136,12 @@ to_kernel(CFTypeRef key, CFTypeRef value)
  	double number;
  
 +	/* iOS 27's backboardd: {Brightness, Commit, CommitType}, and the level kept from the last run under a key of its own */
@@ -29,21 +54,21 @@
 +	if (key_is(key, CFSTR("DisplayBrightness")) || key_is(key, CFSTR("DisplayInitialBrightness"))) {
  		/*
  		 * (kept to 0..1 as a double, before it is made an integer: one out of an int's range does not convert,
-@@ -129,5 +143,5 @@
+@@ -129,5 +153,5 @@ to_kernel(CFTypeRef key, CFTypeRef value)
  		number = number < 0.0 ? 0.0 : number > 1.0 ? 1.0 : number;
  		write_value("hw.backlight.level", (int)(number * 1000.0 + 0.5));
 -	} else if (key_is(key, CFSTR("DisplayBrightnessAuto"))) {
 +	} else if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
  		write_value("hw.backlight.auto", number != 0.0);
  	}
-@@ -151,5 +165,5 @@
+@@ -151,5 +175,5 @@ from_kernel(CFTypeRef key)
  		return CFNumberCreate(kCFAllocatorDefault, kCFNumberFloatType, &level);
  	}
 -	if (key_is(key, CFSTR("DisplayBrightnessAuto"))) {
 +	if (key_is(key, CFSTR("DisplayBrightnessAuto")) && has_sensor()) {
  		if (!read_value("hw.backlight.auto", &value)) {
  			return NULL;
-@@ -157,4 +171,11 @@
+@@ -157,4 +181,11 @@ from_kernel(CFTypeRef key)
  		return CFRetain(value ? kCFBooleanTrue : kCFBooleanFalse);
  	}
 +	/* Control Center's slider stays where it is, and its Auto-Brightness is not offered, unless these say so */
@@ -55,3 +80,11 @@
 +	}
  	return NULL;
  }
+@@ -280,4 +311,7 @@ brightness_init(void)
+ 		arguments[sizeof(arguments) - 1] = '\0';
+ 		trace = strstr(arguments, "bl_trace=1") != NULL;
++#if CORAL_BRIGHTNESS_LOG
++		trace = true;
++#endif
+ 	}
+ 	{

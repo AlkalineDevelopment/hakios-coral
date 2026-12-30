@@ -176,7 +176,8 @@ bool hakios_audio_recording_fed(void) { return false; }
 void hakios_audio_record_fed(const int16_t *f,uint32_t n) { (void)f,(void)n; }
 static unsigned guarded;
 void hakios_guard_configure(bool hpf,uint32_t gain) { NEED(hpf && !gain); }
-void hakios_guard_attenuation(uint32_t below) { (void)below; }
+static volatile uint32_t guard_at;
+void hakios_guard_attenuation(uint32_t below) { guard_at=below; }
 void hakios_guard_monitor(uint32_t below) { (void)below; }
 void hakios_guard_process(int16_t *f,uint32_t n) { (void)f; NEED(n==960); guarded++; }
 void hakios_guard_take_report(struct hakios_guard_report *r) { memset(r,0,sizeof(*r)); }
@@ -218,6 +219,7 @@ int main(int argc,char **argv)
     memcpy(first_smmu,smmu,sizeof(smmu));
     pthread_create(&t,NULL,plays,NULL);
     NEED(!coral_sound_run(3) && !coral_sound_run(5) && !commands);
+    NEED(!coral_sound_loud(5) && !coral_sound_loud(103) && loud_below==320);
     unsigned level=fault==NO_ANSWER || fault==CLOCK_REFUSED || fault==PORT_REFUSED || fault==STILL_PINS ? 1 : 2;
     NEED(coral_sound_run(level));
     UNTIL(said("sound: LEVEL DONE") || said("sound: STOPPED SHORT"));
@@ -237,6 +239,8 @@ int main(int argc,char **argv)
         for (unsigned i=0;i<960;i++) wave[i]=i&1 ? -12345 : 12345;
         for (unsigned i=0;i<20;i++) NEED(sink(wave,480)==480);
         UNTIL(tone_frames==2*480*20 && loudest==12345);
+        NEED(coral_sound_loud(30));                     // Louder while it plays
+        UNTIL(said("which is 30.000 dB under Android's level") && guard_at==240);
         NEED(guarded>40 && coral_sound_run(0) && said("everything of the sound's is stopped"));
         given_back();
         NEED(coral_sound_run(1));

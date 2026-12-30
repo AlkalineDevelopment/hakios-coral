@@ -1,0 +1,34 @@
+diff --git a/drivers/board/backlight.c b/drivers/board/backlight.c
+index dac32a0..354cdac 100644
+--- a/drivers/board/backlight.c
++++ b/drivers/board/backlight.c
+@@ -200,4 +200,9 @@ static volatile uint32_t power = 1;             /* the display: 0 off, 1 on, 2 d
+ static volatile uint32_t thermal_cap = BL_LEVEL_MAX;    /* the most the panel may show while the phone is hot */
+ static volatile int32_t auto_offset;            /* the user's move of the curve */
++/*
++ * Coral: after a start Darwin sets the level it had kept and then switches the automatic on, and goes on showing that
++ * level. So the first time, the curve is laid through it, as soon as there is a reading to lay it by.
++ */
++static volatile enum { CURVE_NEW, CURVE_WAITS, CURVE_LAID } curve_first;
+ static volatile uint32_t ambient_mlx = 300000;  /* the light around, thousandths of a lux (an office until told) */
+ static const char *ambient_source = "virtual";
+@@ -670,4 +675,8 @@ hakios_als_report(uint32_t millilux, const char *source)
+ 	ambient_mlx = millilux;
+ 	ambient_source = source;
++	if (curve_first == CURVE_WAITS) {
++		auto_offset = (int32_t)user_level - (int32_t)bl_auto_level(millilux);
++		curve_first = CURVE_LAID;
++	}
+ 	sensed = true;
+ 	if (automatic) {
+@@ -702,4 +711,10 @@ sysctl_level SYSCTL_HANDLER_ARGS
+ 		if (value != automatic) {
+ 			auto_offset = 0;
++			if (value != 0 && curve_first == CURVE_NEW) {
++				curve_first = sensed ? CURVE_LAID : CURVE_WAITS;
++				if (sensed) {
++					auto_offset = (int32_t)user_level - (int32_t)bl_auto_level(ambient_mlx);
++				}
++			}
+ 		}
+ 		automatic = value;

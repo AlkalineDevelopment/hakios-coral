@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-enum coral_media_part { MEDIA_AUDIO, MEDIA_SOUND, MEDIA_CAMERA, MEDIA_CHIPS, MEDIA_PORT, MEDIA_VIDEO };
+enum coral_media_part { MEDIA_AUDIO, MEDIA_SOUND, MEDIA_CAMERA, MEDIA_CHIPS, MEDIA_PORT, MEDIA_VIDEO, MEDIA_LOUD };
 
 static inline int coral_media_value(const char *part,int what)
 {
@@ -16,6 +16,7 @@ static inline int coral_media_value(const char *part,int what)
         {"camera",MEDIA_CAMERA,11},     // coral_camera.c. 1 the regulator, 2 to 4 one camera's id, 6 to 8 its picture, 9 to 11 raw
         {"chips",MEDIA_CHIPS,2},        // coral_chips.c. 1 the amplifiers' ids, 2 the microphones' chip
         {"port",MEDIA_PORT,255},        // The same. So many seconds of what is in the USB-C port
+        {"loud",MEDIA_LOUD,102},        // The speakers at iOS's loudest: so many dB under Android's level, 6 at least
         {"video",MEDIA_VIDEO,2},        // venus.c. 1 decodes a test picture, 2 leaves it on, 0 turns it off
     };
     for (unsigned i=0;i<sizeof(parts)/sizeof(parts[0]);i++)
@@ -25,12 +26,13 @@ static inline int coral_media_value(const char *part,int what)
 
 #ifdef CORAL_AUDIO
 extern bool coral_audio_run(unsigned steps),coral_audio_sound(unsigned level),coral_camera_run(unsigned what),
-            coral_chips_run(unsigned what),coral_port_run(unsigned seconds),coral_video_run(unsigned what);
+            coral_chips_run(unsigned what),coral_port_run(unsigned seconds),coral_video_run(unsigned what),coral_sound_loud(unsigned db);
 static inline bool coral_media_run(unsigned value)
 {
 #if CORAL_AUDIO
     if (value>>8==MEDIA_AUDIO) return coral_audio_run(value&255);
     if (value>>8==MEDIA_SOUND) return coral_audio_sound(value&255);
+    if (value>>8==MEDIA_LOUD) return coral_sound_loud(value&255);
 #endif
 #if CORAL_CAMERA
     if (value>>8==MEDIA_CAMERA) return coral_camera_run(value&255);
