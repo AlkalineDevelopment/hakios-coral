@@ -214,6 +214,14 @@ static void io_nodes(struct writer *w)
     prop(w, "ranges", ranges, sizeof(ranges));
     u32(w, "#address-cells", 2);
     u32(w, "#size-cells", 2);
+#ifdef CORAL_CAMERA
+    // Where MobileGestalt looks for "still-camera" and which way the cameras face. No
+    // driver matches it, it says nothing else.
+    begin(w, "isp");
+    u32(w, "camera-rear", 1);
+    u32(w, "camera-front", 1);
+    end(w);
+#endif
     begin(w, "gic");
     string(w, "device_type", "interrupt-controller");
     string(w, "compatible", "arm,gic-v3");

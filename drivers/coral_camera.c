@@ -361,7 +361,7 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     last=live_ms();
     for (;;) {
         cam_nap(1000);
-        bool ended=cam_get(CAP_IFE+0x2060)&1,began=!(cam_get(CAP_IFE+0x4ac)&2),ask=false,move=false;
+        bool ended=cam_get(CAP_IFE+0x2060)&1,began=cap_began(cap),ask=false,move=false;
         uint64_t ms=live_ms();
         lck_mtx_lock(&cam_lock);
         if (ended) {
@@ -382,7 +382,9 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
             live.move=false;
         }
         if (began) coral_ring_began(&live.ring);
-        int give=coral_ring_promise(&live.ring);
+        // An address given now is taken where the next frame begins, once for each frame, and
+        // only when the one before has been taken.
+        int give=live.ring.writing>=0 && !(cam_get(CAP_IFE+0x4ac)&2) ? coral_ring_promise(&live.ring) : -1;
         if (give>=0) {
             cam_put(CAP_IFE+0x2214,FRAME_AT+(uint32_t)give*LIVE_FAR);
             cam_put(CAP_IFE+0x4ac,2);
@@ -398,7 +400,13 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
             printf("CORAL CAMERA %s rests after %llu frames in %llu ms, %llu lost\n",t->name,done,ms-begun,lost);
             return CAP_OK;
         }
-        if (ms-last>LIVE_FRAME_MS) return CAP_NO_FRAME;
+        if (ms-last>LIVE_FRAME_MS) {
+            printf("CORAL CAMERA %s: %llu frames, %llu lost, packets %#x, bad %#x and %#x, receiver %#x, path %#x, writer %#x/%#x\n",t->name,done,lost,
+                   cam_get(CAP_CSID+0x160),cam_get(CAP_CSID+0x164),cam_get(CAP_CSID+0x168),cam_get(CAP_CSID+0x20),cam_get(CAP_CSID+0x40),
+                   cam_get(CAP_IFE+0x2060),cam_get(CAP_IFE+0x7c));
+            (void)cam_faults();
+            return CAP_NO_FRAME;
+        }
         if (ended && done%30==0 && cam_faults()) return CAP_MEMORY;
         if (ask && (next.lines!=now.lines || next.gain!=now.gain || next.frame!=now.frame)) {
             if (!cam_expose(cam,t,next.lines,coral_gain_code(next.gain,cam_use[n].gain),next.frame)) return CAP_SENSOR;
