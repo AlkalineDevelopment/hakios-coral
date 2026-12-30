@@ -7,6 +7,25 @@
 #include <string.h>
 #include <unistd.h>
 #include "motion_note.h"
+#ifdef CORAL_TUNING
+#include "coral_tuning.h"       // tools/camera_tuning.py, private
+#endif
+
+// The colours of the camera whose name is in the path. Without the phone's own files: none.
+const void *coral_tuning(const char *path,size_t *bytes);
+const void *coral_tuning(const char *path,size_t *bytes)
+{
+#ifdef CORAL_TUNING
+    static const struct { const char *name; const void *data; size_t bytes; } all[]={
+        {"camera-imx363.",coral_tuning_imx363,sizeof(coral_tuning_imx363)},{"camera-imx481.",coral_tuning_imx481,sizeof(coral_tuning_imx481)},
+        {"camera-imx520.",coral_tuning_imx520,sizeof(coral_tuning_imx520)},
+    };
+    for (unsigned i=0;i<sizeof(all)/sizeof(all[0]);i++) if (strstr(path,all[i].name)) { *bytes=all[i].bytes; return all[i].data; }
+#endif
+    (void)path;
+    *bytes=0;
+    return NULL;
+}
 
 static int from;
 static void *lines(void *ignored)

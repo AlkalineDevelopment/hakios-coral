@@ -30,6 +30,7 @@
 #include "coral_capture.h"
 #include "coral_live.h"
 #include "coral_lens.h"
+#include "coral_torch.h"
 #include <sys/board/camera.h>
 #include <sys/conf.h>
 #include <sys/errno.h>
@@ -530,12 +531,96 @@ static const struct cdevsw live_switch={
     .d_open=live_open,.d_close=live_close,.d_read=live_read,.d_write=live_write,.d_ioctl=eno_ioctl,.d_stop=eno_stop,.d_reset=eno_reset,
     .d_select=eno_select,.d_mmap=eno_mmap,.d_strategy=eno_strat,
 };
+// ---- the flashlight --------------------------------------------------------------
+// /dev/hakios-torch as HakiOS has it: a level of 0 to 1000 is written, what is lit is read.
+static struct coral_torch torch;
+static uint32_t torch_level;
+static bool torch_runs;
+static LCK_MTX_DECLARE(torch_lock,&cam_group);
+static int torch_channel[2]={-1,-1};                        // The flash part and the thermometer of PM8150L
+static vm_offset_t torch_write;
+static bool torch_read_at(int channel,uint8_t reg,uint8_t *v)
+{
+    hakios_spmi_lock();
+    const char *problem=channel<0 ? "none" : hakios_spmi_read(hakios_spmi_observer(&cam_arb,(uint32_t)channel),reg,v,1);
+    hakios_spmi_unlock();
+    return !problem;
+}
+static bool torch_get(uint8_t reg,uint8_t *v) { return torch_read_at(torch_channel[0],reg,v); }
+static bool torch_heat(uint8_t reg,uint8_t *v) { return torch_read_at(torch_channel[1],reg,v); }
+static bool torch_put(uint8_t reg,uint8_t v)
+{
+    hakios_spmi_lock();
+    const char *problem=hakios_spmi_write(torch_write,reg,v);
+    hakios_spmi_unlock();
+    return !problem;
+}
+static const struct coral_torch_io torch_io={torch_get,torch_put,torch_heat};
+static bool torch_ready(void)
+{
+    bool ours=false,ignored=false;
+    if (torch.found) return true;
+    if (!cam_ready()) return false;
+    torch_channel[0]=hakios_spmi_find(&cam_arb,0x5d3,&ours);
+    torch_channel[1]=hakios_spmi_find(&cam_arb,0x424,&ignored);
+    if (torch_channel[0]<0 || !ours || torch_channel[1]<0) return false;
+    torch_write=ml_io_map(0x0c600000UL+ARB_WRITE_CHANNEL*(unsigned)torch_channel[0],ARB_WRITE_SIZE);
+    return torch_write && coral_torch_find(&torch,&torch_io);
+}
+// Lives while there is light, and looks after it.
+static void torch_thread(__unused void *arg,__unused wait_result_t r)
+{
+    bool more=true;
+    while (more) {
+        lck_mtx_lock(&torch_lock);
+        bool ok=coral_torch_set(&torch,torch_level) && (!torch.lit || coral_torch_well(&torch));
+        if (!ok) { printf("CORAL CAMERA the flashlight stays off: %s\n",torch.why); torch_level=0; }
+        more=torch.lit;
+        if (!more) torch_runs=false;
+        lck_mtx_unlock(&torch_lock);
+        if (more) cam_nap(100000);
+    }
+    thread_terminate(current_thread());
+}
+static int torch_dev_write(__unused dev_t dev,struct uio *uio,__unused int flags)
+{
+    uint32_t to;
+    if (uio_resid(uio)!=(user_ssize_t)sizeof(to)) return EINVAL;
+    int error=uiomove((caddr_t)&to,sizeof(to),uio);
+    if (error) return error;
+    lck_mtx_lock(&torch_lock);
+    if (!torch_ready() || torch.broken) error=EIO;
+    else {
+        torch_level=to>1000 ? 1000 : to;
+        if (torch_runs) (void)coral_torch_set(&torch,torch_level);
+        else if (torch_level) {
+            thread_t t;
+            if (kernel_thread_start(torch_thread,NULL,&t)==KERN_SUCCESS) { thread_deallocate(t); torch_runs=true; }
+            else error=ENOMEM;
+        }
+    }
+    lck_mtx_unlock(&torch_lock);
+    return error;
+}
+static int torch_dev_read(__unused dev_t dev,struct uio *uio,__unused int flags)
+{
+    uint32_t is=torch.level;
+    return uiomove((caddr_t)&is,(int)MIN((user_ssize_t)sizeof(is),uio_resid(uio)),uio);
+}
+static int torch_dev_open(__unused dev_t dev,__unused int flags,__unused int type,__unused struct proc *p) { return 0; }
+static const struct cdevsw torch_switch={
+    .d_open=torch_dev_open,.d_close=torch_dev_open,.d_read=torch_dev_read,.d_write=torch_dev_write,.d_ioctl=eno_ioctl,.d_stop=eno_stop,
+    .d_reset=eno_reset,.d_select=eno_select,.d_mmap=eno_mmap,.d_strategy=eno_strat,
+};
+
 // iOS looks for cameras once, when its camera service starts.
 void coral_camera_init(void);
 void coral_camera_init(void)
 {
     int major=cdevsw_add(-1,&live_switch);
     if (major<0 || !devfs_make_node(makedev(major,0),DEVFS_CHAR,UID_ROOT,GID_WHEEL,0666,"hakios-camera")) printf("CORAL CAMERA has no device\n");
+    major=cdevsw_add(-1,&torch_switch);
+    if (major<0 || !devfs_make_node(makedev(major,0),DEVFS_CHAR,UID_ROOT,GID_WHEEL,0666,"hakios-torch")) printf("CORAL CAMERA has no flashlight\n");
 }
 
 static void cam_work(void *arg,__unused wait_result_t r)

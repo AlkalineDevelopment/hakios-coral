@@ -27,6 +27,14 @@ for file in components/camera/src/{camera_device.c,camera_isp.c,camera_isp.h,inj
     git -C "$common" show "$COMMON_SHA:$file" > "$work/display/common/$file"
 done
 camera="$work/display/common/components/camera/src"
+(cd "$work/display/common" && git apply --no-index "$repo/user/camera.patch")
+# The sensors' own colours, from the phone's vendor partition. Without cameras the library sleeps.
+tuning=()
+if [[ ${CORAL_CAMERA:-0} == 1 ]]; then
+    mkdir "$work/display/private"
+    python3 -B tools/camera_tuning.py "$lab/private/google/vendor-image/camera" "$work/display/private/coral_tuning.h"
+    tuning+=(-DCORAL_TUNING "-I$work/display/private")
+fi
 # The slider and the switch of Auto-Brightness, for the kernel's backlight.
 light="$work/display/inject_brightness.c"
 git -C "$common" show "$COMMON_SHA:components/brightness/inject_brightness.c" > "$light"
@@ -85,7 +93,7 @@ while read -r library; do
         libcoral-network.dylib) component "$library" -framework CoreFoundation user/network.c ;;
         libcoral-bluetooth.dylib) component "$library" -framework CoreFoundation -framework IOKit user/bluetooth.c ;;
         libcoral-capture.dylib)
-            component "$library" -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
+            component "$library" ${tuning[@]+"${tuning[@]}"} -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
                 user/capture.c "$camera/inject_capture.c" "$camera/camera_device.c" "$camera/camera_isp.c" ;;
         libcoral-viewfinder.dylib)
             component "$library" -framework CoreFoundation -lobjc "$camera/inject_camera_app.c" user/apps.c user/dictation.m ;;

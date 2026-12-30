@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import adsp_firmware  # noqa: E402
 import camera_sensors  # noqa: E402
+import camera_tuning  # noqa: E402
 
 LAB = Path(os.environ.get("CORAL_LAB", Path.home() / "Developer/coral-lab"))
 COMMON = Path(os.environ.get("HAKIOS", LAB / "hakios-dev"))
@@ -106,6 +107,39 @@ def made_up(number, **change):
     return module(number, 0x1A if number == 0x481 else 0x10, up, down, **change)
 
 
+def tuning(change=None, matrix=(1.5, -0.4, -0.1, -0.2, 1.3, -0.1, 0.1, -0.8, 1.7), points=13):
+    m = ModuleWriter()
+    same = camera_tuning.SAME
+    for name, record, values in (("cc13", camera_tuning.MATRIX, same), ("cc13", camera_tuning.MATRIX, matrix),
+                                 ("lsc34", camera_tuning.SHADING, tuple(1 + i / 1000 for i in range(4 * 221)))):
+        below = m.add(f"mod_{name}_cct_data", struct.pack(record, 1, 3000, *values) + struct.pack(record, 4000, 9000, *values))
+        m.add(f"mod_{name}_aec_data", struct.pack("<f4xf4xf4xf4x2Q", 1, 485, 0, 0, 2, below))
+    m.add("refPtV1", b"".join(struct.pack("<f4xf4x", 0.4 + i / 50, 0.8 - i / 50) for i in range(points)))
+    if change:
+        change(m)
+    return camera_sensors.Module(m.bytes())
+
+
+class TuningTest(unittest.TestCase):
+    def test_colours(self):
+        m = tuning()
+        colour, lens, refs = camera_tuning.matrices(m), camera_tuning.shading(m), camera_tuning.lights(m)
+        self.assertAlmostEqual(colour[0][2][1][2][0], 1.5)
+        self.assertEqual((len(lens[0][2]), len(lens[0][2][0][2]), len(refs), refs[0][2]), (2, 884, 10, 10000))
+        packed = camera_tuning.pack(colour, lens, refs)
+        self.assertEqual(packed[:12], b"RWCISP02" + struct.pack("<I", 1))
+        self.assertEqual(len(packed), 8 + 4 + 12 + 2 * 44 + 4 + 12 + 2 * (8 + 884 * 4) + 4 + 120)
+
+    def test_refused(self):
+        self.assertIsNone(camera_tuning.matrices(tuning(matrix=camera_tuning.SAME)))
+        with self.assertRaises(ValueError):
+            camera_tuning.matrices(tuning(matrix=(2.0,) * 9))
+        with self.assertRaises(ValueError):
+            camera_tuning.matrices(tuning(matrix=(float("nan"),) * 9))
+        with self.assertRaises(ValueError):
+            camera_tuning.lights(tuning(points=12))
+
+
 class ChipTest(unittest.TestCase):
     def test_who_is_there(self):
         with tempfile.TemporaryDirectory() as td:
@@ -127,6 +161,13 @@ class ChipTest(unittest.TestCase):
             subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                             "-fno-sanitize-recover=all", ROOT / "tests/live.c", "-o", exe], check=True)
             self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "LIVE PASS\n")
+
+    def test_flashlight(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "torch"
+            subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", ROOT / "tests/torch.c", "-o", exe], check=True)
+            self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "TORCH PASS\n")
 
     def test_what_phone_usb_may_ask(self):
         with tempfile.TemporaryDirectory() as td:
