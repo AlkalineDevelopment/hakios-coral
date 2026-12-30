@@ -56,12 +56,21 @@ static bool coral_sound_argument(const char *name,void *to,int bytes)
 #include "coral_speaker.h"
 extern const struct coral_io *coral_chip_pins(void);    // coral_chips.c
 static struct coral_speakers speakers;
-static bool speakers_prepare(__unused const uint8_t *file,__unused uint64_t size) { return coral_speakers_prepare(&speakers,coral_chip_pins()); }
-static bool speakers_start(void) { return coral_speakers_start(&speakers); }
-static bool speakers_volume(uint32_t below,__unused uint32_t ms) { return coral_speakers_volume(&speakers,below); }
-static bool speakers_healthy(void) { return coral_speakers_healthy(&speakers); }
-static void speakers_stop(void) { coral_speakers_rest(&speakers); }
-static void speakers_quiesce(void) { coral_speakers_cut(&speakers); }
+// One at a time on their wires: the watcher looks after them while the cable may ask for something.
+static LCK_GRP_DECLARE(speakers_group,"coral-speakers");
+static LCK_MTX_DECLARE(speakers_lock,&speakers_group);
+#define SPEAKERS_DO(type,what) do { lck_mtx_lock(&speakers_lock); type done=(what); lck_mtx_unlock(&speakers_lock); return done; } while (0)
+static bool speakers_prepare(__unused const uint8_t *file,__unused uint64_t size) { SPEAKERS_DO(bool,coral_speakers_prepare(&speakers,coral_chip_pins())); }
+static bool speakers_start(void) { SPEAKERS_DO(bool,coral_speakers_start(&speakers)); }
+static bool speakers_volume(uint32_t below,__unused uint32_t ms) { SPEAKERS_DO(bool,coral_speakers_volume(&speakers,below)); }
+static bool speakers_healthy(void) { SPEAKERS_DO(bool,coral_speakers_healthy(&speakers)); }
+static void speakers_stop(void)
+{
+    lck_mtx_lock(&speakers_lock);
+    coral_speakers_rest(&speakers);
+    lck_mtx_unlock(&speakers_lock);
+}
+static void speakers_quiesce(void) { coral_speakers_cut(&speakers); }       // On a panic's way out: no lock
 #else
 // In the place of the amplifiers' driver: always well, never touched.
 static bool speakers_prepare(__unused const uint8_t *file,__unused uint64_t size) { return true; }
