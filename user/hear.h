@@ -34,8 +34,10 @@ static bool hear_telling(const char *text)
 // letters on. A line of the log holds 225.
 static const char *hear_short(const char *text)
 {
-    const char *end=strncmp(text,"<<<<",4) ? NULL : strstr(text,"]: ");
-    if (!end || end-text<60) return text;
+    const char *end=strncmp(text,"<<<<",4) ? NULL : strchr(text,']');
+    // Also in a block of the method: "]_block_invoke_2: "
+    const char *colon=end ? strstr(end,": ") : NULL;
+    if (!colon || colon-end>24 || end-text<60) return text;
     return end-40;
 }
 static void hear(uint8_t level)
