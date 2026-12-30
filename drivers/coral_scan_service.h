@@ -195,10 +195,16 @@ void *coral_scan_frame(void)
     return NULL;
 }
 static void coral_scan_overlay(volatile uint32_t *fb,unsigned across);
+#if CORAL_USB
+static void coral_sign_fresh(volatile uint32_t *fb);
+#endif
 void coral_scan_present(void *pixels);
 void coral_scan_present(void *pixels)
 {
     coral_scan_overlay(pixels,coral_panel.stride/4);
+#if CORAL_USB
+    coral_sign_fresh(pixels);
+#endif
     coral_scan_show(&coral_panel);
 }
 // The start of the panel's next frame and the time between two, in ticks.
@@ -260,3 +266,69 @@ static void coral_print(volatile uint32_t *fb,unsigned across,unsigned x,unsigne
             if (font[c][i/7]>>(i%7)&1) coral_ink(fb,across,x+i/7*s,y+i%7*s,s,s,ink);
     }
 }
+
+#if CORAL_USB
+// ---- who is touching -------------------------------------------------------
+// USER for a person, RC for the lab Mac, at the top of the screen where iOS leaves
+// room between the clock and Wi-Fi. A frame gets it with the rest. When iOS draws
+// nothing, the cable's thread puts it into the picture on the panel or takes it out
+// again, with the pixels that were under it.
+#include "coral_hands.h"
+extern uint64_t coral_person_ms,coral_mac_ms;   // coral_fts.c and coral_usb_service.h
+uint64_t coral_person_ms,coral_mac_ms;
+static bool link_hands_allowed(void);
+enum { SIGN_WIDE=88, SIGN_HIGH=30, SIGN_TOP=4, SIGN_SIZE=3 };
+static struct { uint32_t under[SIGN_WIDE*SIGN_HIGH]; enum hands_who who; } coral_signs[SCAN_BUFFERS+1];
+static LCK_MTX_DECLARE(coral_sign_lock,&coral_view_group);
+
+static enum hands_who coral_sign_now(void)
+{
+    if (!link_hands_allowed()) return HANDS_NOBODY;
+    // Read before the clock, so that no touch lies in the future.
+    uint64_t person=__atomic_load_n(&coral_person_ms,__ATOMIC_ACQUIRE),mac=__atomic_load_n(&coral_mac_ms,__ATOMIC_ACQUIRE);
+    return hands_sign(panel_now()/NSEC_PER_MSEC,person,mac);
+}
+static void coral_sign_move(volatile uint32_t *fb,unsigned b,bool back)
+{
+    unsigned across=coral_panel.stride/4,left=(coral_panel.wide-SIGN_WIDE)/2;
+    for (unsigned y=0;y<SIGN_HIGH;y++) for (unsigned x=0;x<SIGN_WIDE;x++) {
+        volatile uint32_t *p=fb+(SIGN_TOP+y)*across+left+x;
+        uint32_t *u=&coral_signs[b].under[y*SIGN_WIDE+x];
+        if (back) *p=*u; else *u=*p;
+    }
+}
+static void coral_sign_put(volatile uint32_t *fb,unsigned b,enum hands_who who)
+{
+    unsigned across=coral_panel.stride/4,left=(coral_panel.wide-SIGN_WIDE)/2;
+    coral_signs[b].who=who;
+    if (who==HANDS_NOBODY) return;
+    coral_sign_move(fb,b,false);
+    const char *text=who==HANDS_MAC ? "RC" : "USER";
+    unsigned wide=(unsigned)strlen(text)*6*SIGN_SIZE-SIGN_SIZE;
+    coral_ink(fb,across,left,SIGN_TOP,SIGN_WIDE,SIGN_HIGH,DARK);
+    coral_print(fb,across,left+(SIGN_WIDE-wide)/2,SIGN_TOP+5,SIGN_SIZE,who==HANDS_MAC ? AMBER : MINT,text);
+}
+// A new picture that nobody sees yet. From the presenter only.
+static void coral_sign_fresh(volatile uint32_t *fb)
+{
+    unsigned b=coral_panel.drawing;
+    if (!b || b>SCAN_BUFFERS || coral_panel.wide<4*SIGN_WIDE) return;
+    lck_mtx_lock(&coral_sign_lock);
+    coral_sign_put(fb,b,coral_sign_now());
+    lck_mtx_unlock(&coral_sign_lock);
+}
+// The picture on the panel. The presenter draws into another one for two frames yet.
+static void coral_sign_look(void)
+{
+    if (!coral_panel.on || coral_panel.wide<4*SIGN_WIDE) return;
+    lck_mtx_lock(&coral_sign_lock);
+    unsigned b=__atomic_load_n(&coral_panel.shown,__ATOMIC_ACQUIRE);
+    enum hands_who who=coral_sign_now();
+    if (b && b<=SCAN_BUFFERS && coral_signs[b].who!=who) {
+        volatile uint32_t *fb=(volatile uint32_t *)(coral_room()+(coral_scan_address(&coral_panel,b)-CORAL_SCAN_FB-SCAN_FIRST));
+        if (coral_signs[b].who!=HANDS_NOBODY) coral_sign_move(fb,b,true);
+        coral_sign_put(fb,b,who);
+    }
+    lck_mtx_unlock(&coral_sign_lock);
+}
+#endif

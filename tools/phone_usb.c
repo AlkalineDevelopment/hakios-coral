@@ -15,6 +15,7 @@
 //   swipe X Y X2 Y2 [MS]     lifts while it moves, so a page flies on
 //   drag X Y X2 Y2 [MS]      rests before it lifts
 //   key power|up|down        a short press of a button
+// The last four wait until nobody has touched the screen for 5 s, half a minute at most.
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
@@ -107,17 +108,29 @@ static int shot(IOUSBDeviceInterface182 **d,const char *file)
     }
     bool ok=packed && pixels && have==s.bytes && picture_unpack(packed,have,pixels,s.wide,s.high) && png(file,pixels,s.wide,s.high);
     if (ok) printf("%u x %u, %u bytes, light %u%s\n",s.wide,s.high,s.bytes,s.light,s.flags&HANDS_TORN ? ", moved while it was taken" : "");
+    if (ok && s.quiet<HANDS_NEVER) printf("a person touched it %u s ago\n",s.quiet/1000);
     else fprintf(stderr,"No whole picture: %u of %u bytes\n",have,s.bytes);
     free(packed);
     free(pixels);
     return ok ? 0 : -1;
+}
+// The person at the phone goes first.
+static int turn(IOUSBDeviceInterface182 **d,struct coral_shot *s)
+{
+    for (unsigned waited=0;;waited++) {
+        if (head(d,s)) return -1;
+        if (s->quiet>=HANDS_PERSON_MS) return 0;
+        if (!waited) fprintf(stderr,"Someone is using the phone. Waiting\n");
+        if (waited==30) { fprintf(stderr,"Still in use. Nothing was touched\n"); return -1; }
+        sleep(1);
+    }
 }
 static int gesture(IOUSBDeviceInterface182 **d,int count,char **at)
 {
     struct coral_shot s;
     bool tap=!strcmp(at[0],"tap"),drag=!strcmp(at[0],"drag");
     int places=tap ? 2 : 4;
-    if (head(d,&s)) return -1;
+    if (turn(d,&s)) return -1;
     uint16_t p[4];
     for (int i=0;i<4;i++) {
         long v=strtol(at[1+(i<places ? i : i-2)],NULL,10),most=(long)(i%2 ? s.high : s.wide)-1;
@@ -173,7 +186,8 @@ int main(int argc,char **argv)
     } else if (hand) {
         n=gesture(d,argc-1,argv+1);
     } else if (key) {
-        n=ask(d,0x40,CORAL_USB_KEY,(uint16_t)button,0,NULL,0);
+        struct coral_shot s;
+        n=turn(d,&s) ? -1 : ask(d,0x40,CORAL_USB_KEY,(uint16_t)button,0,NULL,0);
     } else if (modem) {
         n=ask(d,0x40,CORAL_USB_MODEM,(uint16_t)atoi(argv[2]),0,NULL,0);
     } else if (record) {

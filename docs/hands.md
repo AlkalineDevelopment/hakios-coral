@@ -25,6 +25,9 @@ Places are pixels of the last picture, or of iOS's own screen before the first o
   itself, and little about smoothness.
 - **The finger** is the tenth of the touch controller. The touch thread moves it every 4 ms and sends the reports it
   sends for real ones, so real fingers work at the same time.
+- **Who is touching** shows at the top of the screen: `USER` for 5 seconds after a person's touch, `RC` (remote
+  control) for 30 seconds after the last request of the Mac, whose steps are often many seconds apart. The later of the
+  two wins. The Mac's touches wait until no person has touched the screen for 5 seconds, and give up after half a minute.
 - The code is in `drivers/coral_hands.h`, `drivers/coral_usb_service.h` and `drivers/coral_fts.c`. `tests/hands.c`
   unpacks pictures and follows gestures.
 

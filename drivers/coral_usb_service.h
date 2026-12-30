@@ -146,6 +146,8 @@ static unsigned link_picture(char *out,unsigned room,uint32_t from)
     if (from>=all || (from && from<HANDS_HEAD)) return 0;
     if (!from) {
         if (room>HANDS_HEAD) room=HANDS_HEAD;
+        uint64_t person=__atomic_load_n(&coral_person_ms,__ATOMIC_ACQUIRE);
+        link_shot.quiet=hands_quiet(panel_now()/NSEC_PER_MSEC,person);
         memcpy(out,&link_shot,room);
         return room;
     }
@@ -153,10 +155,9 @@ static unsigned link_picture(char *out,unsigned room,uint32_t from)
     memcpy(out,link_packed+(from-HANDS_HEAD),room);
     return room;
 }
-static bool link_hands(unsigned what,unsigned value,unsigned index)
+static bool link_hand(unsigned what,unsigned value,unsigned index)
 {
     struct coral_hand *h=&coral_lab_hand;
-    if (!link_hands_allowed()) return false;
     switch (what) {
     case CORAL_USB_SHOT: return !value && !index && link_shoot();
     case CORAL_USB_FROM: case CORAL_USB_TO: {
@@ -176,6 +177,14 @@ static bool link_hands(unsigned what,unsigned value,unsigned index)
         return true;
     default: return false;
     }
+}
+static bool link_hands(unsigned what,unsigned value,unsigned index)
+{
+    if (!link_hands_allowed()) return false;
+    bool ok=link_hand(what,value,index);
+    // Looking counts too. The next touch is seldom far.
+    __atomic_store_n(&coral_mac_ms,panel_now()/NSEC_PER_MSEC,__ATOMIC_RELEASE);
+    return ok;
 }
 
 // drivers/radio/mpss.c. Wi-Fi starts by itself some time after the first of these is called; the other asks over the cable.
@@ -219,13 +228,14 @@ static void link_worker(__unused void *arg,__unused wait_result_t r)
     __atomic_store_n(&coral_usb_code,code,__ATOMIC_RELEASE);
     printf("CORAL USB %s, code %u\n",code ? "off" : "ready",code);
     unsigned asked=0;
-    uint64_t soon=0;
+    uint64_t soon=0,looked=0;
     while (!code && !coral_link.broken) {
         coral_usb_poll(&coral_link);
         if (coral_link.restart) link_restart();
         // One request seldom comes alone. The next is there within moments.
         if (coral_link.configured && asked!=coral_link.requests) soon=panel_now()+4000000;
         asked=coral_link.requests;
+        if (panel_now()-looked>50000000) { coral_sign_look(); looked=panel_now(); }
         if (panel_now()<soon) delay(20);
         else delay_for_interval(coral_link.configured ? 2 : 10,NSEC_PER_MSEC);
     }

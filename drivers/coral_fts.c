@@ -198,6 +198,7 @@ unsigned coral_lmh_references(void)
 #if CORAL_USB
 #include "coral_hands.h"
 extern struct coral_hand coral_lab_hand;   // coral_usb_service.h
+extern uint64_t coral_person_ms,coral_mac_ms;   // coral_scan_service.h
 static uint64_t touch_ms(void)
 {
     uint64_t ns;
@@ -375,6 +376,9 @@ static unsigned scan_contacts(void)
                 if (s.action==CONTACT_NONE) continue;
                 uint32_t type=s.action==CONTACT_DOWN ? HAKIOS_TOUCH_DOWN :
                               s.action==CONTACT_MOVE ? HAKIOS_TOUCH_MOVE : HAKIOS_TOUCH_UP;
+#if CORAL_USB
+                __atomic_store_n(&coral_person_ms,touch_ms(),__ATOMIC_RELEASE);
+#endif
                 if (sender) {
                     struct coral_digitizer_frame frame;
                     unsigned n=coral_digitizer_encode(&frame,&state,s,mach_absolute_time(),sender);
@@ -394,6 +398,7 @@ static unsigned scan_contacts(void)
         if (sender) {
             struct coral_sample s=hands_step(&coral_lab_hand,&state,touch_ms());
             if (s.action!=CONTACT_NONE) {
+                __atomic_store_n(&coral_mac_ms,touch_ms(),__ATOMIC_RELEASE);
                 struct coral_digitizer_frame frame;
                 unsigned n=coral_digitizer_encode(&frame,&state,s,mach_absolute_time(),sender);
                 if (!n) return 85;

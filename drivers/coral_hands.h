@@ -6,9 +6,27 @@
 #pragma once
 #include "coral_contacts.h"
 
-enum { HANDS_MAGIC=0x53484f54, HANDS_HEAD=24, HANDS_TORN=1, HANDS_FINGER=CORAL_FINGERS-1, HANDS_LONGEST=10000 };
+// Who touched last. A person's sign goes soon. The Mac's stays between two of its
+// steps, which are often many seconds apart, so that nobody reaches in between.
+enum hands_who { HANDS_NOBODY, HANDS_PERSON, HANDS_MAC };
+enum { HANDS_PERSON_MS=5000, HANDS_MAC_MS=30000 };
+// Milliseconds of the last touch of each, 0 for never.
+static inline enum hands_who hands_sign(uint64_t now,uint64_t person,uint64_t mac)
+{
+    bool here=person && now-person<HANDS_PERSON_MS,there=mac && now-mac<HANDS_MAC_MS;
+    if (here && (!there || person>=mac)) return HANDS_PERSON;
+    return there ? HANDS_MAC : here ? HANDS_PERSON : HANDS_NOBODY;
+}
+
+enum { HANDS_MAGIC=0x53484f55, HANDS_HEAD=28, HANDS_TORN=1, HANDS_FINGER=CORAL_FINGERS-1, HANDS_LONGEST=10000 };
 // What comes before the packed picture. The size is always known, a picture only after a request.
-struct coral_shot { uint32_t magic,wide,high,bytes,light,flags; };
+// quiet: milliseconds since a person touched the screen, HANDS_NEVER at most.
+enum { HANDS_NEVER=1000000 };
+struct coral_shot { uint32_t magic,wide,high,bytes,light,flags,quiet; };
+static inline uint32_t hands_quiet(uint64_t now,uint64_t person)
+{
+    return person && now-person<HANDS_NEVER ? (uint32_t)(now-person) : HANDS_NEVER;
+}
 _Static_assert(sizeof(struct coral_shot)==HANDS_HEAD,"the Mac reads the same");
 
 // At most this much: four bytes for a pixel that is like no other before it.

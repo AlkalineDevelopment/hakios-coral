@@ -62,6 +62,13 @@ int main(void)
     picture(1,1,noise,0);
     picture(63,1,flat,0);
 
+    // Who touched last: a person for 5 s, the Mac for 30, and a person's touch shows in between.
+    assert(hands_sign(100000,0,0)==HANDS_NOBODY && hands_sign(100000,99000,0)==HANDS_PERSON && hands_sign(100000,95000,0)==HANDS_NOBODY);
+    assert(hands_sign(100000,0,71000)==HANDS_MAC && hands_sign(100000,0,70000)==HANDS_NOBODY);
+    assert(hands_sign(100000,99000,98000)==HANDS_PERSON && hands_sign(100000,98000,99000)==HANDS_MAC);
+    assert(hands_sign(100000,94000,80000)==HANDS_MAC);
+    assert(hands_quiet(9000,0)==HANDS_NEVER && hands_quiet(9000,8000)==1000 && hands_quiet(9000000,1)==HANDS_NEVER);
+
     unsigned moves;
     uint64_t took=0;
     // Nothing asked, nothing done.
