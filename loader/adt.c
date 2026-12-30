@@ -89,7 +89,8 @@ static void end(struct writer *w)
 #elif CORAL_TILES==1
 #define CORAL_TILE_ARGS " metal_gmem=1"
 #else
-#define CORAL_TILE_ARGS " metal_gmem=1 metal_gmem_cycle=0,2147483648@8"
+// In turns: tiles with the GPU's own sorting of the draws by tile, tiles without it, no tiles
+#define CORAL_TILE_ARGS " metal_gmem=1 metal_gmem_binning=1 metal_gmem_cycle=0,16,2147483648@8"
 #endif
 // A build with the camera's messages has every step of a slow picture timed on the GPU.
 #ifdef CORAL_CAMERA_LOG

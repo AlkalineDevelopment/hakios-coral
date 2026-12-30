@@ -197,7 +197,7 @@ case "$kind" in
             1) grep -aFq 'CORAL CAMERA' "$kernel"; flags+=(-DCORAL_CAMERA)
                if [[ ${CORAL_CAMERA_LOG:-0} == 1 ]]; then flags+=(-DCORAL_CAMERA_LOG); fi ;;
         esac
-        # 1: the GPU draws in tiles. 2: in turns, eight seconds with and eight without them.
+        # 1: the GPU draws in tiles. 2: in turns of eight seconds, with its sorting by tile, without, and no tiles.
         case ${CORAL_TILES:-0} in 0) ;; 1|2) flags+=("-DCORAL_TILES=$CORAL_TILES") ;; *) echo "CORAL_TILES is 0, 1 or 2" >&2; exit 1 ;; esac
         case ${CORAL_VIDEO:-0} in
             0) if grep -aFq 'CORAL VIDEO' "$kernel"; then echo "Refusing the video hardware without CORAL_VIDEO=1" >&2; exit 1; fi ;;
