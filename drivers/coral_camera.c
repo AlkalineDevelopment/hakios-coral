@@ -353,12 +353,12 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     live.streaming=live.camera==n;
     live.read_at=live_ms();
     lck_mtx_unlock(&cam_lock);
+    // The lens first: its chip takes its time, and from the first frame on the writer wants
+    // an address for each. Without one it stops and never says so.
+    bool lit=coral_lens_on(lens,cam,t,live.lens[n]);
     uint64_t last=live_ms(),begun=last,next_at=0;
     if (!cam_expose(cam,t,now.lines,coral_gain_code(now.gain,cam_use[n].gain),now.frame) || !coral_cam_writes(cam,t,t->on,t->on_count)) return CAP_SENSOR;
-    // The chip starts by itself with the supply and may take longer than the first frame.
-    bool lit=coral_lens_on(lens,cam,t,live.lens[n]);
     printf("CORAL CAMERA %s live, %u x %u, lens %s%s\n",t->name,m->width,m->height,lit ? "moves" : "stays",lens->steady ? ", steadied" : "");
-    last=live_ms();
     for (;;) {
         cam_nap(1000);
         bool ended=cam_get(CAP_IFE+0x2060)&1,began=cap_began(cap),ask=false,move=false;
@@ -385,6 +385,8 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
         // An address given now is taken where the next frame begins, once for each frame, and
         // only when the one before has been taken.
         int give=live.ring.writing>=0 && !(cam_get(CAP_IFE+0x4ac)&2) ? coral_ring_promise(&live.ring) : -1;
+        // No place free, or the start of a frame was missed: the one it has once more.
+        if (give<0 && ended && live.ring.promised<0) give=live.ring.writing>=0 ? live.ring.writing : 0;
         if (give>=0) {
             cam_put(CAP_IFE+0x2214,FRAME_AT+(uint32_t)give*LIVE_FAR);
             cam_put(CAP_IFE+0x4ac,2);
