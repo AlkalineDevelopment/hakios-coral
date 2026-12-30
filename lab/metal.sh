@@ -48,7 +48,7 @@ git -C "$src" diff --exit-code HEAD --
 # A build of the same sources, patches, compiler and scripts is kept.
 stamp=$({ echo "$METAL_SHA"; cat "$repo"/patches/metal/*.patch "$repo/lab/metal-requirements.txt" \
               "$repo/lab/metal.sh" "$repo"/tools/metal_{sweep,bundle}.py
-          xcrun clang --version; "$as" --version; } | shasum -a 256 | cut -d' ' -f1)
+          xcrun clang --version; "$as" --version; xcrun -sdk iphoneos metal --version; cat "$repo/tools/metallib_header.py"; } | shasum -a 256 | cut -d' ' -f1)
 done="$lab/artifacts/metal"
 if [[ ${1:-build} == build && $(cat "$done/stamp" 2>/dev/null || true) == "$stamp" ]]; then
     python3 -B "$repo/tools/metal_bundle.py" "$done/HakiosMetal.bundle" --compare "$done/manifest.json"
@@ -157,6 +157,12 @@ new="$work/HakiosMetal.bundle"
 mkdir -p "$new/share"
 flags=(-arch arm64e -isysroot "$sdk" -miphoneos-version-min=16.5 -O2 -DHAKIOS_METAL_A640=1
        "-DHM_IMAGE_ROOT=\"$bundle\"" -DHM_SHOWN=\"\" -I"$plugin/include" -I"$plugin/plugin")
+# The one shader of the plug-in's own. Needs Xcode's Metal Toolchain: xcodebuild -downloadComponent MetalToolchain
+(cd "$top/tree/components/metal/plugin/plugin" && xcrun -sdk iphoneos metal -std=ios-metal2.4 -target air64-apple-ios16.5 -O2 -Wall -Werror \
+    -c ycbcr.metal -o "$work/ycbcr.air")
+xcrun -sdk iphoneos metallib "$work/ycbcr.air" -o "$work/ycbcr.metallib"
+python3 -B "$repo/tools/metallib_header.py" "$work/ycbcr.metallib" "$work/ycbcr_metallib.h" ycbcr_metallib
+flags+=("-I$work")
 for source in HakiosMetalCA.m ca_paths.c; do
     (cd "$top/tree" && xnu-clang "${flags[@]}" -Wno-objc-protocol-property-synthesis -Wno-objc-multiple-method-names \
         -Wno-deprecated-declarations -c "components/metal/plugin/plugin/$source" -o "$work/$source.o")

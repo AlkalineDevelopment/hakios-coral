@@ -341,7 +341,7 @@ class PictureTest(unittest.TestCase):
             mac = ["xcrun", "-sdk", "macosx"]
             subprocess.run([*mac, "metal", "-std=macos-metal2.4", "-O2", "-Wall", "-Werror", "-c", ROOT / "user/camera.metal", "-o", work / "c.air"], check=True)
             subprocess.run([*mac, "metallib", work / "c.air", "-o", work / "c.metallib"], check=True)
-            subprocess.run([sys.executable, "-B", ROOT / "tools/camera_metallib.py", work / "c.metallib", work / "camera_metallib.h"], check=True)
+            subprocess.run([sys.executable, "-B", ROOT / "tools/metallib_header.py", work / "c.metallib", work / "camera_metallib.h", "camera_metallib"], check=True)
             src = work / "components/camera/src"
             subprocess.run([*mac, "clang", "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations", "-O1", "-fobjc-arc", "-I", work, "-I", src,
                             "-I", ROOT / "user", *(x for n in ("Foundation", "Metal", "CoreVideo", "IOSurface", "CoreGraphics", "ImageIO")

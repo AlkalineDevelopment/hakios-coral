@@ -1,0 +1,235 @@
+diff --git a/components/metal/plugin/plugin/HakiosMetalCA.m b/components/metal/plugin/plugin/HakiosMetalCA.m
+index f418c4e..881483d 100644
+--- a/components/metal/plugin/plugin/HakiosMetalCA.m
++++ b/components/metal/plugin/plugin/HakiosMetalCA.m
+@@ -586,6 +586,7 @@ @interface HakiosMetalTexture : _MTLResource {
+ 	MTLTextureSwizzleChannels _swizzle;
+ 	void (^_deallocator)(void *, NSUInteger);   /* a no-copy texture's: its caller's bytes are given back at dealloc */
+ 	int _ycbcr;                         /* a two-plane surface read as RGBA8 converted from it: 0 not, 1 BT.601, 2 BT.709 */
++	hakios_metal_texture *_ycbcrPlanes[2];  /* ... its two planes as the GPU reads them, for the copy it makes itself */
+ 	BOOL _ycbcrFull;                    /* ... '420f' (full range) rather than '420v' (video range) */
+ 	MTLPixelFormat _ycbcrFormat;        /* ... and the private format it was asked as (500, 540), which it answers */
+ 	void *_deallocBytes;
+@@ -606,6 +607,7 @@ - (void)hakiosSetTurned:(hakios_metal_texture *)surface rotation:(unsigned)rotat
+ - (void)hakiosWriteBackShadow;
+ - (void)hakiosWriteBackRegion:(MTLRegion)region;
+ static void hm_fps_shadow(BOOL in, double seconds);   /* metal_fps's count of the copies below */
++static BOOL hm_ycbcr_ready(hakios_metal_device *gpu);  /* the GPU converts two-plane pictures itself */
+ static void hm_fps_encoded(double seconds, BOOL held);   /* metal_fps: a buffer's making to its commit */
+ static BOOL hm_timeline_on(void);   /* metal_fps=timeline */
+ static void hm_fps_waited(double seconds);   /* metal_fps: time in -waitUntilCompleted */
+@@ -5366,7 +5368,17 @@ - (id)newTextureWithDescriptor:(MTLTextureDescriptor *)descriptor iosurface:(IOS
+ 		 * and only ever written through replace, and SpringBoard's heavy frames read a 1105x1160 one most after the
+ 		 * wallpaper) */
+ 		hakios_metal_texture *copy = NULL;
+-		if (hm_compress_ok() && [descriptor width] * [descriptor height] >= 65536) {
++		MTLTextureUsage copyUsage = MTLTextureUsageShaderRead;
++		/* (made by the GPU itself, hm_ycbcr(): a copy it can write) */
++		if (hm_ycbcr_ready(_gpu)) {
++			copyUsage |= MTLTextureUsageShaderWrite;
++			copy = hakios_metal_texture_new_levels(_gpu, 2, 70, (unsigned)[descriptor width], (unsigned)[descriptor height], 1,
++								(unsigned)copyUsage);
++			if (copy == NULL) {
++				copyUsage = MTLTextureUsageShaderRead;
++			}
++		}
++		if (copy == NULL && hm_compress_ok() && [descriptor width] * [descriptor height] >= 65536) {
+ 			copy = hakios_metal_texture_new_compressed(_gpu, 70, (unsigned)[descriptor width], (unsigned)[descriptor height],
+ 								   (unsigned)MTLTextureUsageShaderRead);
+ 		}
+@@ -5380,7 +5392,7 @@ - (id)newTextureWithDescriptor:(MTLTextureDescriptor *)descriptor iosurface:(IOS
+ 		}
+ 		HM_ONCE("a two-plane YCbCr surface sampled as format %lu is read through an RGBA8 copy converted from it, made again "
+ 			"when the surface changes\n", (unsigned long)[descriptor pixelFormat]);
+-		t = [[HakiosMetalTexture alloc] initWithHakiosDevice:self texture:copy descriptor:descriptor usage:MTLTextureUsageShaderRead];
++		t = [[HakiosMetalTexture alloc] initWithHakiosDevice:self texture:copy descriptor:descriptor usage:copyUsage];
+ 		[t hakiosShadowYCbCr:surface format:[descriptor pixelFormat]];
+ 		return t;
+ 	} else {
+@@ -5853,6 +5865,83 @@ - (void)removeAllDebugMarkers { }
+  * The texture: hakios-metal's GPU memory in the GPU's own layout, with Metal's vocabulary for a texture over it
+  * ============================================================================================================ */
+ 
++/* ---- two-plane pictures converted by the GPU (ycbcr.metal, compiled into ycbcr_metallib.h by the build) ---- */
++#if __has_include("ycbcr_metallib.h")
++#include "ycbcr_metallib.h"
++#endif
++static struct {
++	pthread_mutex_t lock;
++	BOOL tried;
++	hakios_metal_kernel *kernel;
++	hakios_metal_queue *queue;
++	hakios_metal_buffer *numbers;           /* the five ways, 256 bytes apart: 601 video, 601 full, 709 video, 709 full, the planes as they are */
++} hm_colours = { PTHREAD_MUTEX_INITIALIZER };
++
++static BOOL
++hm_ycbcr_ready(hakios_metal_device *gpu)
++{
++	pthread_mutex_lock(&hm_colours.lock);
++#ifdef HM_YCBCR_METALLIB
++	if (!hm_colours.tried && gpu != NULL) {
++		hakios_metal_library *library = hakios_metal_library_open(ycbcr_metallib, ycbcr_metallib_len);
++
++		hm_colours.tried = YES;
++		hm_colours.kernel = library != NULL ? hakios_metal_kernel_compile(library, "hm_ycbcr") : NULL;
++		hm_colours.numbers = hm_colours.kernel != NULL ? hakios_metal_buffer_new(gpu, 5 * 256) : NULL;
++		hm_colours.queue = hm_colours.numbers != NULL ? hakios_metal_queue_new(gpu) : NULL;
++		if (hm_colours.queue == NULL) {
++			hm_print("refused: the GPU's own conversion of two-plane pictures: %s; the processor does it\n", hakios_metal_error());
++		} else {
++			for (int i = 0; i < 5; i++) {
++				const float kr = i & 2 ? 0.2126f : 0.299f, kb = i & 2 ? 0.0722f : 0.114f, kg = 1 - kr - kb;
++				const BOOL full = (i & 1) != 0;
++				const float n[7] = { full ? 0 : 16.0f / 255, full ? 1 : 255.0f / 219, full ? 1 : 255.0f / 224, 2 * (1 - kr),
++						     -2 * (1 - kb) * kb / kg, -2 * (1 - kr) * kr / kg, 2 * (1 - kb) };
++				const uint32_t planes = i == 4;
++				uint8_t *to = (uint8_t *)hakios_metal_buffer_contents(hm_colours.numbers) + i * 256;
++
++				memcpy(to, n, sizeof(n));
++				memcpy(to + sizeof(n), &planes, sizeof(planes));
++			}
++		}
++		if (library != NULL) {
++			hakios_metal_library_free(library);
++		}
++	}
++#else
++	(void)gpu;
++#endif
++	const BOOL ready = hm_colours.queue != NULL;
++	pthread_mutex_unlock(&hm_colours.lock);
++	return ready;
++}
++
++static void hm_ycbcr_done(hakios_metal_cb *cb, void *context) { (void)context; hakios_metal_cb_free(cb); }
++
++static BOOL
++hm_ycbcr(hakios_metal_texture *const planes[2], hakios_metal_texture *to, unsigned w, unsigned h, unsigned way)
++{
++	hakios_metal_texture *const textures[3] = { planes[0], planes[1], to };
++	const unsigned groups[3] = { (w + 7) / 8, (h + 7) / 8, 1 }, threads[3] = { 8, 8, 1 };
++	const uint64_t offset = way * 256;
++	hakios_metal_cb *cb;
++
++	pthread_mutex_lock(&hm_colours.lock);
++	cb = hakios_metal_cb_new(hm_colours.queue);
++	if (cb == NULL || hakios_metal_cb_dispatch2(cb, hm_colours.kernel, groups, threads, &hm_colours.numbers, &offset, 1, textures, 3, NULL, 0) != 0) {
++		HM_ONCE("refused: a two-plane picture's conversion by the GPU: %s; the processor does it\n", hakios_metal_error());
++		if (cb != NULL) {
++			hakios_metal_cb_free(cb);
++		}
++		pthread_mutex_unlock(&hm_colours.lock);
++		return NO;
++	}
++	hakios_metal_cb_commit(cb, hm_ycbcr_done, NULL);
++	pthread_mutex_unlock(&hm_colours.lock);
++	HM_ONCE("two-plane pictures are converted by the GPU itself\n");
++	return YES;
++}
++
+ @implementation HakiosMetalTexture
+ 
+ - (BOOL)hakiosMemoryless { return _memoryless; }
+@@ -5913,6 +6002,11 @@ - (void)dealloc
+ 		CFRelease(_iosurface);
+ 	}
+ 	free(_shadowBase);
++	for (int i = 0; i < 2; i++) {
++		if (_ycbcrPlanes[i] != NULL) {
++			hakios_metal_texture_free(_ycbcrPlanes[i]);
++		}
++	}
+ 	if (_turnedSurface != NULL) {
+ 		hakios_metal_texture_free(_turnedSurface);
+ 	}
+@@ -6047,7 +6141,8 @@ - (void)hakiosWriteBackShadow
+ 		[_parent hakiosWriteBackShadow];
+ 		return;
+ 	}
+-	if (!_shadow || _iosurface == NULL || (_usage & (MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget)) == 0) {
++	/* (a copy converted from two planes is only read: ShaderWrite there is for the GPU's own conversion) */
++	if (!_shadow || _ycbcr != 0 || _iosurface == NULL || (_usage & (MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget)) == 0) {
+ 		return;
+ 	}
+ 	/* Only the bytes the GPU changed from the base go back. CoreAnimation draws one surface (the App Library's
+@@ -6157,6 +6252,43 @@ - (void)hakiosShadowYCbCr:(IOSurfaceRef)surface format:(MTLPixelFormat)format
+ 
+ static uint8_t hm_clamp8(float v) { return v <= 0 ? 0 : v >= 255 ? 255 : (uint8_t)(v + 0.5f); }
+ 
++/*
++ * The conversion as a dispatch of the GPU's, in a command buffer of its own that is committed at once: the draw whose
++ * texture is being bound comes after it in the one ring there is, and what drew the surface before it. The processor's
++ * loop below took 20 ms for a camera's preview (1504 x 1128) on the Pixel 4 XL, for every picture, on the window server's
++ * drawing thread. NO: that loop does it.
++ */
++- (BOOL)hakiosConvertByGPU
++{
++	hakios_metal_device *gpu = [_device hakiosDevice];
++	const unsigned w = (unsigned)hakios_metal_texture_width(_texture), h = (unsigned)hakios_metal_texture_height(_texture);
++
++	if ((_usage & MTLTextureUsageShaderWrite) == 0 || !hm_ycbcr_ready(gpu)) {
++		return NO;
++	}
++	for (unsigned i = 0; i < 2; i++) {
++		const uint8_t *base = IOSurfaceGetBaseAddress(_iosurface), *at = IOSurfaceGetBaseAddressOfPlane(_iosurface, i);
++
++		if (_ycbcrPlanes[i] != NULL) {
++			continue;
++		}
++		_ycbcrPlanes[i] = base == NULL || at == NULL || at < base ? NULL :
++			hakios_metal_texture_new_iosurface_plane(gpu, IOSurfaceGetID(_iosurface), i ? (unsigned)MTLPixelFormatRG8Unorm : (unsigned)MTLPixelFormatR8Unorm,
++								 (unsigned)IOSurfaceGetWidthOfPlane(_iosurface, i), (unsigned)IOSurfaceGetHeightOfPlane(_iosurface, i),
++								 (unsigned)MTLTextureUsageShaderRead, (uint64_t)(at - base),
++								 (unsigned)IOSurfaceGetBytesPerRowOfPlane(_iosurface, i),
++								 (unsigned)IOSurfaceGetWidthOfPlane(_iosurface, i), (unsigned)IOSurfaceGetHeightOfPlane(_iosurface, i),
++								 (unsigned)IOSurfaceGetBytesPerElementOfPlane(_iosurface, i));
++		if (_ycbcrPlanes[i] == NULL) {
++			HM_ONCE("a two-plane surface the GPU cannot convert itself (plane %u, rows of %zu bytes): %s; the processor does\n", i,
++				IOSurfaceGetBytesPerRowOfPlane(_iosurface, i), hakios_metal_error());
++			_usage &= ~(MTLTextureUsage)MTLTextureUsageShaderWrite;
++			return NO;
++		}
++	}
++	return hm_ycbcr(_ycbcrPlanes, _texture, w, h, _ycbcrFormat == (MTLPixelFormat)540 ? 4 : (_ycbcr == 2 ? 2 : 0) + (_ycbcrFull ? 1 : 0));
++}
++
+ - (void)hakiosConvertYCbCr
+ {
+ 	const size_t w = hakios_metal_texture_width(_texture), h = hakios_metal_texture_height(_texture);
+@@ -6214,6 +6346,10 @@ - (void)hakiosRefreshShadow
+ 	if (!_shadow || _iosurface == NULL || (seed = IOSurfaceGetSeed(_iosurface)) == _shadowSeed) {
+ 		return;
+ 	}
++	if (_ycbcr != 0 && [self hakiosConvertByGPU]) {
++		_shadowSeed = seed;
++		return;
++	}
+ 	if (IOSurfaceLock(_iosurface, kIOSurfaceLockReadOnly, NULL) != kIOReturnSuccess) {
+ 		return;
+ 	}
+diff --git a/components/metal/plugin/plugin/ycbcr.metal b/components/metal/plugin/plugin/ycbcr.metal
+new file mode 100644
+index 0000000..f411eea
+--- /dev/null
++++ b/components/metal/plugin/plugin/ycbcr.metal
+@@ -0,0 +1,20 @@
++// A two-plane surface ('420f', '420v') as RGBA8, as HakiosMetalCA.m's -hakiosConvertYCbCr makes it on the
++// processor: the same matrices and ranges. The chroma goes smoothly from one of its samples to the next.
++#include <metal_stdlib>
++using namespace metal;
++
++struct Colours { float y_from,y_scale,c_scale,red,green_blue,green_red,blue; uint planes; };
++
++kernel void hm_ycbcr(texture2d<float,access::read> luma [[texture(0)]],texture2d<float,access::sample> chroma [[texture(1)]],
++                     texture2d<float,access::write> to [[texture(2)]],constant Colours &c [[buffer(0)]],uint2 at [[thread_position_in_grid]])
++{
++    constexpr sampler smooth(coord::normalized,address::clamp_to_edge,filter::linear);
++    uint2 size=uint2(to.get_width(),to.get_height());
++    if (any(at>=size)) return;
++    float y=luma.read(at).x;
++    float2 cc=chroma.sample(smooth,(float2(at)+0.5f)/float2(size)).xy;
++    if (c.planes) { to.write(float4(cc.y,y,cc.x,1),at); return; }
++    y=(y-c.y_from)*c.y_scale;
++    cc=(cc-128.0f/255)*c.c_scale;
++    to.write(float4(saturate(float3(y+c.red*cc.y,y+c.green_blue*cc.x+c.green_red*cc.y,y+c.blue*cc.x)),1),at);
++}

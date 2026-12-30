@@ -84,7 +84,7 @@ static void lens_told(uint16_t reg)
     case 0xf010: lens.servo=v; break;
     case 0xf012: assert(lens.servo==7); lens.steady=v; break;
     case 0xf013: lens.kind=v; break;
-    case 0xf01a: assert(lens.servo==7 && v>>16==(table->id==0x363 ? 2 : 3) && !(v&0xf000)); lens.focus=v&0xfff; break;
+    case 0xf01a: assert(lens.servo==7 && v>>16==(table->id==0x363 ? 2 : 3) && !(v&0xfc00)); lens.focus=v&0x3ff; break;
     case 0xf01c: lens.mix=v; break;
     case 0xf01f: lens.rest=v; break;
     default: assert(!"a register of the lens that is not ours");
@@ -270,8 +270,8 @@ int main(void)
         bool on=coral_lens_on(&l,&c,table,100);
         assert(on==(s<2 && !dead));
         if (on) {
-            assert(l.steady && lens.servo==7 && lens.steady==1 && lens.mix==1 && !lens.rest && lens.kind==2 && lens.focus==400 && l.at==100);
-            assert(coral_lens_focus(&l,5000) && lens.focus==4092 && l.at==1023);
+            assert(l.steady && lens.servo==7 && lens.steady==1 && lens.mix==1 && !lens.rest && lens.kind==2 && lens.focus==100 && l.at==100);
+            assert(coral_lens_focus(&l,5000) && lens.focus==1023 && l.at==1023);
             assert(coral_lens_focus(&l,0) && !lens.focus);
             coral_lens_off(&l);
             assert(!lens.steady && !lens.mix && lens.servo==0x70000 && lens.rest==2);

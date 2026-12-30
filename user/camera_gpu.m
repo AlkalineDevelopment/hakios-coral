@@ -8,7 +8,7 @@
 #import <Metal/Metal.h>
 #include <pthread.h>
 #include "camera_isp.h"
-#include "camera_metallib.h"            // Made from camera.metal by lab/display.sh
+#include "camera_metallib.h"            // Made of camera.metal by lab/display.sh
 #include "camera_gpu.h"
 
 struct picture {
@@ -85,27 +85,23 @@ static bool gpu_textures(const struct hakios_camera_frame *f)
     gpu.height=f->height;
     return true;
 }
-uint8_t *coral_gpu_room(size_t bytes)
+// Room for a frame, or -1. The memory is the GPU's: quick to write, very slow to read.
+static int gpu_room(size_t bytes)
 {
-    uint8_t *to=NULL;
-    pthread_mutex_lock(&gpu_lock);
-    @autoreleasepool {
-        if (gpu.failures<3 && gpu_start()) for (;;) {
-            unsigned i=0,busy=0;
-            for (unsigned k=0;k<ROOMS;k++) busy+=gpu.room[k].busy;
-            if (gpu.room_bytes!=bytes) {
-                if (busy) { pthread_cond_wait(&gpu_free,&gpu_lock); continue; }
-                // Some bytes more: the last pixels are read with the word behind them.
-                for (unsigned k=0;k<ROOMS;k++) gpu.room[k].memory=[gpu.device newBufferWithLength:bytes+16 options:MTLResourceStorageModeShared];
-                gpu.room_bytes=bytes;
-            }
-            while (i<ROOMS && gpu.room[i].busy) i++;
-            if (i<ROOMS) { to=gpu.room[i].memory.contents; break; }
-            pthread_cond_wait(&gpu_free,&gpu_lock);
+    for (;;) {
+        unsigned i=0,busy=0;
+        for (unsigned k=0;k<ROOMS;k++) busy+=gpu.room[k].busy;
+        if (gpu.room_bytes!=bytes) {
+            if (busy) { pthread_cond_wait(&gpu_free,&gpu_lock); continue; }
+            // Some bytes more: the last pixels are read with the word behind them.
+            for (unsigned k=0;k<ROOMS;k++) gpu.room[k].memory=[gpu.device newBufferWithLength:bytes+16 options:MTLResourceStorageModeShared];
+            gpu.room_bytes=gpu.room[ROOMS-1].memory ? bytes : 0;
+            if (!gpu.room_bytes) return -1;
         }
+        while (i<ROOMS && gpu.room[i].busy) i++;
+        if (i<ROOMS) return (int)i;
+        pthread_cond_wait(&gpu_free,&gpu_lock);
     }
-    pthread_mutex_unlock(&gpu_lock);
-    return to;
 }
 static void go(id<MTLComputeCommandEncoder> e,unsigned step,uint32_t width,uint32_t height)
 {
@@ -136,7 +132,7 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                      void (*done)(void *context,bool drawn),void *context)
 {
     bool ok=false;
-    if (f->format!=1 || f->width%4 || f->height%2 || f->stride%4 || (uintptr_t)raw%4 || !count) return false;
+    if (f->format!=1 || f->width%4 || f->height%2 || f->stride%4 || !count) return false;
     for (unsigned i=0;i<count;i++) if (CVPixelBufferGetPlaneCount(pictures[i])!=2) return false;
     pthread_mutex_lock(&gpu_lock);
     @autoreleasepool {
@@ -148,18 +144,10 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
             p.sharp=0.7f-0.5f*p.noise;
             memcpy(p.wb,isp->wb,sizeof(p.wb));
             memcpy(p.ccm,isp->ccm,sizeof(p.ccm));
-            // Where it is already, or a copy
-            int room=-1;
-            id<MTLBuffer> memory=nil;
-            NSUInteger from=0;
-            for (int i=0;i<ROOMS && gpu.room_bytes;i++) {
-                const uint8_t *start=gpu.room[i].memory.contents;
-                if (raw>=start && raw<start+gpu.room_bytes) { room=i; memory=gpu.room[i].memory; from=(NSUInteger)(raw-start); }
-            }
-            if (!memory) {
-                memory=[gpu.device newBufferWithLength:(NSUInteger)f->stride*f->height+16 options:MTLResourceStorageModeShared];
-                if (memory) memcpy(memory.contents,raw,(size_t)f->stride*f->height);
-            }
+            const size_t bytes=(size_t)f->stride*f->height;
+            const int room=gpu_room(bytes);
+            id<MTLBuffer> memory=room>=0 ? gpu.room[room].memory : nil;
+            if (memory) memcpy(memory.contents,raw,bytes);
             id<MTLTexture> planes[8]={nil};
             bool all=memory && count<=4;
             for (unsigned i=0;all && i<count;i++) {
@@ -171,7 +159,7 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
             id<MTLComputeCommandEncoder> e=[commands computeCommandEncoder];
             if (e) {
                 [e setBytes:&p length:sizeof(p) atIndex:1];
-                [e setBuffer:memory offset:from atIndex:0];
+                [e setBuffer:memory offset:0 atIndex:0];
                 [e setBytes:isp->lsc.gain length:sizeof(isp->lsc.gain) atIndex:2];
                 [e setTexture:gpu.sensor atIndex:0];
                 go(e,UNPACK,p.width/4,p.height);
@@ -196,12 +184,12 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                     go(e,SHOW,(p.out_width+1)/2,(p.out_height+1)/2);
                 }
                 [e endEncoding];
-                if (room>=0) gpu.room[room].busy=true;
+                gpu.room[room].busy=true;
                 [commands addCompletedHandler:^(id<MTLCommandBuffer> c) {
                     const bool drawn=c.status==MTLCommandBufferStatusCompleted;
                     if (!drawn) say("GPU: A PICTURE FAILED: %s",c.error ? c.error.localizedDescription.UTF8String : "no reason given");
                     pthread_mutex_lock(&gpu_lock);
-                    if (room>=0) gpu.room[room].busy=false;
+                    gpu.room[room].busy=false;
                     pthread_cond_broadcast(&gpu_free);
                     gpu.failures=drawn ? 0 : gpu.failures+1;
                     if (gpu.failures==3) say("GPU: GIVEN UP after three failures, the processor draws the pictures");

@@ -318,9 +318,8 @@ static struct {
     struct coral_exposure ask;
     uint32_t focus,lens[3];                     // Asked for, and where each camera was left
     unsigned camera,opens,failures;             // Of the three, open files, starts gone wrong in a row
-    unsigned last;                              // The camera before, and its light
-    struct coral_exposure last_as;
-    uint32_t last_ns;
+    unsigned last;                              // The camera before, and the light each had
+    struct { struct coral_exposure as; uint32_t ns; } kept[3];
     bool wanted,streaming,asked,thread,move;
     uint64_t read_at,seen;
     unsigned readers;
@@ -353,9 +352,10 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     struct coral_exposure now=coral_exposure(live.asked ? live.ask : (struct coral_exposure){.lines=least/2,.gain=GAIN_ONE*2},least),next=now;
     live.asked=false;
     // Between the two rear lenses the light stays. The tele has half as much of it (f/2.4 and f/1.7).
-    if (live.last==n && live.last_as.lines) now=next=coral_exposure(live.last_as,least);
-    else if (n<2 && live.last<2 && live.last_as.lines)
-        now=next=coral_exposure(coral_exposure_carry(live.last_as,live.last_ns,coral_line_ns(m->frame,m->fps1000),n ? 8 : 2),least);
+    // Else each camera begins with what it had when it was last on.
+    if (n<2 && live.last==1-n && live.kept[1-n].as.lines)
+        now=next=coral_exposure(coral_exposure_carry(live.kept[1-n].as,live.kept[1-n].ns,coral_line_ns(m->frame,m->fps1000),n ? 8 : 2),least);
+    else if (live.kept[n].as.lines) now=next=coral_exposure(live.kept[n].as,least);
     live.streaming=live.camera==n;
     live.read_at=live_ms();
     lck_mtx_unlock(&cam_lock);
@@ -395,8 +395,8 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
         lck_mtx_unlock(&cam_lock);
         if (!more) {
             live.last=n;
-            live.last_as=now;
-            live.last_ns=coral_line_ns(m->frame,m->fps1000);
+            live.kept[n].as=now;
+            live.kept[n].ns=coral_line_ns(m->frame,m->fps1000);
             printf("CORAL CAMERA %s rests after %llu frames in %llu ms, %llu lost\n",t->name,done,ms-begun,lost);
             return CAP_OK;
         }

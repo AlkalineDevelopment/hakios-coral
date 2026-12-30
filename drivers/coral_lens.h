@@ -39,13 +39,14 @@ static inline bool lens_ready(struct coral_lens *l,unsigned ms)
 }
 static inline bool lens_say(struct coral_lens *l,uint16_t reg,uint32_t v) { return lens_ready(l,100) && lens_words(l,reg,v); }
 
-// 0 is far away and 1023 as near as it gets, the way iOS's side counts. The chip has twelve bits.
+// 0 is far away and 1023 as near as it gets, the way iOS's side counts and the chip does: ten
+// bits. Two more, and it went four times through its way while the number went once.
 static inline bool coral_lens_focus(struct coral_lens *l,uint32_t to)
 {
     if (!l->on) return false;
     if (to>LENS_MOST) to=LENS_MOST;
     // It may still be at the last one. It takes the newest.
-    if (!lens_ready(l,4) || !lens_words(l,LENS_FOCUS,l->focus|(to<<2))) return false;
+    if (!lens_ready(l,4) || !lens_words(l,LENS_FOCUS,l->focus|to)) return false;
     l->at=to;
     return true;
 }
