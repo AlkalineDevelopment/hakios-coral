@@ -959,6 +959,27 @@ nodes_make(void)
 
 static uint8_t to_controller[BT_H4_MOST], from_controller[BT_H4_MOST], answer[300];
 
+/* Coral: a line for each kind of command that the kernel answers, or that the part refuses. Numbers only. */
+struct coral_said {
+	uint16_t opcode[96];
+	unsigned count;
+};
+static struct coral_said coral_answered, coral_refused;    /* the sending thread's and the receiving one's */
+
+static void
+coral_said_once(struct coral_said *said, uint16_t opcode, const char *what, unsigned number)
+{
+	for (unsigned i = 0; i < said->count; i++) {
+		if (said->opcode[i] == opcode) {
+			return;
+		}
+	}
+	if (said->count < sizeof(said->opcode) / sizeof(said->opcode[0])) {
+		said->opcode[said->count++] = opcode;
+		say("bt-darwin: command %#06x %s, %u\n", opcode, what, number);
+	}
+}
+
 static void
 carry_tx(bool wait)
 {
@@ -991,6 +1012,7 @@ carry_tx(bool wait)
 		unsigned length = bt_answer_here(to_controller, (unsigned)n, quirks, answer, sizeof(answer));
 		if (length > 0) {
 			trace_h4(BT_TRACE_LOCAL_TX, to_controller, (unsigned)n, "local reply", 0);
+			coral_said_once(&coral_answered, bt_opcode(to_controller, (unsigned)n), "answered here", length - 7);
 			bool queued = deliver(answer, length);
 			trace_h4(BT_TRACE_LOCAL_RX, answer, length, queued ? "queued" : "dropped", queued ? 0 : ENOBUFS);
 		} else {
@@ -1046,6 +1068,10 @@ carry(__unused void *parameter, __unused wait_result_t result)
 				break;
 			}
 			received++;
+			if (length >= 7 && from_controller[0] == BT_H4_EVENT && from_controller[1] == 0x0e && from_controller[6] != 0) {
+				coral_said_once(&coral_refused, (uint16_t)(from_controller[4] | from_controller[5] << 8),
+				    "refused by the part, status", from_controller[6]);
+			}
 			unsigned rewritten = bt_rewrite(from_controller, (unsigned)length, quirks);
 			bool queued = rewritten != 0 && deliver(from_controller, rewritten);
 

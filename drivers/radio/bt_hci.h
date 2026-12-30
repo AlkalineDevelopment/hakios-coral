@@ -108,6 +108,8 @@ bt_scan_report(const uint8_t *event, unsigned n)
 	}
 }
 
+#include "coral_bt_vendor.h"
+
 /* a command's opcode (H4 type 1), 0 for anything else */
 static inline uint16_t
 bt_opcode(const uint8_t *c, unsigned n)
@@ -170,6 +172,10 @@ bt_answer_here(const uint8_t *c, unsigned n, uint32_t quirks, uint8_t *event, un
 			data = sub == 0x15 || sub == 0x36 ? 16 : sub == 0x0d ? 8 : sub == 0x2d ? 4 : sub == 0x05 || sub == 0x0a ? 1 : 0;
 		} else if (op == 0xfd48) {
 			data = 1;
+		}
+		/* Coral: this iOS reads more than the donor's, and from more of them */
+		if (data < coral_bt_vendor_bytes(op)) {
+			data = coral_bt_vendor_bytes(op);
 		}
 		return bt_command_complete(event, room, op, data, first);
 	}
