@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // coral_torch.h against a flash part that can fail at any access. The LEDs never get
-// more than 100 mA each, and nothing that goes wrong leaves them on.
+// more than 100 mA each, or 300 for a photograph and not for long, and nothing that
+// goes wrong leaves them on.
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,9 +9,10 @@
 
 static uint8_t reg[256],warm[256];
 static int fail_at,accesses,stuck=-1;
+static unsigned most=1000;
 static unsigned ma(unsigned i) { return ((reg[0x43+i]&0x7f)+1)*((reg[0x47]>>2*i&3)==3 ? 50 : 125); }    // Tenths
 static bool lit(void) { return reg[0x46]&0x80 && reg[0x4c]&3; }
-static void check(void) { if (lit()) for (unsigned i=0;i<2;i++) assert(ma(i)<=1000 && reg[0x40+i]==0x13 && !(reg[0x49+i]&4)); }
+static void check(void) { if (lit()) for (unsigned i=0;i<2;i++) assert(ma(i)<=most && reg[0x40+i]==0x13 && !(reg[0x49+i]&4)); }
 static bool rd(uint8_t r,uint8_t *v) { *v=reg[r]; return ++accesses!=fail_at; }
 static bool wr(uint8_t r,uint8_t v)
 {
@@ -64,5 +66,21 @@ int main(void)
     fresh();
     reg[4]=0x10;
     assert(!coral_torch_find(&t,&io) && !coral_torch_set(&t,300) && !lit());
+    // A photograph's light: three times as much, over after a second and a half, then a pause.
+    fresh();
+    assert(coral_torch_find(&t,&io) && coral_torch_set(&t,3000) && ma(0)==1000);
+    most=3000;
+    uint64_t at=5000;
+    assert(coral_torch_allowed(&t,9999,at)==3000 && coral_torch_set(&t,3000) && ma(0)==3000 && ma(1)==3000);
+    assert(coral_torch_allowed(&t,3000,at+1499)==3000);
+    assert(!coral_torch_allowed(&t,3000,at+1500) && coral_torch_set(&t,0) && !lit());
+    assert(coral_torch_allowed(&t,3000,at+1600)==1000 && !t.photo && coral_torch_set(&t,3000) && ma(0)==1000);
+    assert(coral_torch_allowed(&t,3000,at+3500)==3000);
+    assert(coral_torch_allowed(&t,0,at+3700)==0 && !t.photo && coral_torch_allowed(&t,3000,at+5699)==1000 && coral_torch_allowed(&t,3000,at+5700)==3000);
+    // However it is asked for: in any ten seconds not more than three such lights
+    unsigned bright=0;
+    memset(&t,0,sizeof(t));
+    for (uint64_t ms=100;ms<10100;ms++) bright+=coral_torch_allowed(&t,ms%700<650 ? 3000 : ms&1,ms)>1000;
+    assert(bright>0 && bright<=4500);
     puts("TORCH PASS");
 }

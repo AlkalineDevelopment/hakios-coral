@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: APSL-2.0
 // The two rear LEDs as a flashlight, by the flash part of PM8150L. Registers, checks
 // and order follow iPadOS-nabu's camera_nabu.h, for the same chip with one LED, see
-// NOTICE.md. The device tree allows 300 mA each here. This gives 100 at most, looks
-// for faults and heat while they are lit, and any surprise puts them out for good.
+// NOTICE.md. The device tree allows 300 mA each as a flashlight and 1000 for a moment.
+// This gives 100 for as long as it is asked, and 300 for one photograph: a second and a
+// half at most, then a pause. It looks for faults and heat while they are lit, and any
+// surprise puts them out for good.
 // tests/torch.c.
 #pragma once
 #include <stdbool.h>
@@ -10,12 +12,14 @@
 #include <stdint.h>
 
 enum { TORCH_TYPE=0x04, TORCH_OPEN_SHORT=0x08, TORCH_DROOP=0x09, TORCH_FAULTS=0x10, TORCH_TIMER=0x40, TORCH_CURRENT=0x43, TORCH_MODULE=0x46,
-       TORCH_STEP=0x47, TORCH_STROBE=0x49, TORCH_LEDS=0x4c, TORCH_MOST_MA=100, TORCH_HEAT_KIND=0x05, TORCH_HEAT=0x08 };
+       TORCH_STEP=0x47, TORCH_STROBE=0x49, TORCH_LEDS=0x4c, TORCH_HEAT_KIND=0x05, TORCH_HEAT=0x08 };
+// Levels in tenths of a milliampere for each LED
+enum { TORCH_LONG=1000, TORCH_PHOTO=3000, TORCH_PHOTO_MS=1500, TORCH_PAUSE_MS=2000 };
 struct coral_torch_io {
     bool (*read)(uint8_t reg,uint8_t *v),(*write)(uint8_t reg,uint8_t v);
     bool (*heat)(uint8_t reg,uint8_t *v);       // The chip's own thermometer
 };
-struct coral_torch { const struct coral_torch_io *io; bool found,lit,broken; const char *why; uint32_t level; };
+struct coral_torch { const struct coral_torch_io *io; bool found,lit,broken,photo; const char *why; uint32_t level; uint64_t since,pause; };
 
 static inline bool torch_ours(uint8_t r) { return (r>=TORCH_TIMER && r<=TORCH_TIMER+1) || (r>=TORCH_CURRENT && r<=TORCH_CURRENT+1) || r==TORCH_MODULE ||
                                                   r==TORCH_STEP || (r>=TORCH_STROBE && r<=TORCH_STROBE+1) || r==TORCH_LEDS; }
@@ -64,15 +68,30 @@ static inline bool coral_torch_find(struct coral_torch *t,const struct coral_tor
     if (!t->found) { t->broken=true; t->why="not the flash part"; }
     return t->found;
 }
-// 0 to 1000 for both together.
+// What may be had of a level now. A photograph's light ends by itself, and a next one waits.
+static inline uint32_t coral_torch_allowed(struct coral_torch *t,uint32_t level,uint64_t ms)
+{
+    if (level>TORCH_PHOTO) level=TORCH_PHOTO;
+    if (t->photo && (level<=TORCH_LONG || ms-t->since>=TORCH_PHOTO_MS)) {
+        t->photo=false;
+        t->pause=ms+TORCH_PAUSE_MS;
+        return level<=TORCH_LONG ? level : 0;
+    }
+    if (level<=TORCH_LONG || t->photo) return level;
+    if (ms<t->pause) return TORCH_LONG;
+    t->photo=true;
+    t->since=ms;
+    return level;
+}
+// For both alike, only with what coral_torch_allowed() gives.
 static inline bool coral_torch_set(struct coral_torch *t,uint32_t level)
 {
-    if (level>1000) level=1000;
+    if (level>(t->photo ? TORCH_PHOTO : TORCH_LONG)) level=TORCH_LONG;
     if (t->broken) return !level && !t->lit;
     if (!level) return !t->lit || coral_torch_out(t) || torch_fail(t,"it does not go out");
     if (!coral_torch_well(t)) return false;
     // Steps of 5 mA for little light, of 12.5 for more.
-    uint32_t ua=TORCH_MOST_MA*level;
+    uint32_t ua=100*level;
     if (ua<5000) ua=5000;
     bool fine=ua<=20000;
     uint8_t code=(uint8_t)(ua/(fine ? 5000 : 12500)-1);

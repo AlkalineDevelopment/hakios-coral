@@ -552,6 +552,7 @@ static const struct cdevsw live_switch={
 };
 // ---- the flashlight --------------------------------------------------------------
 // /dev/hakios-torch as HakiOS has it: a level of 0 to 1000 is written, what is lit is read.
+// Above that, to 3000, is the light for one photograph.
 static struct coral_torch torch;
 static uint32_t torch_level;
 static bool torch_runs;
@@ -592,6 +593,7 @@ static void torch_thread(__unused void *arg,__unused wait_result_t r)
     bool more=true;
     while (more) {
         lck_mtx_lock(&torch_lock);
+        torch_level=coral_torch_allowed(&torch,torch_level,live_ms());
         bool ok=coral_torch_set(&torch,torch_level) && (!torch.lit || coral_torch_well(&torch));
         if (!ok) { printf("CORAL CAMERA the flashlight stays off: %s\n",torch.why); torch_level=0; }
         more=torch.lit;
@@ -610,7 +612,7 @@ static int torch_dev_write(__unused dev_t dev,struct uio *uio,__unused int flags
     lck_mtx_lock(&torch_lock);
     if (!torch_ready() || torch.broken) error=EIO;
     else {
-        torch_level=to>1000 ? 1000 : to;
+        torch_level=coral_torch_allowed(&torch,to,live_ms());
         if (torch_runs) (void)coral_torch_set(&torch,torch_level);
         else if (torch_level) {
             thread_t t;

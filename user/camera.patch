@@ -1,5 +1,5 @@
 diff --git a/components/camera/src/camera_device.c b/components/camera/src/camera_device.c
-index 0224877..c174306 100644
+index 0224877..13a07da 100644
 --- a/components/camera/src/camera_device.c
 +++ b/components/camera/src/camera_device.c
 @@ -49,6 +49,8 @@
@@ -164,7 +164,17 @@ index 0224877..c174306 100644
  	struct output   out[OUTPUTS];
  	pthread_mutex_t lock;
  	pthread_t       worker;
-@@ -714,25 +804,27 @@ dict_number(CFDictionaryRef d, const char *name, double otherwise)
+@@ -533,6 +623,9 @@ struct stream {
+ 	bool            worker_done;    /* the worker has ended, by itself or asked to: set by the worker alone, as it ends */
+ 	volatile bool   graph_running;  /* the capture graph has started this stream: frames may be given out */
+ 	int             torch;
++	uint32_t        torch_level;    /* what TorchLevel asked for, in thousandths */
++	bool            flash;          /* FlashMode: photographs with the LEDs lit */
++	uint32_t        flash_frames, flash_good;       /* since they were lit for one, and in a row with the light as it should be */
+ 	uint64_t        frames, stills_given;
+ 	uint32_t        stills_pending;         /* photographs on their own queue, not made yet (still_queue) */
+ };
+@@ -714,25 +807,27 @@ dict_number(CFDictionaryRef d, const char *name, double otherwise)
  	return n;
  }
  
@@ -180,14 +190,14 @@ index 0224877..c174306 100644
  	if (value != NULL && CFGetTypeID(value) == CFArrayGetTypeID() && CFArrayGetCount(value) > 0) {
 -		w = CFArrayGetValueAtIndex(value, 0);
 +		value = CFArrayGetValueAtIndex(value, 0);
-+	}
-+	if (value != NULL && CFGetTypeID(value) == CFDictionaryGetTypeID()) {
-+		w = value;
  	}
 -	if (w == NULL || CFGetTypeID(w) != CFDictionaryGetTypeID() || !((width = dict_number(w, "width", 0)) > 0) ||
 -	    !((height = dict_number(w, "height", 0)) > 0)) {
 -		s->af_window[0] = s->af_window[1] = 0.3f;
 -		s->af_window[2] = s->af_window[3] = 0.7f;
++	if (value != NULL && CFGetTypeID(value) == CFDictionaryGetTypeID()) {
++		w = value;
++	}
 +	if (w == NULL || !((width = dict_number(w, "width", 0)) > 0) || !((height = dict_number(w, "height", 0)) > 0)) {
 +		to[0] = to[1] = 0.3f;
 +		to[2] = to[3] = 0.7f;
@@ -200,7 +210,7 @@ index 0224877..c174306 100644
  	width = width > 1000 ? 1 : width / 1000;
  	height = height > 1000 ? 1 : height / 1000;
  	x0 = isnan(x0) ? 0 : x0;
-@@ -748,10 +840,10 @@ af_window(struct stream *s, CFTypeRef value)
+@@ -748,10 +843,10 @@ af_window(struct stream *s, CFTypeRef value)
  	}
  	x0 = x0 < 0 ? 0 : x0 + width > 1 ? 1 - width : x0;
  	y0 = y0 < 0 ? 0 : y0 + height > 1 ? 1 - height : y0;
@@ -215,7 +225,7 @@ index 0224877..c174306 100644
  }
  
  static OSStatus
-@@ -787,6 +879,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+@@ -787,6 +882,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
  		 * NaN: 1, not a NaN crop) */
  		double base = s->camera->base_zoom > 0 ? s->camera->base_zoom : 1;
  
@@ -225,10 +235,16 @@ index 0224877..c174306 100644
  		s->zoom_asked = (float)zoom;
  		zoom = zoom / base;
  		zoom = !(zoom >= 1) ? 1 : zoom > MAX_ZOOM ? MAX_ZOOM : zoom;
-@@ -883,6 +978,34 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+@@ -883,6 +981,40 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
  		torch_set(s, value);
  		return 0;
  	}
++	if (key_is(key, "FlashMode")) {
++		/* (iOS decides for itself what "auto" is in this light, and says one of the two before each photograph) */
++		s->flash = value != NULL && CFGetTypeID(value) == CFStringGetTypeID() && !CFEqual(value, CFSTR("ForceFlashOff"));
++		say_value("stream:", key, value);
++		return 0;
++	}
 +	if (key_is(key, "AEWindowParams")) {
 +		float was[4];
 +
@@ -260,7 +276,7 @@ index 0224877..c174306 100644
  	if (key_is(key, "AutoFocusNow") || key_is(key, "ContinuousAutoFocusNow") || key_is(key, "FocusNow") ||
  	    key_is(key, "PeakTrackingFocusNow") || key_is(key, "LockAFNow") || key_is(key, "ManualFocusNow") ||
  	    key_is(key, "AFWindowParams") || key_is(key, "AutoFocusMode")) {
-@@ -897,12 +1020,15 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+@@ -897,12 +1029,15 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
  			say_value("stream: focus:", key, value);        /* (an empty window, the middle: often, unsaid) */
  		}
  		if (key_is(key, "AFWindowParams")) {
@@ -277,7 +293,74 @@ index 0224877..c174306 100644
  			s->af_now = true;
  		}
  		return 0;
-@@ -1054,7 +1180,7 @@ md_put(CFMutableDictionaryRef m, int key, CFTypeRef value)
+@@ -912,6 +1047,53 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+ }
+ 
+ /* the flashlight: TorchLevel (0 to 1) as thousandths to the kernel's /dev/hakios-torch (torch=3) */
++static bool
++torch_write(struct stream *s, uint32_t thousandths)
++{
++	if (s->torch < 0) {
++		s->torch = open("/dev/hakios-torch", O_WRONLY);
++	}
++	return s->torch >= 0 && write(s->torch, &thousandths, sizeof(thousandths)) == (ssize_t)sizeof(thousandths);
++}
++
++/*
++ * The flash. The LEDs burn three times as bright as the flashlight for up to a second and a half (the kernel
++ * ends it by itself), the exposure follows as it does with any light, and the photograph is the first picture
++ * whose light has settled. True when the photograph may be taken from this frame.
++ */
++#define FLASH_LEVEL     3000
++#define FLASH_FRAMES    30      /* a second and a quarter at 24 a second: then as it is */
++static bool
++flash_ready(struct stream *s, const struct isp *isp)
++{
++	if (!s->flash || s->stills_wanted == 0 || (port_front != NULL && CFEqual(s->port, port_front))) {
++		return true;
++	}
++	if (s->flash_frames++ == 0) {
++		s->flash_good = 0;
++		if (!torch_write(s, FLASH_LEVEL)) {
++			say("the flash is NOT LIT");
++			return true;
++		}
++		return false;
++	}
++	if (s->flash_frames <= 4) {
++		return false;   /* (these were still exposed without it, or with the light half on) */
++	}
++	s->flash_good = isp->settled || s->ae_locked ? s->flash_good + 1 : 0;
++	return s->flash_good >= 2 || s->flash_frames > FLASH_FRAMES;
++}
++
++static void
++flash_over(struct stream *s)
++{
++	if (s->flash_frames != 0) {
++		say("the flash was lit for %u frames, its light %s", s->flash_frames, s->flash_good >= 2 ? "settled" : "NOT SETTLED");
++		(void)torch_write(s, s->torch_level);
++		s->flash_frames = 0;
++	}
++}
++
+ static void
+ torch_set(struct stream *s, CFTypeRef value)
+ {
+@@ -923,10 +1105,8 @@ torch_set(struct stream *s, CFTypeRef value)
+ 	}
+ 	level = level < 0 ? 0 : level > 1 ? 1 : level;
+ 	thousandths = (uint32_t)(level * 1000 + 0.5f);
+-	if (s->torch < 0) {
+-		s->torch = open("/dev/hakios-torch", O_WRONLY);
+-	}
+-	if (s->torch < 0 || write(s->torch, &thousandths, sizeof(thousandths)) != (ssize_t)sizeof(thousandths)) {
++	s->torch_level = thousandths;
++	if (!torch_write(s, thousandths)) {
+ 		say("the flashlight at %u of 1000 NOT TAKEN (no /dev/hakios-torch)", thousandths);
+ 	} else {
+ 		say("the flashlight at %u of 1000", thousandths);
+@@ -1054,7 +1234,7 @@ md_put(CFMutableDictionaryRef m, int key, CFTypeRef value)
  /* the frame's metadata, as H10ISP's stream gives them (see md_names) */
  static CFDictionaryRef
  frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const struct isp_stats *st, CFStringRef port,
@@ -286,7 +369,7 @@ index 0224877..c174306 100644
  {
  	CFMutableDictionaryRef m;
  	double exposure = f->exposure_lines * (double)f->line_ns / 1e9, analog = f->gain_unity ? (double)f->gain / f->gain_unity : 1;
-@@ -1076,13 +1202,36 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+@@ -1076,13 +1256,36 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
  	md_put(m, MD_FRAME_RATE, number_f(fps));
  	md_put(m, MD_LUX, number_i((int64_t)(lux + 0.5)));
  	md_put(m, MD_SNR, number_f(40 - 10 * log10(total < 1 ? 1 : total)));
@@ -330,7 +413,7 @@ index 0224877..c174306 100644
  	/*
  	 * The zoom the picture was made with: the source node takes it for what the ISP applied
  	 * (-[BWMultiStreamCameraSourceNode _ispAppliedZoomFactorFromSampleBufferMetadataDictionary:outputIndex:])
-@@ -1091,7 +1240,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+@@ -1091,7 +1294,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
  	/* (in the units it asked in: the sensor's zoom times the camera's base, or what it asked when that was less) */
  	{
  		double base = st_of != NULL && st_of->camera->base_zoom > 0 ? st_of->camera->base_zoom : 1, asked = st_of != NULL ? st_of->zoom_asked : 0;
@@ -339,7 +422,7 @@ index 0224877..c174306 100644
  
  		md_put(m, MD_ZOOM, number_f(asked > 0 && asked < applied ? asked : applied));
  	}
-@@ -1111,18 +1260,16 @@ planes_drawable(CVPixelBufferRef pb, uint32_t pf, uint32_t width, uint32_t heigh
+@@ -1111,18 +1314,16 @@ planes_drawable(CVPixelBufferRef pb, uint32_t pf, uint32_t width, uint32_t heigh
  	    CVPixelBufferGetHeightOfPlane(pb, 1) >= ((size_t)height + 1) / 2;
  }
  
@@ -365,7 +448,7 @@ index 0224877..c174306 100644
  	if (lock != NULL) {
  		pthread_mutex_lock(lock);
  		pb = s->graph_running && out->handler != NULL && out->config != NULL ? output_buffer(out) : NULL;
-@@ -1131,7 +1278,7 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1131,7 +1332,7 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  		pb = output_buffer(out);
  	}
  	if (pb == NULL) {
@@ -374,7 +457,7 @@ index 0224877..c174306 100644
  	}
  	pf = CVPixelBufferGetPixelFormatType(pb);
  	width = (uint32_t)CVPixelBufferGetWidth(pb);
-@@ -1143,8 +1290,17 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1143,8 +1344,17 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  			    pf >> 8 & 255, pf & 255);
  		}
  		CVPixelBufferRelease(pb);
@@ -393,7 +476,7 @@ index 0224877..c174306 100644
  	/*
  	 * (the planes the pieces will write, there and as large as they are drawn: a buffer that cannot be locked,
  	 * or whose planes are not, would have them write through a null or short plane -- it is let go, and the frame
-@@ -1161,7 +1317,6 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1161,7 +1371,6 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  		if (locked) {
  			CVPixelBufferUnlockBaseAddress(pb, 0);
  		}
@@ -401,7 +484,7 @@ index 0224877..c174306 100644
  		return false;
  	}
  
-@@ -1169,22 +1324,9 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1169,22 +1378,9 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  	uint64_t began = mach_absolute_time();
  
  	dispatch_apply_f(job.pieces, dispatch_get_global_queue(qos, 0), &job, render_piece);
@@ -427,7 +510,7 @@ index 0224877..c174306 100644
  		usleep(200);
  	}
  	if (!job.still) {
-@@ -1192,38 +1334,33 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1192,38 +1388,33 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  		render_busy += __atomic_load_n(&job.busy, __ATOMIC_RELAXED);
  		render_cpu_ns += __atomic_load_n(&job.cpu_ns, __ATOMIC_RELAXED);
  	}
@@ -480,7 +563,7 @@ index 0224877..c174306 100644
  	}
  	/*
  	 * The moving picture's buffers are kept for HELD frames after they are given. The preview's pool
-@@ -1232,7 +1369,7 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1232,7 +1423,7 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  	 * the window server copying it), and the next frame drawn into it showed as bands of two frames,
  	 * torn across. Kept, they make the pool take others. (One kept was not enough.)
  	 */
@@ -489,7 +572,7 @@ index 0224877..c174306 100644
  		if (out->held[out->held_next] != NULL) {
  			CVPixelBufferRelease(out->held[out->held_next]);
  		}
-@@ -1241,13 +1378,116 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+@@ -1241,13 +1432,116 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
  	} else {
  		CVPixelBufferRelease(pb);
  	}
@@ -608,7 +691,7 @@ index 0224877..c174306 100644
  /*
   * A photograph made on a queue of its own: the whole sensor, every pixel demosaiced, 4224x2376 in some 225 ms -- made
   * on the frames' thread it held them up for that long, seven frames of the preview lost at every photograph, and its
-@@ -1351,218 +1591,78 @@ colour_temperature(const struct isp *isp)
+@@ -1351,218 +1645,78 @@ colour_temperature(const struct isp *isp)
  }
  
  /*
@@ -693,6 +776,10 @@ index 0224877..c174306 100644
  	}
 -	if (af->at == 0 && af->target == 0) {
 -		af->at = af->target = f->focus;         /* (where the kernel put it) */
+-	}
+-	if (af->wait > 0) {
+-		af->wait--;
+-		return;
 +	struct focus_view v = { .d = coral_focus_measure(raw, f->width, f->height, f->stride, f->bayer, window), .at = (int)f->focus,
 +		.settled = settled, .asked = asked, .locked = locked, .seconds = watching ? seconds * 3 : seconds };
 +
@@ -702,8 +789,8 @@ index 0224877..c174306 100644
 +
 +		(void)write(device, &c, sizeof(c));
  	}
--	if (af->wait > 0) {
--		af->wait--;
+-	if (af->at != af->target) {
+-		af_go(device, af, af->target);          /* (the next step of a longer way) */
 -		return;
 +	if (af->state == FOCUS_CHECK && before == FOCUS_RUN) {
 +		char text[200];
@@ -714,28 +801,24 @@ index 0224877..c174306 100644
 +		}
 +		say("focus: run %u:%s", af->runs, text);
  	}
--	if (af->at != af->target) {
--		af_go(device, af, af->target);          /* (the next step of a longer way) */
--		return;
-+	if (af->state == FOCUS_WATCH && before != FOCUS_WATCH) {
-+		say("focus: the lens at %d, %s (%.2f, doubt %.2f, light %.0f), frame %u", af->at, af->found ? "sharp" : "NOTHING TO SEE", af->reference * 1000,
-+		    v.d.doubt * 1000, v.d.level, af->frames);
- 	}
 -	/*
 -	 * In focus and watching for the scene to change, every 4th frame is enough to see it (an eighth of a second):
 -	 * measuring every one took 3.8 ms of each frame on the phone, 28.11. A focus being looked for measures every frame.
 -	 */
 -	if (af->state == AF_WATCH && !af->now && (++af->tick & 3) != 0) {
 -		return;
-+	if (before == FOCUS_WATCH && af->state == FOCUS_CALM) {
-+		say("focus: another picture (%.2f for %.2f, light %.0f for %.0f)", focus_together(&v.d) * 1000, af->reference * 1000, v.d.level, af->light);
++	if (af->state == FOCUS_WATCH && before != FOCUS_WATCH) {
++		say("focus: the lens at %d, %s (%.2f, doubt %.2f, light %.0f), frame %u", af->at, af->found ? "sharp" : "NOTHING TO SEE", af->reference * 1000,
++		    v.d.doubt * 1000, v.d.level, af->frames);
  	}
 -	sharpness = isp_sharpness(f, raw, window[0], window[1], window[2], window[3], &level);
 -	af->sum_sharpness += sharpness;
 -	af->sum_level += level;
 -	if (++af->measured < needed) {
 -		return;
--	}
++	if (before == FOCUS_WATCH && af->state == FOCUS_CALM) {
++		say("focus: another picture (%.2f for %.2f, light %.0f for %.0f)", focus_together(&v.d) * 1000, af->reference * 1000, v.d.level, af->light);
+ 	}
 -	sharpness = af->sum_sharpness / af->measured;
 -	level = af->sum_level / af->measured;
 -	af->sum_sharpness = af->sum_level = 0;
@@ -886,7 +969,7 @@ index 0224877..c174306 100644
  
  /* the sensor's colour tuning, when the image has one (fw/camera-<chip>.isp, components/camera/tools/camtuning.py: the chip in lower case) */
  static void
-@@ -1610,8 +1710,12 @@ worker(void *context)
+@@ -1610,8 +1764,12 @@ worker(void *context)
  	size_t bytes = 0;
  	uint32_t tuned_for = ~0u;
  	bool switched = false;
@@ -900,7 +983,7 @@ index 0224877..c174306 100644
  	int device = open(HAKIOS_CAMERA_DEVICE, O_RDWR), failures = 0;
  
  	pthread_setname_np("hakios-camera");
-@@ -1631,6 +1735,14 @@ worker(void *context)
+@@ -1631,6 +1789,14 @@ worker(void *context)
  		return NULL;
  	}
  	isp_init(&isp);
@@ -915,7 +998,7 @@ index 0224877..c174306 100644
  	/* (where a frame's time goes, said every 60 frames: the read, the statistics and exposure, the focus, each output) */
  	mach_timebase_info_data_t tb;
  	mach_timebase_info(&tb);
-@@ -1652,7 +1764,7 @@ worker(void *context)
+@@ -1652,7 +1818,7 @@ worker(void *context)
  				}
  				continue;
  			}
@@ -924,7 +1007,7 @@ index 0224877..c174306 100644
  				/* another camera's frames (the kernel's last sensor): changed, and the next ones are this one's */
  				if (!switched) {
  					struct hakios_camera_command c = { .command = HAKIOS_CAMERA_SENSOR, .a = sensor_of(s->camera, &head), .b = ~0u };
-@@ -1682,6 +1794,8 @@ worker(void *context)
+@@ -1682,6 +1848,8 @@ worker(void *context)
  			say("frames of %ux%u from the kernel (the %s)", head.width, head.height, s->camera->name);
  			continue;
  		}
@@ -933,7 +1016,7 @@ index 0224877..c174306 100644
  		uint64_t r0 = mach_absolute_time();
  		n = read(device, buffer, bytes);
  		uint64_t r1 = mach_absolute_time();
-@@ -1695,6 +1809,14 @@ worker(void *context)
+@@ -1695,6 +1863,14 @@ worker(void *context)
  		 * five of them in a row ended the frames for good)
  		 */
  		if (n >= (ssize_t)sizeof(head) && !same_shape(f, &head)) {
@@ -948,7 +1031,7 @@ index 0224877..c174306 100644
  			say("the kernel's frames changed shape (%ux%u, camera %u): sized again", f->width, f->height, f->sensor);
  			free(buffer);
  			buffer = NULL;
-@@ -1717,8 +1839,20 @@ worker(void *context)
+@@ -1717,8 +1893,20 @@ worker(void *context)
  		if (window_start == 0) window_start = r0;
  		t_wait += r0 - mark;
  		t_read += r1 - r0;
@@ -970,9 +1053,16 @@ index 0224877..c174306 100644
  		if (f->sensor != tuned_for) {
  			tuned_for = f->sensor;
  			load_tuning(&isp, f);
-@@ -1730,25 +1864,44 @@ worker(void *context)
- 		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
- 		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
+@@ -1727,28 +1915,49 @@ worker(void *context)
+ 		 * Slowly, a second or so: the colour temperature is guessed from the white balance, the tuning it
+ 		 * picks changes what the white balance sees, and the colour matrix makes every swing of it plain.
+ 		 */
+-		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
+-		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
++		isp.hurried = s->flash_frames != 0;      /* (the flash has no second to wait) */
++		const float slow = isp.hurried ? 0.6f : 0.9f, slower = isp.hurried ? 0.7f : 0.97f;
++		lux = lux < 0 ? lux_index(&isp, f) : lux * slow + lux_index(&isp, f) * (1 - slow);
++		cct = cct < 0 ? colour_temperature(&isp) : cct * slower + colour_temperature(&isp) * (1 - slower);
  		isp_tune(&isp, lux, cct);
 -		isp.zoom = s->zoom;
 +		isp.zoom = own_zoom(f, s->zoom);
@@ -983,7 +1073,7 @@ index 0224877..c174306 100644
 +			double seconds = (double)(mach_absolute_time() - lens_since) * tb.numer / tb.denom / 1e9;
 +			uint32_t lens = lens_for(s->camera, f, s->zoom, lux, seconds);
 +
-+			if (lens != f->sensor && lens_asked == 0) {
++			if (lens != f->sensor && lens_asked == 0 && s->flash_frames == 0) {
 +				struct hakios_camera_command other = { .command = HAKIOS_CAMERA_SENSOR, .a = lens, .b = ~0u };
 +
 +				lens_asked = mach_absolute_time();
@@ -1026,9 +1116,11 @@ index 0224877..c174306 100644
  
  		/*
  		 * Only once the graph has started the stream. Its PixelBufferHandler blocks hand the buffer
-@@ -1767,6 +1920,13 @@ worker(void *context)
+@@ -1766,7 +1975,15 @@ worker(void *context)
+ 			pthread_mutex_unlock(&s->metadata_lock);
  		}
  		pthread_mutex_lock(&s->lock);
++		const bool lit = flash_ready(s, &isp);
  		uint64_t d_first = mach_absolute_time();
 +		const uint64_t g0 = mach_absolute_time();
 +		const bool by_gpu = s->graph_running && deliver_moving(s, &isp, f, raw, metadata);
@@ -1040,16 +1132,27 @@ index 0224877..c174306 100644
  		for (int i = 0; s->graph_running && i < OUTPUTS; i++) {
  			struct output *out = &s->out[i];
  
-@@ -1780,7 +1940,7 @@ worker(void *context)
+@@ -1780,7 +1997,7 @@ worker(void *context)
  			if (out->handler == NULL || out->config == NULL || !(out->enabled || i == 0)) {
  				continue;
  			}
 -			if (still && s->stills_wanted == 0) {
-+			if (still ? s->stills_wanted == 0 : by_gpu) {
++			if (still ? s->stills_wanted == 0 || !lit : by_gpu) {
  				continue;
  			}
  			uint64_t d0 = mach_absolute_time();
-@@ -1843,6 +2003,15 @@ worker(void *context)
+@@ -1800,7 +2017,9 @@ worker(void *context)
+ 			t_out[i] += mach_absolute_time() - d0;
+ 			n_out[i]++;
+ 			if (still) {
+-				s->stills_wanted--;
++				if (--s->stills_wanted == 0) {
++					flash_over(s);
++				}
+ 				trace_frames = 90;
+ 				trace_from = mach_absolute_time();
+ 			}
+@@ -1843,6 +2062,15 @@ worker(void *context)
  			    (double)f->gain / f->gain_unity, isp.digital, st.mean[1], isp.wb[0], isp.wb[2], lux, cct);
  		}
  	}
@@ -1065,7 +1168,7 @@ index 0224877..c174306 100644
  	free(buffer);
  	close(device);
  	if (isp.tuning != NULL) {
-@@ -2108,6 +2277,7 @@ stream_create(CFAllocatorRef allocator, const struct camera *camera, CFStringRef
+@@ -2108,6 +2336,7 @@ stream_create(CFAllocatorRef allocator, const struct camera *camera, CFStringRef
  	s->zoom = 1;
  	s->af_window[0] = s->af_window[1] = 0.3f;
  	s->af_window[2] = s->af_window[3] = 0.7f;
@@ -1074,7 +1177,7 @@ index 0224877..c174306 100644
  	s->camera = camera;
  	s->port = port;
 diff --git a/components/camera/src/camera_isp.c b/components/camera/src/camera_isp.c
-index c73b9b7..fb95ef3 100644
+index c73b9b7..f6d423f 100644
 --- a/components/camera/src/camera_isp.c
 +++ b/components/camera/src/camera_isp.c
 @@ -141,9 +141,11 @@ void
@@ -1143,7 +1246,7 @@ index c73b9b7..fb95ef3 100644
 -	isp->wb[0] = isp->wb[0] * 0.9f + r * 0.1f;
 -	isp->wb[2] = isp->wb[2] * 0.9f + b * 0.1f;
 +	/* Coral: at once the first time -- from 1 a tenth of the way at a time the first second of every start was green */
-+	float step = isp->wb[0] == 1 && isp->wb[2] == 1 ? 1 : 0.1f;
++	float step = isp->wb[0] == 1 && isp->wb[2] == 1 ? 1 : isp->hurried ? 0.35f : 0.1f;
 +
 +	isp->wb[0] += (r - isp->wb[0]) * step;
 +	isp->wb[2] += (b - isp->wb[2]) * step;
@@ -1193,7 +1296,7 @@ index c73b9b7..fb95ef3 100644
  		if (t != NULL) {
  			free(t->file);
 diff --git a/components/camera/src/camera_isp.h b/components/camera/src/camera_isp.h
-index 33ccc01..1b7d1d1 100644
+index 33ccc01..9cd270d 100644
 --- a/components/camera/src/camera_isp.h
 +++ b/components/camera/src/camera_isp.h
 @@ -16,6 +16,7 @@
@@ -1204,12 +1307,13 @@ index 33ccc01..1b7d1d1 100644
  	double          bright;         /* the level of green that 1 % of the cells are above */
  	uint32_t        hist[64];       /* green above black, 16 steps a bin */
  	uint32_t        cells;
-@@ -79,6 +80,9 @@ struct isp {
+@@ -79,6 +80,10 @@ struct isp {
  	uint32_t        asked_lines, asked_gain, asked_frame_lines;     /* what AE asked for last */
  	bool            asked;
  	uint32_t        max_frame_lines;        /* the longest frame AE may ask for (0: twice the shortest) */
 +	float           light_window[4];        /* the part whose light counts most, as fractions of the frame (none: all of it) */
 +	float           bias;                   /* brighter or darker than it would be, in stops */
++	bool            hurried;                /* the flash is lit: its colour is wanted within a few frames */
 +	bool            settled;                /* the light is as it should be, or as near as the sensor gets */
  	struct isp_tuning *tuning;              /* isp_load_tuning()'s, or none */
  };
