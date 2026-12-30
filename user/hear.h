@@ -3,6 +3,7 @@
 // in every iOS (libsystem_trace), only not in the SDK.
 #pragma once
 #include <stdlib.h>
+#include <string.h>
 #include "motion_note.h"
 
 typedef struct os_log_message_s *os_log_message;
@@ -22,12 +23,19 @@ static bool hear_enough(const char *text)
     const uint32_t times=__atomic_add_fetch(&heard[at].times,1,__ATOMIC_RELAXED);
     return times>3 && times%256;
 }
+// Of what is no error only what became of a photograph or a film
+static bool hear_telling(const char *text)
+{
+    static const char *const words[]={"captureID:","ecording","rror","ailed","annot","library","Unable","unsupported"};
+    for (unsigned i=0;i<sizeof(words)/sizeof(words[0]);i++) if (strstr(text,words[i])) return true;
+    return false;
+}
 static void hear(uint8_t level)
 {
     static os_log_hook before;
     before=_os_log_set_hook(level,^(uint8_t type,os_log_message message) {
         char *text=type==HEAR_ALL || type>=HEAR_ERRORS ? _os_log_copy_message_string(message) : NULL;
-        if (text && *text && !hear_enough(text)) motion_note("%s: %.200s",type>=HEAR_ERRORS ? "error" : "says",text);
+        if (text && *text && (type>=HEAR_ERRORS || hear_telling(text)) && !hear_enough(text)) motion_note("%s: %.200s",type>=HEAR_ERRORS ? "error" : "says",text);
         free(text);
         if (before) before(type,message);
     });
