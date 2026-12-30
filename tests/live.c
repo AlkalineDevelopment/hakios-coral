@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-// coral_frames.h with a writer that takes its address only where a frame begins, a
+// coral_live.h with a writer that takes its address only where a frame begins, a
 // driver that looks late and readers that take their time. Nobody ever reads
 // memory that is being written.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "../drivers/coral_frames.h"
+#include "../drivers/coral_live.h"
 
 int main(void)
 {
@@ -53,5 +53,5 @@ int main(void)
     assert(e.lines==4 && e.frame==12000 && e.gain==4096);
     e=coral_exposure((struct coral_exposure){.lines=2980,.gain=300},3000);
     assert(e.lines==2980 && e.frame==3000 && e.gain==300);
-    puts("FRAMES PASS");
+    puts("LIVE PASS");
 }

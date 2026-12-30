@@ -28,7 +28,7 @@
 #include <vm/memory_types.h>
 #include "coral_camera.h"
 #include "coral_capture.h"
-#include "coral_frames.h"
+#include "coral_live.h"
 #include <sys/board/camera.h>
 #include <sys/conf.h>
 #include <sys/errno.h>

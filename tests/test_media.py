@@ -123,10 +123,10 @@ class ChipTest(unittest.TestCase):
 
     def test_live(self):
         with tempfile.TemporaryDirectory() as td:
-            exe = Path(td) / "frames"
+            exe = Path(td) / "live"
             subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
-                            "-fno-sanitize-recover=all", ROOT / "tests/frames.c", "-o", exe], check=True)
-            self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "FRAMES PASS\n")
+                            "-fno-sanitize-recover=all", ROOT / "tests/live.c", "-o", exe], check=True)
+            self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "LIVE PASS\n")
 
     def test_what_phone_usb_may_ask(self):
         with tempfile.TemporaryDirectory() as td:

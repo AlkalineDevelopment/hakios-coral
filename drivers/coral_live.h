@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Live pictures: which piece of memory is written, waits or is read, and what an
-// exposure is for each sensor. No hardware here. tests/frames.c.
+// exposure is for each sensor. No hardware here. tests/live.c.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
