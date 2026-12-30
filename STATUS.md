@@ -1,8 +1,12 @@
 # Bring-up status
 
+## 2026-12-30 UTC
+
+iOS's Camera app takes photos and 1080p video with both rear cameras and the front one, both speakers play, and the flashlight works from the Lock Screen: [cameras and speakers](docs/camera-and-sound.md). Hitches of 35 ms and more fell from 235 to 84 in the same gestures, [measured against the version of the day before](docs/gallery.md#a-day-of-making-it-smoother--runs-266-to-269). Microphones, face unlock and everything that needs an Apple Account do not work.
+
 ## 2026-12-29 UTC
 
-[Run 188](docs/gallery.md#ios-on-the-pixel--run-188) is where the port stands. iOS starts to the Lock Screen by itself, draws with Metal on the Adreno 640 and runs the panel at 60 or 90 Hz. Wi-Fi, Bluetooth discovery, GPS and the motion, light and compass sensors work with iOS's own services. Speakers, microphones and cameras do not work yet. The entries below are older.
+[Run 188](docs/gallery.md#ios-on-the-pixel--run-188) is where the port stood. iOS starts to the Lock Screen by itself, draws with Metal on the Adreno 640 and runs the panel at 60 or 90 Hz. Wi-Fi, Bluetooth discovery, GPS and the motion, light and compass sensors work with iOS's own services. Speakers, microphones and cameras did not work yet. The entries below are older.
 
 [Run 109](docs/gallery.md#interactive-home-screen--run-109) reached the iOS 27.2.1 Lock Screen in about 50 seconds on the Pixel 4 XL. A manual swipe opened SpringBoard by 67 seconds. A second swipe changed pages. The phone reopened Data and used the temporary watchdog comparison. GPU initialization stopped at `GPU E5 COMMAND DB`, so the [Home Screen](docs/photos/springboard-109.jpg) used software rendering.
 

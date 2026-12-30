@@ -2,7 +2,7 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. XNU reads the iOS system volume from the phone’s UFS storage. All phone tests use temporary boots. **Do not flash the test images.**
 
-The Pixel 4 XL **boots all the way into iOS** and is usable there: unlock it, open apps, browse in Safari, find yourself in Maps.
+The Pixel 4 XL **boots all the way into iOS** and is usable there: unlock it, open apps, take photos, browse in Safari, find yourself in Maps.
 
 | Lock Screen | Home Screen |
 | :---: | :---: |
@@ -15,16 +15,24 @@ Both are screenshots taken from the running phone over USB. This is the phone it
 ## What works
 
 - **iOS itself**, on all eight CPU cores, with 5 GiB of the phone's 6 GB of RAM and another 330 MB set aside for graphics. Apps and settings are kept between starts.
-- **Graphics.** [Metal](docs/metal.md) on the Adreno 640 draws the iOS interface and Maps.
+- **Graphics.** [Metal](docs/metal.md) on the Adreno 640 draws the iOS interface and Maps, [in tiles](docs/metal.md#drawing-in-tiles) inside the GPU's own fast memory.
 - **Display.** 90 Hz while something moves and 60 Hz while nothing does. Brightness slider and Auto-Brightness.
 - **Touch and buttons.** Multi-touch, side button and volume keys.
+- **[Cameras](docs/camera-and-sound.md)** in iOS's own Camera app: wide and telephoto on the back, and the front camera. Autofocus, flash, and zoom from 1x to 10x that changes lenses by itself. Photos, Live Photos, Time-lapse and 1080p video.
+- **[Sound](docs/camera-and-sound.md#speakers)** from both speakers.
+- **Flashlight** from the Lock Screen.
 - **[Wi-Fi](docs/network.md)**, 2.4 and 5 GHz. The phone rejoins its network by itself, and Safari loads pages.
 - **[Bluetooth](docs/bluetooth.md)** finds nearby devices. Pairing and sound are not tested yet.
 - **[GPS](docs/gps.md).** The phone's own receiver puts the blue dot in Maps, to about 10 m.
 - **Sensors.** Rotation, motion, compass and heading, ambient light, proximity, step counting and Raise to Wake.
-- **Heat and speed.** Google's own [temperature limits](docs/cpu-thermal.md) and clock rules for this phone's CPU, GPU and memory, with its boost when an app opens. Charging follows its battery limits.
+- **Heat.** Google's own [temperature limits](docs/cpu-thermal.md) for this phone's CPU, GPU and memory. Charging follows its battery limits.
+- **[Speed](docs/smoothness.md).** Google's clock rules for CPU, GPU and memory, with its boost when an app opens. The chip's 3 MB system cache serves both the CPU and the GPU. [What a day of tuning brought](docs/gallery.md#a-day-of-making-it-smoother--runs-266-to-269).
 
-Not working yet: speakers and microphones, cameras, face unlock, Apple Account and App Store. Cellular is left out on purpose. The modem runs in its low power mode, for Wi-Fi and GPS only.
+Not working yet:
+
+- **Microphones**, so videos are silent, and **face unlock**.
+- **Everything that needs an Apple Account or FairPlay**: App Store, iMessage, FaceTime, iCloud.
+- **Cellular** is left out on purpose. The modem runs in its low power mode, for Wi-Fi and GPS only.
 
 ## See and control the phone over USB
 
@@ -72,4 +80,4 @@ Independent research project. Apple and Google do not sponsor it. Supply your ow
 
 [Build and test the standalone Pixel loader](docs/display.md). The test runs the same ARM64 code under QEMU with Coral and Flame device trees. Temporary device tests are supervised separately. No command in this guide unlocks or flashes a phone.
 
-[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md) · [Memory map](docs/memory.md) · [Screen and touch over the cable](docs/hands.md) · [Wi-Fi and the network rules](docs/network.md) · [Bluetooth](docs/bluetooth.md) · [GPS](docs/gps.md) · [90 Hz target](docs/display.md#native-90-hz-target)
+[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md) · [Memory map](docs/memory.md) · [Smoothness](docs/smoothness.md) · [Cameras and speakers](docs/camera-and-sound.md) · [Screen and touch over the cable](docs/hands.md) · [Wi-Fi and the network rules](docs/network.md) · [Bluetooth](docs/bluetooth.md) · [GPS](docs/gps.md) · [90 Hz target](docs/display.md#native-90-hz-target)

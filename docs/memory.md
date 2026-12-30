@@ -61,6 +61,22 @@ GPU buffers were ordinary XNU pages, 212 MB of them after six minutes of use. Th
 
 Run 129 showed 1,485 MB wired, of which 1,024 MB were the [disk driver's cache](../drivers/coral_dsu_reserve.h) for the start and 151 MB page tables. The cache now goes back to iOS 100 s after power-on, 600 s with a new Data volume.
 
+## The cache before the RAM
+
+All parts of the chip reach the RAM through one more cache of 3 MiB, the system cache. A part keeps something there only while its slice is switched on. Android's kernel does that at every start, and so does this port, with the numbers of Linux's table for SM8150:
+
+| Slice | For | At most | Switched on in |
+| ---: | --- | ---: | --- |
+| 1 | the processors | 3072 KiB | [`coral_cache.h`](../drivers/coral_cache.h), since run 264 |
+| 11 | the GPU's walks through its page tables | 512 KiB | [`coral_gpu_core.h`](../drivers/coral_gpu_core.h) |
+| 12 | the GPU | 2560 KiB | the same |
+
+It is one cache that they share, so the sizes are limits, not shares. With its slice a processor reads a line just past its own caches in 53 ns, without it in 125. [What that brought](smoothness.md#what-helped).
+
+## How fast the RAM runs
+
+[`coral_ram.h`](../drivers/coral_ram.h) asks for the RAM's speed as Google's kernel for this phone does: by the traffic, by the speed of the busiest processors for programs that wait for the RAM, and at full speed while an app opens.
+
 ## Handset result
 
 [Run 25](gallery.md#both-ram-banks--run-25) confirmed the proposed geometry on this phone. ABL described 6,092 MiB including regions reserved for other uses. The 52 MiB address gap accounts for the difference from 6,144 MiB. The loader checks exact byte boundaries, even though the screen reports whole MiB.

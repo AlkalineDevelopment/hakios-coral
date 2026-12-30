@@ -34,6 +34,12 @@ The first policy has hardware rows down to 300 MHz. The 576 MHz floor was observ
 
 The [skin and charging thresholds](boot-performance.md#cpu-skin-and-charging) come from the normal-mode engine. The port implements the published set points, clear points, sampling periods and CPU ceilings. The proprietary controller's dynamics are unverified. The wired path applies the [battery temperature table](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/arch/arm64/boot/dts/google/sm8150-floral-battery.dtsi#154), the [initial voltage-tier calculation](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/google/google_bms.c#423) and this handset's 3,712 mAh design capacity. At a stop vote the driver clears and verifies only [charging enable](https://android.googlesource.com/kernel/msm/+/6ef255005ceaae118d35fba8585de7ba1d4d5efb/drivers/power/supply/google/sm8150_bms.c#887). It never increases charge current or resumes charging in XNU. Android's aging, taper, charge-voltage and wireless controllers and GPU clock policy are outside this port.
 
+Besides the clocks:
+
+- **An app that opens** gets Google's launch boost: processors, GPU and RAM go up before the load shows.
+- **The cache that all eight cores share** has a [clock of its own](../drivers/coral_l3.h), set by the device tree's table for each core speed.
+- **Which core gets a thread** follows what the thread is for. What someone waits for is at home on the fast cores, background work on the small ones. The [limits for the skin](boot-performance.md#cpu-skin-and-charging) slow only the largest core, so it is the first choice only while it is worth it. Both are on the page about [smoothness](smoothness.md#what-helped).
+
 ## LMH bring-up
 
 1. The [loader](../loader/layout.c) checks both controller addresses, the PDC and GIC route, physical CPU links, trips, cooling maps, ISENS supplies and the existing sensor paths. The kernel checks all eight CPU joins and 55 clock rows. The unguarded storage-only diagnostic does not opt in.
