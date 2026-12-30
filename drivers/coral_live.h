@@ -5,51 +5,36 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// The writer takes a new address where a frame begins and says when it has. One
-// piece is written, one is promised for the next frame, one can be read.
+// The writer takes the address it has where a frame begins, and is given the next one
+// when a frame has ended. Then a pause of some milliseconds follows, time enough. One
+// piece is written, one is the newest whole frame, one can be read.
 enum { RING=3 };
-enum coral_place { PLACE_FREE, PLACE_WRITTEN, PLACE_PROMISED, PLACE_READY, PLACE_READ };
+enum coral_place { PLACE_FREE, PLACE_WRITTEN, PLACE_READY, PLACE_READ };
 struct coral_ring {
     struct { enum coral_place is; uint64_t sequence; } place[RING];
-    int writing,promised;                       // -1: none
+    int writing;
     uint64_t done,lost;
 };
 static inline void coral_ring_start(struct coral_ring *r)
 {
-    *r=(struct coral_ring){.writing=-1,.promised=0};
-    r->place[0].is=PLACE_PROMISED;
+    *r=(struct coral_ring){.writing=0};
+    r->place[0].is=PLACE_WRITTEN;
 }
-// A place for the frame after this one, to be given to the writer. -1 if one is given already.
-static inline int coral_ring_promise(struct coral_ring *r)
-{
-    int best=-1;
-    if (r->promised>=0) return -1;
-    for (int i=0;i<RING;i++) {
-        enum coral_place is=r->place[i].is;
-        if (is!=PLACE_FREE && is!=PLACE_READY) continue;
-        if (best<0 || r->place[i].sequence<r->place[best].sequence) best=i;
-    }
-    if (best>=0) { r->place[best].is=PLACE_PROMISED; r->promised=best; }
-    return best;
-}
-// The writer has taken the promised address: a frame has begun.
-static inline void coral_ring_began(struct coral_ring *r)
-{
-    if (r->promised<0) return;
-    if (r->writing>=0 && r->place[r->writing].is==PLACE_WRITTEN) r->place[r->writing].is=PLACE_FREE;    // Its end was missed
-    r->writing=r->promised;
-    r->place[r->writing].is=PLACE_WRITTEN;
-    r->promised=-1;
-}
-// A frame has ended. Its place, or -1: without another place the next one goes over it.
+// A frame has ended. Its place, or -1 when all others are being read: the next frame goes
+// over it. The writer gets the address of r->writing either way.
 static inline int coral_ring_ended(struct coral_ring *r)
 {
-    int at=r->writing;
+    int at=r->writing,best=-1;
     r->done++;
-    if (at<0 || r->promised<0 || r->place[at].is!=PLACE_WRITTEN) { r->lost++; return -1; }
+    for (int i=0;i<RING;i++) {
+        if (r->place[i].is!=PLACE_FREE && r->place[i].is!=PLACE_READY) continue;
+        if (best<0 || r->place[i].sequence<r->place[best].sequence) best=i;
+    }
+    if (best<0) { r->lost++; return -1; }
     r->place[at].is=PLACE_READY;
     r->place[at].sequence=r->done;
-    r->writing=-1;
+    r->place[best].is=PLACE_WRITTEN;
+    r->writing=best;
     return at;
 }
 // The newest one after a number.

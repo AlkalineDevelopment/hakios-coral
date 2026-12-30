@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // coral_live.h with a writer that takes its address only where a frame begins, a
-// driver that looks late and readers that take their time. Nobody ever reads
-// memory that is being written.
+// driver that looks every so often in the pause and readers that take their time.
+// Nobody ever reads memory that is being written.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,20 +14,21 @@ int main(void)
         srandom(seed);
         coral_ring_start(&r);
         int given=0,writes=-1,holds[2]={-1,-1};         // The writer's register and where it is, the readers
-        bool fresh=true,ended=false;
+        bool ended=false;
         uint64_t last[2]={0,0},reads=0,frames=0;
         unsigned slow=seed%4,readers=1+seed%2;
         for (unsigned t=0;t<20000;t++) {
             unsigned phase=t%33;
-            if (phase==0) { writes=given; fresh=false; }            // A frame begins
+            if (phase==0) { assert(!ended); writes=given; }         // A frame begins
             for (unsigned i=0;i<readers;i++) if (phase<20 && holds[i]>=0) assert(holds[i]!=writes);
             if (phase==20) { ended=true; frames++; }                // It ends, and a pause follows
-            // The driver, every so often. The end first, then the beginning.
-            if (random()%(1+slow)==0) {
-                if (ended) { ended=false; (void)coral_ring_ended(&r); }
-                if (!fresh && r.promised>=0) { coral_ring_began(&r); fresh=true; }
-                int n=coral_ring_promise(&r);
-                if (n>=0) { given=n; fresh=true; }
+            // The driver, late at times but within the pause.
+            if (ended && (random()%(1+slow)==0 || phase==32)) {
+                uint64_t lost=r.lost;
+                int at=coral_ring_ended(&r);
+                ended=false;
+                assert(at<0 ? r.lost==lost+1 && r.writing==writes : at==writes && r.writing!=writes);
+                given=r.writing;
             }
             for (unsigned i=0;i<readers;i++) {
                 if (holds[i]>=0) { if (random()%(8+20*(seed%5))==0) { coral_ring_give(&r,holds[i]); holds[i]=-1; } }
@@ -39,7 +40,8 @@ int main(void)
             }
         }
         assert(frames>600 && reads>frames/8 && r.done<=frames);
-        if (readers==1 && seed%5==0 && !slow) assert(!r.lost && reads>frames*9/10);
+        // One reader never costs a frame.
+        if (readers==1) assert(!r.lost && (seed%5 || reads>frames*9/10));
     }
     // Gain: the rear sensor's numbers as measured on the phone, and the ends.
     assert(!coral_gain_code(256,512) && coral_gain_code(341,512)==128 && coral_gain_code(4096,512)==480 && coral_gain_code(4096,1024)==960);

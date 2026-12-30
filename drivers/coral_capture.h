@@ -203,14 +203,6 @@ static inline enum coral_cap_code cap_ife_up(struct coral_cap *c,uint32_t addres
     cap_put(c,f+0x4ac,2);
     return CAP_OK;
 }
-// A frame has begun since the last call: the decoder's path has seen its start.
-static inline bool cap_began(struct coral_cap *c)
-{
-    if (!(cap_get(c,CAP_CSID+0x40)&1u<<12)) return false;
-    cap_put(c,CAP_CSID+0x48,1u<<12);
-    cap_put(c,CAP_CSID+0x80,1);
-    return true;
-}
 // The next whole frame is at address. False after ms without one.
 static inline bool cap_frame(struct coral_cap *c,uint32_t address,unsigned ms)
 {
