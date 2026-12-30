@@ -287,6 +287,18 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     // and an SM8150 tag, without copying a serial or consuming seed bytes.
     u64(w, "unique-chip-id", CORAL_LAB_UNIT);
     u32(w, "chip-id", 0x8150);
+    // How iBoot's images are signed, as HakiOS's loader has it. libimage4 stops every program
+    // linked with it that finds no digest here: cryptexd and mobileassetd ended and were started
+    // again every ten seconds, for as long as the phone was on.
+    string(w, "crypto-hash-method", "sha2-384");
+    u32(w, "security-domain", 1);
+    u32(w, "certificate-production-status", 1);
+    u32(w, "certificate-security-mode", 1);
+    u32(w, "effective-production-status-ap", 1);
+    u32(w, "effective-security-mode-ap", 1);
+    u32(w, "secure-boot", 1);
+    u32(w, "production-cert", 1);
+    u32(w, "development-cert", 0);
 #ifndef CORAL_VIRT
     prop(w,"mac-address-wifi0",lab_wifi,sizeof(lab_wifi));
     prop(w,"mac-address-bluetooth0",lab_bt,sizeof(lab_bt));
