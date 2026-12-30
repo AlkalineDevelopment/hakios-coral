@@ -156,6 +156,11 @@ static const struct coral_words packing[]={
     {0x1b0adeea4,2,{0xd01ee108,0xf940b508},{0x52800000,0xd65f03c0}},
     {0x1b0ab6974,2,{0xd01ee248,0xf940b508},{0x52800000,0xd65f03c0}},
 };
+// Some two minutes after every start CMCapture has the shaders of Apple's own photograph processing
+// made (PrewarmThreadSafeSBPs). Most of them this GPU's driver refuses, none is ever used, since the
+// photographs are ours, and it takes more than one processor for many seconds, just when somebody
+// begins to use the phone. It returns at once now.
+static const struct coral_words prepares={0x1b0db9048,2,{0xd503237f,0xa9ba6ffc},{0xd65f03c0,0xa9ba6ffc}};
 __attribute__((constructor)) static void coral_transfer_start(void)
 {
     size_t length=0;
@@ -165,5 +170,7 @@ __attribute__((constructor)) static void coral_transfer_start(void)
     for (unsigned i=0;i<3;i++) put[i]=entry_put(&entries[i],cache-CORAL_CACHE_BASE);
     int packs[2];
     for (unsigned i=0;i<2;i++) packs[i]=coral_words_put(&packing[i],cache-CORAL_CACHE_BASE);
-    hakios_camera_say("transfer: VideoToolbox's scaling and turning are ours: %d %d %d, no packed pictures: %d %d",put[0],put[1],put[2],packs[0],packs[1]);
+    const int left=coral_words_put(&prepares,cache-CORAL_CACHE_BASE);
+    hakios_camera_say("transfer: VideoToolbox's scaling and turning are ours: %d %d %d, no packed pictures: %d %d, Apple's processing is not prepared: %d",
+        put[0],put[1],put[2],packs[0],packs[1],left);
 }
