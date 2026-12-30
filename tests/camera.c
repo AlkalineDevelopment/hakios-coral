@@ -104,6 +104,8 @@ static uint8_t given(struct bus *b)
     assert((b->pointer[0]<<8|b->pointer[1])==table->id_at);
     return b->answer[0]++ ? (uint8_t)id : (uint8_t)(id>>8);
 }
+static uint8_t sensor[65536];
+static unsigned sensor_writes;                               // 0: none is allowed
 static void byte_in(struct bus *b)
 {
     if (!b->byte) {
@@ -120,8 +122,11 @@ static void byte_in(struct bus *b)
             lens.word=lens.word<<8|b->shift;
             if (b->byte==6) lens_told((uint16_t)(b->pointer[0]<<8|b->pointer[1]));
             assert(b->byte<=6);
+        } else if (b==&buses[1]) {
+            assert(sensor_writes);          // Finding a camera only ever reads it
+            sensor[b->pointer[0]<<8|b->pointer[1]]=b->shift;
+            sensor_writes++;
         } else {
-            assert(b==&buses[0]);           // A camera is only ever read here
             uint8_t at=b->pointer[0];
             assert((at>=0x10 && at<=0x14) || (at>=0x20 && at<=0x2e) || at==0x31 || at==0x33);
             if (fault!=PMIC_NO_WRITE && !(fault==RAIL_STAYS && at==0x10 && !(b->shift&2))) pmic[at]=b->shift;
@@ -257,6 +262,24 @@ int main(void)
         if (fault==RAIL_STAYS) { assert(c.detail==coral_cam_enable(1)); continue; }
         as_found();
         assert(!c.rails_on && (e!=CAM_OK || (c.id==t->id && c.pmic_id==0x26)));
+    }
+    // From one way to read out to another: only what differs is written, and then all is as the whole list has it.
+    static const struct coral_cam_write four[]={{0x112,10,1,0},{0x900,1,1,0},{0x901,0x22,1,0},{0x3e10,1,1,0}},one[]={{0x112,10,1,0},{0x900,0,1,0},{0x901,0x11,1,0},{0x305,4,1,0}};
+    const struct coral_cam_mode binned={.count=4,.writes=four},whole={.count=4,.writes=one};
+    fault=GOOD;
+    for (unsigned s=0;s<3;s++) {
+        const struct coral_cam_table *t=&coral_cam_tables[s];
+        fresh(t);
+        assert(!coral_cam_on(&c,&io,t));
+        sensor_writes=1;
+        assert(coral_cam_writes(&c,t,four,4) && sensor_writes==5);
+        assert(coral_cam_change(&c,t,&binned,&whole) && sensor_writes==8);
+        for (unsigned i=0;i<4;i++) assert(sensor[one[i].at]==one[i].value);
+        assert(coral_cam_change(&c,t,&whole,&binned) && sensor_writes==11);
+        for (unsigned i=0;i<4;i++) assert(sensor[four[i].at]==four[i].value);
+        sensor_writes=0;
+        assert(!cam_down(&c,t));
+        as_found();
     }
     // The lens: on and steady, moved, held at its ends, let go. The front camera has none.
     fault=GOOD;

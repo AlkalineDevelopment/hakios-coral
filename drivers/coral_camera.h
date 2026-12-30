@@ -389,6 +389,17 @@ static inline bool coral_cam_writes(struct coral_cam *c,const struct coral_cam_t
     }
     return true;
 }
+// From one of its ways to read out to another while it sleeps: only what differs.
+static inline bool coral_cam_change(struct coral_cam *c,const struct coral_cam_table *t,const struct coral_cam_mode *from,const struct coral_cam_mode *to)
+{
+    for (unsigned i=0;i<to->count;i++) {
+        const struct coral_cam_write *w=&to->writes[i];
+        bool has=false;
+        for (unsigned j=0;j<from->count;j++) if (from->writes[j].at==w->at) has=from->writes[j].value==w->value && from->writes[j].bytes==w->bytes;
+        if (!has && !coral_cam_writes(c,t,w,1)) return false;
+    }
+    return true;
+}
 // To its id and back.
 static inline enum coral_cam_code coral_cam_identify(struct coral_cam *c,const struct coral_cam_io *io,const struct coral_cam_table *t)
 {

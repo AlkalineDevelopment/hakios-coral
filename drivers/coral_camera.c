@@ -128,7 +128,7 @@ static bool cam_votes(void)
 
 // ---- memory the cameras may write to -------------------------------------------
 extern lck_mtx_t hakios_smmu_lock;
-enum { FRAME_AT=0x40000000, FRAME_ROOM=24<<20 };            // As the writer sees it. Room for the largest sensor
+enum { FRAME_AT=0x40000000, FRAME_ROOM=63<<20 };            // As the writer sees it. Room for three frames of the largest sensor
 static vm_offset_t frame_at,frame_tables,frame_smmu,frame_second,frame_context;
 static uint32_t frame_match=~0u,frame_number;
 static bool cam_memory(void)
@@ -207,8 +207,8 @@ static bool cam_ready(void)
 }
 // ---- a picture ------------------------------------------------------------------
 // Which receiver each is on (csiphy-sd-index), four pixels in one where it can, how
-// its gain counts. The receiver settles as the phone's own files say.
-static const struct { uint8_t phy,mode; uint16_t gain; } cam_use[3]={{1,8,512},{0,6,1024},{2,3,1024}};
+// its gain counts, and how it reads every pixel by itself. The receiver settles as the phone's own files say.
+static const struct { uint8_t phy,mode,whole; uint16_t gain; } cam_use[3]={{1,8,0,512},{0,6,0,1024},{2,3,0,1024}};
 static uint32_t *cam_picture;
 static uint32_t cam_wide,cam_high;
 static LCK_GRP_DECLARE(cam_group,"coral camera");
@@ -311,7 +311,7 @@ bool coral_camera_picture(bool (*take)(const uint32_t *pixels,uint32_t wide,uint
 // ---- live, for iOS ----------------------------------------------------------------
 // /dev/hakios-camera as HakiOS's own driver has it (sys/board/camera.h): the camera is
 // on from the first read to the last close, or until nobody has read for a while.
-enum { TELE_CLOSER=1630, LIVE_REST_MS=3000, LIVE_FRAME_MS=1500, LIVE_FAR=FRAME_ROOM/RING };
+enum { TELE_CLOSER=1630, LIVE_REST_MS=3000, LIVE_FRAME_MS=1500, LIVE_WHOLE_MS=3000, LIVE_FAR=FRAME_ROOM/RING };
 static struct {
     struct coral_ring ring;
     struct { uint64_t time; struct coral_exposure as; uint32_t focus; } frame[RING];
@@ -321,6 +321,7 @@ static struct {
     unsigned last;                              // The camera before, and the light each had
     struct { struct coral_exposure as; uint32_t ns; } kept[3];
     bool wanted,streaming,asked,thread,move;
+    bool whole,is_whole;                        // Every pixel by itself: asked for, and what the frames are
     uint64_t read_at,seen;
     unsigned readers;
 } live;
@@ -330,13 +331,51 @@ static uint64_t live_ms(void)
     absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
     return ns/NSEC_PER_MSEC;
 }
-static const struct coral_cam_mode *live_mode(unsigned n) { return &coral_cam_tables[n].modes[cam_use[n].mode]; }
+static const struct coral_cam_mode *live_mode(unsigned n,bool whole) { return &coral_cam_tables[n].modes[whole ? cam_use[n].whole : cam_use[n].mode]; }
+static uint32_t live_least(const struct coral_cam_mode *m) { return coral_frame_least(m->frame,m->fps1000); }
+static uint32_t live_line_ns(const struct coral_cam_mode *m) { return coral_line_ns(m->frame,m->fps1000); }
+
+// Between a photograph's frames, with every pixel by itself, and the moving picture's, where four
+// are one. Supplies, clocks and the lens stay as they are, so it takes a tenth of a second.
+static enum coral_cap_code live_change(struct coral_cam *cam,struct coral_cap *cap,unsigned n,bool whole,struct coral_exposure *now)
+{
+    enum { LINES=7<<10 };                                   // The receiver's marks: a line's begin, its end, a frame's begin
+    const struct coral_cam_table *t=&coral_cam_tables[n];
+    const struct coral_cam_mode *from=live_mode(n,!whole),*to=live_mode(n,whole);
+    enum coral_cap_code e;
+    if (coral_cap_stride(to->width)*to->height>LIVE_FAR) return CAP_MEMORY;
+    if (!coral_cam_writes(cam,t,t->off,t->off_count)) return CAP_SENSOR;
+    // It may still read a frame out.
+    for (unsigned quiet=0,ms=0;quiet<3 && ms<300;ms+=2) {
+        cam_put(CAP_CSID+0x48,0x7fff);
+        cam_put(CAP_CSID+0x80,1);
+        cam_nap(2000);
+        quiet=cam_get(CAP_CSID+0x40)&LINES ? 0 : quiet+1;
+    }
+    if (!cap_stop(cap)) return CAP_STUCK;
+    if (!coral_cam_change(cam,t,from,to)) return CAP_SENSOR;
+    cap_phy_up(cap,to->lanes,to->settle);
+    if (!cap_csid_up(cap,to->lanes)) return CAP_CSID_RESET;
+    lck_mtx_lock(&cam_lock);
+    // Who reads a frame of the old kind reads it to its end first.
+    while (live.readers) (void)msleep(&live.readers,&cam_lock,PZERO,"coral camera",NULL);
+    coral_ring_start(&live.ring);
+    live.seen=0;
+    live.is_whole=whole;
+    live.asked=false;
+    *now=coral_exposure(coral_exposure_carry(*now,live_line_ns(from),live_line_ns(to),4),live_least(to));
+    lck_mtx_unlock(&cam_lock);
+    if ((e=cap_ife_up(cap,FRAME_AT))) return e;
+    return cam_expose(cam,t,now->lines,coral_gain_code(now->gain,cam_use[n].gain),now->frame) && coral_cam_writes(cam,t,t->on,t->on_count) ? CAP_OK : CAP_SENSOR;
+}
 
 static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,struct coral_lens *lens,unsigned n)
 {
     const struct coral_cam_table *t=&coral_cam_tables[n];
-    const struct coral_cam_mode *m=live_mode(n);
-    const uint32_t bytes=coral_cap_stride(m->width)*m->height,least=coral_frame_least(m->frame,m->fps1000);
+    const struct coral_cam_mode *m=live_mode(n,false);
+    const uint32_t bytes=coral_cap_stride(m->width)*m->height;
+    uint32_t least=live_least(m);
+    bool whole=false;
     *cap=(struct coral_cap){.io=&cam_io.io,.phy=cam_use[n].phy};
     if (bytes>LIVE_FAR || !cam_memory()) return CAP_MEMORY;
     if (!cam_votes()) return CAP_POWER;
@@ -349,12 +388,13 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     lck_mtx_lock(&cam_lock);
     coral_ring_start(&live.ring);
     live.seen=0;
+    live.is_whole=false;
     struct coral_exposure now=coral_exposure(live.asked ? live.ask : (struct coral_exposure){.lines=least/2,.gain=GAIN_ONE*2},least),next=now;
     live.asked=false;
     // Between the two rear lenses the light stays. The tele has half as much of it (f/2.4 and f/1.7).
     // Else each camera begins with what it had when it was last on.
     if (n<2 && live.last==1-n && live.kept[1-n].as.lines)
-        now=next=coral_exposure(coral_exposure_carry(live.kept[1-n].as,live.kept[1-n].ns,coral_line_ns(m->frame,m->fps1000),n ? 8 : 2),least);
+        now=next=coral_exposure(coral_exposure_carry(live.kept[1-n].as,live.kept[1-n].ns,live_line_ns(m),n ? 8 : 2),least);
     else if (live.kept[n].as.lines) now=next=coral_exposure(live.kept[n].as,least);
     live.streaming=live.camera==n;
     live.read_at=live_ms();
@@ -362,7 +402,7 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     // The lens first: its chip takes its time, and from the first frame on the writer wants
     // an address for each. Without one it stops and never says so.
     bool lit=coral_lens_on(lens,cam,t,live.lens[n]);
-    uint64_t last=live_ms(),begun=last,next_at=0;
+    uint64_t last=live_ms(),begun=last,next_at=0,whole_at=0;
     if (!cam_expose(cam,t,now.lines,coral_gain_code(now.gain,cam_use[n].gain),now.frame) || !coral_cam_writes(cam,t,t->on,t->on_count)) return CAP_SENSOR;
     printf("CORAL CAMERA %s live, %u x %u, lens %s%s\n",t->name,m->width,m->height,lit ? "moves" : "stays",lens->steady ? ", steadied" : "");
     for (;;) {
@@ -392,11 +432,13 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
         bool more=live.opens && live.camera==n && ms-live.read_at<LIVE_REST_MS;
         uint64_t done=live.ring.done,lost=live.ring.lost;
         uint32_t to=live.focus;
+        if (whole && ms-whole_at>LIVE_WHOLE_MS) live.whole=false;       // Who asked for it is gone
+        const bool change=ended && more && live.whole!=whole;           // Right after a frame, where there is a pause
         lck_mtx_unlock(&cam_lock);
         if (!more) {
             live.last=n;
-            live.kept[n].as=now;
-            live.kept[n].ns=coral_line_ns(m->frame,m->fps1000);
+            live.kept[n].ns=live_line_ns(live_mode(n,false));
+            live.kept[n].as=coral_exposure_carry(now,live_line_ns(m),live.kept[n].ns,4);
             printf("CORAL CAMERA %s rests after %llu frames in %llu ms, %llu lost\n",t->name,done,ms-begun,lost);
             return CAP_OK;
         }
@@ -408,6 +450,17 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
             return CAP_NO_FRAME;
         }
         if (ended && done%30==0 && cam_faults()) return CAP_MEMORY;
+        if (change) {
+            whole=!whole;
+            if ((e=live_change(cam,cap,n,whole,&now))) return e;
+            m=live_mode(n,whole);
+            least=live_least(m);
+            next=now;
+            next_at=0;
+            last=whole_at=live_ms();
+            printf("CORAL CAMERA %s %u x %u after %llu ms\n",t->name,m->width,m->height,last-ms);
+            continue;
+        }
         if (ask && (next.lines!=now.lines || next.gain!=now.gain || next.frame!=now.frame)) {
             if (!cam_expose(cam,t,next.lines,coral_gain_code(next.gain,cam_use[n].gain),next.frame)) return CAP_SENSOR;
             next_at=done+3;                                // The frame that runs is read out, the one after exposes
@@ -448,6 +501,7 @@ static void live_thread(__unused void *arg,__unused wait_result_t r)
         live.streaming=false;
         while (live.readers) (void)msleep(&live.readers,&cam_lock,PZERO,"coral camera",NULL);
         live.failures=e ? live.failures+1 : 0;
+        if (e) live.whole=false;                            // A next start is an ordinary one
         wakeup(&live.ring);
         lck_mtx_unlock(&cam_lock);
         __atomic_store_n(&cam_busy,false,__ATOMIC_RELEASE);
@@ -463,7 +517,7 @@ static int live_open(__unused dev_t dev,__unused int flags,__unused int type,__u
         if (kernel_thread_start(live_thread,NULL,&t)==KERN_SUCCESS) { thread_deallocate(t); live.thread=true; }
         else error=ENOMEM;
     }
-    if (!error) { live.opens=1; live.failures=0; }
+    if (!error) { live.opens=1; live.failures=0; live.whole=false; }
     lck_mtx_unlock(&cam_lock);
     return error;
 }
@@ -494,12 +548,12 @@ static int live_read(__unused dev_t dev,struct uio *uio,__unused int flags)
     // A reader that wants only the header leaves the frame for the next read.
     const bool whole=uio_resid(uio)>(user_ssize_t)sizeof(struct hakios_camera_frame);
     const struct coral_cam_table *t=&coral_cam_tables[live.camera];
-    const struct coral_cam_mode *m=live_mode(live.camera);
-    const uint32_t least=coral_frame_least(m->frame,m->fps1000);
+    const struct coral_cam_mode *m=live_mode(live.camera,live.is_whole);
+    const uint32_t least=live_least(m);
     struct hakios_camera_frame f={
         .magic=HAKIOS_CAMERA_MAGIC, .header_bytes=sizeof(f), .width=m->width, .height=m->height, .stride=coral_cap_stride(m->width),
         .format=1, .bayer=3u-m->order, .black=64, .sequence=live.ring.place[at].sequence, .time=live.frame[at].time,
-        .exposure_lines=live.frame[at].as.lines, .line_ns=coral_line_ns(m->frame,m->fps1000), .gain=live.frame[at].as.gain, .gain_unity=GAIN_ONE,
+        .exposure_lines=live.frame[at].as.lines, .line_ns=live_line_ns(m), .gain=live.frame[at].as.gain, .gain_unity=GAIN_ONE,
         .gain_max=GAIN_MOST, .frame_lines=live.frame[at].as.frame, .frame_lines_min=least, .frame_lines_max=least*4,
         .margin=EXPOSE_MARGIN, .sensor=live.camera, .focus=live.frame[at].focus, .darwin_back=0, .darwin_front=2,
         // The second lens on the back: its number plus one, and how much closer it is, in thousandths (user/camera.patch).
@@ -529,7 +583,8 @@ static int live_write(__unused dev_t dev,struct uio *uio,__unused int flags)
     if (uio_resid(uio)<(user_ssize_t)sizeof(c)) return EINVAL;
     int error=uiomove((caddr_t)&c,sizeof(c),uio);
     if (error) return error;
-    if (c.command!=HAKIOS_CAMERA_EXPOSURE && c.command!=HAKIOS_CAMERA_FOCUS && (c.command!=HAKIOS_CAMERA_SENSOR || c.a>=3)) return EINVAL;
+    if (c.command!=HAKIOS_CAMERA_EXPOSURE && c.command!=HAKIOS_CAMERA_FOCUS && (c.command!=HAKIOS_CAMERA_SENSOR || c.a>=3 ||
+        (c.b!=~0u && c.b!=cam_use[c.a].whole))) return EINVAL;
     lck_mtx_lock(&cam_lock);
     if (c.command==HAKIOS_CAMERA_EXPOSURE) {
         live.ask=(struct coral_exposure){.lines=c.a,.gain=c.b,.frame=c.c};
@@ -542,7 +597,8 @@ static int live_write(__unused dev_t dev,struct uio *uio,__unused int flags)
         live.asked=live.move=false;
         live.streaming=false;                               // Nobody takes the old one's frames for the new one's
         live.failures=0;
-    }
+        live.whole=c.b!=~0u;
+    } else live.whole=c.b!=~0u;
     lck_mtx_unlock(&cam_lock);
     return 0;
 }
