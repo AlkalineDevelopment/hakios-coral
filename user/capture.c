@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "motion_note.h"
+#include <stdlib.h>
 #ifdef CORAL_TUNING
 #include "coral_tuning.h"       // tools/camera_tuning.py, private
 #endif
@@ -25,6 +26,23 @@ const void *coral_tuning(const char *path,size_t *bytes)
     (void)path;
     *bytes=0;
     return NULL;
+}
+
+// What iOS's own code calls an error goes the same way. The functions are in every
+// iOS (libsystem_trace), only not in the SDK.
+typedef struct os_log_message_s *os_log_message;
+typedef void (^os_log_hook)(uint8_t type,os_log_message message);
+extern os_log_hook _os_log_set_hook(uint8_t level,os_log_hook hook) __asm("_os_log_set_hook");
+extern char *_os_log_copy_message_string(os_log_message message) __asm("_os_log_copy_message_string");
+static void hear_errors(void)
+{
+    static os_log_hook before;
+    before=_os_log_set_hook(0x10 /* OS_LOG_TYPE_ERROR */,^(uint8_t type,os_log_message message) {
+        char *text=type>=0x10 ? _os_log_copy_message_string(message) : NULL;
+        if (text && *text) motion_note("error: %.200s",text);
+        free(text);
+        if (before) before(type,message);
+    });
 }
 
 static int from;
@@ -59,5 +77,6 @@ __attribute__((constructor)) static void coral_capture_start(void)
     if (pthread_create(&thread,NULL,lines,NULL)) { close(ends[0]); close(ends[1]); return; }
     pthread_detach(thread);
     dup2(ends[1],STDERR_FILENO);
+    hear_errors();
     close(ends[1]);
 }

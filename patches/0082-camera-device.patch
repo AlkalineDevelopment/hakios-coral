@@ -14,3 +14,30 @@ diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
 +	coral_camera_init();
 +#endif
  	if (CONFIG_QCOM_SCMI_PERF) {
+diff --git a/drivers/board/ssc.c b/drivers/board/ssc.c
+--- a/drivers/board/ssc.c
++++ b/drivers/board/ssc.c
+@@ -1122,7 +1122,9 @@
+ static int
+ sysctl_sensors_note SYSCTL_HANDLER_ARGS
+ {
+-	static uint32_t notes;
++	static uint32_t notes, minute;
++	/* Coral: so many a minute and not a run. A library that repeats itself is heard again later. */
++	uint32_t now = (uint32_t)(mach_absolute_time() / (60ull * 19200000));
+ 	char line[240], who[33];
+ 	size_t n = req->newlen;
+ 	int error;
+@@ -1141,7 +1143,11 @@
+ 	}
+ 	line[n] = 0;
+ 	proc_selfname(who, sizeof(who));
+-	if (os_atomic_inc(&notes, relaxed) <= 3000) {
++	if (os_atomic_load(&minute, relaxed) != now) {
++		os_atomic_store(&minute, now, relaxed);
++		os_atomic_store(&notes, 0, relaxed);
++	}
++	if (os_atomic_inc(&notes, relaxed) <= 1500) {
+ 		tell("ssc: %s: %s\n", who, line);
+ 	}
+ 	return 0;

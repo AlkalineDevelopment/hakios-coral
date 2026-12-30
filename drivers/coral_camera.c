@@ -348,7 +348,8 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     struct coral_exposure now=coral_exposure(live.asked ? live.ask : (struct coral_exposure){.lines=least/2,.gain=GAIN_ONE*2},least),next=now;
     live.asked=false;
     // Between the two rear lenses the light stays. The tele has half as much of it (f/2.4 and f/1.7).
-    if (n<2 && live.last<2 && live.last!=n && live.last_as.lines)
+    if (live.last==n && live.last_as.lines) now=next=coral_exposure(live.last_as,least);
+    else if (n<2 && live.last<2 && live.last_as.lines)
         now=next=coral_exposure(coral_exposure_carry(live.last_as,live.last_ns,coral_line_ns(m->frame,m->fps1000),n ? 8 : 2),least);
     live.streaming=live.camera==n;
     live.read_at=live_ms();

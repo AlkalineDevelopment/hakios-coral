@@ -55,7 +55,7 @@ CONTENTS = {
     "libcoral-bluetooth.dylib": (b"com.apple.BlueTool", b"hakios-bt-firmware-loaded", b"kern.hakios.sensors_note"),
     "libcoral-capture.dylib": (b"/dev/hakios-camera", b"BWFigCaptureDeviceVendor", b"BWPreviewStitcherNode",
                                b"kern.hakios.sensors_note"),
-    "libcoral-viewfinder.dylib": (b"AVCaptureVideoPreviewLayer", b"kern.hakios.sensors_note", *DICTATION),
+    "libcoral-viewfinder.dylib": (b"AVCaptureVideoPreviewLayer", b"CAMCaptureCapabilities", b"kern.hakios.sensors_note", *DICTATION),
     "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note", *DICTATION),
 }
 # They report nothing to the kernel's display log. The last eight have the sensors' or their own.

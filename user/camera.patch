@@ -1,5 +1,5 @@
 diff --git a/components/camera/src/camera_device.c b/components/camera/src/camera_device.c
-index 0224877..dd63353 100644
+index 0224877..9f4c739 100644
 --- a/components/camera/src/camera_device.c
 +++ b/components/camera/src/camera_device.c
 @@ -508,6 +508,45 @@ sensor_of(const struct camera *camera, const struct hakios_camera_frame *head)
@@ -48,7 +48,17 @@ index 0224877..dd63353 100644
  struct stream {
  	CFArrayRef      formats;
  	CFDictionaryRef supported;
-@@ -1091,7 +1130,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+@@ -787,6 +826,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+ 		 * NaN: 1, not a NaN crop) */
+ 		double base = s->camera->base_zoom > 0 ? s->camera->base_zoom : 1;
+ 
++		if (fabs(zoom - s->zoom_asked) >= 0.05) {
++			say("stream: the graph asks for zoom %.3f", zoom);
++		}
+ 		s->zoom_asked = (float)zoom;
+ 		zoom = zoom / base;
+ 		zoom = !(zoom >= 1) ? 1 : zoom > MAX_ZOOM ? MAX_ZOOM : zoom;
+@@ -1091,7 +1133,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
  	/* (in the units it asked in: the sensor's zoom times the camera's base, or what it asked when that was less) */
  	{
  		double base = st_of != NULL && st_of->camera->base_zoom > 0 ? st_of->camera->base_zoom : 1, asked = st_of != NULL ? st_of->zoom_asked : 0;
@@ -57,7 +67,7 @@ index 0224877..dd63353 100644
  
  		md_put(m, MD_ZOOM, number_f(asked > 0 && asked < applied ? asked : applied));
  	}
-@@ -1610,6 +1649,7 @@ worker(void *context)
+@@ -1610,6 +1652,7 @@ worker(void *context)
  	size_t bytes = 0;
  	uint32_t tuned_for = ~0u;
  	bool switched = false;
@@ -65,7 +75,22 @@ index 0224877..dd63353 100644
  	float lux = -1, cct = -1;
  	struct af af = { 0 };
  	int device = open(HAKIOS_CAMERA_DEVICE, O_RDWR), failures = 0;
-@@ -1652,7 +1692,7 @@ worker(void *context)
+@@ -1631,6 +1674,14 @@ worker(void *context)
+ 		return NULL;
+ 	}
+ 	isp_init(&isp);
++	/* Coral: a start soon after the last one goes on with its white balance: iOS makes the graph anew for every mode */
++	static struct { float wb[3]; float cct; uint64_t at; } kept[2];
++	const int which = s->camera->front ? 1 : 0;
++
++	if (kept[which].at != 0 && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - kept[which].at < 60ull * 1000000000) {
++		memcpy(isp.wb, kept[which].wb, sizeof(isp.wb));
++		cct = kept[which].cct;
++	}
+ 	/* (where a frame's time goes, said every 60 frames: the read, the statistics and exposure, the focus, each output) */
+ 	mach_timebase_info_data_t tb;
+ 	mach_timebase_info(&tb);
+@@ -1652,7 +1703,7 @@ worker(void *context)
  				}
  				continue;
  			}
@@ -74,7 +99,7 @@ index 0224877..dd63353 100644
  				/* another camera's frames (the kernel's last sensor): changed, and the next ones are this one's */
  				if (!switched) {
  					struct hakios_camera_command c = { .command = HAKIOS_CAMERA_SENSOR, .a = sensor_of(s->camera, &head), .b = ~0u };
-@@ -1695,6 +1735,13 @@ worker(void *context)
+@@ -1695,6 +1746,13 @@ worker(void *context)
  		 * five of them in a row ended the frames for good)
  		 */
  		if (n >= (ssize_t)sizeof(head) && !same_shape(f, &head)) {
@@ -88,7 +113,7 @@ index 0224877..dd63353 100644
  			say("the kernel's frames changed shape (%ux%u, camera %u): sized again", f->width, f->height, f->sensor);
  			free(buffer);
  			buffer = NULL;
-@@ -1730,7 +1777,18 @@ worker(void *context)
+@@ -1730,7 +1788,18 @@ worker(void *context)
  		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
  		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
  		isp_tune(&isp, lux, cct);
@@ -108,7 +133,7 @@ index 0224877..dd63353 100644
  		isp.turned = f->upside_down;
  		if (isp_ae(&isp, f, &st, &c)) {
  			(void)write(device, &c, sizeof(c));
-@@ -1744,7 +1802,15 @@ worker(void *context)
+@@ -1744,7 +1813,15 @@ worker(void *context)
  		}
  		uint64_t a0 = mach_absolute_time();
  		t_stats += a0 - r1;
@@ -125,11 +150,37 @@ index 0224877..dd63353 100644
  		t_af += mach_absolute_time() - a0;
  		s->frames++;
  
+@@ -1843,6 +1920,11 @@ worker(void *context)
+ 			    (double)f->gain / f->gain_unity, isp.digital, st.mean[1], isp.wb[0], isp.wb[2], lux, cct);
+ 		}
+ 	}
++	if (s->frames > 0) {
++		memcpy(kept[which].wb, isp.wb, sizeof(isp.wb));
++		kept[which].cct = cct;
++		kept[which].at = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++	}
+ 	free(buffer);
+ 	close(device);
+ 	if (isp.tuning != NULL) {
 diff --git a/components/camera/src/camera_isp.c b/components/camera/src/camera_isp.c
-index c73b9b7..d3aa5bb 100644
+index c73b9b7..19f67d3 100644
 --- a/components/camera/src/camera_isp.c
 +++ b/components/camera/src/camera_isp.c
-@@ -1337,12 +1337,15 @@ tune_set(const uint8_t **p, const uint8_t *end, struct isp_tune_set *set, size_t
+@@ -371,8 +371,11 @@ isp_awb(struct isp *isp, const struct isp_stats *s)
+ 	}
+ 	r = r < 0.5f ? 0.5f : r > 4 ? 4 : r;
+ 	b = b < 0.5f ? 0.5f : b > 4 ? 4 : b;
+-	isp->wb[0] = isp->wb[0] * 0.9f + r * 0.1f;
+-	isp->wb[2] = isp->wb[2] * 0.9f + b * 0.1f;
++	/* Coral: at once the first time -- from 1 a tenth of the way at a time the first second of every start was green */
++	float step = isp->wb[0] == 1 && isp->wb[2] == 1 ? 1 : 0.1f;
++
++	isp->wb[0] += (r - isp->wb[0]) * step;
++	isp->wb[2] += (b - isp->wb[2]) * step;
+ }
+ 
+ /* the part of the sensor's cells the picture shows: its middle, in the picture's proportions, 1/zoom of it each way */
+@@ -1337,12 +1340,15 @@ tune_set(const uint8_t **p, const uint8_t *end, struct isp_tune_set *set, size_t
  	return true;
  }
  
@@ -147,7 +198,7 @@ index c73b9b7..d3aa5bb 100644
  	const uint8_t *p, *end;
  	bool good = false;
  
-@@ -1351,10 +1354,10 @@ isp_load_tuning(struct isp *isp, const char *path)
+@@ -1351,10 +1357,10 @@ isp_load_tuning(struct isp *isp, const char *path)
  		free(isp->tuning);
  		isp->tuning = NULL;
  	}
@@ -161,7 +212,7 @@ index c73b9b7..d3aa5bb 100644
  		good = memcmp(p, "RWCISP02", 8) == 0;
  		p += 8;
  		good = good && tune_set(&p, end, &t->ccm, 9) && tune_set(&p, end, &t->lsc, 4 * LSC_W * LSC_H) && end - p >= 4;
-@@ -1367,9 +1370,6 @@ isp_load_tuning(struct isp *isp, const char *path)
+@@ -1367,9 +1373,6 @@ isp_load_tuning(struct isp *isp, const char *path)
  			memcpy(t->ref, p, t->refs * 12);
  		}
  	}
