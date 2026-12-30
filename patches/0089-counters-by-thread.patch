@@ -1,0 +1,129 @@
+diff --git a/kernel/patches/series b/kernel/patches/series
+--- a/kernel/patches/series
++++ b/kernel/patches/series
+@@ -46,3 +46,6 @@
+ 
+ # Coral: loads go ahead of older stores, as Apple has it on its own chips.
+ 0011-coral-store-bypass.patch   coral-store-bypass-has-no-files-of-its-own
++
++# Coral: the recorder reads the processors' counters for each thread, on top of 0008.
++0012-coral-use.patch    coral-use-has-no-files-of-its-own
+diff --git a/kernel/patches/0012-coral-use.patch b/kernel/patches/0012-coral-use.patch
+new file mode 100644
+--- /dev/null
++++ b/kernel/patches/0012-coral-use.patch
+@@ -0,0 +1,114 @@
++diff --git a/osfmk/kern/sched_prim.c b/osfmk/kern/sched_prim.c
++--- a/osfmk/kern/sched_prim.c
+++++ b/osfmk/kern/sched_prim.c
++@@ -860,6 +860,100 @@ int coral_hitch_on;
++ struct coral_hev *coral_hitch_ring[CORAL_HEV_CPUS];
++ uint32_t coral_hitch_head[CORAL_HEV_CPUS], coral_hitch_mask;
++ 
+++/* What each thread did with its time while the recorder ran: the processors' own counters, read at every switch and given
+++ * to the thread that leaves. By kind of core: 0 the small ones, 1 the big ones, 2 the first, which is the largest.
+++ * coral_use_set: 0 off; else its low byte says which six events are counted, and a new value starts anew. */
+++#define CORAL_USE_SLOTS 512
+++#define CORAL_USE_COUNTS 7
+++struct coral_use {
+++	uint32_t tid;
+++	int32_t pid;
+++	struct { uint64_t ticks, count[CORAL_USE_COUNTS]; } on[3];
+++};
+++extern struct coral_use *coral_use_table;
+++extern uint32_t coral_use_set;
+++struct coral_use *coral_use_table;
+++uint32_t coral_use_set;
+++static struct coral_use_cpu {
+++	uint32_t set;
+++	uint64_t ts, last[CORAL_USE_COUNTS];
+++} __attribute__((aligned(64))) coral_use_cpu[CORAL_HEV_CPUS];
+++
+++static inline void
+++coral_use_read(uint64_t v[CORAL_USE_COUNTS])
+++{
+++	v[0] = __builtin_arm_rsr64("PMCCNTR_EL0");
+++	v[1] = __builtin_arm_rsr64("PMEVCNTR0_EL0");
+++	v[2] = __builtin_arm_rsr64("PMEVCNTR1_EL0");
+++	v[3] = __builtin_arm_rsr64("PMEVCNTR2_EL0");
+++	v[4] = __builtin_arm_rsr64("PMEVCNTR3_EL0");
+++	v[5] = __builtin_arm_rsr64("PMEVCNTR4_EL0");
+++	v[6] = __builtin_arm_rsr64("PMEVCNTR5_EL0");
+++}
+++
+++static void
+++coral_use_switch(int cpu, thread_t self, uint64_t now)
+++{
+++	/* Arm's common events. 0: instructions, waiting for instructions, waiting for data, misses of the first cache for
+++	 * instructions, of the second for both, of the third. 1: instructions, wrong turns, walks for data and for
+++	 * instructions, memory reads and writes done */
+++	static const uint8_t events[2][6] = {
+++		{0x08, 0x23, 0x24, 0x01, 0x17, 0x2a}, {0x08, 0x10, 0x34, 0x35, 0x66, 0x67},
+++	};
+++	struct coral_use_cpu *c = &coral_use_cpu[cpu];
+++	const uint32_t set = os_atomic_load(&coral_use_set, acquire);
+++	uint64_t v[CORAL_USE_COUNTS];
+++	if (set == 0 || coral_use_table == NULL) {
+++		return;
+++	}
+++	if (c->set != set) {
+++		const uint64_t has = (__builtin_arm_rsr64("ID_AA64DFR0_EL1") >> 8) & 15;
+++		if (has == 0 || has == 15 || ((__builtin_arm_rsr64("PMCR_EL0") >> 11) & 31) < 6) {
+++			return;
+++		}
+++		const uint8_t *e = events[(set & 255) != 0];
+++		__builtin_arm_wsr64("PMCNTENCLR_EL0", 0xffffffffull);
+++		__builtin_arm_wsr64("PMINTENCLR_EL1", 0xffffffffull);
+++		__builtin_arm_wsr64("PMCCFILTR_EL0", 0);
+++		__builtin_arm_wsr64("PMEVTYPER0_EL0", e[0]);
+++		__builtin_arm_wsr64("PMEVTYPER1_EL0", e[1]);
+++		__builtin_arm_wsr64("PMEVTYPER2_EL0", e[2]);
+++		__builtin_arm_wsr64("PMEVTYPER3_EL0", e[3]);
+++		__builtin_arm_wsr64("PMEVTYPER4_EL0", e[4]);
+++		__builtin_arm_wsr64("PMEVTYPER5_EL0", e[5]);
+++		__builtin_arm_wsr64("PMCR_EL0", 0x47);          /* on, both cleared, 64 bits of cycles */
+++		__builtin_arm_wsr64("PMCNTENSET_EL0", 0x8000003full);
+++		__builtin_arm_isb(ISB_SY);
+++		coral_use_read(c->last);
+++		c->ts = now;
+++		c->set = set;
+++		return;
+++	}
+++	coral_use_read(v);
+++	if ((self->state & TH_IDLE) == 0 && now > c->ts) {
+++		const uint32_t tid = (uint32_t)thread_tid(self);
+++		for (uint32_t i = 0; i < 8; i++) {
+++			struct coral_use *u = &coral_use_table[(tid + i) % CORAL_USE_SLOTS];
+++			uint32_t none = 0;
+++			if (u->tid != tid && !(u->tid == 0 && os_atomic_cmpxchgv(&u->tid, 0, tid, &none, relaxed)) && none != tid) {
+++				continue;
+++			}
+++			const int kind = cpu == 0 ? 2 : cpu < 4 ? 1 : 0;
+++			u->pid = task_pid(get_threadtask(self));
+++			u->on[kind].ticks += now - c->ts;
+++			u->on[kind].count[0] += v[0] - c->last[0];
+++			for (int k = 1; k < CORAL_USE_COUNTS; k++) {
+++				u->on[kind].count[k] += (uint32_t)(v[k] - c->last[k]);
+++			}
+++			break;
+++		}
+++	}
+++	for (int k = 0; k < CORAL_USE_COUNTS; k++) {
+++		c->last[k] = v[k];
+++	}
+++	c->ts = now;
+++}
+++
++ static void
++ coral_hitch_event(uint8_t kind, thread_t self, thread_t thread, uint64_t now, uint8_t flag)
++ {
++@@ -867,6 +961,9 @@ coral_hitch_event(uint8_t kind, thread_t self, thread_t thread, uint64_t now, ui
++ 	if (cpu < 0 || cpu >= CORAL_HEV_CPUS || coral_hitch_ring[cpu] == NULL) {
++ 		return;
++ 	}
+++	if (kind == 0) {
+++		coral_use_switch(cpu, self, now);
+++	}
++ 	const uint32_t h = coral_hitch_head[cpu];
++ 	struct coral_hev *e = &coral_hitch_ring[cpu][h & coral_hitch_mask];
++ 	const bool idle = (thread->state & TH_IDLE) != 0;

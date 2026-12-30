@@ -43,6 +43,15 @@ extern int coral_hitch_on;
 extern struct coral_hev *coral_hitch_ring[HEV_CPUS];
 extern uint32_t coral_hitch_head[HEV_CPUS], coral_hitch_mask;
 
+#define USE_SLOTS       512             /* osfmk/kern/sched_prim.c, coral_use_switch() */
+struct coral_use {
+	uint32_t tid;
+	int32_t pid;
+	struct { uint64_t ticks, count[7]; } on[3];
+};
+extern struct coral_use *coral_use_table;
+extern uint32_t coral_use_set;
+
 extern task_t proc_task(proc_t);
 extern uint64_t thread_tid(thread_t);
 extern kern_return_t kernel_thread_start_priority(thread_continue_t, void *, integer_t, thread_t *);
@@ -826,6 +835,35 @@ h_start(void)
 	return 0;
 }
 
+// "U": a thread, a kind of core (0 small, 1 big, 2 the first), the microseconds
+// it ran there, its cycles and six counts. The set is that of coral_use_switch().
+static void
+h_use(void)
+{
+	char nb[40];
+	for (int n = 0; n < 40; n++) {
+		uint64_t most = 0;
+		int at = -1, kind = 0;
+		for (int i = 0; i < USE_SLOTS; i++) {
+			for (int k = 0; k < 3; k++) {
+				if (coral_use_table[i].on[k].ticks > most) {
+					most = coral_use_table[i].on[k].ticks;
+					at = i;
+					kind = k;
+				}
+			}
+		}
+		if (at < 0) {
+			break;
+		}
+		struct coral_use *u = &coral_use_table[at];
+		const uint64_t *c = u->on[kind].count;
+		h_put("U %u %d %s %d %u %llu %llu %llu %llu %llu %llu %llu set %u\n", u->tid, u->pid, h_name(u->pid, nb, sizeof(nb)), kind,
+		    us(most), c[0], c[1], c[2], c[3], c[4], c[5], c[6], coral_use_set & 255);
+		u->on[kind].ticks = 0;
+	}
+}
+
 // From the Mac: 0 stops, anything else is the limit in ms and starts anew.
 static bool coral_hitch_control(unsigned ms)
 {
@@ -833,7 +871,14 @@ static bool coral_hitch_control(unsigned ms)
 		return false;
 	}
 	if (ms == 0) {
+		const bool was = coral_hitch_on != 0;
 		coral_hitch_on = 0;
+		if (was && coral_use_table != NULL) {
+			IOSleep(5);                     /* a switch that is still being written */
+			lck_mtx_lock(h_lock);
+			h_use();
+			lck_mtx_unlock(h_lock);
+		}
 		return true;
 	}
 	if (h_start() != 0) {
@@ -849,6 +894,15 @@ static bool coral_hitch_control(unsigned ms)
 	h_frames = h_late = h_kept = h_quiet = h_long = h_lost = 0;
 	h_last_swap = 0;
 	h_ms = ms;
+	if (coral_use_table == NULL) {
+		coral_use_table = kalloc_data(USE_SLOTS * sizeof(struct coral_use), Z_WAITOK | Z_ZERO);
+	}
+	if (coral_use_table != NULL) {
+		IOSleep(5);
+		bzero(coral_use_table, USE_SLOTS * sizeof(struct coral_use));
+		/* an odd limit counts the waiting, an even one the wrong turns and the address walks */
+		__atomic_store_n(&coral_use_set, ((coral_use_set >> 8) + 1) << 8 | !(ms & 1), __ATOMIC_RELEASE);
+	}
 	lck_mtx_unlock(h_lock);
 	__atomic_store_n(&coral_hitch_on, 1, __ATOMIC_RELEASE);
 	thread_wakeup((event_t)&h_chan);
