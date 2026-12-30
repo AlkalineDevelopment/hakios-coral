@@ -170,8 +170,9 @@ static void execute(uint32_t *get,uint32_t end,uint64_t base,uint32_t wrap,bool 
             store(GPU_BANK,va,(uint32_t)hw.clock,false);
             store(GPU_BANK,va+4,(uint32_t)(hw.clock>>32),false);
         } else if (op==OP_EVENT && n==4) {
-            assert(p[0]==EVENT_FLUSH);
+            assert(p[0]==(EVENT_FLUSH|EVENT_RINGS));
             if (flaw!=NO_FENCE) store(GPU_BANK,(uint64_t)p[2]<<32|p[1],p[3],false);
+            if (hw.gpu[RBBM_MASK]&RBBM_DONE) hw.gpu[RBBM_INT]|=RBBM_DONE;
         } else assert(op==OP_IDLE || op==OP_INIT || op==OP_SECURE || op==OP_BUFFER || (op==OP_EVENT && n==1));
     }
 #undef NEXT
@@ -273,6 +274,7 @@ static void model_write(uint32_t a,uint32_t v)
         hw.secure=true;
     }
     if (a==GPU_REG(CP_SQE_AT) && flaw==REGS_DROP) *p=0;
+    if (a==GPU_REG(RBBM_CLEAR)) hw.gpu[RBBM_INT]&=~v;
     if (a==GPU_REG(RBBM_CORE_HALT)) hw.gpu[RBBM_CORE_HALTED]=flaw==HALT_STUCK ? 0 : v;
     if (a==GPU_REG(GBIF_HALT)) hw.gpu[GBIF_HALTED]=v ? hw.gpu[GBIF_HALTED]|v : 0;
     if (a==GPU_REG(RBBM_RESET) && v) {

@@ -69,6 +69,29 @@ static void delay_for_interval(uint32_t n,uint32_t scale) { pass((uint64_t)n*sca
 static void clock_interval_to_deadline(uint32_t n,uint32_t scale,uint64_t *d) { *d=nanos+(uint64_t)n*scale; }
 static int assert_wait_deadline(event_t e,int i,uint64_t d) { (void)e; (void)i; pass(d-nanos); return 0; }
 static void thread_block(int c) { (void)c; }
+#define THREAD_AWAKENED 0
+static unsigned wakes,cleared,quiet;
+static int assert_wait_timeout(event_t e,int i,uint32_t n,uint64_t scale) { (void)i; assert(e && n==2); pass(n*scale); return 0; }
+static void clear_wait(thread_t t,int why) { (void)t; (void)why; cleared++; }
+static void thread_wakeup(event_t e) { assert(e); wakes++; }
+static void thread_set_thread_name(thread_t t,const char *name) { (void)t; assert(name[0]); }
+static int thread_soft_bind_pset_type(thread_t t,char kind) { (void)t; assert(kind=='E'); quiet++; return 0; }
+// The GPU's line at the interrupt controller: SPI 300, level
+static void (*line)(void *context,uint32_t intid);
+static bool no_line,line_masked;
+int gic_v3_spi_attach(uint32_t intid,bool edge,void (*handler)(void *,uint32_t),void *context);
+int gic_v3_spi_attach(uint32_t intid,bool edge,void (*handler)(void *,uint32_t),void *context)
+{
+    assert(intid==332 && !edge && !context && handler);
+    if (no_line) return 5;
+    line=handler;
+    line_masked=false;
+    return 0;
+}
+void gic_v3_spi_mask(uint32_t intid);
+void gic_v3_spi_mask(uint32_t intid) { assert(intid==332 && line); line_masked=true; }
+void gic_v3_spi_unmask(uint32_t intid);
+void gic_v3_spi_unmask(uint32_t intid) { assert(intid==332 && line && line_masked); line_masked=false; }
 static thread_t current_thread(void) { return NULL; }
 static int thread_terminate(thread_t t) { (void)t; return 0; }
 static void thread_deallocate(thread_t t) { (void)t; }
@@ -230,6 +253,28 @@ int main(void)
     uint64_t v;
     assert(hakios_gpu_parameter(3,&v) && v==(CORAL_GPU_CHIPID|1ull<<32) && hakios_gpu_parameter(1,&v) && v==640);
     assert(!hakios_gpu_parameter(0x99,&v));
+    // It rings for a finished fence, once, and the line is down when the handler is done.
+    assert(line && !line_masked && (hw.gpu[RBBM_MASK]&RBBM_DONE));
+    {
+        uint32_t word=1,fence;
+        uint64_t at=CORAL_GPU_VA;
+        hw.gpu[RBBM_INT]=0;
+        fence=hakios_gpu_submit(&at,&word,1);
+        unsigned w=wakes,c=cleared;
+        if (fence) {
+            assert(coral_gpu_rest(fence+5) && cleared==c);          // Nobody rang: two milliseconds
+            hw.gpu[RBBM_INT]|=RBBM_DONE|2;
+            line(NULL,332);
+            assert(wakes==w+1 && hw.gpu[RBBM_INT]==2 && !line_masked);  // Only its own cause
+            hw.gpu[RBBM_INT]=0;
+        }
+        assert(coral_gpu_rest(core.fence) && cleared==c+1);         // Done before the wait began
+        // A line that stays up for nothing is shut, and whoever waits asks again.
+        for (unsigned i=0;i<1000;i++) { assert(!line_masked); line(NULL,332); }
+        assert(line_masked && !coral_gpu_rest(core.fence));
+        rings=true;
+        line_masked=false;
+    }
     // The ceiling opens a level a second, and the clock only follows load.
     run(6000);
     assert(look().ceiling==585 && look().mhz==257);

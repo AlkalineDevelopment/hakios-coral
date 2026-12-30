@@ -175,7 +175,9 @@ static void end(struct writer *w)
 #ifndef CORAL_HZ
 #define CORAL_HZ 90
 #endif
-#define CORAL_HZ_ARGS " fb_hz=" STRING(CORAL_HZ)
+// Two processors copy a finished frame to the panel's memory and not four: that took
+// all the big cores at once from the app that draws the next one.
+#define CORAL_HZ_ARGS " fb_threads=2 fb_hz=" STRING(CORAL_HZ)
 // With the cable's log the display driver's own lines go to the console too.
 #ifdef CORAL_USB
 #define CORAL_USB_ARGS " tl_console=1 msgbuf=1048576"

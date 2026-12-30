@@ -65,7 +65,7 @@ enum {
     GMU_DROPPED=0x9313, GMU_DROPPED_CLEAR=0x9314, GMU_ITCM=0x0c00, GMU_DTCM=0x1c00,
 };
 enum {
-    RBBM_CORE_HALT=0x16, RBBM_CORE_HALTED=0x17, RBBM_CLEAR=0x37, RBBM_RESET=0x43,
+    RBBM_CORE_HALT=0x16, RBBM_CORE_HALTED=0x17, RBBM_CLEAR=0x37, RBBM_MASK=0x38, RBBM_RESET=0x43,
     RBBM_INT=0x201, RBBM_STATUS=0x210, CP_RING=0x800, CP_RING_CFG=0x802, CP_READ=0x806,
     CP_WRITE=0x807, CP_SQE=0x808, CP_FAULT=0x821, CP_INT=0x823, CP_PROTECT=0x824,
     CP_SQE_AT=0x830, CP_IB1=0x928, CP_IB1_LEFT=0x92a, CP_IB2=0x92b, CP_IB2_LEFT=0x92d,
@@ -590,6 +590,10 @@ static inline void gpu_ring(struct coral_gpu *g,uint32_t word)
 static inline void gpu_command(struct coral_gpu *g,uint32_t op,uint32_t words) { gpu_ring(g,gpu_packet(op,words)); }
 enum { OP_IDLE=0x26, OP_WRITE=0x3d, OP_REG_TO_MEM=0x3e, OP_BUFFER=0x3f, OP_EVENT=0x46, OP_INIT=0x48, OP_SECURE=0x66 };
 enum { EVENT_FLUSH=4, EVENT_DROP_DEPTH=0x18, EVENT_DROP_COLOR=0x19 };
+// The event that writes the fence can also ring the processor (CP_EVENT_WRITE's top bit),
+// when its cause is let through: number 20, a flush with a time stamp.
+#define EVENT_RINGS (1u<<31)
+enum { RBBM_DONE=1<<20 };
 
 static inline uint32_t gpu_ring_free(const struct coral_gpu *g)
 {
@@ -652,6 +656,7 @@ static inline void gpu_registers(struct coral_gpu *g)
         {0x1f,(1u<<30)|0x1fffff},{0xe19,0x81},{0x9e00,0x180000},
         // Highest bank bit 15, UBWC 3
         {0x8e08,(1u<<4)|(2u<<1)},{0xb604,2u<<1},{0xae02,2u<<1},{0xe01,2u<<21},{0x534,0},
+        {RBBM_MASK,RBBM_DONE},
         {CP_SQE_AT,GPU_VA_SQE},{CP_SQE_AT+1,0},{CP_RING,GPU_VA_RING},{CP_RING+1,0},{CP_RING_CFG,0x800020c},
     };
     for (unsigned i=0;i<sizeof(setup)/sizeof(*setup);i++) gpu_write(g,GPU_REG(setup[i].reg),setup[i].v);
@@ -751,7 +756,7 @@ static inline uint32_t gpu_submit(struct coral_gpu *g,const uint64_t *buffer,con
     gpu_ring(g,4u<<28|1|gpu_odd(1)<<7|CP_SCRATCH2<<8|gpu_odd(CP_SCRATCH2)<<27);
     gpu_ring(g,g->fence);
     gpu_command(g,OP_EVENT,4);
-    gpu_ring(g,EVENT_FLUSH);
+    gpu_ring(g,EVENT_FLUSH|EVENT_RINGS);
     gpu_ring(g,GPU_VA_SCRATCH+FENCE_AT);
     gpu_ring(g,0);
     gpu_ring(g,g->fence);

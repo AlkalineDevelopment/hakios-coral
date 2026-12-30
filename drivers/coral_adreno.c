@@ -34,6 +34,7 @@ void coral_gpu_init(void);
 #include "coral_ram.h"
 #include "coral_gpu_image.h"
 #include "coral_gpu_view.h"
+#include "coral_quiet.h"
 
 extern pmap_paddr_t hakios_normal_nc_lo,hakios_normal_nc_hi;
 extern vm_offset_t ml_io_map_unmappable(vm_offset_t,vm_size_t,unsigned);
@@ -287,6 +288,44 @@ bool hakios_gpu_map(uint64_t address,uint64_t phys,bool read_only)
 }
 void hakios_gpu_mapped(void) { coral_space_commit(&space); }
 
+// ---- done ----------------------------------------------------------------
+// The GPU rings when it has written a fence. Whoever waited for a frame asked for it
+// every 50 to 200 us before, two threads at a time, some seventy times a frame. The core
+// stays powered as long as `ready` holds, so its registers may be read here.
+extern kern_return_t gic_v3_spi_attach(uint32_t,bool,void (*)(void *,uint32_t),void *);
+extern void gic_v3_spi_mask(uint32_t);
+extern void gic_v3_spi_unmask(uint32_t);
+enum { GPU_INTID=32+300, GPU_FALSE_RINGS=1000, GPU_REST_MS=2 };
+static bool rings;
+static uint32_t rang;
+static void gpu_rang(__unused void *context,uint32_t intid)
+{
+    static unsigned empty;
+    if (!__atomic_load_n(&ready,__ATOMIC_ACQUIRE)) { gic_v3_spi_mask(intid); return; }
+    uint32_t what=core_read(GPU_REG(RBBM_INT))&RBBM_DONE;
+    if (what) {
+        core_write(GPU_REG(RBBM_CLEAR),what);
+        (void)core_read(GPU_REG(RBBM_INT));     // The line is down before the interrupt is over
+        empty=0;
+    } else if (++empty>=GPU_FALSE_RINGS) {
+        // Not ours, and it does not stop: back to asking.
+        gic_v3_spi_mask(intid);
+        __atomic_store_n(&rings,false,__ATOMIC_RELEASE);
+    }
+    __atomic_fetch_add(&rang,1,__ATOMIC_RELEASE);
+    thread_wakeup((event_t)&rang);
+}
+// Until the GPU rings, or two milliseconds for a ring that is lost. False: it does not ring.
+bool coral_gpu_rest(uint32_t fence);
+bool coral_gpu_rest(uint32_t fence)
+{
+    if (!__atomic_load_n(&rings,__ATOMIC_ACQUIRE)) return false;
+    assert_wait_timeout((event_t)&rang,THREAD_UNINT,GPU_REST_MS,NSEC_PER_MSEC);
+    if (!hakios_gpu_ready() || gpu_passed(&core,fence)) clear_wait(current_thread(),THREAD_AWAKENED);
+    else thread_block(THREAD_CONTINUE_NULL);
+    return true;
+}
+
 static void dead(const char *why);
 bool hakios_gpu_unmap(uint64_t address,uint64_t size)
 {
@@ -431,6 +470,7 @@ static void dead(const char *why)
     coral_gpu_park(&core);
     if (!coral_gpu_parked(&core)) panic("coral-gpu: the GPU keeps its memory after a stop");
     withdraw(why);
+    thread_wakeup((event_t)&rang);
 }
 
 bool hakios_gpu_recover(void)
@@ -441,7 +481,9 @@ bool hakios_gpu_recover(void)
         return false;
     }
     ++recoveries;
+    if (rings) gic_v3_spi_mask(GPU_INTID);
     bool ok=coral_gpu_recover(&core);
+    if (rings && ok) gic_v3_spi_unmask(GPU_INTID);
     printf("CORAL GPU RECOVERY %u %s, submissions up to %u given up\n",recoveries,ok ? "done" : "failed",core.fence);
     if (!ok) dead("recovery failed");
     moved=gpu_done(&core);
@@ -522,6 +564,7 @@ static bool speed_tick(void)
 }
 static void speed_thread(__unused void *arg,__unused wait_result_t result)
 {
+    coral_quiet("coral: GPU speed");
     while (board_gpu_tick(speed_tick)) {
         uint64_t deadline;
         clock_interval_to_deadline(CORAL_GPU_TICK_MS,NSEC_PER_MSEC,&deadline);
@@ -679,6 +722,9 @@ static bool start(void)
     moved=gpu_done(&core);
     moved_at=now_ms();
     __atomic_store_n(&ready,true,__ATOMIC_RELEASE);
+    core_write(GPU_REG(RBBM_CLEAR),RBBM_DONE);
+    rings=gic_v3_spi_attach(GPU_INTID,false,gpu_rang,NULL)==KERN_SUCCESS;
+    printf("CORAL GPU %s\n",rings ? "rings when it is done" : "has NO INTERRUPT, it is asked");
     return reach();
 }
 

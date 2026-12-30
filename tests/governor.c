@@ -91,6 +91,7 @@ uint32_t coral_ram_waiting=1;
 static unsigned rate_wakes;
 void coral_rate_wake(void);
 void coral_rate_wake(void) { rate_wakes++; }    // The panel, back to 90 Hz
+static void coral_quiet(const char *name) { assert(strlen(name)<64); }
 #include "../drivers/coral_governor.h"
 
 bool coral_cpu_map_ready(void) { return fail_start!=CORAL_LMH_TOPOLOGY; }

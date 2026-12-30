@@ -9,12 +9,6 @@
 static uint32_t coral_cpu_bits;
 #if CORAL_DSU
 #include "coral_bypass.h"
-#include "coral_l3.h"
-#include <kern/clock.h>
-#include <kern/thread.h>
-#include <kern/kalloc.h>
-#include <kern/sched_prim.h>
-#include <machine/machine_routines.h>
 static struct { uint64_t midr,pfr1,control; unsigned bypass; } coral_core_says[8];
 static int32_t coral_ask_firmware(uint32_t function,uint32_t argument)
 {
@@ -25,57 +19,6 @@ static int32_t coral_ask_firmware(uint32_t function,uint32_t argument)
     __asm__ volatile("smc #0" : "+r"(x0),"+r"(x1),"+r"(x2),"+r"(x3) : :
         "x4","x5","x6","x7","x8","x9","x10","x11","x12","x13","x14","x15","x16","x17","cc","memory");
     return (int32_t)x0;
-}
-// Tenths of a nanosecond a round, the best of three. No other thread and no other core meanwhile.
-static unsigned coral_bypass_tenths(const uint32_t *far)
-{
-    static uint32_t near[BYPASS_NEAR],sink[16];
-    static unsigned at;
-    uint64_t best=UINT64_MAX;
-    coral_bypass_near(near);
-    for (unsigned i=0;i<3;i++) {
-        uint64_t from=mach_absolute_time(),ns;
-        (void)coral_bypass_rounds(far,near,sink,&at);
-        absolutetime_to_nanoseconds(mach_absolute_time()-from,&ns);
-        if (ns<best) best=ns;
-    }
-    return (unsigned)(best*10/BYPASS_ROUNDS);
-}
-static void coral_bypass_watch(__unused void *arg,__unused wait_result_t result)
-{
-    uint32_t *far=kalloc_data(CORAL_L3_LINES*64,Z_WAITOK);
-    uint64_t sum[3]={0};
-    unsigned times=0,worst=0;
-    if (far) {
-        coral_l3_chain(far);
-        // The four big cores are the first four. Whichever this thread is on, for a minute and a half.
-        for (unsigned i=0;i<200;i++) {
-            bool allowed=ml_set_interrupts_enabled(false);
-            unsigned here=(unsigned)cpu_number();
-            if (here<4 && coral_core_says[here].bypass==BYPASS_RELEASED) {
-                // As it is found, held back, released: right after one another, at one speed.
-                unsigned found=coral_bypass_tenths(far);
-                (void)coral_ask_firmware(SMCCC_WORKAROUND_2,1);
-                unsigned held=coral_bypass_tenths(far);
-                (void)coral_ask_firmware(SMCCC_WORKAROUND_2,0);
-                unsigned free=coral_bypass_tenths(far);
-                sum[0]+=found;
-                sum[1]+=held;
-                sum[2]+=free;
-                if (free && found*100/free>worst) worst=found*100/free;
-                times++;
-            }
-            (void)ml_set_interrupts_enabled(allowed);
-            assert_wait_timeout((event_t)&coral_core_says,THREAD_UNINT,300,NSEC_PER_MSEC);
-            thread_block(THREAD_CONTINUE_NULL);
-        }
-        kfree_data(far,CORAL_L3_LINES*64);
-        unsigned n=times ? times : 1,mean[3];
-        for (unsigned i=0;i<3;i++) mean[i]=(unsigned)(sum[i]/n);
-        printf("CORAL CORE loads before stores, %u looks: as found %u.%u ns a round, held back %u.%u, released %u.%u; found at worst %u%% of released\n",
-               times,mean[0]/10,mean[0]%10,mean[1]/10,mean[1]%10,mean[2]/10,mean[2]%10,worst);
-    }
-    thread_terminate(current_thread());
 }
 // Every kind of core once, when all of them run.
 void coral_cores_say(void);
@@ -88,8 +31,6 @@ void coral_cores_say(void)
         printf("CORAL CORE %u: MIDR %#llx PFR1 %#llx SCTLR %#llx, loads before stores: %s\n",cpu,coral_core_says[cpu].midr,
                coral_core_says[cpu].pfr1,coral_core_says[cpu].control,how[coral_core_says[cpu].bypass]);
     }
-    thread_t thread;
-    if (kernel_thread_start(coral_bypass_watch,NULL,&thread)==KERN_SUCCESS) thread_deallocate(thread);
 }
 #include "coral_dsu_digest.h"
 bool coral_cpu_map_ready(void);

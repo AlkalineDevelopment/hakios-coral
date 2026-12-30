@@ -213,6 +213,7 @@ static void coral_mitigate(struct coral_mitigation *m,unsigned pending,uint64_t 
 static void coral_governor(void *arg,wait_result_t result)
 {
 #pragma unused(arg,result)
+    coral_quiet("coral: processor speed");
     static struct coral_load_sample history[CORAL_LOAD_SAMPLES];
     struct coral_mitigation cooling={.previous=TH_NONE};
     uint64_t interval,thermal,checked=0,last[3]={0};

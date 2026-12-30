@@ -149,6 +149,11 @@ static inline void thread_wakeup(event_t event)
     pthread_mutex_unlock(&shim_wait_lock);
 }
 
+static unsigned shim_small;                                 // Threads bound to the small cores
+__attribute__((weak)) void thread_set_thread_name(thread_t t,const char *name);
+__attribute__((weak)) void thread_set_thread_name(thread_t t,const char *name) { (void)t; assert(name[0]); }
+static inline kern_return_t thread_soft_bind_pset_type(thread_t t,char kind) { (void)t; assert(kind=='E'); shim_small++; return KERN_SUCCESS; }
+
 int thread_terminate(thread_t t);
 int thread_terminate(thread_t t) { (void)t; pthread_exit(NULL); }
 

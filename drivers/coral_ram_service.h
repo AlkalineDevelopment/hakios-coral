@@ -56,6 +56,7 @@ static void ram_worker(__unused void *arg,__unused wait_result_t result)
         if (ram_ms()>60000) { ram_say(2,0,0); thread_terminate(current_thread()); return; }
         ft_wait(100);
     }
+    coral_quiet("coral: RAM speed");        // Now that the small cores are there
     vm_offset_t locator=ml_io_map(0x0c3f000c,8);
     unsigned at=locator ? read32(locator,0) : 0,bytes=locator ? read32(locator,4) : 0;
     vm_offset_t db=at==0x85f20000 && bytes==0x1148 && coral_db_range(at,bytes) ? ml_io_map(at,bytes) : 0;

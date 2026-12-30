@@ -18,6 +18,7 @@
 #include "coral_report.h"
 #include "coral_vrm.h"
 #include "coral_ufs_profile.h"
+#include "coral_quiet.h"
 
 #define CORAL_SE4_VOTE (1u<<14)
 #define CORAL_WRAP0_VOTES (15u<<6)

@@ -790,6 +790,7 @@ h_waiting(void)
 static void
 h_thread_main(__unused void *arg, __unused wait_result_t wr)
 {
+	coral_quiet("coral: recorder");
 	uint64_t near = 0, find = 0;
 	nanoseconds_to_absolutetime(3000ull * NSEC_PER_MSEC, &near);
 	nanoseconds_to_absolutetime(1000ull * NSEC_PER_MSEC, &find);

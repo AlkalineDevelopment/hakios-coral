@@ -262,6 +262,7 @@ void coral_process_exit(proc_t proc,int rv)
 
 #if CORAL_DSU
 #include "coral_clock_control.h"
+#include "coral_quiet.h"
 static const volatile uint32_t *coral_osm_base;
 static volatile uint32_t *coral_clock_domains[CORAL_OSM_GROUPS];
 static struct coral_steps coral_clock_steps[CORAL_OSM_GROUPS];
