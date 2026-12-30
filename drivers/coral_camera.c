@@ -20,10 +20,12 @@
 #include "cache.h"
 #include "smmu.h"
 #include "cmd_db.h"
+#include "rpmh.h"
 #include <kern/kalloc.h>
 #include <vm/vm_kern.h>
 #include <vm/vm_kern_xnu.h>
 #include <mach/vm_param.h>
+#include <vm/memory_types.h>
 #include "coral_camera.h"
 #include "coral_capture.h"
 #include "coral_camera_tables.h"        // tools/camera_sensors.py
@@ -92,7 +94,6 @@ static bool cam_gpio_set(unsigned n,uint8_t reg,uint8_t v)
 static const struct coral_cam_io cam_io={{cam_get,cam_put,cam_nap},cam_gpio_get,cam_gpio_set};
 
 // ---- supplies the cameras share ----------------------------------------------
-extern void hakios_rpmh_lock(void),hakios_rpmh_unlock(void);
 // The memory rail at SVS_L1, for the PLLs, and 1.2 V for the receivers. Asked for
 // and never given back: the display lives on the same 1.2 V, and a vote of ours
 // replaces the one that turned it on.
@@ -111,35 +112,9 @@ static bool cam_votes(void)
     while (at<count && levels[at]<192) at++;
     if (!mx || at==count || !phy || phy&3) { printf("CORAL CAMERA its supplies are not in the command database\n"); return false; }
     const uint32_t to[3]={mx,phy,phy+4},value[3]={at,1200,1};
-    vm_offset_t tcs=rsc+b->rpmh.tcs_offset;
-    hakios_rpmh_lock();
-    vm_offset_t set=tcs+672;                                // The second one for requests made at once
-    bool ok=rd(set+0x18)!=0;
-    if (ok) {
-        wr(tcs+8,2);
-        for (unsigned i=0;i<3;i++) {
-            wr(set+0x30+20*i,8u|1u<<8|1u<<16);
-            wr(set+0x34+20*i,to[i]);
-            wr(set+0x38+20*i,value[i]);
-        }
-        wr(set+0x10,7);
-        wr(set+0x1c,7);
-        wr(set+0x14,rd(set+0x14)&~(1u<<24));
-        wr(set+0x14,rd(set+0x14)|1u<<16);
-        wr(set+0x14,rd(set+0x14)|1u<<24);
-        ok=false;
-        for (unsigned i=0;i<2000 && !ok;i++) {
-            ok=rd(tcs+4)&2;
-            if (!ok) delay(50);
-        }
-        wr(tcs+8,2);
-        wr(set+0x14,rd(set+0x14)&~(1u<<24|1u<<16));
-        wr(set+0x1c,0);
-    }
-    hakios_rpmh_unlock();
-    done=ok;
-    printf("CORAL CAMERA memory rail at step %u and 1200 mV: %s\n",at,ok ? "on" : "NO ANSWER");
-    return ok;
+    const char *problem=hakios_rpmh_send_shared(rsc,b->rpmh.tcs_offset,to,value,3,false);
+    printf("CORAL CAMERA memory rail at step %u and 1200 mV: %s\n",at,problem ? problem : "on");
+    return done=!problem;
 }
 
 // ---- memory the cameras may write to -------------------------------------------
