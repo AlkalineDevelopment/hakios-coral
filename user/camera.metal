@@ -7,7 +7,7 @@ using namespace metal;
 
 // Only words of four bytes, laid out the same in C.
 struct Picture {
-    uint width,height,words,bayer;      // The sensor's picture, a line's words, where red is
+    uint width,height,bayer;            // The sensor's picture and where red is
     float black,white,digital,noise;    // noise: 0 in daylight, 1 at the sensor's most gain
     float wb[3];
     float ccm[9];
@@ -16,21 +16,22 @@ struct Picture {
     float sharp;
     uint shading;
 };
-constant uint GRID_W=17,GRID_H=13;
+constant float GRID_W=17,GRID_H=13;
 
 // ---- 1: ten bits a pixel, four in five bytes. Black, white balance, lens shading ---------
-static float4 four(device const uint *raw,constant Picture &p,int x,int y)
+// The numbers come as a texture of words: this GPU keeps those near, and buffers it does not.
+static float4 four(texture2d<uint,access::read> raw,constant Picture &p,int x,int y)
 {
     // Past the edge the picture is mirrored, so that each place keeps its colour.
     int most_x=int(p.width/4)-1,most_y=int(p.height)-1;
     x=clamp(x,0,most_x);
     y=most_y-abs(most_y-abs(y));
-    uint byte=uint(x)*5,i=uint(y)*p.words+(byte>>2),shift=(byte&3)*8;
-    uint a=raw[i],b=raw[i+1],high=shift ? a>>shift|b<<(32-shift) : a,low=b>>shift;
+    uint byte=uint(x)*5,i=byte>>2,shift=(byte&3)*8;
+    uint a=raw.read(uint2(i,y)).x,b=raw.read(uint2(i+1,y)).x,high=shift ? a>>shift|b<<(32-shift) : a,low=b>>shift;
     return float4(uint4(high<<2&1020,high>>6&1020,high>>14&1020,high>>22&1020)|(uint4(low,low>>2,low>>4,low>>6)&3))-p.black;
 }
-kernel void coral_unpack(device const uint *raw [[buffer(0)]],constant Picture &p [[buffer(1)]],device const float *grid [[buffer(2)]],
-                         texture2d<float,access::write> to [[texture(0)]],uint2 at [[thread_position_in_grid]])
+kernel void coral_unpack(texture2d<float,access::write> to [[texture(0)]],texture2d<uint,access::read> raw [[texture(1)]],
+                         texture2d<float,access::sample> grid [[texture(2)]],constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
     if (at.x*4>=p.width || at.y>=p.height) return;
     int x=int(at.x),y=int(at.y);
@@ -40,15 +41,10 @@ kernel void coral_unpack(device const uint *raw [[buffer(0)]],constant Picture &
     float4 most=max(max(left,right),max(above,below)),least=min(min(left,right),min(above,below));
     float room=12+60*p.noise;
     v=clamp(v,least*0.7f-room,most*1.3f+room);
-    float2 g=float2(at.x*4+1.5f,at.y)/float2(p.width-1,p.height-1)*float2(GRID_W-1,GRID_H-1);
-    uint2 c=min(uint2(g),uint2(GRID_W-2,GRID_H-2));
-    float2 f=g-float2(c);
-    uint corner=c.y*GRID_W+c.x;
-    float light[3]={1,1,1};
-    if (p.shading) for (uint k=0;k<3;k++) {
-        device const float *t=grid+k*GRID_W*GRID_H+corner;
-        light[k]=mix(mix(t[0],t[1],f.x),mix(t[GRID_W],t[GRID_W+1],f.x),f.y);
-    }
+    // The grid's outer points lie on the picture's edge.
+    constexpr sampler smooth(coord::normalized,address::clamp_to_edge,filter::linear);
+    float2 g=float2(at.x*4+1.5f,at.y)/float2(p.width-1,p.height-1)*float2(GRID_W-1,GRID_H-1)+0.5f;
+    float4 light=p.shading ? grid.sample(smooth,g/float2(GRID_W,GRID_H)) : float4(1);
     // Every line has two colours in turn.
     uint line=(at.y&1)*2,even=line==p.bayer ? 0 : line==3-p.bayer ? 2 : 1,odd=line+1==p.bayer ? 0 : line+1==3-p.bayer ? 2 : 1;
     float4 balance=float2(p.wb[even],p.wb[odd]).xyxy,shade=float2(light[even],light[odd]).xyxy;
@@ -100,30 +96,36 @@ kernel void coral_light(texture2d<float,access::read> from [[texture(0)]],textur
 {
     if (at.x>=p.width || at.y>=p.height) return;
     int2 most=int2(p.width,p.height)-1;
-    float here=from.read(at).x,sum=here,weight=1,k=1/(2.5f*spread(here,p.noise));
+    float here=from.read(at).x,sum=here,weight=1,near=0,k=1/(2.5f*spread(here,p.noise));
     for (uint i=0;i<12;i++) {
         float v=from.read(uint2(clamp(int2(at)+around[i],int2(0),most))).x,d=(v-here)*k;
         float w=(i<4 ? 0.8f : i<8 ? 0.6f : 0.35f)*exp(-d*d);
         sum+=v*w;
         weight+=w;
+        if (i<8) near+=v;
     }
     // In daylight nearly nothing is taken away.
-    to.write(float4(mix(here,sum/weight,saturate(0.25f+2.5f*p.noise))),at);
+    float v=mix(here,sum/weight,saturate(0.25f+2.5f*p.noise));
+    // A little more of what stands out from around it, as the lens has softened it, within limits
+    float limit=0.25f*max(v,0.02f);
+    to.write(float4(v+clamp((v-near*0.125f)*p.sharp,-limit,limit)),at);
 }
 // At half the size: that is all the colour a picture of iOS has. The light is the fourth number.
-kernel void coral_tint(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],
+kernel void coral_tint(texture2d<float,access::sample> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],
                        constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
-    int2 most=int2(p.width,p.height)/2;
-    if (any(int2(at)>most)) return;
-    float4 centre=from.read(at);
+    constexpr sampler smooth(coord::normalized,address::clamp_to_edge,filter::linear);
+    float2 texel=1/float2(p.width/2+1,p.height/2+1),uv=(float2(at)+0.5f)*texel;
+    if (any(uv>1)) return;
+    float4 centre=from.sample(smooth,uv);
     float k=1/(3.5f*spread(centre.w,p.noise)),weight=1;
     float3 sum=centre.xyz;
-    int reach=p.noise>0.15f ? 2 : 1,far=p.noise>0.5f ? 2 : 1;
-    for (int y=-reach;y<=reach;y++) for (int x=-reach;x<=reach;x++) {
+    // Between the pixels each sample is the mean of four: with nine a wide part is seen.
+    float2 far=texel*(p.noise>0.5f ? 3.5f : p.noise>0.15f ? 2.5f : 1.5f);
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
         if (!x && !y) continue;
-        float4 v=from.read(uint2(clamp(int2(at)+int2(x,y)*far,int2(0),most)));
-        float d=(v.w-centre.w)*k,w=exp(-d*d-float(x*x+y*y)*0.12f);
+        float4 v=from.sample(smooth,uv+float2(x,y)*far);
+        float d=(v.w-centre.w)*k,w=exp(-d*d)*(x && y ? 1.4f : 2.0f);
         sum+=v.xyz*w;
         weight+=w;
     }
@@ -138,39 +140,26 @@ static float curve(float v)
     // A touch of contrast around the middle, nothing at the ends.
     return mix(v,v*v*(3-2*v),0.18f);
 }
-static float3 shown(constant Picture &p,texture2d<float> light,texture2d<float> tint,float2 at)
+kernel void coral_show(texture2d<float,access::sample> light [[texture(0)]],texture2d<float,access::sample> tint [[texture(1)]],
+                       texture2d<float,access::write> luma [[texture(2)]],texture2d<float,access::write> chroma [[texture(3)]],
+                       constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
-    constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::linear);
-    float2 size=float2(p.width,p.height),uv=at/size,texel=1/size;
-    float2 step=float2(p.crop[2],p.crop[3])/float2(p.out_width,p.out_height),q=max(step-1,0.0f)*0.25f*texel;
-    float v;
-    // Four samples for each pixel when the picture is made smaller, or edges would have stairs
-    if (step.x>1.05f) v=(light.sample(s,uv+q).x+light.sample(s,uv-q).x+light.sample(s,uv+float2(q.x,-q.y)).x+light.sample(s,uv+float2(-q.x,q.y)).x)*0.25f;
-    else v=light.sample(s,uv).x;
-    if (p.sharp>0) {
-        float2 r=texel*max(step,1.0f)*1.2f;
-        float round=(light.sample(s,uv+float2(r.x,0)).x+light.sample(s,uv-float2(r.x,0)).x+light.sample(s,uv+float2(0,r.y)).x+light.sample(s,uv-float2(0,r.y)).x)*0.25f;
-        float limit=0.25f*max(v,0.02f);
-        v+=clamp((v-round)*p.sharp,-limit,limit);
-    }
-    // Its four pixels begin where red does.
-    float3 c=tint.sample(s,(at+float2(p.bayer&1,p.bayer>>1))/2/float2(p.width/2+1,p.height/2+1)).xyz+v;
-    c=float3(dot(c,float3(p.ccm[0],p.ccm[1],p.ccm[2])),dot(c,float3(p.ccm[3],p.ccm[4],p.ccm[5])),dot(c,float3(p.ccm[6],p.ccm[7],p.ccm[8])))*p.digital;
-    // A colour too bright for the screen goes to white and does not turn into another one.
-    float top=max3(c.x,c.y,c.z);
-    if (top>1) c=mix(c/top,float3(1),saturate((top-1)*0.7f));
-    return float3(curve(c.x),curve(c.y),curve(c.z));
-}
-kernel void coral_show(texture2d<float> light [[texture(0)]],texture2d<float> tint [[texture(1)]],texture2d<float,access::write> luma [[texture(2)]],
-                       texture2d<float,access::write> chroma [[texture(3)]],constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
-{
+    constexpr sampler smooth(coord::normalized,address::clamp_to_edge,filter::linear);
     uint2 size=uint2(p.out_width,p.out_height);
     if (any(at*2>=size)) return;
-    float2 scale=float2(p.crop[2],p.crop[3])/float2(size);
+    float2 step=float2(p.crop[2],p.crop[3])/float2(size),from=float2(p.crop[0],p.crop[1]),texel=1/float2(p.width,p.height);
+    // One colour for four pixels, their own light for each
+    float2 middle=from+(float2(p.turned ? size-2-at*2 : at*2)+1)*step;
+    float3 colour=tint.sample(smooth,(middle+float2(p.bayer&1,p.bayer>>1))/2/float2(p.width/2+1,p.height/2+1)).xyz;
+    float3x3 matrix=float3x3(float3(p.ccm[0],p.ccm[3],p.ccm[6]),float3(p.ccm[1],p.ccm[4],p.ccm[7]),float3(p.ccm[2],p.ccm[5],p.ccm[8]))*p.digital;
     float3 sum=0;
     for (uint i=0;i<4;i++) {
         uint2 to=at*2+uint2(i&1,i>>1),of=p.turned ? size-1-to : to;
-        float3 c=shown(p,light,tint,float2(p.crop[0],p.crop[1])+(float2(of)+0.5f)*scale);
+        float3 c=matrix*(colour+light.sample(smooth,(from+(float2(of)+0.5f)*step)*texel).x);
+        // A colour too bright for the screen goes to white and does not turn into another one.
+        float top=max3(c.x,c.y,c.z);
+        if (top>1) c=mix(c/top,float3(1),saturate((top-1)*0.7f));
+        c=float3(curve(c.x),curve(c.y),curve(c.z));
         float y=dot(c,float3(0.299f,0.587f,0.114f));
         sum+=c;
         if (all(to<size)) luma.write(float4(p.video ? (y*219+16)/255 : y),to);
@@ -180,60 +169,3 @@ kernel void coral_show(texture2d<float> light [[texture(0)]],texture2d<float> ti
     float2 cc=float2((sum.z-y)*0.564334f,(sum.x-y)*0.713267f)*(p.video ? 224.0f/255 : 1)+128.0f/255;
     chroma.write(float4(cc,0,0),at);
 }
-
-#if CORAL_BENCH
-// ---- what things cost on this GPU, measured once by a build with messages (camera_gpu.m) ----
-#define EACH uint2 at [[thread_position_in_grid]]
-kernel void b_fill(texture2d<float,access::write> to [[texture(1)]],EACH) { to.write(float4(0.5f),at); }
-kernel void b_copy(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH) { to.write(from.read(at),at); }
-kernel void b_copy_half(texture2d<half,access::read> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],EACH) { to.write(from.read(at),at); }
-kernel void b_read13(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
-{
-    float s=from.read(at).x;
-    for (uint i=0;i<12;i++) s+=from.read(uint2(int2(at)+around[i])).x;
-    to.write(float4(s),at);
-}
-kernel void b_read13_half(texture2d<half,access::read> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],EACH)
-{
-    half s=from.read(at).x;
-    for (uint i=0;i<12;i++) s+=from.read(uint2(int2(at)+around[i])).x;
-    to.write(half4(s),at);
-}
-kernel void b_gather4(texture2d<float,access::sample> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
-{
-    constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::nearest);
-    float2 uv=float2(at)/float2(2016,1512),t=1/float2(2016,1512);
-    float4 v=from.gather(s,uv)+from.gather(s,uv+float2(2*t.x,0))+from.gather(s,uv+float2(0,2*t.y))+from.gather(s,uv+2*t);
-    to.write(float4(v.x+v.y+v.z+v.w),at);
-}
-kernel void b_sample9(texture2d<float,access::sample> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
-{
-    constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::linear);
-    float2 uv=(float2(at)+0.3f)/float2(2016,1512),t=1.3f/float2(2016,1512);
-    float v=0;
-    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) v+=from.sample(s,uv+float2(x,y)*t).x;
-    to.write(float4(v),at);
-}
-kernel void b_quad(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
-{
-    for (uint i=0;i<4;i++) { uint2 q=at*2+uint2(i&1,i>>1); to.write(from.read(q),q); }
-}
-kernel void b_multiply64(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
-{
-    float v=from.read(at).x,a=v*0.5f;
-    for (uint i=0;i<64;i++) v=fma(v,a,0.25f);
-    to.write(float4(v),at);
-}
-kernel void b_multiply64_half(texture2d<half,access::read> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],EACH)
-{
-    half v=from.read(at).x,a=v*0.5h;
-    for (uint i=0;i<64;i++) v=fma(v,a,0.25h);
-    to.write(half4(v),at);
-}
-kernel void b_exp12(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
-{
-    float v=from.read(at).x,s=0;
-    for (uint i=0;i<12;i++) s+=exp(-v*float(i));
-    to.write(float4(s),at);
-}
-#endif

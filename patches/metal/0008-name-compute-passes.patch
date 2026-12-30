@@ -1,0 +1,32 @@
+--- a/components/metal/plugin/plugin/HakiosMetalCA.m
++++ b/components/metal/plugin/plugin/HakiosMetalCA.m
+@@ -8167,12 +8167,17 @@
+ 					hakios_metal_cb_pass_time(cb, (unsigned)i, &kind, &width, &height, &draws, &us);
+ 					total += us;
+ 				}
+-				if (n > 0 && total >= 4000 && seen++ % 200 == 0) {
++				if (n > 0 && total >= 4000 && seen++ % (hm_window_server() ? 200 : 31) == 0) {
+ 					hm_print("passes: %d passes, %.2f ms on the GPU\n", n, total / 1e3);
+ 					for (int i = 0; i < n; i++) {
+ 						hakios_metal_cb_pass_time(cb, (unsigned)i, &kind, &width, &height, &draws, &us);
+ 						unsigned attached = 0, touched = 0;
+ 						hakios_metal_cb_pass_attachments(cb, (unsigned)i, &attached, &touched);
++						const char *why = hakios_metal_cb_pass_sysmem_why(cb, (unsigned)i);
++						if (kind == 3) {
++							hm_print("passes:   %2d %s, %ux%u groups, %.3f ms\n", i, why ? why : "?", width, height, us / 1e3);
++							continue;
++						}
+ 						hm_print("passes:   %2d kind %u %ux%u draws %u tiles %d attached %#x touched %#x %.3f ms\n", i, kind, width, height,
+ 							 draws, hakios_metal_cb_pass_tiles(cb, (unsigned)i), attached, touched, us / 1e3);
+ 					}
+--- a/components/metal/plugin/src/compute.cpp
++++ b/components/metal/plugin/src/compute.cpp
+@@ -721,6 +721,8 @@
+     const std::vector<uint32_t>& w = added.words();
+     closePass();   // a dispatch reads what the draws before it wrote: their pass's tail first
+     stampStart(kPassDispatch, groups ? groups[0] : 0, groups ? groups[1] : 0);
++    // (which kernel, for whoever lists the passes)
++    if (profile_ && !profiled_.empty() && profiled_.back().sysmemWhy.empty()) profiled_.back().sysmemWhy = k.name ? k.name : "?";
+     stream_.packet(pm4::kNop, nullptr, 0);   // (a marker between encoders in the stream, for whoever reads it back)
+     for (size_t i = 0; i < w.size();) {
+         pm4::Header h = pm4::decode(w[i]);

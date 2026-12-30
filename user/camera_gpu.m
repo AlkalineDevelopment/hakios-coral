@@ -12,13 +12,13 @@
 #include "camera_gpu.h"
 
 struct picture {
-    uint32_t width,height,words,bayer;
+    uint32_t width,height,bayer;
     float black,white,digital,noise,wb[3],ccm[9],crop[4];
     uint32_t out_width,out_height,turned,video;
     float sharp;
     uint32_t shading;
 };
-_Static_assert(sizeof(struct picture)==4*30,"as camera.metal has it");
+_Static_assert(sizeof(struct picture)==4*29,"as camera.metal has it");
 enum { UNPACK, COLOURS, LIGHT, TINT, SHOW, STEPS };
 static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_light",@"coral_tint",@"coral_show"};
 
@@ -33,8 +33,8 @@ static struct {
     id<MTLComputePipelineState> step[STEPS];
     id<MTLTexture> sensor,light,smooth,colour,tint;
     uint32_t width,height;
-    struct { id<MTLBuffer> memory; bool busy; } room[ROOMS];
-    size_t room_bytes;
+    struct { id<MTLBuffer> memory; id<MTLTexture> words,grid; bool busy; } room[ROOMS];
+    uint32_t room_stride,room_height;
     bool tried,ready;
     unsigned failures;
     uint64_t pictures;
@@ -86,22 +86,43 @@ static bool gpu_textures(const struct hakios_camera_frame *f)
     return true;
 }
 // Room for a frame, or -1. The memory is the GPU's: quick to write, very slow to read.
-static int gpu_room(size_t bytes)
+static int gpu_room(const struct hakios_camera_frame *f)
 {
+    // Lines as far apart as a texture of them needs
+    const uint32_t stride=(f->stride+255)&~255u;
     for (;;) {
         unsigned i=0,busy=0;
         for (unsigned k=0;k<ROOMS;k++) busy+=gpu.room[k].busy;
-        if (gpu.room_bytes!=bytes) {
+        if (gpu.room_stride!=stride || gpu.room_height!=f->height) {
             if (busy) { pthread_cond_wait(&gpu_free,&gpu_lock); continue; }
-            // Some bytes more: the last pixels are read with the word behind them.
-            for (unsigned k=0;k<ROOMS;k++) gpu.room[k].memory=[gpu.device newBufferWithLength:bytes+16 options:MTLResourceStorageModeShared];
-            gpu.room_bytes=gpu.room[ROOMS-1].memory ? bytes : 0;
-            if (!gpu.room_bytes) return -1;
+            gpu.room_stride=0;
+            for (unsigned k=0;k<ROOMS;k++) {
+                gpu.room[k].memory=[gpu.device newBufferWithLength:(NSUInteger)stride*f->height options:MTLResourceStorageModeShared];
+                MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint width:stride/4 height:f->height mipmapped:NO];
+                d.usage=MTLTextureUsageShaderRead;
+                d.storageMode=MTLStorageModeShared;
+                gpu.room[k].words=[gpu.room[k].memory newTextureWithDescriptor:d offset:0 bytesPerRow:stride];
+                d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float width:LSC_W height:LSC_H mipmapped:NO];
+                d.usage=MTLTextureUsageShaderRead;
+                d.storageMode=MTLStorageModeShared;
+                gpu.room[k].grid=[gpu.device newTextureWithDescriptor:d];
+                if (!gpu.room[k].words || !gpu.room[k].grid) { say("GPU: NO MEMORY for frames of %ux%u",f->width,f->height); return -1; }
+            }
+            gpu.room_stride=stride;
+            gpu.room_height=f->height;
         }
         while (i<ROOMS && gpu.room[i].busy) i++;
         if (i<ROOMS) return (int)i;
         pthread_cond_wait(&gpu_free,&gpu_lock);
     }
+}
+static void gpu_fill(int room,const struct isp *isp,const struct hakios_camera_frame *f,const uint8_t *raw)
+{
+    uint8_t *to=gpu.room[room].memory.contents;
+    for (uint32_t y=0;y<f->height;y++) memcpy(to+(size_t)y*gpu.room_stride,raw+(size_t)y*f->stride,f->stride);
+    __fp16 grid[LSC_H][LSC_W][4];
+    for (unsigned y=0;y<LSC_H;y++) for (unsigned x=0;x<LSC_W;x++) for (unsigned k=0;k<4;k++) grid[y][x][k]=k<3 ? (__fp16)isp->lsc.gain[k][y][x] : 1;
+    [gpu.room[room].grid replaceRegion:MTLRegionMake2D(0,0,LSC_W,LSC_H) mipmapLevel:0 withBytes:grid bytesPerRow:sizeof(grid[0])];
 }
 static void go(id<MTLComputeCommandEncoder> e,unsigned step,uint32_t width,uint32_t height)
 {
@@ -128,50 +149,6 @@ static id<MTLTexture> plane(CVPixelBufferRef pb,size_t n,MTLPixelFormat format)
     return [gpu.device newTextureWithDescriptor:d iosurface:s plane:n];
 }
 
-#if CORAL_BENCH
-// Every step and some simple things, each by itself four times over, in milliseconds a time. The
-// textures hold the last frame. Nothing is shown of it.
-static void bench(struct picture p)
-{
-    static const char *const simple[]={"b_fill","b_copy","b_copy_half","b_quad","b_read13","b_read13_half","b_gather4","b_sample9","b_multiply64","b_multiply64_half","b_exp12"};
-    static const char *const steps[STEPS]={"unpack","colours","light","tint","show"};
-    enum { SIMPLE=sizeof(simple)/sizeof(simple[0]) };
-    dispatch_data_t data=dispatch_data_create(camera_metallib,camera_metallib_len,NULL,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-    id<MTLLibrary> library=[gpu.device newLibraryWithData:data error:NULL];
-    id<MTLTexture> narrow=made(MTLPixelFormatR8Unorm,p.width,p.height),two=made(MTLPixelFormatRG8Unorm,p.width/2,p.height/2);
-    float grid[3*17*13];
-    char line[200]="";
-    for (unsigned i=0;i<3*17*13;i++) grid[i]=1;
-    for (unsigned i=0;i<SIMPLE+STEPS+1;i++) {
-        const int step=(int)i-SIMPLE;
-        id<MTLFunction> f=i<SIMPLE ? [library newFunctionWithName:@(simple[i])] : nil;
-        id<MTLComputePipelineState> state=i<SIMPLE ? (f ? [gpu.device newComputePipelineStateWithFunction:f error:NULL] : nil) : step<STEPS ? gpu.step[step] : gpu.step[UNPACK];
-        if (!state) { say("bench: no %s",i<SIMPLE ? simple[i] : "step"); continue; }
-        id<MTLCommandBuffer> c=[gpu.queue commandBuffer];
-        id<MTLComputeCommandEncoder> e=[c computeCommandEncoder];
-        [e setComputePipelineState:state];
-        [e setBytes:&p length:sizeof(p) atIndex:1];
-        [e setBuffer:gpu.room[0].memory offset:0 atIndex:0];
-        [e setBytes:grid length:sizeof(grid) atIndex:2];
-        uint32_t w=p.width,h=p.height;
-        if (i<SIMPLE) {
-            [e setTexture:gpu.light atIndex:0];
-            [e setTexture:i ? gpu.smooth : narrow atIndex:1];
-            if (!strcmp(simple[i],"b_quad")) { w/=2; h/=2; }
-        } else if (step==UNPACK || step==STEPS) { [e setTexture:gpu.sensor atIndex:0]; w/=4; if (step==STEPS) w=h=8; }
-        else if (step==COLOURS) { [e setTexture:gpu.sensor atIndex:0]; [e setTexture:gpu.light atIndex:1]; [e setTexture:gpu.colour atIndex:2]; w=w/2+1; h=h/2+1; }
-        else if (step==LIGHT) { [e setTexture:gpu.light atIndex:0]; [e setTexture:gpu.smooth atIndex:1]; }
-        else if (step==TINT) { [e setTexture:gpu.colour atIndex:0]; [e setTexture:gpu.tint atIndex:1]; w=w/2+1; h=h/2+1; }
-        else { [e setTexture:gpu.smooth atIndex:0]; [e setTexture:gpu.tint atIndex:1]; [e setTexture:narrow atIndex:2]; [e setTexture:two atIndex:3]; p.out_width=w; p.out_height=h; p.crop[0]=p.crop[1]=0; p.crop[2]=w; p.crop[3]=h; [e setBytes:&p length:sizeof(p) atIndex:1]; w/=2; h/=2; }
-        for (unsigned k=0;k<4;k++) [e dispatchThreadgroups:MTLSizeMake((w+7)/8,(h+7)/8,1) threadsPerThreadgroup:MTLSizeMake(8,8,1)];
-        [e endEncoding];
-        [c commit];
-        [c waitUntilCompleted];
-        snprintf(line+strlen(line),sizeof(line)-strlen(line)," %s %.2f",i<SIMPLE ? simple[i]+2 : step<STEPS ? steps[step] : "nothing",(c.GPUEndTime-c.GPUStartTime)*250);
-        if (i%6==5 || i==SIMPLE+STEPS) { say("bench:%s",line); line[0]=0; }
-    }
-}
-#endif
 bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,const uint8_t *raw,CVPixelBufferRef const *pictures,unsigned count,
                      void (*done)(void *context,bool drawn),void *context)
 {
@@ -183,17 +160,15 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
         if (gpu.failures<3 && gpu_start() && gpu_textures(f)) {
             const CFAbsoluteTime began=CFAbsoluteTimeGetCurrent();
             const float gain=f->gain_unity ? (float)f->gain/f->gain_unity*isp->digital : 1;
-            struct picture p={.width=f->width,.height=f->height,.words=f->stride/4,.bayer=f->bayer,.black=f->black,.white=1023-f->black,
+            struct picture p={.width=f->width,.height=f->height,.bayer=f->bayer,.black=f->black,.white=1023-f->black,
                 .digital=isp->digital,.noise=gain<=1 ? 0 : gain>=32 ? 1 : log2f(gain)/5,.turned=isp->turned,.shading=isp->lsc.on};
             p.sharp=0.7f-0.5f*p.noise;
             memcpy(p.wb,isp->wb,sizeof(p.wb));
             memcpy(p.ccm,isp->ccm,sizeof(p.ccm));
-            const size_t bytes=(size_t)f->stride*f->height;
-            const int room=gpu_room(bytes);
-            id<MTLBuffer> memory=room>=0 ? gpu.room[room].memory : nil;
-            if (memory) memcpy(memory.contents,raw,bytes);
+            const int room=gpu_room(f);
+            if (room>=0) gpu_fill(room,isp,f,raw);
             id<MTLTexture> planes[8]={nil};
-            bool all=memory && count<=4;
+            bool all=room>=0 && count<=4;
             for (unsigned i=0;all && i<count;i++) {
                 planes[i*2]=plane(pictures[i],0,MTLPixelFormatR8Unorm);
                 planes[i*2+1]=plane(pictures[i],1,MTLPixelFormatRG8Unorm);
@@ -203,9 +178,9 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
             id<MTLComputeCommandEncoder> e=[commands computeCommandEncoder];
             if (e) {
                 [e setBytes:&p length:sizeof(p) atIndex:1];
-                [e setBuffer:memory offset:0 atIndex:0];
-                [e setBytes:isp->lsc.gain length:sizeof(isp->lsc.gain) atIndex:2];
                 [e setTexture:gpu.sensor atIndex:0];
+                [e setTexture:gpu.room[room].words atIndex:1];
+                [e setTexture:gpu.room[room].grid atIndex:2];
                 go(e,UNPACK,p.width/4,p.height);
                 [e setTexture:gpu.light atIndex:1];
                 [e setTexture:gpu.colour atIndex:2];
@@ -248,10 +223,6 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                 }];
                 [commands commit];
                 ok=true;
-#if CORAL_BENCH
-                static unsigned benched;
-                if (++benched==120) { struct picture q=p; dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{ @autoreleasepool { bench(q); } }); }
-#endif
             } else {
                 say("GPU: NO WAY INTO a picture of %zux%zu",CVPixelBufferGetWidth(pictures[0]),CVPixelBufferGetHeight(pictures[0]));
                 if (++gpu.failures==3) say("GPU: GIVEN UP after three failures, the processor draws the pictures");
