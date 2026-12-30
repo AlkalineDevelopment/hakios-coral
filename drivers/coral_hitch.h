@@ -338,6 +338,11 @@ h_waited(const struct hthread *t, uint64_t at, uint64_t len, uint32_t by)
 	hw[k].hint = t->hint;
 }
 
+/* Asked to record every frame: each stay of the busiest app's drawing thread on a processor and each time it is woken, in
+ * the lines before its frame. "T" from, for so long, processor, priority, 1 if it went to sleep, on what; "V" when, by. */
+static uint32_t h_follow;
+static bool h_tell;
+
 /* everything that ran in [from, to): ht, hw. Returns the CPUs' idle time added up. */
 static uint64_t
 h_replay(uint64_t from, uint64_t to)
@@ -378,6 +383,16 @@ h_replay(uint64_t from, uint64_t to)
 		next[b] = 0;
 		struct hthread *t = v.pid >= 0 ? h_thread(v.tid, v.pid) : NULL;
 		if (v.kind == 1) {
+			if (h_tell && v.tid == h_follow && v.ts > from) {
+				struct hthread *w = NULL;
+				for (uint32_t i = 0; i < THREADS && !v.flag; i++) {
+					if (ht[i].seen && ht[i].tid == v.arg) {
+						w = &ht[i];
+						break;
+					}
+				}
+				h_put("V %u %u %d\n", us(ts - from), v.flag ? 0 : v.arg, v.flag ? -2 : w != NULL ? w->pid : -1);
+			}
 			if (t != NULL && !t->on && v.ts > from) {
 				/* blocked since it left a CPU, or since before the frame */
 				const uint64_t off = t->off > from ? t->off : from;
@@ -391,6 +406,9 @@ h_replay(uint64_t from, uint64_t to)
 		}
 		/* a switch: the thread that was on this CPU is off it */
 		struct hthread *o = on[b];
+		if (o != NULL && h_tell && o->tid == h_follow) {
+			h_put("T %u %u %d %u %u %u\n", us(since[b] - from), us(ts - since[b]), b, o->pri, v.flag, v.hint);
+		}
 		if (o != NULL) {
 			o->cpu += ts - since[b];
 			o->big += b < 4 ? ts - since[b] : 0;
@@ -589,8 +607,22 @@ h_record(uint64_t from, uint64_t to)
 	if (!sampled || h_ms < EVERY) {
 		h_app = h_busiest(from, to);
 	}
+	h_tell = h_ms < EVERY && h_follow != 0;
+	if (h_tell) {
+		lck_mtx_lock(h_lock);
+	}
 	const uint64_t idle = h_replay(from, to);
-	uint64_t ui = 0;
+	if (h_tell) {
+		lck_mtx_unlock(h_lock);
+		h_tell = false;
+	}
+	uint64_t ui = 0, most = 0;
+	for (uint32_t i = 0; i < THREADS; i++) {
+		if (ht[i].seen && h_app > 0 && ht[i].pid == h_app && ht[i].cpu > most) {
+			most = ht[i].cpu;
+			h_follow = ht[i].tid;
+		}
+	}
 	for (uint32_t i = 0; i < THREADS; i++) {
 		if (ht[i].seen && (ht[i].pid == h_sb || ht[i].pid == h_bb || (h_app > 0 && ht[i].pid == h_app))) {
 			ui += ht[i].cpu;

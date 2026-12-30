@@ -12,7 +12,7 @@ diff --git a/kernel/patches/0013-coral-homes.patch b/kernel/patches/0013-coral-h
 new file mode 100644
 --- /dev/null
 +++ b/kernel/patches/0013-coral-homes.patch
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,111 @@
 +diff --git a/osfmk/kern/sched_clutch.c b/osfmk/kern/sched_clutch.c
 +--- a/osfmk/kern/sched_clutch.c
 ++++ b/osfmk/kern/sched_clutch.c
@@ -45,7 +45,19 @@ new file mode 100644
 + 	/*
 + 	 * All thread groups should be initialized to be interactive; this allows the newly launched
 + 	 * thread groups to fairly compete with already running thread groups.
-+@@ -6330,6 +6336,50 @@ sched_edge_pset_made_schedulable(
++@@ -4685,7 +4691,10 @@ sched_edge_pset_peek_steal_possible(
++ static inline bool
++ sched_edge_crosses_perf_islands(processor_set_t src, processor_set_t dst, sched_clutch_edge edge)
++ {
++-	return (src->pset_id != dst->pset_id) && (edge.sce_migration_weight > 0) && (src->pset_type == dst->pset_type);
+++	/* Coral: nor does an idle small core take at once what may leave the big ones only after a wait. Without this the weight
+++	 * counted for nothing whenever a small core was idle, and Settings was on one in every second frame (run 260). */
+++	return (src->pset_id != dst->pset_id) && (edge.sce_migration_weight > 0) &&
+++	       (src->pset_type == dst->pset_type || coral_small_pset >= 0);
++ }
++ 
++ #endif /* CONFIG_SCHED_PERF_ISLANDS */
++@@ -6330,6 +6339,50 @@ sched_edge_pset_made_schedulable(
 + #endif /* !SCHED_TEST_HARNESS */
 + 
 + 
@@ -96,7 +108,7 @@ new file mode 100644
 + /*
 +  * sched_edge_cpu_init_completed()
 +  *
-+@@ -6339,6 +6389,7 @@ sched_edge_pset_made_schedulable(
++@@ -6339,6 +6392,7 @@ sched_edge_pset_made_schedulable(
 + static void
 + sched_edge_cpu_init_completed(void)
 + {
@@ -104,7 +116,7 @@ new file mode 100644
 + 	/* Now that all cores have registered, compute bitmaps for different core types */
 + 	for (int pset_id = 0; pset_id < sched_num_psets; pset_id++) {
 + 		processor_set_t pset = pset_for_id(pset_id);
-+@@ -6450,6 +6501,7 @@ sched_edge_cpu_init_completed(void)
++@@ -6450,6 +6504,7 @@ sched_edge_cpu_init_completed(void)
 + 				 * values when deciding to enforce performance islands for certain buckets.
 + 				 */
 + #endif /* CONFIG_SCHED_PERF_ISLANDS */
