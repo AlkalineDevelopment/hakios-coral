@@ -1,3 +1,130 @@
+diff --git a/components/camera/src/camera_device.c b/components/camera/src/camera_device.c
+index 0224877..dd63353 100644
+--- a/components/camera/src/camera_device.c
++++ b/components/camera/src/camera_device.c
+@@ -508,6 +508,45 @@ sensor_of(const struct camera *camera, const struct hakios_camera_frame *head)
+ 	return camera->front && head->darwin_front != HAKIOS_CAMERA_NONE ? head->darwin_front : head->darwin_back;
+ }
+ 
++/*
++ * Coral: the phone's second lens on the back. The kernel says in the header which sensor it is (`unused': its number
++ * plus one, 0 for none) and how much closer it is than the first (`reserved', in thousandths). For iOS both are one
++ * back camera: past the second lens's own magnification its frames are taken, and the rest of the zoom is made of
++ * them. A little less than that brings the first lens back, so that a finger resting there does not turn them about.
++ * What both see at once is not joined.
++ */
++static float
++closer(const struct hakios_camera_frame *f)
++{
++	return f->unused != 0 && f->reserved > 1000 ? f->reserved / 1000.0f : 0;
++}
++static bool
++is_second(const struct hakios_camera_frame *f)
++{
++	return closer(f) > 0 && f->sensor == (uint32_t)f->unused - 1;
++}
++/* the frame's own zoom, under the lens it came through */
++static float
++own_zoom(const struct hakios_camera_frame *f, float zoom)
++{
++	float z = is_second(f) ? zoom / closer(f) : zoom;
++
++	return z < 1 ? 1 : z;
++}
++/* the sensor for this zoom; in the dark the first one, whose lens gives twice the light */
++static uint32_t
++lens_for(const struct camera *camera, const struct hakios_camera_frame *f, float zoom, float lux)
++{
++	float at = closer(f);
++
++	if (camera->front || at == 0) {
++		return sensor_of(camera, f);
++	}
++	bool second = is_second(f) ? zoom > at * 0.95f && lux < 440 : zoom >= at * 1.02f && lux < 400;
++
++	return second ? (uint32_t)f->unused - 1 : f->darwin_back;
++}
++
+ struct stream {
+ 	CFArrayRef      formats;
+ 	CFDictionaryRef supported;
+@@ -1091,7 +1130,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+ 	/* (in the units it asked in: the sensor's zoom times the camera's base, or what it asked when that was less) */
+ 	{
+ 		double base = st_of != NULL && st_of->camera->base_zoom > 0 ? st_of->camera->base_zoom : 1, asked = st_of != NULL ? st_of->zoom_asked : 0;
+-		double applied = isp->zoom * base;
++		double applied = isp->zoom * (is_second(f) ? closer(f) : 1) * base;
+ 
+ 		md_put(m, MD_ZOOM, number_f(asked > 0 && asked < applied ? asked : applied));
+ 	}
+@@ -1610,6 +1649,7 @@ worker(void *context)
+ 	size_t bytes = 0;
+ 	uint32_t tuned_for = ~0u;
+ 	bool switched = false;
++	uint64_t lens_asked = 0;        /* (when another lens was asked for: 0, none) */
+ 	float lux = -1, cct = -1;
+ 	struct af af = { 0 };
+ 	int device = open(HAKIOS_CAMERA_DEVICE, O_RDWR), failures = 0;
+@@ -1652,7 +1692,7 @@ worker(void *context)
+ 				}
+ 				continue;
+ 			}
+-			if (head.sensor != sensor_of(s->camera, &head)) {
++			if (head.sensor != sensor_of(s->camera, &head) && (s->camera->front || !is_second(&head))) {
+ 				/* another camera's frames (the kernel's last sensor): changed, and the next ones are this one's */
+ 				if (!switched) {
+ 					struct hakios_camera_command c = { .command = HAKIOS_CAMERA_SENSOR, .a = sensor_of(s->camera, &head), .b = ~0u };
+@@ -1695,6 +1735,13 @@ worker(void *context)
+ 		 * five of them in a row ended the frames for good)
+ 		 */
+ 		if (n >= (ssize_t)sizeof(head) && !same_shape(f, &head)) {
++			if (lens_asked != 0) {
++				say("the other lens (camera %u) after %.0f ms", f->sensor, (double)(mach_absolute_time() - lens_asked) * tb.numer / tb.denom / 1e6);
++			}
++			lens_asked = 0;
++			/* (its exposure and its focus are its own: what was asked of the other says nothing here) */
++			isp.asked = false;
++			af = (struct af){ .now = true };
+ 			say("the kernel's frames changed shape (%ux%u, camera %u): sized again", f->width, f->height, f->sensor);
+ 			free(buffer);
+ 			buffer = NULL;
+@@ -1730,7 +1777,18 @@ worker(void *context)
+ 		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
+ 		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
+ 		isp_tune(&isp, lux, cct);
+-		isp.zoom = s->zoom;
++		isp.zoom = own_zoom(f, s->zoom);
++		{
++			uint32_t lens = lens_for(s->camera, f, s->zoom, lux);
++
++			if (lens != f->sensor && lens_asked == 0) {
++				struct hakios_camera_command other = { .command = HAKIOS_CAMERA_SENSOR, .a = lens, .b = ~0u };
++
++				lens_asked = mach_absolute_time();
++				say("zoom %.2f: to camera %u", s->zoom, lens);
++				(void)write(device, &other, sizeof(other));
++			}
++		}
+ 		isp.turned = f->upside_down;
+ 		if (isp_ae(&isp, f, &st, &c)) {
+ 			(void)write(device, &c, sizeof(c));
+@@ -1744,7 +1802,15 @@ worker(void *context)
+ 		}
+ 		uint64_t a0 = mach_absolute_time();
+ 		t_stats += a0 - r1;
+-		af_frame(device, &af, f, raw, s->af_window, s->af_locked);
++		{
++			/* (the window is one of the picture, and the picture the middle of the frame) */
++			float window[4];
++
++			for (int i = 0; i < 4; i++) {
++				window[i] = 0.5f + (s->af_window[i] - 0.5f) / isp.zoom;
++			}
++			af_frame(device, &af, f, raw, window, s->af_locked);
++		}
+ 		t_af += mach_absolute_time() - a0;
+ 		s->frames++;
+ 
 diff --git a/components/camera/src/camera_isp.c b/components/camera/src/camera_isp.c
 index c73b9b7..d3aa5bb 100644
 --- a/components/camera/src/camera_isp.c

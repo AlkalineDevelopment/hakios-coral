@@ -77,6 +77,12 @@ static inline uint16_t coral_gain_code(uint32_t gain,uint32_t full)
 // A phone at sixty reads twice the memory for half the light.
 static inline uint32_t coral_frame_least(uint32_t frame,uint32_t fps1000) { return fps1000>30500 ? (uint32_t)(((uint64_t)frame*fps1000+29999)/30000) : frame; }
 static inline uint32_t coral_line_ns(uint32_t frame,uint32_t fps1000) { return (uint32_t)(1000000000000ull/((uint64_t)frame*fps1000)); }
+// The same light through another lens: time and gain, and how much more light the one had than the other.
+static inline struct coral_exposure coral_exposure_carry(struct coral_exposure was,uint32_t was_ns,uint32_t ns,unsigned times4)
+{
+    uint64_t gain=(uint64_t)was.gain*times4/4;
+    return (struct coral_exposure){.lines=ns ? (uint32_t)((uint64_t)was.lines*was_ns/ns) : was.lines,.gain=gain>GAIN_MOST ? GAIN_MOST : (uint32_t)gain};
+}
 static inline struct coral_exposure coral_exposure(struct coral_exposure ask,uint32_t least)
 {
     uint32_t most=least*4>0xfff0 ? 0xfff0 : least*4;

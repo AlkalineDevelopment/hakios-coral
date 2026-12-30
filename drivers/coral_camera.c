@@ -306,13 +306,16 @@ bool coral_camera_picture(bool (*take)(const uint32_t *pixels,uint32_t wide,uint
 // ---- live, for iOS ----------------------------------------------------------------
 // /dev/hakios-camera as HakiOS's own driver has it (sys/board/camera.h): the camera is
 // on from the first read to the last close, or until nobody has read for a while.
-enum { LIVE_REST_MS=3000, LIVE_FRAME_MS=1500, LIVE_FAR=FRAME_ROOM/RING };
+enum { TELE_CLOSER=1630, LIVE_REST_MS=3000, LIVE_FRAME_MS=1500, LIVE_FAR=FRAME_ROOM/RING };
 static struct {
     struct coral_ring ring;
     struct { uint64_t time; struct coral_exposure as; uint32_t focus; } frame[RING];
     struct coral_exposure ask;
     uint32_t focus,lens[3];                     // Asked for, and where each camera was left
     unsigned camera,opens,failures;             // Of the three, open files, starts gone wrong in a row
+    unsigned last;                              // The camera before, and its light
+    struct coral_exposure last_as;
+    uint32_t last_ns;
     bool wanted,streaming,asked,thread,move;
     uint64_t read_at,seen;
     unsigned readers;
@@ -344,6 +347,9 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     live.seen=0;
     struct coral_exposure now=coral_exposure(live.asked ? live.ask : (struct coral_exposure){.lines=least/2,.gain=GAIN_ONE*2},least),next=now;
     live.asked=false;
+    // Between the two rear lenses the light stays. The tele has half as much of it (f/2.4 and f/1.7).
+    if (n<2 && live.last<2 && live.last!=n && live.last_as.lines)
+        now=next=coral_exposure(coral_exposure_carry(live.last_as,live.last_ns,coral_line_ns(m->frame,m->fps1000),n ? 8 : 2),least);
     live.streaming=live.camera==n;
     live.read_at=live_ms();
     lck_mtx_unlock(&cam_lock);
@@ -386,6 +392,9 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
         uint32_t to=live.focus;
         lck_mtx_unlock(&cam_lock);
         if (!more) {
+            live.last=n;
+            live.last_as=now;
+            live.last_ns=coral_line_ns(m->frame,m->fps1000);
             printf("CORAL CAMERA %s rests after %llu frames in %llu ms, %llu lost\n",t->name,done,ms-begun,lost);
             return CAP_OK;
         }
@@ -485,6 +494,8 @@ static int live_read(__unused dev_t dev,struct uio *uio,__unused int flags)
         .exposure_lines=live.frame[at].as.lines, .line_ns=coral_line_ns(m->frame,m->fps1000), .gain=live.frame[at].as.gain, .gain_unity=GAIN_ONE,
         .gain_max=GAIN_MOST, .frame_lines=live.frame[at].as.frame, .frame_lines_min=least, .frame_lines_max=least*4,
         .margin=EXPOSE_MARGIN, .sensor=live.camera, .focus=live.frame[at].focus, .darwin_back=0, .darwin_front=2,
+        // The second lens on the back: its number plus one, and how much closer it is, in thousandths (user/camera.patch).
+        .unused=live.camera<2 ? 2 : 0, .reserved=live.camera<2 ? TELE_CLOSER : 0,
     };
     strlcpy(f.chip,t->name,sizeof(f.chip));
     if (whole) live.seen=f.sequence;

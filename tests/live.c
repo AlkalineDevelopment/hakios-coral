@@ -53,5 +53,12 @@ int main(void)
     assert(e.lines==4 && e.frame==12000 && e.gain==4096);
     e=coral_exposure((struct coral_exposure){.lines=2980,.gain=300},3000);
     assert(e.lines==2980 && e.frame==3000 && e.gain==300);
+    // From the wide lens to the tele and back: as much light in the picture as before.
+    e=coral_exposure_carry((struct coral_exposure){.lines=3000,.gain=512},10000,9000,8);
+    assert(e.lines==3333 && e.gain==1024);
+    e=coral_exposure_carry(e,9000,10000,2);
+    assert(e.lines>=2998 && e.lines<=3000 && e.gain==512);
+    e=coral_exposure_carry((struct coral_exposure){.lines=10,.gain=4000},10000,9000,8);
+    assert(e.gain==GAIN_MOST);
     puts("LIVE PASS");
 }
