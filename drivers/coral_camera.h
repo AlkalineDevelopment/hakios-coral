@@ -82,7 +82,7 @@ static inline uint8_t coral_cam_bit(unsigned n) { return n<=15 ? (uint8_t)(2u<<(
 enum coral_cam_code { CAM_OK, CAM_UNKNOWN, CAM_PMIC_SILENT, CAM_PMIC_WRITE, CAM_VOLTAGE, CAM_RAIL_IN_USE, CAM_NO_RESET,
                       CAM_NO_BUS_CLOCK, CAM_NO_DOMAIN, CAM_CLOCK_IN_USE, CAM_NO_CLOCK, CAM_SENSOR_SILENT, CAM_WRONG_ID,
                       CAM_NOT_BACK };
-enum { CAM_GCC_AHB=0x0010b008, CAM_GCC_XO=0x0010b044, CAM_CC=0x0ad00000, CAM_GDSC=0xc1bc, CAM_MCLK=0x5004,
+enum { CAM_GCC_AHB=0x0010b008, CAM_GCC_XO=0x0010b044, CAM_CC=0x0ad00000, CAM_GDSC=0xc1bc, CAM_MCLK=0x5004, CAM_PLL2=0x2000, CAM_PLL_RUN=0x28,
        PG_TYPE=4, PG_MODE=0x40, PG_VIN=0x41, PG_PULL=0x42, PG_OUT=0x44, PG_EN=0x46 };
 
 struct coral_cam_io {
@@ -98,8 +98,8 @@ struct coral_cam {
     struct coral_pins enable,mclk;
     uint32_t rails_on;                          // By us, by number
     uint8_t gpio_found[5],pmic_id;
-    bool pmic_on,gpio_taken,bus_on,domain_on,clock_on;
-    uint32_t ahb,xo,gdsc,rcg;
+    bool pmic_on,gpio_taken,bus_on,domain_on,clock_on,pll_on;
+    uint32_t ahb,xo,gdsc,rcg[4],pll_was[11];
     uint16_t id;
     uint8_t detail;                             // The register, supply or step that failed
 };
@@ -195,8 +195,41 @@ static inline bool cam_until(struct coral_cam *c,uint32_t at,uint32_t mask,uint3
     }
     return false;
 }
-// The camera's master clock from the crystal, 19.2 MHz. Enough for the id. The
-// tables count on 24 MHz, which needs one of the camera's PLLs.
+// The camera's master clock, the 24 MHz its tables count on: PLL2 at 960 MHz, over
+// ten and over four. The PLL's numbers are Linux's for SM8150 (camcc-sm8150.c).
+static const uint8_t cam_pll_regs[11]={0,4,8,0x0c,0x10,0x14,0x18,0x1c,0x20,0x24,CAM_PLL_RUN};
+static inline bool cam_pll_up(struct coral_cam *c)
+{
+    static const uint32_t want[11]={0,0x32,0,0x100,0x10000807,0x11,0x04300142,0x04000400,0x4000,0,0};
+    const struct coral_io *io=&c->io->io;
+    const uint32_t at=CAM_CC+CAM_PLL2;
+    uint32_t mode=io->read(at);
+    if (mode&1) return mode>>31 && io->read(at+4)==want[1] && !io->read(at+8);     // On already. Good at the same rate
+    for (unsigned i=0;i<11;i++) c->pll_was[i]=io->read(at+cam_pll_regs[i]);
+    c->pll_on=true;
+    io->write(at,mode&~7u);
+    for (unsigned i=1;i<11;i++) io->write(at+cam_pll_regs[i],want[i]);
+    io->write(at,io->read(at)|2);
+    io->pause(2);
+    io->write(at,io->read(at)|4);
+    io->write(at+CAM_PLL_RUN,1);
+    if (!cam_until(c,at,1u<<31,1u<<31)) return false;
+    io->write(at+0x0c,want[3]|0xf);
+    io->write(at,io->read(at)|1);
+    return true;
+}
+static inline void cam_pll_down(struct coral_cam *c)
+{
+    const struct coral_io *io=&c->io->io;
+    const uint32_t at=CAM_CC+CAM_PLL2;
+    if (!c->pll_on) return;
+    io->write(at,io->read(at)&~1u);
+    io->write(at+0x0c,io->read(at+0x0c)&~0xfu);
+    io->write(at,io->read(at)&~6u);
+    for (unsigned i=1;i<11;i++) io->write(at+cam_pll_regs[i],c->pll_was[i]);
+    io->write(at,c->pll_was[0]);
+    c->pll_on=false;
+}
 static inline enum coral_cam_code cam_clock(struct coral_cam *c,bool on)
 {
     const struct coral_io *io=&c->io->io;
@@ -206,18 +239,23 @@ static inline enum coral_cam_code cam_clock(struct coral_cam *c,bool on)
         coral_pins_back(&c->mclk);
         io->write(branch,io->read(branch)&~1u);
         bool ok=cam_until(c,branch,1u<<31,1u<<31);
-        io->write(rcg+4,c->rcg);
+        for (unsigned i=0;i<4;i++) io->write(rcg+4+4*i,c->rcg[i]);
         io->write(rcg,io->read(rcg)|1);
         ok&=cam_until(c,rcg,1,0);
+        if (ok) cam_pll_down(c);
         c->clock_on=!ok;
         return ok ? CAM_OK : CAM_NOT_BACK;
     }
     if (io->read(branch)&1) return CAM_CLOCK_IN_USE;
-    c->rcg=io->read(rcg+4);
+    for (unsigned i=0;i<4;i++) c->rcg[i]=io->read(rcg+4+4*i);
     c->mclk=(struct coral_pins){.io=io};
     if (!coral_pin_keep(&c->mclk,c->wiring->clock_pin)) return CAM_NO_CLOCK;
     c->clock_on=true;
-    io->write(rcg+4,(c->rcg&~0x371fu)|1);
+    if (!cam_pll_up(c)) return CAM_NO_CLOCK;
+    io->write(rcg+8,1);                                     // M, not N-M, not N
+    io->write(rcg+0x0c,0xfc);
+    io->write(rcg+0x10,0xfb);
+    io->write(rcg+4,(c->rcg[0]&~0x371fu)|2u<<12|5u<<8|19);
     io->write(rcg,io->read(rcg)|1);
     if (!cam_until(c,rcg,1,0)) return CAM_NO_CLOCK;
     io->write(branch,io->read(branch)|1);

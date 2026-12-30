@@ -121,6 +121,13 @@ class ChipTest(unittest.TestCase):
                             "-fno-sanitize-recover=all", ROOT / "tests/capture.c", "-o", exe], check=True)
             self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "CAPTURE PASS\n")
 
+    def test_live(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "frames"
+            subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", ROOT / "tests/frames.c", "-o", exe], check=True)
+            self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "FRAMES PASS\n")
+
     def test_what_phone_usb_may_ask(self):
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "ask.c"

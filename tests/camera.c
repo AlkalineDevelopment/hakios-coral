@@ -11,17 +11,17 @@
 #include "coral_camera_tables.h"
 
 enum { GOOD, PMIC_GONE, PMIC_NO_WRITE, RAIL_TAKEN, SENSOR_GONE, OTHER_ID, BUS_LOW, CLOCK_STRETCHED, CLOCK_HELD, RESET_OF_OTHERS,
-       RESET_ODD, DOMAIN_DEAD, CLOCK_TAKEN, CLOCK_DEAD, RAIL_STAYS, FAULTS };
+       RESET_ODD, DOMAIN_DEAD, CLOCK_TAKEN, CLOCK_DEAD, PLL_DEAD, PLL_ON, PLL_ODD, RAIL_STAYS, FAULTS };
 static unsigned fault;
 static const struct coral_cam_table *table;
 
 // ---- registers -------------------------------------------------------------
-static struct { uint32_t at,value,first; } reg[64];
+static struct { uint32_t at,value,first; } reg[96];
 static unsigned regs,laser,pauses;
 static uint32_t *word(uint32_t at)
 {
     for (unsigned i=0;i<regs;i++) if (reg[i].at==at) return &reg[i].value;
-    assert(regs<64);
+    assert(regs<96);
     reg[regs]=(typeof(reg[0])){at,at>>20==0x39 ? (at&4 ? 0 : 0x1801) : 0,0};
     reg[regs].first=reg[regs].value;
     return &reg[regs++].value;
@@ -46,11 +46,19 @@ static bool powered(void)
     return rail_is(5,1800000) && rail_is(1,1100000) && rail_is(12,2800000) && rail_is(6,2800000) &&
            (table->id==0x363 ? rail_is(14,2800000) && rail_is(15,1850000) : rail_is(13,2800000));
 }
+// What comes out of the clock's root, from what is written in it.
+static unsigned hertz(uint32_t rcg)
+{
+    static const uint32_t pll=CAM_CC+0x2000;
+    uint32_t cfg=*word(rcg+4),m=*word(rcg+8)&255,n=(~*word(rcg+0x0c)&255)+m,duty=~*word(rcg+0x10)&255;
+    if ((cfg>>8&7)!=5 || (*word(pll)&7)!=7 || *word(pll+0x28)!=1 || !(*word(pll+0x0c)&15) || (cfg>>12&3)!=2 || !m || duty!=n) return 0;
+    return (unsigned)(19200000ull*(*word(pll+4)&0xffff)*2/((cfg&31)+1)*m/n);
+}
 static bool alive(void)
 {
     unsigned n=table->id==0x520 ? 0 : 2,pin=table->id==0x520 ? 13 : 15,line=table->id==0x363 ? 9 : table->id==0x481 ? 7 : 6;
     uint32_t cc=CAM_CC+CAM_MCLK+0x20*n;
-    return powered() && fault!=SENSOR_GONE && *word(CAM_CC+CAM_GDSC)>>31 && *word(cc+0x18)&1 && (*word(cc+4)&0x371f)==1 &&
+    return powered() && fault!=SENSOR_GONE && *word(CAM_CC+CAM_GDSC)>>31 && *word(cc+0x18)&1 && hertz(cc)==24000000 &&
            (*word(coral_pin(pin))&PIN_MASK)==(1<<2|PIN_4MA) && gpio[line][PG_EN]&0x80 && (gpio[line][PG_MODE]&3)==1 &&
            gpio[line][PG_OUT]==0x80;
 }
@@ -134,9 +142,14 @@ static void wr(uint32_t at,uint32_t v)
     if (at==CAM_CC+CAM_GDSC) v=(v&0x7fffffff)|(v&1 || fault==DOMAIN_DEAD ? 0 : 1u<<31);
     else if (at>=CAM_CC) {
         assert(*word(CAM_CC+CAM_GDSC)>>31 || fault);
-        assert(*word(CAM_GCC_AHB)&1 && at>=CAM_CC+CAM_MCLK && at<CAM_CC+CAM_MCLK+0x60);
-        if ((at&0x1f)==0x04) v&=~1u;                                // Taken at once
-        if ((at&0x1f)==0x1c) v=(v&0x7fffffff)|(v&1 && fault!=CLOCK_DEAD ? 0 : 1u<<31);
+        bool pll=at>=CAM_CC+0x2000 && at<CAM_CC+0x202c;
+        assert(*word(CAM_GCC_AHB)&1 && (pll || (at>=CAM_CC+CAM_MCLK && at<CAM_CC+CAM_MCLK+0x60)));
+        // Somebody else's is not touched, and this one only while no camera listens to it.
+        if (pll) for (unsigned n=0;n<3;n++) assert(fault!=PLL_ON && fault!=PLL_ODD && !(*word(CAM_CC+CAM_MCLK+0x20*n+0x18)&1));
+        if (at==CAM_CC+0x2028 && fault!=PLL_DEAD) *word(CAM_CC+0x2000)=(*word(CAM_CC+0x2000)&0x7fffffff)|((v&1)<<31);
+        if (at==CAM_CC+0x2000) v=(v&0x7fffffff)|(*w&1u<<31);
+        else if (!pll && (at&0x1f)==0x04) v&=~1u;                   // Taken at once
+        if (!pll && (at&0x1f)==0x1c) v=(v&0x7fffffff)|(v&1 && fault!=CLOCK_DEAD ? 0 : 1u<<31);
     } else assert(at==CAM_GCC_AHB || at==CAM_GCC_XO || at>>20==0x39);
     *w=v;
     for (unsigned i=0;i<2;i++) if (at==coral_pin(buses[i].sda) || at==coral_pin(buses[i].scl)) edge(&buses[i]);
@@ -181,6 +194,14 @@ static void fresh(const struct coral_cam_table *t)
     uint32_t cc=CAM_CC+CAM_MCLK;
     *word(CAM_CC+CAM_GDSC)=0x28001;
     for (unsigned n=0;n<4;n++) { *word(cc+0x20*n)=0; *word(cc+0x20*n+4)=0x500; *word(cc+0x20*n+0x18)=1u<<31|(fault==CLOCK_TAKEN); }
+    for (unsigned i=4;i<0x28;i+=4) *word(CAM_CC+0x2000+i)=0x1000*i;
+    if (fault==PLL_ON || fault==PLL_ODD) {
+        *word(CAM_CC+0x2000)=1u<<31|7;
+        *word(CAM_CC+0x2004)=fault==PLL_ON ? 0x32 : 0x31;
+        *word(CAM_CC+0x2008)=0;
+        *word(CAM_CC+0x200c)=0x10f;
+        *word(CAM_CC+0x2028)=1;
+    }
     for (unsigned i=0;i<regs;i++) reg[i].first=reg[i].value;
 }
 static void as_found(void)
@@ -192,7 +213,8 @@ static void as_found(void)
 int main(void)
 {
     static const enum coral_cam_code want[FAULTS]={CAM_OK,CAM_PMIC_SILENT,CAM_PMIC_WRITE,CAM_RAIL_IN_USE,CAM_SENSOR_SILENT,CAM_WRONG_ID,
-        CAM_PMIC_SILENT,CAM_OK,CAM_PMIC_SILENT,CAM_NO_RESET,CAM_NO_RESET,CAM_NO_DOMAIN,CAM_CLOCK_IN_USE,CAM_NO_CLOCK,CAM_NOT_BACK};
+        CAM_PMIC_SILENT,CAM_OK,CAM_PMIC_SILENT,CAM_NO_RESET,CAM_NO_RESET,CAM_NO_DOMAIN,CAM_CLOCK_IN_USE,CAM_NO_CLOCK,
+        CAM_NO_CLOCK,CAM_OK,CAM_NO_CLOCK,CAM_NOT_BACK};
     struct coral_cam c;
     assert(sizeof(coral_cam_tables)/sizeof(coral_cam_tables[0])==3);
     for (unsigned s=0;s<3;s++) for (fault=0;fault<FAULTS;fault++) {

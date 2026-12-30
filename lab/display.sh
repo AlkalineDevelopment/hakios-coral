@@ -21,6 +21,12 @@ git -C "$common" show "$COMMON_SHA:components/brightness/inject_backlight.c" > "
 for tbd in CoreGPS libPCITransport libTelephonyUtilDynamic; do
     git -C "$common" show "$COMMON_SHA:components/location/tbd/$tbd.tbd" > "$work/display/$tbd.tbd"
 done
+# iOS's side of the cameras, as HakiOS has it for this very iPhone model.
+for file in components/camera/src/{camera_device.c,camera_isp.c,camera_isp.h,inject_capture.c,inject_camera_app.c} userland/userland/src/board/camera.h; do
+    mkdir -p "$work/display/common/$(dirname "$file")"
+    git -C "$common" show "$COMMON_SHA:$file" > "$work/display/common/$file"
+done
+camera="$work/display/common/components/camera/src"
 # The slider and the switch of Auto-Brightness, for the kernel's backlight.
 light="$work/display/inject_brightness.c"
 git -C "$common" show "$COMMON_SHA:components/brightness/inject_brightness.c" > "$light"
@@ -78,6 +84,11 @@ while read -r library; do
             component "$library" -std=c++17 -lc++ user/gnss.cpp "$work/display/libPCITransport.tbd" "$work/display/libTelephonyUtilDynamic.tbd" ;;
         libcoral-network.dylib) component "$library" -framework CoreFoundation user/network.c ;;
         libcoral-bluetooth.dylib) component "$library" -framework CoreFoundation -framework IOKit user/bluetooth.c ;;
+        libcoral-capture.dylib)
+            component "$library" -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
+                "$camera/inject_capture.c" "$camera/camera_device.c" "$camera/camera_isp.c" ;;
+        libcoral-viewfinder.dylib)
+            component "$library" -framework CoreFoundation -lobjc "$camera/inject_camera_app.c" user/apps.c user/dictation.m ;;
         libcoral-apps.dylib) component "$library" -framework CoreFoundation -lobjc user/apps.c user/dictation.m ;;
         libcoral-light.dylib) component "$library" -framework CoreFoundation -lobjc "$light" user/dictation.m ;;
         libcoral-wallpaper.dylib)

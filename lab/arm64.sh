@@ -157,7 +157,7 @@ elif [[ $mode != probe ]]; then
             if [[ ${CORAL_GPU:-0} == 1 ]]; then
                 # Programs besides backboardd that get a Metal device. A space would
                 # end the boot argument. lab/verify.sh has the same list.
-                clients=${CORAL_METAL_CLIENTS-Maps,iconservicesagent}
+                clients=${CORAL_METAL_CLIENTS-Maps,iconservicesagent,cameracaptured,Camera}
                 [[ $clients =~ ^[A-Za-z0-9_.,-]{0,128}$ ]] || { echo "Invalid CORAL_METAL_CLIENTS" >&2; exit 2; }
                 flags+=(-DCORAL_GPU "-DCORAL_METAL_CLIENTS=\"$clients\"")
                 grep -aFq 'CORAL METAL ON' "$ramdisk"

@@ -1,0 +1,16 @@
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -38,2 +38,6 @@
+ extern void coral_gpu_init(void);               /* bsd/dev/board/coral_adreno.c */
++#include "coral_ufs_profile.h"
++#if CORAL_CAMERA
++extern void coral_camera_init(void);            /* bsd/dev/board/coral_camera.c */
++#endif
+ extern void coral_fts_init(void);               /* bsd/dev/board/coral_fts.c */
+@@ -88,2 +92,5 @@
+ 	coral_ufs_init();
++#if CORAL_CAMERA
++	coral_camera_init();
++#endif
+ 	if (CONFIG_QCOM_SCMI_PERF) {
