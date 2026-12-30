@@ -81,6 +81,7 @@ extern struct coral_hand coral_lab_hand;        // The touch thread moves it
 struct coral_hand coral_lab_hand;
 static struct coral_shot link_shot;
 static uint8_t *link_packed;
+static uint32_t link_packed_room;
 
 static bool link_hands_allowed(void)
 {
@@ -88,18 +89,44 @@ static bool link_hands_allowed(void)
     if (on<0 && !PE_parse_boot_argn("coral_hands",&on,sizeof(on))) on=1;
     return on>0;
 }
+static bool link_pack(const uint32_t *pixels,uint32_t wide,uint32_t high)
+{
+    uint32_t room=hands_room(wide,high);
+    link_shot.bytes=0;
+    if (link_packed_room!=room) {
+        if (link_packed) kfree_data(link_packed,link_packed_room);
+        link_packed=kalloc_data(room,Z_WAITOK);
+        link_packed_room=link_packed ? room : 0;
+    }
+    if (!link_packed) return false;
+    link_shot.bytes=hands_pack(link_packed,pixels,wide,high);
+    link_shot.light=(uint32_t)__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED);
+    return true;
+}
+// Before iOS draws, the panel shows ABL's picture with the text of the start, in
+// the panel's own size. The kernel writes into it at any time.
+static bool link_shoot_start(void)
+{
+    link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=SCAN_WIDE,.high=SCAN_HIGH};
+    if (!coral_panel_ready()) return false;
+    uint32_t bytes=SCAN_STRIDE*SCAN_HIGH,*pixels=kalloc_data(bytes,Z_WAITOK);
+    if (!pixels) return false;
+    memcpy(pixels,(const void *)vinfo.v_baseaddr,bytes);
+    bool ok=link_pack(pixels,SCAN_WIDE,SCAN_HIGH);
+    kfree_data(pixels,bytes);
+    return ok;
+}
 // What the panel shows now. Its buffer is drawn into again two frames later at
 // the earliest, so a copy that took longer than that is tried again.
 static bool link_shoot(void)
 {
     uint32_t wide=coral_panel.wide,high=coral_panel.high;
     vm_offset_t room=coral_room();
+    if (!room || !coral_panel.on || !wide || !high) return link_shoot_start();
     link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=wide,.high=high};
-    if (!room || !coral_panel.on || !wide || !high) return false;
     static uint32_t *pixels;
     if (!pixels) pixels=kalloc_data(wide*high*4,Z_WAITOK);
-    if (!link_packed) link_packed=kalloc_data(hands_room(wide,high),Z_WAITOK);
-    if (!pixels || !link_packed) return false;
+    if (!pixels) return false;
     bool whole=false;
     for (unsigned tries=0;tries<6 && !whole;tries++) {
         unsigned before=__atomic_load_n(&coral_swaps,__ATOMIC_ACQUIRE),b=__atomic_load_n(&coral_panel.shown,__ATOMIC_ACQUIRE);
@@ -108,15 +135,13 @@ static bool link_shoot(void)
         for (uint32_t y=0;y<high;y++) memcpy(pixels+y*wide,from+y*coral_panel.stride,wide*4);
         whole=__atomic_load_n(&coral_swaps,__ATOMIC_ACQUIRE)-before<2;
     }
-    link_shot.bytes=hands_pack(link_packed,pixels,wide,high);
-    link_shot.light=(uint32_t)__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED);
     link_shot.flags=whole ? 0 : HANDS_TORN;
-    return true;
+    return link_pack(pixels,wide,high);
 }
 static unsigned link_picture(char *out,unsigned room,uint32_t from)
 {
     if (!link_hands_allowed()) return 0;
-    if (!link_shot.magic) link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=coral_panel.wide,.high=coral_panel.high};
+    if (!link_shot.bytes) link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=coral_panel.wide,.high=coral_panel.high};
     uint32_t all=HANDS_HEAD+link_shot.bytes;
     if (from>=all || (from && from<HANDS_HEAD)) return 0;
     if (!from) {

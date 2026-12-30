@@ -11,7 +11,14 @@ phone-usb drag X Y X2 Y2 [MS]      rests before it lifts
 phone-usb key power|up|down        a short press of a button
 ```
 
-Places are pixels of the picture.
+Places are pixels of the last picture, or of iOS's own screen before the first one.
+
+| When | Picture | Finger |
+|---|---|---|
+| The first 12 seconds of the kernel | no, the cable is not up yet | no |
+| The text of the start, before iOS draws | yes, 1440 x 3040 | no |
+| iOS | yes, in the size it draws in | yes |
+| A kernel panic and its report | no, nothing answers the cable then | no |
 
 - **The picture** is a copy of the buffer the panel shows, taken by the cable's thread, packed without loss (QOI) and
   fetched in pieces of 4 KiB. It has what iOS drew. It says nothing about brightness, colors or flicker of the panel
