@@ -81,15 +81,23 @@ static void end(struct writer *w)
 // The kernel leaves it out while a Metal plug-in is named. backboardd always
 // gets that plug-in and these programs get it too. Others see no device.
 #ifdef CORAL_GPU
-// Without metal_gmem: drawing in tiles lost the picture under blended layers
-// on this GPU for single frames, black boxes around labels and widgets.
+// CORAL_TILES=0, without metal_gmem: drawing in tiles lost the picture under
+// blended layers for single frames, black boxes around labels and widgets (run
+// 112). The driver looked for it at another chip's address, see patches/metal/0009.
+#ifndef CORAL_TILES
+#define CORAL_TILE_ARGS ""
+#elif CORAL_TILES==1
+#define CORAL_TILE_ARGS " metal_gmem=1"
+#else
+#define CORAL_TILE_ARGS " metal_gmem=1 metal_gmem_cycle=0,2147483648@8"
+#endif
 // A build with the camera's messages has every step of a slow picture timed on the GPU.
 #ifdef CORAL_CAMERA_LOG
 #define CORAL_FPS_ARGS " metal_fps=passes"
 #else
 #define CORAL_FPS_ARGS ""
 #endif
-#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS CORAL_FPS_ARGS
+#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS CORAL_FPS_ARGS CORAL_TILE_ARGS
 #else
 #define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #endif

@@ -301,6 +301,7 @@ static void coral_governor(void *arg,wait_result_t result)
                 coral_l3_for(g,coral_rates[g][coral_clock_steps[g].level]) : 0;
             if (mhz>shared) shared=mhz;
         }
+        shared=coral_l3_floor(shared,fresh && (touched || __atomic_load_n(&coral_app_live,__ATOMIC_RELAXED)));
         if (!fresh) coral_l3.raised=0;      // At once, as the processors without their sensors
         uint64_t sampled;
         absolutetime_to_nanoseconds(sample.at,&sampled);

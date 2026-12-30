@@ -44,6 +44,8 @@ int main(void)
         unsigned mhz=coral_l3_map[g][i].l3;     // Every speed of the map is a step of the table
         assert((c.khz[coral_l3_level(&c,mhz)]+500)/1000==mhz);
     }
+    assert(coral_l3_floor(0,true)==1536 && coral_l3_floor(998,true)==1536 && coral_l3_floor(1613,true)==1613);
+    assert(!coral_l3_floor(0,false) && coral_l3_floor(998,false)==998 && c.khz[coral_l3_level(&c,CORAL_L3_MOVING)]==1536000);
     // Up at once. Down only after 20 ms in which less was enough all the time.
     assert(coral_l3_vote(&c,1613,1000) && regs[CORAL_OSM_REQUEST/4]==STEPS-1 && coral_l3_mhz(&c)==1613);
     assert(coral_l3_vote(&c,300,20000) && c.level==STEPS-1);

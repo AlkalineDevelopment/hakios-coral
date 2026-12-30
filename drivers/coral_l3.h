@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MIT
 // The cache that all eight processors share has a clock of its own, the first of
 // the four controllers of qcom,cpucc. Until run 250 it stayed for good at what the
-// bootloader had left. Its registers are laid out as the processors' (coral_osm.h).
+// bootloader had left, 1536 MHz: fast enough (31.2 ns a line, 30.7 at the top 1613,
+// run 251), but at rest too. Its registers are laid out as the processors' (coral_osm.h).
 // Which speed belongs to which processor speed is Google's, from the core-dev-table
 // of qcom,cpu0/4/7-cpu-l3-latmon in this phone's device tree. Android also counts
 // cache misses, and leaves the cache slow while there are few. Here a group of
-// processors that does nothing has no vote. Voltages stay in firmware.
+// processors that does nothing has no vote, and while something moves or an app
+// starts the cache has no less than it had. Google asks for 1440 at an app's start.
+// Voltages stay in firmware.
 #pragma once
 #include "coral_osm.h"
 
 #define CORAL_L3_FIRST 0x18321000u
 #define CORAL_L3_SPAN 0x1400u
 enum { CORAL_L3_IDLE=51,        // Of 1024: a group under 5% busy has no vote
+       CORAL_L3_MOVING=1536,
        CORAL_L3_DOWN_US=20000 };
 
 struct coral_l3 {
@@ -37,6 +41,11 @@ static inline unsigned coral_l3_for(unsigned g,unsigned khz)
         if (khz<=coral_l3_map[g][i].cpu) break;
     }
     return mhz;
+}
+
+static inline unsigned coral_l3_floor(unsigned mhz,bool moving)
+{
+    return moving && mhz<CORAL_L3_MOVING ? CORAL_L3_MOVING : mhz;
 }
 
 // The table is the firmware's. One that does not look like this chip's leaves the
