@@ -81,9 +81,13 @@ static void end(struct writer *w)
 // The kernel leaves it out while a Metal plug-in is named. backboardd always
 // gets that plug-in and these programs get it too. Others see no device.
 #ifdef CORAL_GPU
-// CORAL_TILES=0, without metal_gmem: drawing in tiles lost the picture under
-// blended layers for single frames, black boxes around labels and widgets (run
-// 112). The driver looked for it at another chip's address, see patches/metal/0009.
+// metal_gmem: the GPU draws in tiles, in its own memory. At first that lost the
+// picture under blended layers for single frames, black boxes around labels and
+// widgets (run 112): the driver looked for it at another chip's address, see
+// patches/metal/0009. Run 255, GPU time of a frame without and with tiles: App
+// Library 9.4 and 7.9 ms, Settings 6.6 and 4.8, apps 6.1 and 5.2. The GPU's own
+// sorting of draws by tile won nothing on top (7.9, 4.5, 5.3) and stays off, as
+// on other phones it lost a window in every other frame.
 #ifndef CORAL_TILES
 #define CORAL_TILE_ARGS ""
 #elif CORAL_TILES==1

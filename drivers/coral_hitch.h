@@ -62,8 +62,9 @@ extern kern_return_t vm_page_diagnose(struct mach_memory_info *, unsigned int, u
 extern unsigned int inuse_user_ptepages_count, inuse_kernel_ptepages_count, vm_page_wire_count;
 extern void hakios_memory_line(char *, size_t);
 
-#define LOG_BYTES       (1u << 20)
-#define DEPTH           20
+#define LOG_BYTES       (2u << 20)
+#define DEPTH           32
+#define EVERY           10      /* ms: asked to record from less than this, every frame is sampled from its start */
 #define STACKS          96
 #define THREADS         128
 #define WAITS           12
@@ -459,7 +460,9 @@ h_sample(uint64_t gap)
 		hs_klen = 0;
 		hs_k[0] = 0;
 		hs_free = vm_page_free_count;
-		h_app = h_busiest(gap, mach_absolute_time());
+		if (h_ms >= EVERY || h_app <= 0) {              /* (a frame that has just begun has no busiest yet) */
+			h_app = h_busiest(gap, mach_absolute_time());
+		}
 	}
 	hitch_clocks(mhz);
 	h_range(0, hitch_gpu_mhz());
@@ -573,7 +576,7 @@ h_record(uint64_t from, uint64_t to)
 	const uint32_t gap = us(to - from), touches = h_touches - h_touches_at_swap;
 	h_touches_at_swap = h_touches;
 	const bool sampled = hs_gap == from;
-	if (!sampled) {
+	if (!sampled || h_ms < EVERY) {
 		h_app = h_busiest(from, to);
 	}
 	const uint64_t idle = h_replay(from, to);
@@ -775,16 +778,17 @@ h_thread_main(__unused void *arg, __unused wait_result_t wr)
 		}
 		if (last != 0 && now > last) {
 			const uint32_t late = us(now - last);
-			if (late >= 15000 && late < 600000) {
+			if (late >= (h_ms < EVERY ? 500 : 15000) && late < 600000) {
 				h_sample(last);
-			} else if (late < 15000) {
+			}
+			if (late < 15000) {
 				/* no frame is late: touches from here on belong to the next one */
 				if (hq_get == __atomic_load_n(&hq_put, __ATOMIC_ACQUIRE) && late < 4000) {
 					h_touches_at_swap = h_touches;
 				}
 			}
 		}
-		h_wait_ms(2);
+		h_wait_ms(h_ms < EVERY ? 1 : 2);
 	}
 }
 
