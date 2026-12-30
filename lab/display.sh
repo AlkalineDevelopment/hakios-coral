@@ -71,6 +71,7 @@ while read -r library; do
         libcoral-edr.dylib) component "$library" -framework CoreFoundation -framework IOKit -lobjc user/edr.c user/sensors.c "$light" ;;
         libcoral-location.dylib) component "$library" -framework CoreFoundation user/location.c ;;
         libcoral-network.dylib) component "$library" -framework CoreFoundation user/network.c ;;
+        libcoral-bluetooth.dylib) component "$library" -framework CoreFoundation -framework IOKit user/bluetooth.c ;;
         libcoral-apps.dylib) component "$library" -framework CoreFoundation -lobjc user/apps.c user/dictation.m ;;
         libcoral-light.dylib) component "$library" -framework CoreFoundation -lobjc "$light" user/dictation.m ;;
         libcoral-wallpaper.dylib)

@@ -105,6 +105,15 @@ class Libraries(unittest.TestCase):
                             "tests/motion.c", "-framework", "CoreFoundation", "-o", exe], cwd=ROOT, check=True)
             self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "motion PASS\n")
 
+    @unittest.skipUnless(sys.platform == "darwin", "XPC")
+    def test_bluetooth(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "bluetooth"
+            subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", "-O1", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", "tests/bluetooth.c", "-framework", "CoreFoundation",
+                            "-framework", "IOKit", "-o", exe], cwd=ROOT, check=True)
+            self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "bluetooth PASS\n")
+
     @unittest.skipUnless(sys.platform == "darwin", "SystemConfiguration")
     def test_network(self):
         with tempfile.TemporaryDirectory() as td:
