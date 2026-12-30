@@ -1,3 +1,8 @@
+/*
+ * Coral (Pixel 4 XL): iPadOS-nabu's encoder and decoder for VideoToolbox over drivers/venus.c.
+ * In libcoral-capture.dylib (cameracaptured) it registers the encoder, in libcoral-video.dylib
+ * (videocodecd) the decoder. Messages go to the kernel's log.
+ */
 #include "HakiosVenusDecoder.h"
 
 #include <VideoToolbox/VideoToolbox.h>
@@ -10,10 +15,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/sysctl.h>
 #include <time.h>
 #include <unistd.h>
 
-#include "../../drivers/board/venus_device.h"
+#include "venus_device.h"
 #include "venus_enc_util.h"
 
 #define VENUS_MAX_FRAME_BYTES (64u * 1024u * 1024u)
@@ -41,11 +47,8 @@ venus_vt_say(const char *format, ...)
 	if (length >= sizeof(line)) {
 		length = sizeof(line) - 1;
 	}
-	int fd = open("/dev/console", O_WRONLY | O_NOCTTY | O_CLOEXEC);
-	(void)write(fd >= 0 ? fd : STDERR_FILENO, line, length);
-	if (fd >= 0) {
-		close(fd);
-	}
+	/* (Coral: the kernel's log, as the other libraries) */
+	(void)sysctlbyname("kern.hakios.sensors_note", NULL, NULL, line, length);
 }
 
 static int

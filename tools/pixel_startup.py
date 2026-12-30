@@ -54,13 +54,15 @@ CONTENTS = {
     "libcoral-network.dylib": (b"configd", b"SCNetworkSetEstablishDefaultInterfaceConfiguration", b"kern.hakios.sensors_note"),
     "libcoral-bluetooth.dylib": (b"com.apple.BlueTool", b"hakios-bt-firmware-loaded", b"kern.hakios.sensors_note"),
     "libcoral-capture.dylib": (b"/dev/hakios-camera", b"BWFigCaptureDeviceVendor", b"BWPreviewStitcherNode",
-                               b"kern.hakios.sensors_note"),
+                               b"/dev/hakios-venus", b"VTRegisterVideoEncoderWithInfo", b"kern.hakios.sensors_note"),
+    "libcoral-video.dylib": (b"/dev/hakios-venus", b"VTRegisterVideoDecoderWithInfo", b"kern.hakios.sensors_note"),
     "libcoral-viewfinder.dylib": (b"AVCaptureVideoPreviewLayer", b"CAMCaptureCapabilities", b"kern.hakios.sensors_note", *DICTATION),
     "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note", *DICTATION),
 }
-# They report nothing to the kernel's display log. The last eight have the sensors' or their own.
+# They report nothing to the kernel's display log. The last nine have the sensors' or their own.
 SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-gnss.dylib", "libcoral-network.dylib",
-          "libcoral-bluetooth.dylib", "libcoral-capture.dylib", "libcoral-viewfinder.dylib", "libcoral-apps.dylib"}
+          "libcoral-bluetooth.dylib", "libcoral-capture.dylib", "libcoral-video.dylib",
+          "libcoral-viewfinder.dylib", "libcoral-apps.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",
         b"SBHClockApplicationIconImageView", b"sweepsSecondHand", b"kern.hakios.sensors_note", *DICTATION)
