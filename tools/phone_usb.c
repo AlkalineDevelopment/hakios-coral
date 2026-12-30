@@ -58,6 +58,30 @@ static IOUSBDeviceInterface182 **find(void)
     return found;
 }
 
+// The phone answers at once while it is configured, and looks at the cable every 10 ms while
+// it is not. macOS configures a device only when a driver wants it, and ours has none: each
+// request took 33 ms, and a picture 6 seconds. At the end it is left as it was, so that the
+// phone can rest.
+static IOUSBDeviceInterface182 **take(void)
+{
+    IOUSBDeviceInterface182 **d=find();
+    if (!d) { fprintf(stderr,"The phone is not on USB. macOS may be asking to allow the accessory\n"); return NULL; }
+    IOReturn e=(*d)->USBDeviceOpenSeize(d);
+    if (e) {
+        fprintf(stderr,"open: %#x\n",e);
+        (*d)->Release(d);
+        return NULL;
+    }
+    if ((*d)->SetConfiguration(d,1)) fprintf(stderr,"Not configured, so this will be slow\n");
+    return d;
+}
+static void leave(IOUSBDeviceInterface182 **d,bool there)
+{
+    if (there) (void)(*d)->SetConfiguration(d,0);
+    (void)(*d)->USBDeviceClose(d);
+    (*d)->Release(d);
+}
+
 static int ask(IOUSBDeviceInterface182 **d,uint8_t type,uint8_t what,uint16_t value,uint16_t index,void *data,uint16_t room)
 {
     IOUSBDevRequestTO r={.bmRequestType=type,.bRequest=what,.wValue=value,.wIndex=index,.wLength=room,.pData=data,
@@ -164,14 +188,11 @@ static int gesture(IOUSBDeviceInterface182 **d,int count,char **at)
 // 1 on (so it starts), 0 off, 2 only looks. The log says how long a line takes with it.
 static int ask_media(int value)
 {
-    IOUSBDeviceInterface182 **d=find();
-    if (!d) { fprintf(stderr,"The phone is not on USB\n"); return 1; }
-    IOReturn e=(*d)->USBDeviceOpenSeize(d);
-    if (e) { fprintf(stderr,"open: %#x\n",e); return 1; }
+    IOUSBDeviceInterface182 **d=take();
+    if (!d) return 1;
     int n=ask(d,0x40,CORAL_USB_MEDIA,(uint16_t)value,0,NULL,0);
     if (n<0) fprintf(stderr,"Refused: not in this build, or the last one still runs\n");
-    (void)(*d)->USBDeviceClose(d);
-    (*d)->Release(d);
+    leave(d,true);
     return n<0;
 }
 
@@ -191,10 +212,9 @@ int main(int argc,char **argv)
             "tap X Y [MS]|swipe X Y X2 Y2 [MS]|drag X Y X2 Y2 [MS]|key power|up|down\n");
         return 2;
     }
-    IOUSBDeviceInterface182 **d=find();
-    if (!d) { fprintf(stderr,"The phone is not on USB. macOS may be asking to allow the accessory\n"); return 1; }
-    IOReturn e=(*d)->USBDeviceOpenSeize(d);
-    if (e) { fprintf(stderr,"open: %#x\n",e); return 1; }
+    IOUSBDeviceInterface182 **d=take();
+    if (!d) return 1;
+    bool stays=strcmp(what,"restart") && strcmp(what,"fastboot");
     int n=-1;
     if (!strcmp(what,"status")) {
         n=ask(d,0xc0,CORAL_USB_TEXT,0,0,data,512);
@@ -228,7 +248,6 @@ int main(int argc,char **argv)
         n=ask(d,0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,stay ? CORAL_USB_WORD3 : CORAL_USB_WORD2,NULL,0);
         if (!n) puts(stay ? "Restarting into fastboot" : "Restarting. Android follows in about half a minute");
     }
-    (void)(*d)->USBDeviceClose(d);
-    (*d)->Release(d);
+    leave(d,stays);
     return n<0;
 }

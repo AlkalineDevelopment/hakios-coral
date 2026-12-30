@@ -21,8 +21,8 @@ Places are pixels of the last picture, or of iOS's own screen before the first o
 | A kernel panic and its report | no, nothing answers the cable then | no |
 
 - **The picture** is a copy of the buffer the panel shows, taken by the cable's thread, packed without loss (QOI) and
-  fetched in pieces of 4 KiB. It has what iOS drew. It says nothing about brightness, colors or flicker of the panel
-  itself, and little about smoothness.
+  fetched in pieces of 4 KiB, in about a third of a second. It has what iOS drew. It says nothing about brightness,
+  colors or flicker of the panel itself, and little about smoothness.
 - **The finger** is the tenth of the touch controller. The touch thread moves it every 4 ms and sends the reports it
   sends for real ones, so real fingers work at the same time.
 - **Who is touching** shows at the top of the screen: `USER` for 5 seconds after a person's touch, `RC` (remote
