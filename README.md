@@ -20,7 +20,7 @@ Both are screenshots taken from the running phone over USB. This is the phone it
 - **Touch and buttons.** Multi-touch, side button and volume keys.
 - **[Cameras](docs/camera-and-sound.md)** in iOS's own Camera app: wide and telephoto on the back, and the front camera. Autofocus, flash, and zoom from 1x to 10x that changes lenses by itself. Photos, Live Photos, Time-lapse and 1080p video.
 - **[Sound](docs/camera-and-sound.md#speakers)** from both speakers.
-- **Flashlight** from the Lock Screen.
+- **Flashlight.**
 - **[Wi-Fi](docs/network.md)**, 2.4 and 5 GHz. The phone rejoins its network by itself, and Safari loads pages.
 - **[Bluetooth](docs/bluetooth.md)** finds nearby devices. Pairing and sound are not tested yet.
 - **[GPS](docs/gps.md).** The phone's own receiver puts the blue dot in Maps, to about 10 m.

@@ -18,7 +18,7 @@ The Pixel 4 XL has no ultra-wide lens, so there is no 0.5x, and the app is told 
 | Zoom from 1x to 10x, by button and dial | |
 | Photos with every pixel of the sensor | Three to five frames are laid over each other, about a second for each photo. In near darkness and in bursts four pixels count as one |
 | Live Photos, Time-lapse, flash | Films are silent while there is no microphone |
-| Flashlight from the Lock Screen | 100 mA for each of the two LEDs. The device tree allows 300 |
+| Flashlight | 100 mA for each of the two LEDs. The device tree allows 300 |
 | Video, 1080p at 30 frames a second | Recorded and played by the phone's video hardware |
 
 | Does not work | Why |
@@ -28,7 +28,6 @@ The Pixel 4 XL has no ultra-wide lens, so there is no 0.5x, and the app is told 
 | Portrait with a blurred background | No depth yet |
 | Night mode | Can be switched on and adds nothing |
 | Settings > Camera | Does not react |
-| Flashlight in Control Center | iOS offers no button there |
 | Face unlock | Its infrared parts are left alone |
 
 The camera is the hottest thing the phone does. After five minutes the case is at about 48 °C, and Google's

@@ -2,7 +2,7 @@
 
 ## 2026-12-30 UTC
 
-iOS's Camera app takes photos and 1080p video with both rear cameras and the front one, both speakers play, and the flashlight works from the Lock Screen: [cameras and speakers](docs/camera-and-sound.md). Hitches of 35 ms and more fell from 235 to 84 in the same gestures, [measured against the version of the day before](docs/gallery.md#a-day-of-making-it-smoother--runs-266-to-269). Microphones, face unlock and everything that needs an Apple Account do not work.
+iOS's Camera app takes photos and 1080p video with both rear cameras and the front one, both speakers play, and the flashlight works: [cameras and speakers](docs/camera-and-sound.md). Hitches of 35 ms and more fell from 235 to 84 in the same gestures, [measured against the version of the day before](docs/gallery.md#a-day-of-making-it-smoother--runs-266-to-269). Microphones, face unlock and everything that needs an Apple Account do not work.
 
 ## 2026-12-29 UTC
 
