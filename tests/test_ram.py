@@ -28,6 +28,9 @@ class RamTest(unittest.TestCase):
     def test_usb(self):
         self.assertEqual(self.run_c("usb"), "USB PASS\n")
 
+    def test_hands(self):
+        self.assertEqual(self.run_c("hands"), "HANDS PASS\n")
+
     @unittest.skipUnless(platform.machine() in ("arm64", "aarch64"), "vector code for Arm")
     def test_scaler(self):
         # The file as it is after the patch: new lines and the ones around them.

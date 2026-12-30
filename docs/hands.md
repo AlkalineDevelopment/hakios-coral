@@ -1,0 +1,31 @@
+# The screen and a finger over the cable
+
+Builds with `CORAL_USB=1` let the lab Mac see the screen and touch it. Whoever holds the cable can do so, as they can
+read the kernel log and restart the phone. `coral_hands=0` at the start leaves it out.
+
+```
+phone-usb shot FILE.png            what the panel shows
+phone-usb tap X Y [MS]             500 ms and more is a long press
+phone-usb swipe X Y X2 Y2 [MS]     lifts while it moves, so a page flies on
+phone-usb drag X Y X2 Y2 [MS]      rests before it lifts
+phone-usb key power|up|down        a short press of a button
+```
+
+Places are pixels of the picture.
+
+- **The picture** is a copy of the buffer the panel shows, taken by the cable's thread, packed without loss (QOI) and
+  fetched in pieces of 4 KiB. It has what iOS drew. It says nothing about brightness, colors or flicker of the panel
+  itself, and little about smoothness.
+- **The finger** is the tenth of the touch controller. The touch thread moves it every 4 ms and sends the reports it
+  sends for real ones, so real fingers work at the same time.
+- The code is in `drivers/coral_hands.h`, `drivers/coral_usb_service.h` and `drivers/coral_fts.c`. `tests/hands.c`
+  unpacks pictures and follows gestures.
+
+The three lines at the top of the screen are gone by default. `phone-usb status` has the same lines, `coral_lines=1`
+brings them back:
+
+| Line | Example | Meaning |
+|---|---|---|
+| 1 | `F86 MAX42 G5.0 C1.2` | frames in the last second, the longest wait between two in ms, ms a frame for the GPU, ms a frame for our own drawing |
+| 2 | `257 0% R762 T16 S44` | GPU clock in MHz, how busy the GPU is, memory clock in MHz, memory traffic, temperature of the case in °C |
+| 3 | `60HZ 0MA FULL U0` | the panel's rate, current into the battery, the charger, the cable's own state |

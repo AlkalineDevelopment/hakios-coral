@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: APSL-2.0
 // Included by coral_startup.h. The USB device of coral_usb.h with the real
 // controller, and what it tells. Only in builds with CORAL_USB=1: whoever
-// holds the cable can read the kernel log and restart the phone.
+// holds the cable can read the kernel log, see the screen, touch it and restart
+// the phone. coral_hands=0 at the start leaves the screen and the touches out.
 #pragma once
 #include <sys/msgbuf.h>
 #include <sys/sysproto.h>
 #include "coral_usb.h"
 #include "coral_hitch.h"
+#include "coral_hands.h"
 
 static vm_offset_t coral_usb_regs,coral_usb_smmu;
 static unsigned coral_usb_code=1;       // 0 runs, else the step that stopped
@@ -73,6 +75,84 @@ static void link_restart(void)
     coral_guard_reset("USB RESTART");
 }
 
+// ---- the screen and a finger, coral_hands.h ----------------------------------
+extern void coral_key_change(unsigned key,bool down);
+extern struct coral_hand coral_lab_hand;        // The touch thread moves it
+struct coral_hand coral_lab_hand;
+static struct coral_shot link_shot;
+static uint8_t *link_packed;
+
+static bool link_hands_allowed(void)
+{
+    static int on=-1;
+    if (on<0 && !PE_parse_boot_argn("coral_hands",&on,sizeof(on))) on=1;
+    return on>0;
+}
+// What the panel shows now. Its buffer is drawn into again two frames later at
+// the earliest, so a copy that took longer than that is tried again.
+static bool link_shoot(void)
+{
+    uint32_t wide=coral_panel.wide,high=coral_panel.high;
+    vm_offset_t room=coral_room();
+    link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=wide,.high=high};
+    if (!room || !coral_panel.on || !wide || !high) return false;
+    static uint32_t *pixels;
+    if (!pixels) pixels=kalloc_data(wide*high*4,Z_WAITOK);
+    if (!link_packed) link_packed=kalloc_data(hands_room(wide,high),Z_WAITOK);
+    if (!pixels || !link_packed) return false;
+    bool whole=false;
+    for (unsigned tries=0;tries<6 && !whole;tries++) {
+        unsigned before=__atomic_load_n(&coral_swaps,__ATOMIC_ACQUIRE),b=__atomic_load_n(&coral_panel.shown,__ATOMIC_ACQUIRE);
+        if (!b || b>SCAN_BUFFERS) return false;
+        const uint8_t *from=(const uint8_t *)(room+(coral_scan_address(&coral_panel,b)-CORAL_SCAN_FB-SCAN_FIRST));
+        for (uint32_t y=0;y<high;y++) memcpy(pixels+y*wide,from+y*coral_panel.stride,wide*4);
+        whole=__atomic_load_n(&coral_swaps,__ATOMIC_ACQUIRE)-before<2;
+    }
+    link_shot.bytes=hands_pack(link_packed,pixels,wide,high);
+    link_shot.light=(uint32_t)__atomic_load_n(&coral_light_raw,__ATOMIC_RELAXED);
+    link_shot.flags=whole ? 0 : HANDS_TORN;
+    return true;
+}
+static unsigned link_picture(char *out,unsigned room,uint32_t from)
+{
+    if (!link_hands_allowed()) return 0;
+    if (!link_shot.magic) link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=coral_panel.wide,.high=coral_panel.high};
+    uint32_t all=HANDS_HEAD+link_shot.bytes;
+    if (from>=all || (from && from<HANDS_HEAD)) return 0;
+    if (!from) {
+        if (room>HANDS_HEAD) room=HANDS_HEAD;
+        memcpy(out,&link_shot,room);
+        return room;
+    }
+    if (room>all-from) room=all-from;
+    memcpy(out,link_packed+(from-HANDS_HEAD),room);
+    return room;
+}
+static bool link_hands(unsigned what,unsigned value,unsigned index)
+{
+    struct coral_hand *h=&coral_lab_hand;
+    if (!link_hands_allowed()) return false;
+    switch (what) {
+    case CORAL_USB_SHOT: return !value && !index && link_shoot();
+    case CORAL_USB_FROM: case CORAL_USB_TO: {
+        if (hands_busy(h)) return false;
+        uint16_t *end=what==CORAL_USB_FROM ? h->from : h->to;
+        end[0]=(uint16_t)value;
+        end[1]=(uint16_t)index;
+        return true;
+    }
+    case CORAL_USB_GESTURE: return hands_ask(h,value,index);
+    case CORAL_USB_KEY:
+        if (!value || value>3 || index) return false;
+        printf("CORAL USB presses button %u\n",value);
+        coral_key_change(value,true);
+        delay_for_interval(120,NSEC_PER_MSEC);
+        coral_key_change(value,false);
+        return true;
+    default: return false;
+    }
+}
+
 // drivers/radio/mpss.c. Wi-Fi starts by itself some time after the first of these is called; the other asks over the cable.
 #if CORAL_RADIO
 extern void hakios_mpss_init(void);
@@ -84,7 +164,8 @@ extern bool coral_modem_run(unsigned steps);
 static unsigned link_begin(void)
 {
     static const struct coral_usb_io io={link_read,link_write,link_pause,link_text,link_log,
-                                            coral_hitch_read,coral_hitch_control,coral_hitch_waiting,coral_modem_run};
+                                            coral_hitch_read,coral_hitch_control,coral_hitch_waiting,coral_modem_run,
+                                            link_picture,link_hands};
     vm_offset_t gcc=ml_io_map(0x00100000,0x90000),room=coral_room();
     if (!gcc || !room) return 2;
     // Without its power domain and these two clocks no register answers.
@@ -112,10 +193,16 @@ static void link_worker(__unused void *arg,__unused wait_result_t r)
     unsigned code=link_begin();
     __atomic_store_n(&coral_usb_code,code,__ATOMIC_RELEASE);
     printf("CORAL USB %s, code %u\n",code ? "off" : "ready",code);
+    unsigned asked=0;
+    uint64_t soon=0;
     while (!code && !coral_link.broken) {
         coral_usb_poll(&coral_link);
         if (coral_link.restart) link_restart();
-        delay_for_interval(coral_link.configured ? 2 : 10,NSEC_PER_MSEC);
+        // One request seldom comes alone. The next is there within moments.
+        if (coral_link.configured && asked!=coral_link.requests) soon=panel_now()+4000000;
+        asked=coral_link.requests;
+        if (panel_now()<soon) delay(20);
+        else delay_for_interval(coral_link.configured ? 2 : 10,NSEC_PER_MSEC);
     }
     if (!code) __atomic_store_n(&coral_usb_code,7,__ATOMIC_RELEASE);
     thread_terminate(current_thread());

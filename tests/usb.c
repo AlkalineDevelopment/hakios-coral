@@ -55,8 +55,11 @@ static unsigned logs(char *out,unsigned room,uint32_t from)
 }
 static unsigned steps;
 static bool modem(unsigned n) { if (!n || (n>21 && (n<101 || n>105))) return false; steps=n; return true; }
-static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record,stacks,modem};
-static const struct coral_usb_io plain={rd,wr,nap,text,logs,frames,record,stacks,NULL};
+static unsigned picture(char *out,unsigned room,uint32_t from) { return logs(out,room,from+1); }
+static unsigned hand[3];
+static bool hands(unsigned what,unsigned value,unsigned index) { hand[0]=what; hand[1]=value; hand[2]=index; return value!=9; }
+static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record,stacks,modem,picture,hands};
+static const struct coral_usb_io plain={rd,wr,nap,text,logs,frames,record,stacks,NULL,NULL,NULL};
 static struct coral_usb u;
 
 // One finished transfer of the kind the host's next step needs.
@@ -140,7 +143,14 @@ int main(void)
     assert(ask(0x40,CORAL_USB_MODEM,2,0,0,NULL)==0 && steps==2);
     u.io=&plain;
     assert(ask(0x40,CORAL_USB_MODEM,2,0,0,NULL)==-1);
+    assert(ask(0x40,CORAL_USB_SHOT,0,0,0,NULL)==-1 && ask(0xc0,CORAL_USB_PICTURE,0,0,24,b)==-1);
     u.io=&io;
+    // The screen and the finger: both words arrive, never with data, and the picture is only read.
+    assert(ask(0x40,CORAL_USB_FROM,0xfedc,0x1234,0,NULL)==0 && hand[0]==CORAL_USB_FROM && hand[1]==0xfedc && hand[2]==0x1234);
+    assert(ask(0x40,CORAL_USB_GESTURE,9,0,0,NULL)==-1 && ask(0x40,CORAL_USB_KEY,1,0,2,NULL)==-1);
+    hand[0]=0;
+    assert(ask(0x40,CORAL_USB_PICTURE,0,0,0,NULL)==-1 && ask(0xc0,CORAL_USB_SHOT,0,0,8,b)==-1 && !hand[0]);
+    assert(ask(0xc0,CORAL_USB_PICTURE,5,0,24,b)==24 && !memcmp(b,logtext+6,24));
     // Only the exact words restart, and only once the Mac has its answer.
     assert(ask(0x40,CORAL_USB_RESTART,0,0,0,NULL)==-1 && ask(0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,0,0,NULL)==-1);
     assert(ask(0xc0,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,8,b)==-1 && !u.leaving && !u.restart);

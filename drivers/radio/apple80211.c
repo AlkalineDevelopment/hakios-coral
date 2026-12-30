@@ -1340,7 +1340,7 @@ hakios_apple80211_ioctl(u_long command, void *data)
 	static unsigned idle_current_said, routine_said, mlme_said;
 	bool skip_idle_current = !is_set && request->req_type == 103 && error == ENXIO &&
 	    __atomic_fetch_add(&idle_current_said, 1, __ATOMIC_RELAXED) >= 4;
-	bool routine = is_set && error == EOPNOTSUPP;
+	bool routine = is_set && (error == EOPNOTSUPP || strcmp(what, " (taken)") == 0);
 	bool mlme = is_set && (request->req_type == 20 || request->req_type == 22 || request->req_type == 19);
 	bool tell_it;
 

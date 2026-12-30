@@ -195,6 +195,16 @@ unsigned coral_lmh_references(void)
 #include "coral_geni.h"
 #include "coral_contacts.h"
 #include "coral_digitizer.h"
+#if CORAL_USB
+#include "coral_hands.h"
+extern struct coral_hand coral_lab_hand;   // coral_usb_service.h
+static uint64_t touch_ms(void)
+{
+    uint64_t ns;
+    absolutetime_to_nanoseconds(mach_absolute_time(),&ns);
+    return ns/NSEC_PER_MSEC;
+}
+#endif
 
 extern bool coral_digitizer_allowed(void);
 extern bool coral_trial_finished(void);
@@ -379,6 +389,20 @@ static unsigned scan_contacts(void)
             }
             publish();
         }
+#if CORAL_USB
+        // The finger of the lab cable goes the way of the real ones.
+        if (sender) {
+            struct coral_sample s=hands_step(&coral_lab_hand,&state,touch_ms());
+            if (s.action!=CONTACT_NONE) {
+                struct coral_digitizer_frame frame;
+                unsigned n=coral_digitizer_encode(&frame,&state,s,mach_absolute_time(),sender);
+                if (!n) return 85;
+                coral_touch_send(&frame,n);
+                coral_touched();
+                coral_hitch_touch();
+            }
+        }
+#endif
         ft_wait(sender ? 4 : 8);
     }
     return 83; // Failsafe in case the timed test client did not restart.

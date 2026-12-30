@@ -20,6 +20,8 @@ enum { TRB_SETUP=2<<4, TRB_STATUS2=3<<4, TRB_STATUS3=4<<4, TRB_DATA=5<<4 };
 // stray request has.
 enum { CORAL_USB_TEXT=1, CORAL_USB_LOG=2, CORAL_USB_RESTART=3, CORAL_USB_FRAMES=4, CORAL_USB_RECORD=5, CORAL_USB_STACKS=6,
        CORAL_USB_MODEM=7,
+       // coral_hands.h: take a picture, read it, the two ends of a gesture, the gesture, a button
+       CORAL_USB_SHOT=8, CORAL_USB_PICTURE=9, CORAL_USB_FROM=10, CORAL_USB_TO=11, CORAL_USB_GESTURE=12, CORAL_USB_KEY=13,
        CORAL_USB_WORD1=0x4f43, CORAL_USB_WORD2=0x4c41 };
 
 struct coral_usb_io {
@@ -32,6 +34,8 @@ struct coral_usb_io {
     bool (*record)(unsigned ms);                                // 0 stops them
     bool (*stacks)(unsigned pid);                               // Read with the frames
     bool (*modem)(unsigned steps);                              // NULL without the radios
+    unsigned (*picture)(char *out,unsigned room,uint32_t from); // NULL without hands
+    bool (*hands)(unsigned what,unsigned value,unsigned index);
 };
 struct coral_usb {
     const struct coral_usb_io *io;
@@ -110,6 +114,9 @@ static inline void usb_request(struct coral_usb *u)
         else if (!in && what==CORAL_USB_RECORD && !length && !index) ok=u->io->record(value);
         else if (!in && what==CORAL_USB_STACKS && !length && !index) ok=u->io->stacks(value);
         else if (!in && what==CORAL_USB_MODEM && !length && !index && u->io->modem) ok=u->io->modem(value);
+        else if (in && what==CORAL_USB_PICTURE && u->io->picture) n=u->io->picture((char *)(uintptr_t)d,room,(uint32_t)index<<16|value);
+        else if (!in && !length && u->io->hands && what>=CORAL_USB_SHOT && what<=CORAL_USB_KEY && what!=CORAL_USB_PICTURE)
+            ok=u->io->hands(what,value,index);
         else if (!in && what==CORAL_USB_RESTART && !length && value==CORAL_USB_WORD1 && index==CORAL_USB_WORD2) u->leaving=true;
         else ok=false;
     } else if (type&0x60) ok=false;

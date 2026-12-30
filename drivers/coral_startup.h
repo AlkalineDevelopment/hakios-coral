@@ -733,15 +733,20 @@ static void coral_panel_waited(uint64_t us)
 static void coral_scan_overlay(volatile uint32_t *fb,unsigned across)
 {
 #if CORAL_METER
+    // The cable's status has the same three lines. coral_lines=1 shows them here.
+    static int lines=-1;
+    if (lines<0 && !PE_parse_boot_argn("coral_lines",&lines,sizeof(lines))) lines=0;
     enum { LEFT=168, ACROSS=492, DOWN=84, SIZE=3 };     // The iPhone 11's notch, 27 characters of 18
     char a[CORAL_METER_LINE],b[CORAL_METER_LINE],c[CORAL_METER_LINE];
     struct coral_meter_view v=coral_meter_now();
     coral_meter_text(a,b,&coral_frames,&v);
     coral_meter_power(c,&v);
-    coral_ink(fb,across,LEFT,0,ACROSS,DOWN,DARK);
-    coral_print(fb,across,LEFT+4,6,SIZE,MINT,a);
-    coral_print(fb,across,LEFT+4,32,SIZE,WHITE,b);
-    coral_print(fb,across,LEFT+4,58,SIZE,WHITE,c);
+    if (lines>0) {
+        coral_ink(fb,across,LEFT,0,ACROSS,DOWN,DARK);
+        coral_print(fb,across,LEFT+4,6,SIZE,MINT,a);
+        coral_print(fb,across,LEFT+4,32,SIZE,WHITE,b);
+        coral_print(fb,across,LEFT+4,58,SIZE,WHITE,c);
+    }
 #endif
 #if CORAL_GPU
     // Metal went away in the last minute.

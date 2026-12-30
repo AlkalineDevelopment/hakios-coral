@@ -21,6 +21,13 @@ struct coral_sample {
     unsigned id, x, y;
 };
 
+// FTM5 reports a position, not an iOS edge flag. Match the Mi 9
+// landing strips in normalized coordinates (see docs/touch.md).
+static inline bool contact_edge(unsigned x,unsigned y)
+{
+    return x*402u<16u*65535u || (65535u-x)*402u<16u*65535u || y*874u<16u*65535u || (65535u-y)*874u<34u*65535u;
+}
+
 // Keep the final position across release. The leave packet does not have
 // to repeat the coordinates. Up to ten slots may be live simultaneously.
 static inline struct coral_sample contact_decode(struct coral_contacts *state,
@@ -51,12 +58,8 @@ static inline struct coral_sample contact_decode(struct coral_contacts *state,
         result.action=point->down ? CONTACT_MOVE : CONTACT_DOWN;
         point->x=(x*65535u+719u)/1439u;
         point->y=(y*65535u+1519u)/3039u;
-        // FTM5 reports a position, not an iOS edge flag. Match the Mi 9
-        // landing strips in normalized coordinates (see docs/touch.md).
         // Keep the origin even when the finger moves away or lifts.
-        if (!point->down)
-            point->edge=point->x*402u<16u*65535u || (65535u-point->x)*402u<16u*65535u ||
-                        point->y*874u<16u*65535u || (65535u-point->y)*874u<34u*65535u;
+        if (!point->down) point->edge=contact_edge(point->x,point->y);
         point->down=true;
     }
     result.x=point->x;
