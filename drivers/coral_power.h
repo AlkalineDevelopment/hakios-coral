@@ -67,9 +67,19 @@ static unsigned tcs_choose(const struct coral_tcs *p,const uint32_t *busy,unsign
     return chosen;
 }
 
-static bool tcs_complete(const struct coral_tcs *p,unsigned base, uint32_t bit)
+// A request that has begun is not idle, or one of its three is not complete yet.
+static bool tcs_under_way(const struct coral_tcs *p,unsigned base)
 {
-    bool progress=false;
+    if (tcs_read(p,base+TCS_IDLE)==0) return true;
+    for (unsigned c=0; c<3; ++c) {
+        uint32_t v=tcs_read(p,base+TCS_RESULT+c*TCS_CMD_STRIDE);
+        if (v!=0xffffffff && (v & TCS_ISSUED_COMPLETE)!=TCS_ISSUED_COMPLETE) return true;
+    }
+    return false;
+}
+
+static bool tcs_complete(const struct coral_tcs *p,unsigned base, uint32_t bit, bool progress)
+{
     for (unsigned us=0; us<50000; ++us) {
         uint32_t irq=tcs_read(p,TCS_IRQ_STATUS), idle=tcs_read(p,base+TCS_IDLE);
         if (irq==0xffffffff || idle>1) return false;
@@ -125,8 +135,18 @@ static unsigned tcs_send(const struct coral_tcs *p,const uint32_t msg[3][3],
     if (!tcs_sync(p,base+TCS_WAIT,7) || !tcs_sync(p,base+TCS_ENABLE,7) ||
         !tcs_sync(p,base+TCS_CONTROL,0) || !tcs_sync(p,base+TCS_CONTROL,TCS_ARM) ||
         (tcs_read(p,TCS_IRQ_STATUS)&bit)) return 48;
+    // It takes some ten microseconds, and with its interrupt off only this shows afterwards that
+    // it ran. A thread that was interrupted between the two came back to a finished request, took
+    // it for one that never began, and nothing was sent any more until the next start: the RAM
+    // stayed at 451 MHz (runs 239 and 252).
+    bool allowed=ml_set_interrupts_enabled(false),begun=false;
     write32(p->rsc,CORAL_TCS+base+TCS_CONTROL,TCS_ARM|TCS_START);
-    if (!tcs_complete(p,base,bit)) return 49;
+    for (unsigned i=0; i<8 && !begun; ++i) {
+        begun=tcs_under_way(p,base);
+        if (!begun) delay(1);
+    }
+    (void)ml_set_interrupts_enabled(allowed);
+    if (!tcs_complete(p,base,bit,begun)) return 49;
     if (!tcs_sync(p,base+TCS_CONTROL,TCS_ARM) || !tcs_sync(p,base+TCS_CONTROL,0) ||
         !tcs_sync(p,base+TCS_ENABLE,0) || !tcs_sync(p,base+TCS_WAIT,0)) return 50;
     write32(p->rsc,CORAL_TCS+TCS_IRQ_CLEAR,bit);
