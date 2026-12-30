@@ -3,6 +3,7 @@
 // again when a film is asked for. Only in a build with the camera's messages.
 #if CORAL_CAMERA_LOG
 #include <CoreMedia/CoreMedia.h>
+#include <mach-o/dyld.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <string.h>
@@ -58,9 +59,12 @@ static IMP put(const char *name,const char *method,const char *types,IMP ours)
     if (!class_addMethod(c,sel_registerName(method),ours,types)) method_setImplementation(m,ours);
     return was;
 }
-__attribute__((constructor)) static void coral_film_start(void)
+// CMCapture may come after this library, as for inject_capture.c.
+static void film_image(__unused const struct mach_header *header,__unused intptr_t slide)
 {
-    if (strcmp(getprogname(),"cameracaptured")) return;
+    static bool done;
+    if (done || !objc_getClass("BWFileCoordinatorNode") || !objc_getClass("BWVideoCompressorNode")) return;
+    done=true;
     // Each only when the original is known: it is called from the first moment on.
     static const char render[]="v32@0:8^{opaqueCMSampleBuffer=}16@24";
     Class c=objc_getClass("BWFileCoordinatorNode"),e=objc_getClass("BWVideoCompressorNode");
@@ -73,5 +77,10 @@ __attribute__((constructor)) static void coral_film_start(void)
     if (join_theirs) (void)put("BWFileCoordinatorNode","renderSampleBuffer:forInput:",render,(IMP)join);
     if (compress_theirs) (void)put("BWVideoCompressorNode","renderSampleBuffer:forInput:",render,(IMP)compress);
     if (state_theirs) (void)put("BWFileCoordinatorNode","_setRecordingState:","v20@0:8i16",(IMP)state);
+    hakios_camera_say("film: what reaches it is said, %d %d %d",join_theirs!=NULL,compress_theirs!=NULL,state_theirs!=NULL);
+}
+__attribute__((constructor)) static void coral_film_start(void)
+{
+    if (!strcmp(getprogname(),"cameracaptured")) _dyld_register_func_for_add_image(film_image);
 }
 #endif
