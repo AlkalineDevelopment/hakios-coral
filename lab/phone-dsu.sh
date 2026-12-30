@@ -90,6 +90,10 @@ export CORAL_AUDIO=${CORAL_AUDIO:-0}
 export CORAL_CAMERA=${CORAL_CAMERA:-0}
 [[ $CORAL_CAMERA == 0 || ($CORAL_CAMERA == 1 && $CORAL_USB == 1) ]] ||
     { echo "CORAL_CAMERA must be 0, or 1 with CORAL_USB=1" >&2; exit 2; }
+# 1 builds in the video hardware's driver and firmware. It is on only while something uses it.
+export CORAL_VIDEO=${CORAL_VIDEO:-0}
+[[ $CORAL_VIDEO == 0 || ($CORAL_VIDEO == 1 && $CORAL_USB == 1) ]] ||
+    { echo "CORAL_VIDEO must be 0, or 1 with CORAL_USB=1" >&2; exit 2; }
 # 1 builds in what asks the amplifiers, the microphones' chip and the USB-C port who is there.
 export CORAL_CHIPS=${CORAL_CHIPS:-0}
 [[ $CORAL_CHIPS == 0 || ($CORAL_CHIPS == 1 && $CORAL_USB == 1) ]] ||

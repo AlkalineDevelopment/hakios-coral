@@ -1,9 +1,17 @@
+/*
+ * Coral (Pixel 4 XL): iPadOS-nabu's driver with this phone's numbers from Google's device tree.
+ *   - the firmware's memory is 0x99000000, 5 MB, and the firmware is in the kernel (tools/venus_firmware.py)
+ *   - nothing is on after the start of the phone: the first session, or "phone-usb video 1", starts it
+ *   - two seconds after the last session it is off again, clocks and power domains included
+ */
+#include "coral_ufs_profile.h"
+#if CORAL_VIDEO
 #include <kern/clock.h>
 #include <kern/locks.h>
 #include <kern/kalloc.h>
+#include <kern/thread_call.h>
 #include <pexpert/pexpert.h>
 #include <miscfs/devfs/devfs.h>
-#include <sys/board/fwpart.h>
 #include <sys/conf.h>
 #include <sys/errno.h>
 #include <sys/proc.h>
@@ -16,7 +24,6 @@
 #include "board.h"
 #include "cache.h"
 #include "cmd_db.h"
-#include "display_power.h"
 #include "kernel.h"
 #include "log.h"
 #include "mdt.h"
@@ -26,11 +33,13 @@
 #include "scm.h"
 #include "smmu.h"
 #include "venus_decode.h"
+#include "coral_venus_image.h"
 
+#define GCC_BASE         0x00100000    /* (Coral: not in its board description) */
 #define VIDEO_BASE       0x0aa00000
 #define VIDEO_CC         0x0ab00000
 #define LLCC_BCAST       0x09600000
-#define FW_BASE          0x97600000
+#define FW_BASE          0x99000000
 #define FW_SIZE          0x00500000
 #define PAS_VENUS        9
 #define VENUS_VIDEO_VAR  SCM_CALL(0x0c, 8)
@@ -56,6 +65,32 @@ extern boolean_t pmap_valid_address(uint64_t pa);
 extern lck_mtx_t hakios_smmu_lock;
 extern void hakios_rpmh_lock(void);
 extern void hakios_rpmh_unlock(void);
+
+/* nabu's smmu.h and scm.h have these two, HakiOS's of our commit do not */
+#define SMMU_QCOM_FAULT_RETRY 0x100ffu
+static bool
+venus_fault_retry(uint32_t scr0, uint32_t old_smr, uint32_t smr, uint32_t old_s2cr, uint32_t s2cr, uint32_t context)
+{
+	return (scr0 & 0x409) == 0x400 && !(old_smr & (1u << 31)) && smr == old_smr &&
+	       old_s2cr == 0x200ff && s2cr == context;
+}
+
+static void
+venus_smc(uint64_t registers[8])
+{
+	register uint64_t x0 __asm__("x0") = registers[0];
+	register uint64_t x1 __asm__("x1") = registers[1];
+	register uint64_t x2 __asm__("x2") = registers[2];
+	register uint64_t x3 __asm__("x3") = registers[3];
+	register uint64_t x4 __asm__("x4") = registers[4];
+	register uint64_t x5 __asm__("x5") = registers[5];
+	register uint64_t x6 __asm__("x6") = registers[6];
+	register uint64_t x7 __asm__("x7") = registers[7];
+	__asm__ volatile ("smc #0" : "+r" (x0), "+r" (x1), "+r" (x2), "+r" (x3), "+r" (x4), "+r" (x5), "+r" (x6),
+	    "+r" (x7) : : "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "cc", "memory");
+	registers[0] = x0; registers[1] = x1; registers[2] = x2; registers[3] = x3;
+	registers[4] = x4; registers[5] = x5; registers[6] = x6; registers[7] = x7;
+}
 
 struct venus_firmware {
 	const uint8_t *header;
@@ -145,7 +180,8 @@ venus_vote(struct venus *v)
 			data[i] = 0;
 			for (unsigned level = 1; level < length / 2 && level < 16; level++) {
 				unsigned value = aux[2 * level] | aux[2 * level + 1] << 8;
-				if (value >= 128) {
+				/* (Coral: nominal. The display hangs on this rail, and may need that much for its 460 MHz.) */
+				if (value >= 256) {
 					data[i] = level;
 					break;
 				}
@@ -300,10 +336,33 @@ venus_firmware_free(struct venus_firmware *fw)
 	memset(fw, 0, sizeof(*fw));
 }
 
-static bool
-venus_firmware_read(const char *slot, struct venus_firmware *fw)
+static const uint8_t *
+venus_file(const char *name, uint64_t limit, uint64_t *size)
 {
-	fw->header = hakios_fwpart_read(slot, "venus.mdt", PAGE_SIZE, &fw->header_size);
+	for (unsigned i = 0; i < sizeof(coral_venus_files) / sizeof(coral_venus_files[0]); i++) {
+		const struct coral_packed_file *f = &coral_venus_files[i];
+		if (!f->bytes || f->bytes > limit || strcmp(name, f->name) != 0) {
+			continue;
+		}
+		uint8_t *data = kalloc_data(f->bytes, Z_WAITOK);
+		if (data != NULL && !coral_unpack_file(f, coral_venus_image, data)) {
+			hakios_say("venus: %s does not unpack\n", name);
+			kfree_data(data, f->bytes);
+			data = NULL;
+		}
+		*size = data != NULL ? f->bytes : 0;
+		return data;
+	}
+	return NULL;
+}
+
+static bool
+venus_firmware_read(struct venus_firmware *fw)
+{
+	fw->header = venus_file("venus.mdt", PAGE_SIZE, &fw->header_size);
+	if (fw->header == NULL) {
+		return false;
+	}
 	fw->count = mdt_segment_count(fw->header, fw->header_size, VENUS_SEGMENTS, PAGE_SIZE);
 	if (!fw->count || fw->header[5] != 1 || fw->header[18] != 40 || fw->header[19] != 0 ||
 	    memcmp(fw->header + 28, "\x34\0\0\0", 4) != 0 ||
@@ -317,7 +376,7 @@ venus_firmware_read(const char *slot, struct venus_firmware *fw)
 		struct elf_segment *s = &fw->segment[i];
 		mdt_segment(fw->header, i, s);
 		if (MDT_HASH(s->flags)) {
-			if (!s->file_size || !mdt_header_whole(fw->count, s->file_size, fw->header_size)) {
+			if (!s->file_size || MDT_ELF_HEADER + (uint64_t)MDT_SEGMENT * fw->count + s->file_size != fw->header_size) {
 				return false;
 			}
 			hashes++;
@@ -348,7 +407,7 @@ venus_firmware_read(const char *slot, struct venus_firmware *fw)
 		if (s->file_size != 0) {
 			char name[16];
 			snprintf(name, sizeof(name), "venus.b%02u", i);
-			fw->file[i] = hakios_fwpart_read(slot, name, s->file_size, &fw->file_size[i]);
+			fw->file[i] = venus_file(name, s->file_size, &fw->file_size[i]);
 			if (fw->file[i] == NULL || fw->file_size[i] != s->file_size) {
 				return false;
 			}
@@ -381,7 +440,7 @@ venus_protect_aperture(void)
 			i == 0 ? (SCM_64 | SCM_SIP | VENUS_VIDEO_VAR) : SCM_INTERRUPTED,
 			4, 0, VENUS_IOVA, CP_NONPIXEL_IOVA, CP_NONPIXEL_SIZE, session, 0
 		};
-		hakios_scm_instruction(args);
+		venus_smc(args);
 		session = args[6];
 		if (args[0] != SCM_INTERRUPTED) {
 			if (args[0] == 0 && args[1] == 0) {
@@ -409,7 +468,8 @@ venus_low_alloc(vm_offset_t *kept, vm_offset_t *out, vm_size_t bytes)
 		bzero((void *)*out, bytes);
 		return KERN_SUCCESS;
 	}
-	return kmem_alloc_contig(kernel_map, out, bytes, PAGE_MASK, UINT32_MAX >> PAGE_SHIFT, 0,
+	/* (Coral: iOS's memory starts at 4 GiB. TrustZone and the IOMMU's tables take 36 bits.) */
+	return kmem_alloc_contig(kernel_map, out, bytes, PAGE_MASK, 0, 0,
 	    KMA_KOBJECT | KMA_ZERO | KMA_DATA, VM_KERN_MEMORY_IOKIT);
 }
 
@@ -437,8 +497,8 @@ venus_boot(struct venus *v, const struct venus_firmware *fw)
 	}
 	v->metadata = md;
 	uint64_t metadata_pa = kvtophys(md);
-	if (!metadata_pa || metadata_pa > (1ull << 32) - PAGE_SIZE) {
-		hakios_say("venus: no valid below-4-GiB physical address for PAS metadata\n");
+	if (!metadata_pa) {
+		hakios_say("venus: no physical address for PAS metadata\n");
 		return false;
 	}
 	memcpy((void *)md, fw->header, fw->header_size);
@@ -457,8 +517,20 @@ venus_boot(struct venus *v, const struct venus_firmware *fw)
 				const struct elf_segment *s = &fw->segment[i];
 				if (mdt_loaded(s)) {
 					volatile uint8_t *dest = (volatile uint8_t *)image + (s->paddr - fw->base);
-					for (uint32_t j = 0; j < s->memory_size; j++) {
+					uint32_t j = 0;
+					for (; j + 8 <= s->file_size; j += 8) {
+						uint64_t word;
+						memcpy(&word, fw->file[i] + j, 8);
+						*(volatile uint64_t *)(dest + j) = word;
+					}
+					for (; j < s->file_size || (j < s->memory_size && (j & 7)); j++) {
 						dest[j] = j < s->file_size ? fw->file[i][j] : 0;
+					}
+					for (; j + 8 <= s->memory_size; j += 8) {
+						*(volatile uint64_t *)(dest + j) = 0;
+					}
+					for (; j < s->memory_size; j++) {
+						dest[j] = 0;
 					}
 				}
 			}
@@ -587,7 +659,7 @@ venus_dma(struct venus *v, bool decode)
 	vm_offset_t pool = v->queue_mem + PAGE_SIZE;
 	uint64_t phys = kvtophys(pool);
 	if (phys < PAGE_SIZE || (phys & PAGE_MASK) ||
-	    phys > (1ull << 32) - VENUS_UC_SIZE - PAGE_SIZE) {
+	    phys > (1ull << 36) - VENUS_UC_SIZE - PAGE_SIZE) {
 		hakios_say("venus: invalid guarded HFI physical range at %#llx\n", (unsigned long long)phys);
 		return false;
 	}
@@ -1311,7 +1383,7 @@ venus_unstream(struct venus *v)
 	venus_write(v->smmu + SMMU_S2CR(v->match), v->old_s2cr);
 	uint32_t smr = rd(v->smmu + SMMU_SMR(v->match));
 	uint32_t s2cr = rd(v->smmu + SMMU_S2CR(v->match));
-	if (hakios_smmu_retry_fault_restore(rd(v->smmu + SMMU_SCR0), v->old_smr, smr,
+	if (venus_fault_retry(rd(v->smmu + SMMU_SCR0), v->old_smr, smr,
 	    v->old_s2cr, s2cr, v->context)) {
 		venus_write(v->smmu + SMMU_S2CR(v->match), SMMU_QCOM_FAULT_RETRY);
 		s2cr = rd(v->smmu + SMMU_S2CR(v->match));
@@ -1522,9 +1594,7 @@ static struct venus venus_hw;
 static uint32_t *venus_hw_packet;
 static uint32_t venus_last_session_id = 2;
 static bool venus_needs_recovery;
-static bool venus_idle_enabled;
 static unsigned venus_recovery_failures;
-static const char *venus_fw_slot;
 static struct venus_slot venus_slots[VENUS_MAX_SESSIONS];
 
 static int venus_stream_flush(struct venus_slot *slot);
@@ -1594,21 +1664,41 @@ venus_any_slot_active(void)
 	return false;
 }
 
-void hakios_venus_park_dark(void);
+/* (Coral: off again as soon as nobody has used it for a while, not only when the screen is dark.) */
+#define VENUS_REST_MS 2000
 
-void
-hakios_venus_park_dark(void)
+static void
+venus_rest(void)
 {
-	if (!hakios_display_dark() || !lck_mtx_try_lock(&venus_lock)) {
-		return;
-	}
-	if (venus_idle_enabled && venus_streaming_ready && !venus_any_slot_active() && hakios_display_dark()) {
+	if (venus_streaming_ready && !venus_any_slot_active()) {
 		venus_streaming_ready = false;
 		venus_needs_recovery = true;
 		if (venus_stop(&venus_hw)) {
 			memset(&venus_hw, 0, sizeof(venus_hw));
-			hakios_say("venus: idle hardware stopped while dark\n");
+			hakios_say("venus: off, nobody uses it\n");
 		}
+	}
+}
+
+static uint64_t venus_left_ns;
+static thread_call_t venus_rest_call;
+
+static void
+venus_rest_soon(void)
+{
+	uint64_t when;
+	venus_left_ns = venus_now_ns();
+	clock_interval_to_deadline(VENUS_REST_MS, NSEC_PER_MSEC, &when);
+	(void)thread_call_enter_delayed(venus_rest_call, when);
+}
+
+static void
+venus_rest_due(__unused thread_call_param_t a, __unused thread_call_param_t b)
+{
+	lck_mtx_lock(&venus_lock);
+	/* somebody came and went in between: that one's call follows */
+	if (venus_now_ns() - venus_left_ns >= (VENUS_REST_MS - 100) * NSEC_PER_MSEC) {
+		venus_rest();
 	}
 	lck_mtx_unlock(&venus_lock);
 }
@@ -1619,10 +1709,10 @@ venus_recover(void)
 	if (venus_streaming_ready) {
 		return true;
 	}
-	if (!venus_needs_recovery || !venus_hw_packet || !venus_fw_slot || venus_any_slot_active()) {
+	if (!venus_needs_recovery || !venus_hw_packet || venus_any_slot_active()) {
 		return false;
 	}
-	hakios_say("venus: attempting firmware recovery\n");
+	hakios_say("venus: starting the firmware\n");
 	if (venus_hw.regs || venus_hw.pas_attempted || venus_hw.stream_changed ||
 	    venus_hw.queue_mem || venus_hw.tables) {
 		if (!venus_stop(&venus_hw)) {
@@ -1640,9 +1730,8 @@ venus_recover(void)
 		}
 	}
 	struct venus_firmware fw = { 0 };
-	if (!venus_firmware_read(venus_fw_slot, &fw)) {
-		hakios_say("venus: firmware recovery could not read %s/venus.mdt on %s\n",
-		    HAKIOS_FWPART_IMAGE, venus_fw_slot);
+	if (!venus_firmware_read(&fw)) {
+		hakios_say("venus: the firmware in the kernel is not whole\n");
 		venus_firmware_free(&fw);
 		if (++venus_recovery_failures >= 3) {
 			venus_needs_recovery = false;
@@ -1651,7 +1740,7 @@ venus_recover(void)
 	}
 	const struct hakios_board *board = hakios_board();
 	struct venus v = {
-		.gcc = ml_io_map_unmappable(board->clocks.gcc, 0x10000, VM_WIMG_IO),
+		.gcc = ml_io_map_unmappable(GCC_BASE, 0x10000, VM_WIMG_IO),
 		.cc = ml_io_map_unmappable(VIDEO_CC, 0x10000, VM_WIMG_IO),
 		.regs = ml_io_map_unmappable(VIDEO_BASE, 0x200000, VM_WIMG_IO),
 		.rsc = ml_io_map_unmappable(board->rpmh.rsc, 0x4000, VM_WIMG_IO),
@@ -1685,7 +1774,7 @@ venus_recover(void)
 	}
 	venus_streaming_ready = true;
 	venus_needs_recovery = false;
-	hakios_say("venus: firmware recovered\n");
+	hakios_say("venus: the firmware runs\n");
 	return true;
 }
 
@@ -2305,6 +2394,7 @@ venus_stream_teardown(struct venus_slot *slot)
 	slot->kind = VENUS_SLOT_NONE;
 	slot->owner_pid = 0;
 	slot->last_activity_ns = 0;
+	venus_rest_soon();
 }
 
 static bool
@@ -2850,6 +2940,7 @@ venus_enc_teardown(struct venus_slot *slot)
 	slot->kind = VENUS_SLOT_NONE;
 	slot->owner_pid = 0;
 	slot->last_activity_ns = 0;
+	venus_rest_soon();
 }
 
 static int
@@ -3397,107 +3488,95 @@ venus_publish_frame(uint8_t *frame)
 	return false;
 }
 
+void hakios_venus_init(void);
 void
 hakios_venus_init(void)
 {
-	int enabled = 0;
-	if (!PE_parse_boot_argn("venus", &enabled, sizeof(enabled)) || (enabled != 1 && enabled != 2) ||
-	    strcmp(hakios_board()->name, "nabu") != 0) {
+	int enabled = 1;
+	(void)PE_parse_boot_argn("venus", &enabled, sizeof(enabled));
+	const struct hakios_board *board = hakios_board();
+	if (!enabled || strcmp(board->name, "coral") != 0) {
 		return;
 	}
-
-	uint64_t low_dma = 0;
-	unsigned low_dma_mb = 128;
-	PE_parse_boot_argn("lowdma", &low_dma, sizeof(low_dma));
-	PE_parse_boot_argn("lowdma_mb", &low_dma_mb, sizeof(low_dma_mb));
-	if (low_dma && low_dma_mb && low_dma < FW_BASE + FW_SIZE &&
-	    low_dma + ((uint64_t)low_dma_mb << 20) > FW_BASE) {
-		hakios_say("venus: stock video carveout overlaps the loader DMA arena\n");
+	if (!board->rpmh.rsc || !board->rpmh.tcs_offset || !board->rpmh.cmd_db || !board->smmu.apps) {
+		hakios_say("venus: the board does not say where RPMh and the IOMMU are\n");
 		return;
 	}
 	for (uint64_t pa = FW_BASE; pa < FW_BASE + FW_SIZE; pa += PAGE_SIZE) {
 		if (pmap_valid_address(pa)) {
-			hakios_say("venus: stock video carveout overlaps XNU RAM\n");
+			hakios_say("venus: the video firmware's memory is iOS's\n");
 			return;
 		}
 	}
-	struct venus_firmware fw = { 0 };
-	const char *slot = NULL;
-	while ((slot = hakios_fwpart_find("venus.mdt", NULL, slot)) != NULL) {
-		if (venus_firmware_read(slot, &fw)) {
-			break;
-		}
-		hakios_say("venus: incomplete or invalid split image on %s\n", slot);
-		venus_firmware_free(&fw);
-	}
-	if (slot == NULL) {
-		hakios_say("venus: no usable split image at %s/venus.mdt\n", HAKIOS_FWPART_IMAGE);
+	/* 3 MiB in one piece are there now, and seldom later */
+	if (venus_low_alloc(&venus_kept_queue, &venus_kept_queue, VENUS_DMA_BYTES) != KERN_SUCCESS) {
+		hakios_say("venus: no memory for its queues\n");
 		return;
 	}
-	hakios_say("venus: selected %s/venus.mdt on %s (%u ELF segments)\n", HAKIOS_FWPART_IMAGE, slot, fw.count);
-	const struct hakios_board *board = hakios_board();
-	struct venus v = {
-		.gcc = ml_io_map_unmappable(board->clocks.gcc, 0x10000, VM_WIMG_IO),
-		.cc = ml_io_map_unmappable(VIDEO_CC, 0x10000, VM_WIMG_IO),
-		.regs = ml_io_map_unmappable(VIDEO_BASE, 0x200000, VM_WIMG_IO),
-		.rsc = ml_io_map_unmappable(board->rpmh.rsc, 0x4000, VM_WIMG_IO),
-		.smmu = ml_io_map_unmappable(board->smmu.apps, SMMU_LENGTH, VM_WIMG_IO),
-		.llcc = ml_io_map_unmappable(LLCC_BCAST, 0x24000, VM_WIMG_IO),
-	};
 	uint32_t *packet = kalloc_data(VENUS_PACKET_WORDS * 4, Z_WAITOK);
-	uint8_t *frame = enabled == 2 ? kalloc_data(HAKIOS_VENUS_PROBE_BYTES, Z_WAITOK) : NULL;
-	bool probe_ok = false;
-	bool decoded = false;
-	if (!v.gcc || !v.cc || !v.regs || !v.rsc || !v.smmu || !v.llcc || !packet) {
-		hakios_say("venus: failed to map registers or allocate HFI scratch space\n");
-	} else if (venus_power(&v)) {
-		if (!venus_dma(&v, true)) {
-			hakios_say("venus: failed to prepare HFI DMA\n");
-		} else if (venus_boot(&v, &fw)) {
-			probe_ok = venus_probe_hfi(&v, packet) &&
-			    venus_probe_session(&v, packet, 1, 1920, 1080, enabled == 2, NULL);
-			hakios_say("venus: H.264 probe %s\n", probe_ok ? "completed and session closed" : "failed");
-			if (probe_ok && frame) {
-				decoded = venus_probe_session(&v, packet, 2, HAKIOS_VENUS_PROBE_WIDTH,
-				    HAKIOS_VENUS_PROBE_HEIGHT, true, frame);
-			}
-		}
+	venus_rest_call = thread_call_allocate_with_options(venus_rest_due, NULL, THREAD_CALL_PRIORITY_KERNEL,
+	    THREAD_CALL_OPTIONS_ONCE);
+	if (packet == NULL || venus_rest_call == NULL) {
+		return;
 	}
-	bool published = false;
-	if (decoded || (enabled == 1 && probe_ok)) {
-		venus_unmap_payload(&v);
-		venus_hw = v;
-		venus_hw_packet = packet;
-		packet = NULL;
-		venus_fw_slot = slot;
-		venus_recovery_failures = 0;
-		venus_needs_recovery = false;
-		for (unsigned i = 0; i < VENUS_MAX_SESSIONS; i++) {
-			venus_slots[i].slot_index = i;
-			venus_slots[i].payload_iova = venus_slot_iova(i);
-			venus_slots[i].owner_pid = 0;
-			venus_slots[i].last_activity_ns = 0;
-		}
-		venus_streaming_ready = true;
-		published = venus_publish_frame(decoded ? frame : NULL);
-		if (!published) {
-			venus_streaming_ready = false;
-			(void)venus_stop(&venus_hw);
-			memset(&venus_hw, 0, sizeof(venus_hw));
-			kfree_data(venus_hw_packet, VENUS_PACKET_WORDS * 4);
-			venus_hw_packet = NULL;
-		}
-	} else {
-		(void)venus_stop(&v);
+	for (unsigned i = 0; i < VENUS_MAX_SESSIONS; i++) {
+		venus_slots[i].slot_index = i;
+		venus_slots[i].payload_iova = venus_slot_iova(i);
 	}
-	if (frame && (!decoded || !published)) {
-		kfree_data(frame, HAKIOS_VENUS_PROBE_BYTES);
-	}
-	if (packet) {
-		kfree_data(packet, VENUS_PACKET_WORDS * 4);
-	}
-	venus_firmware_free(&fw);
-	lck_mtx_lock(&venus_lock);
-	venus_idle_enabled = published;
-	lck_mtx_unlock(&venus_lock);
+	venus_needs_recovery = true;
+	venus_hw_packet = packet;
+	(void)venus_publish_frame(NULL);
 }
+
+/* From coral_media.h: 0 turns it off, 1 starts it and decodes the picture below, 2 leaves it on. */
+static bool venus_asked;
+static void
+venus_work(void *arg, __unused wait_result_t result)
+{
+	unsigned what = (unsigned)(uintptr_t)arg;
+	lck_mtx_lock(&venus_lock);
+	if (what == 0) {
+		venus_rest();
+	} else {
+		uint64_t began = mach_absolute_time(), ns = 0;
+		bool up = venus_recover();
+		absolutetime_to_nanoseconds(mach_absolute_time() - began, &ns);
+		hakios_say("venus: CORAL VIDEO %s after %llu ms\n", up ? "is on" : "DID NOT START", ns / NSEC_PER_MSEC);
+		if (up && what == 1 && !venus_any_slot_active()) {
+			uint8_t *frame = kalloc_data(HAKIOS_VENUS_PROBE_BYTES, Z_WAITOK);
+			venus_last_session_id = venus_next_session_id(venus_last_session_id);
+			bool ok = frame != NULL && venus_probe_session(&venus_hw, venus_hw_packet, venus_last_session_id,
+			    HAKIOS_VENUS_PROBE_WIDTH, HAKIOS_VENUS_PROBE_HEIGHT, true, frame);
+			hakios_say("venus: CORAL VIDEO test picture %s\n", ok ? "DECODED" : "FAILED");
+			venus_unmap_payload(&venus_hw);
+			if (!ok) {
+				venus_streaming_ready = false;
+				venus_needs_recovery = true;
+			}
+			if (frame != NULL) {
+				kfree_data(frame, HAKIOS_VENUS_PROBE_BYTES);
+			}
+			venus_rest();
+		}
+	}
+	lck_mtx_unlock(&venus_lock);
+	__atomic_store_n(&venus_asked, false, __ATOMIC_RELEASE);
+	thread_terminate(current_thread());
+}
+
+bool coral_video_run(unsigned what);
+bool
+coral_video_run(unsigned what)
+{
+	thread_t t;
+	if (what > 2 || venus_hw_packet == NULL || __atomic_exchange_n(&venus_asked, true, __ATOMIC_ACQ_REL)) {
+		return false;
+	}
+	if (kernel_thread_start(venus_work, (void *)(uintptr_t)what, &t) != KERN_SUCCESS) {
+		__atomic_store_n(&venus_asked, false, __ATOMIC_RELEASE);
+		return false;
+	}
+	thread_deallocate(t);
+	return true;
+}
+#endif

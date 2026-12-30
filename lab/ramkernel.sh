@@ -154,6 +154,14 @@ echo "#define CORAL_CAMERA ${CORAL_CAMERA:-0}" >> "$stage/coral_ufs_profile.h"
 if [[ ${CORAL_CAMERA:-0} == 1 ]]; then
     python3 -B "$repo/tools/camera_sensors.py" "$lab/private/google/vendor-image/camera" "$stage/coral_camera_tables.h"
 fi
+# The video hardware's driver, its firmware packed. It is off while nobody uses it.
+[[ ${CORAL_VIDEO:-0} == 0 || (${CORAL_VIDEO} == 1 && ${CORAL_USB:-0} == 1) ]] ||
+    { echo "CORAL_VIDEO must be 0, or 1 with the USB device" >&2; exit 2; }
+echo "#define CORAL_VIDEO ${CORAL_VIDEO:-0}" >> "$stage/coral_ufs_profile.h"
+if [[ ${CORAL_VIDEO:-0} == 1 ]]; then
+    python3 -B "$repo/tools/venus_firmware.py" "$lab/private/google/vendor-image/video" \
+        "$lab/artifacts/coral-venus.bin" "$stage/coral_venus_image.h"
+fi
 # The amplifiers', the microphones' and the port's names. Reads only.
 [[ ${CORAL_CHIPS:-0} == 0 || (${CORAL_CHIPS} == 1 && ${CORAL_USB:-0} == 1) ]] ||
     { echo "CORAL_CHIPS must be 0, or 1 with the USB device" >&2; exit 2; }

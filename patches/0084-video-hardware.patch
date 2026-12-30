@@ -1,0 +1,37 @@
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+index dea4f04..3bfbe03 100644
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -41,4 +41,7 @@ extern void coral_gpu_init(void);               /* bsd/dev/board/coral_adreno.c
+ extern void coral_camera_init(void);            /* bsd/dev/board/coral_camera.c */
+ #endif
++#if CORAL_VIDEO
++extern void hakios_venus_init(void);            /* bsd/dev/board/venus.c */
++#endif
+ extern void coral_fts_init(void);               /* bsd/dev/board/coral_fts.c */
+ 
+@@ -93,4 +96,7 @@ hakios_drivers_init(void)
+ #if CORAL_CAMERA
+ 	coral_camera_init();
++#endif
++#if CORAL_VIDEO
++	hakios_venus_init();
+ #endif
+ 	if (CONFIG_QCOM_SCMI_PERF) {
+diff --git a/kernel/patches/0001-build.patch b/kernel/patches/0001-build.patch
+index 0fc8891..0052cce 100644
+--- a/kernel/patches/0001-build.patch
++++ b/kernel/patches/0001-build.patch
+@@ -83,5 +83,5 @@ diff --git a/bsd/conf/files b/bsd/conf/files
+ --- a/bsd/conf/files
+ +++ b/bsd/conf/files
+-@@ -108,6 +108,67 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
++@@ -108,6 +108,68 @@ bsd/dev/munge.c 			optional config_requires_u32_munging
+  bsd/dev/unix_startup.c			standard
+  
+@@ -135,4 +135,5 @@ diff --git a/bsd/conf/files b/bsd/conf/files
+ +bsd/dev/board/coral_camera.c	standard
+ +bsd/dev/board/coral_chips.c	standard
+++bsd/dev/board/venus.c	standard
+ +bsd/dev/board/image.c	standard
+ +bsd/dev/board/virtio_blk.c	standard

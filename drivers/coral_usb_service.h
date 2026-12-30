@@ -254,7 +254,7 @@ static unsigned link_begin(void)
     link_put(wrapper+0x10,link_get(wrapper+0x10)|1u<<20|1u<<28);
     link_put(wrapper+0x30,link_get(wrapper+0x30)|1u<<24);
     // Nothing of the sound or the cameras runs before it is asked for here.
-#if CORAL_AUDIO || CORAL_CAMERA || CORAL_CHIPS
+#if CORAL_AUDIO || CORAL_CAMERA || CORAL_CHIPS || CORAL_VIDEO
     coral_usb_media=coral_media_run;
 #endif
     coral_usb_run(&coral_link);

@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-enum coral_media_part { MEDIA_AUDIO, MEDIA_SOUND, MEDIA_CAMERA, MEDIA_CHIPS, MEDIA_PORT };
+enum coral_media_part { MEDIA_AUDIO, MEDIA_SOUND, MEDIA_CAMERA, MEDIA_CHIPS, MEDIA_PORT, MEDIA_VIDEO };
 
 static inline int coral_media_value(const char *part,int what)
 {
@@ -16,6 +16,7 @@ static inline int coral_media_value(const char *part,int what)
         {"camera",MEDIA_CAMERA,11},     // coral_camera.c. 1 the regulator, 2 to 4 one camera's id, 6 to 8 its picture, 9 to 11 raw
         {"chips",MEDIA_CHIPS,2},        // coral_chips.c. 1 the amplifiers' ids, 2 the microphones' chip
         {"port",MEDIA_PORT,255},        // The same. So many seconds of what is in the USB-C port
+        {"video",MEDIA_VIDEO,2},        // venus.c. 1 decodes a test picture, 2 leaves it on, 0 turns it off
     };
     for (unsigned i=0;i<sizeof(parts)/sizeof(parts[0]);i++)
         if (!strcmp(part,parts[i].name)) return what<0 || what>parts[i].most ? -1 : parts[i].part<<8|what;
@@ -24,7 +25,7 @@ static inline int coral_media_value(const char *part,int what)
 
 #ifdef CORAL_AUDIO
 extern bool coral_audio_run(unsigned steps),coral_audio_sound(unsigned level),coral_camera_run(unsigned what),
-            coral_chips_run(unsigned what),coral_port_run(unsigned seconds);
+            coral_chips_run(unsigned what),coral_port_run(unsigned seconds),coral_video_run(unsigned what);
 static inline bool coral_media_run(unsigned value)
 {
 #if CORAL_AUDIO
@@ -37,6 +38,9 @@ static inline bool coral_media_run(unsigned value)
 #if CORAL_CHIPS
     if (value>>8==MEDIA_CHIPS) return coral_chips_run(value&255);
     if (value>>8==MEDIA_PORT) return coral_port_run(value&255);
+#endif
+#if CORAL_VIDEO
+    if (value>>8==MEDIA_VIDEO) return coral_video_run(value&255);
 #endif
     (void)value;
     return false;

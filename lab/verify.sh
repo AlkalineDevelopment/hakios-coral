@@ -197,6 +197,10 @@ case "$kind" in
             1) grep -aFq 'CORAL CAMERA' "$kernel"; flags+=(-DCORAL_CAMERA)
                if [[ ${CORAL_CAMERA_LOG:-0} == 1 ]]; then flags+=(-DCORAL_CAMERA_LOG); fi ;;
         esac
+        case ${CORAL_VIDEO:-0} in
+            0) if grep -aFq 'CORAL VIDEO' "$kernel"; then echo "Refusing the video hardware without CORAL_VIDEO=1" >&2; exit 1; fi ;;
+            1) grep -aFq 'CORAL VIDEO' "$kernel" ;;
+        esac
         case ${CORAL_CHIPS:-0} in
             0) if grep -aFq 'CORAL CHIPS' "$kernel"; then echo "Refusing chip probes without CORAL_CHIPS=1" >&2; exit 1; fi ;;
             1) grep -aFq 'CORAL CHIPS' "$kernel" ;;
