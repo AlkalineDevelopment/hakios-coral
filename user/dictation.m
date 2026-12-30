@@ -8,7 +8,6 @@
 // Pass three changes on, then one in five seconds, and always the last one. The
 // original stops the program on any queue but the connection's own (run 156).
 #include <dispatch/dispatch.h>
-#include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <objc/runtime.h>
 #include <stdatomic.h>
@@ -16,7 +15,7 @@
 #include "motion_note.h"
 
 enum { DICTATION_FREE=3, DICTATION_SECONDS=5 };
-#define ASSISTANT "/System/Library/PrivateFrameworks/AssistantServices.framework/AssistantServices"
+// AssistantServices
 #define ASSISTANT_AT 0x19971f000UL              // 24B156's shared cache, before the slide
 extern const void *_dyld_get_shared_cache_range(size_t *);
 static void (*dictation_real)(id,SEL);
@@ -58,17 +57,28 @@ static bool dictation_hook(void)
 }
 
 // Many apps load AssistantServices only with their first keyboard. Its classes may
-// not be there yet when dyld names it. dlopen on another thread waits for them.
+// not be there yet when dyld names it, so the main queue looks for them once it runs.
+// Never load anything here. dlopen on another thread while an app starts can hold
+// one lock of dyld and wait for one of Objective-C, with the main thread the other way
+// round. The app then stayed blank until iOS killed it after 20 s (Maps, run 184).
+enum { DICTATION_TRIES=10 };
 static uintptr_t dictation_image;
+static void dictation_try(void *left)
+{
+    bool good=dictation_hook();
+    if (!good && left) {
+        dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),
+                         (void *)((uintptr_t)left-1),dictation_try);
+        return;
+    }
+    if (motion_wanted()) motion_note("dictation: %s",good ? "asked at most every 5 s" : "not found");
+}
 static void dictation_added(const struct mach_header *image,intptr_t slide)
 {
     (void)slide;
     static atomic_bool done;
     if ((uintptr_t)image!=dictation_image || atomic_exchange(&done,true)) return;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-        bool good=dlopen(ASSISTANT,RTLD_LAZY) && dictation_hook();
-        if (motion_wanted()) motion_note("dictation: %s",good ? "asked at most every 5 s" : "not found");
-    });
+    dispatch_async_f(dispatch_get_main_queue(),(void *)DICTATION_TRIES,dictation_try);
 }
 
 __attribute__((constructor)) static void coral_dictation_start(void)

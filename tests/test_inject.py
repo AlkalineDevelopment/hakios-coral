@@ -89,6 +89,13 @@ class Libraries(unittest.TestCase):
                             "-framework", "CoreGraphics", "-o", exe], cwd=ROOT, check=True)
             self.assertEqual(subprocess.run([exe], check=True, capture_output=True, text=True).stdout, "wallpaper PASS\n")
 
+    def test_apps_load_nothing_while_they_start(self):
+        # A dlopen from another thread can lock up with the main thread's start (run 184).
+        for name in ("apps.c", "dictation.m"):
+            text = (ROOT / "user" / name).read_text()
+            self.assertNotIn("dlopen(", text, name)
+            self.assertNotIn("dispatch_get_global_queue", text, name)
+
     def test_dictation(self):
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / "dictation"
