@@ -24,7 +24,11 @@ WATCHDOG = "com.apple.watchdogd"
 # looked into, since Apple's sign-in is out of scope for now. bluetoothd was here
 # until this port had a Bluetooth driver: it quit at once, and SpringBoard waited
 # for it (runs 117, 120 and 132). It needs its controller before it starts.
-ABSENT = {"com.apple.fairplayd.H2": ("/usr/sbin/fairplayd.H2", "com.apple.fairplayd")}
+# frauddefensed fetches Apple's signatures of fraudulent calls and messages and
+# writes them into a database one by one, with a core to itself for minutes after
+# a start on the charger (run 248). There are no calls and no Messages here.
+ABSENT = {"com.apple.fairplayd.H2": ("/usr/sbin/fairplayd.H2", "com.apple.fairplayd"),
+          "com.apple.frauddefensed": ("/usr/libexec/frauddefensed", "com.apple.frauddefensed")}
 POWERLOG_PATH = "/private/var/db/com.apple.xpc.launchd/disabled.plist"
 POWERLOG_ENDPOINTS = frozenset(("com.apple.powerlog-GRRRR-Lite", "com.apple.powerlog.plxpclogger.xpc",
                                 "com.apple.powerlog_mover"))
