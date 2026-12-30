@@ -5,6 +5,7 @@
 #include "coral_lmh_irq.h"
 
 extern bool coral_cpu_map_ready(void);
+extern void coral_cores_say(void);
 extern unsigned coral_lmh_references(void);
 extern bool coral_idle_ticks(unsigned logical,uint64_t *ticks);
 static uint64_t coral_governor_at;
@@ -322,6 +323,7 @@ static void coral_governor_start(void)
 {
     if (!coral_controlled() || __atomic_load_n(&coral_lmh_status,__ATOMIC_ACQUIRE)) return;
     unsigned status=coral_cpu_map_ready() ? coral_lmh_start() : CORAL_LMH_TOPOLOGY;
+    if (status!=CORAL_LMH_TOPOLOGY) coral_cores_say();
     if (status==CORAL_LMH_READY) {
         coral_lmh_error=(int)coral_lmh_references();
         if (coral_lmh_error) status=CORAL_LMH_REFERENCE;

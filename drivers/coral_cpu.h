@@ -8,6 +8,30 @@
 
 static uint32_t coral_cpu_bits;
 #if CORAL_DSU
+#include "coral_bypass.h"
+static struct { uint64_t midr,pfr1,control; unsigned bypass; } coral_core_says[8];
+static int32_t coral_ask_firmware(uint32_t function,uint32_t argument)
+{
+    register uint64_t x0 __asm__("x0")=function;
+    register uint64_t x1 __asm__("x1")=argument;
+    register uint64_t x2 __asm__("x2")=0;
+    register uint64_t x3 __asm__("x3")=0;
+    __asm__ volatile("smc #0" : "+r"(x0),"+r"(x1),"+r"(x2),"+r"(x3) : :
+        "x4","x5","x6","x7","x8","x9","x10","x11","x12","x13","x14","x15","x16","x17","cc","memory");
+    return (int32_t)x0;
+}
+// Every kind of core once, when all of them run.
+void coral_cores_say(void);
+void coral_cores_say(void)
+{
+    static const char *const how[]={"unknown","by the kernel's bit","harmless here","released by the firmware","not said"};
+    for (unsigned cpu=0;cpu<8;cpu++) {
+        if (cpu && coral_core_says[cpu].midr==coral_core_says[cpu-1].midr &&
+            coral_core_says[cpu].bypass==coral_core_says[cpu-1].bypass) continue;
+        printf("CORAL CORE %u: MIDR %#llx PFR1 %#llx SCTLR %#llx, loads before stores: %s\n",cpu,coral_core_says[cpu].midr,
+               coral_core_says[cpu].pfr1,coral_core_says[cpu].control,how[coral_core_says[cpu].bypass]);
+    }
+}
 #include "coral_dsu_digest.h"
 bool coral_cpu_map_ready(void);
 bool coral_cpu_map_ready(void)
@@ -55,6 +79,12 @@ void coral_cpu_join(uint32_t cpu, uint32_t expected, uint64_t mpidr)
         flags|=physical==cpu ? 1u<<27 : 1u<<28;
     }
 #if CORAL_DSU
+    if (cpu<8) {
+        coral_core_says[cpu].midr=__builtin_arm_rsr64("MIDR_EL1");
+        coral_core_says[cpu].pfr1=__builtin_arm_rsr64("ID_AA64PFR1_EL1");
+        coral_core_says[cpu].control=__builtin_arm_rsr64("SCTLR_EL1");
+        coral_core_says[cpu].bypass=coral_bypass_allow(coral_core_says[cpu].pfr1,coral_ask_firmware);
+    }
     // Every core can execute a synchronous read. An invalid CPU identity
     // or unsupported instruction set makes the fallback sticky.
     unsigned bit=(flags>>31) ? 1u<<31 :

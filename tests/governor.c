@@ -93,6 +93,7 @@ void coral_rate_wake(void) { rate_wakes++; }    // The panel, back to 90 Hz
 #include "../drivers/coral_governor.h"
 
 bool coral_cpu_map_ready(void) { return fail_start!=CORAL_LMH_TOPOLOGY; }
+void coral_cores_say(void) {}
 unsigned coral_lmh_references(void) { return fail_ref; }
 bool coral_idle_ticks(unsigned cpu,uint64_t *ticks)
 {
