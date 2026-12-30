@@ -17,6 +17,11 @@ static const struct coral_words words[]={
     // A satellite position with fewer than two GPS or BeiDou satellites in its raw
     // measurements counts as faked. The modem gives positions, not measurements.
     {0x101746fc8,1,{0x37000128},{0x14000009}},
+    // CLIceController belongs to the GPS device, for the cellular modem of an iPhone.
+    // Starting its client waits for that modem for good, and every app that asks
+    // locationd anything waits behind it: Maps, and Settings' page of an app. It is
+    // not started, and the controller stays disconnected, a state it knows.
+    {0x10171fc8c,1,{0x94106a9d},{0xd503201f}},
     // The compass and the fusion of the raw sensors, as on an iPhone without a
     // sensor processor. The others wait for its reports.
     {0x100ae9d1c,1,{0x34000160},{0x1400000b}},
