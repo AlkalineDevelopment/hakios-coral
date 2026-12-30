@@ -14,47 +14,38 @@ iOS has its own switch in Settings. It works on the radio once `en0` is there. N
 
 Run 174 is the first start without the cable: all 21 steps, joined, and an address 11 seconds after the lock screen.
 
-## OPEN: iOS refuses its own programs the network
+## Why iOS refused its own programs the network
 
-**This is strange and not understood. The workaround is in place, the cause is not found. Come back to it.**
+Found in run 187, fixed since run 188: an address a third of a second after joining, pages in Safari, and iOS's network
+permissions in force. `patches/0073-network-rules.patch` is the fix, a few lines of the kernel moved.
 
-What happens without the workaround: the phone joins, the router offers an address, the offer reaches the socket of
-`configd` (port 68), and iOS's network rules (NECP, `bsd/net/necp.c`) keep it from `configd`. No address, no internet.
-In that state Safari hung at launch and was killed after 20 seconds. With the workaround it works; whether the rules
-were the reason was not looked at separately.
+The router offered an address, the offer reached the socket of `configd`, and iOS's network rules (NECP,
+`bsd/net/necp.c`) kept it from `configd`: no address, no internet. The rules were those of Local Network privacy, which
+`nesessionmanager` sets. Apple's own programs should never get as far as them. The table from the phone (session order
+2010, shortened):
 
-The workaround: `patches/0073-network-rules.patch`. NECP notes in the log what it would refuse ("NECP: let through") and
-refuses nothing. So "Local Network" and other blocks per app do nothing on this phone. The owner of the phone agreed.
+| Order | For | Result |
+|---|---|---|
+| 18070 | programs signed `com.apple.tv` | go on at 18080 |
+| 18075 | everyone | go on at 18120, behind all that follows here |
+| 18090, 18092 | addresses on the local network | refuse |
+| 18104, 18106 | the same | refuse |
 
-Seen so far:
+Apps that need the permission get rules of their own ahead of these. The kernel compared the name of the signature only
+inside the part for rules that also name an app. Rule 18070 names none, so its name was never looked at and it held for
+everyone. All programs went the way of the Apple TV app, past 18075 and into the refusals.
 
-| Rules | Set by | Hits | What we know |
-|---|---|---|---|
-| order 5000, all interfaces and an agent type | process 39, `terminusd` | `remotepairingdeviced`, `replicatord`, `fitnessintelligenced`, an `intelligenceflow…` | For programs that ask for the link to an Apple Watch. None is paired. Looks normal. Not our problem. |
-| orders 18090 to 18106, session order 2010, by remote address or "local networks", with the mark LOCAL_NETWORK | `nesessionmanager` | **`configd`**, `mDNSResponder` | **This is the one** (run 174: orders 18090, 18092 and 18106 hit `configd`). iOS's Local Network privacy, "Installing default local network access policies". The router is on the local network, so its offer counts. Apple's own services should be let through first, and here they are not. Why is open. |
+The kernel here is built from Apple's published source of iOS 26 (xnu-12377.121.6) and runs iOS 27.2.1. The older iOS
+presumably had no rule of this shape. The check now stands by itself, as every other condition does.
 
-Ruled out by measurement:
-
-- The signatures. `configd`, `mDNSResponder`, `nehelper`, `wifid` and SpringBoard all count as Apple's and as intact
-  (run 171, flags `0x22000001`), also with a library of ours beside them.
-- A general block. NECP's "drop all" and "drop unentitled" are both 0.
-- The radio. Power save, speeds and keys were each tested (runs 167 to 169).
+Until then a workaround (commit fc274cb) noted refusals and carried none out, which switched iOS's network permissions
+off. It is gone. What else was looked at on the way and was not the cause: the signatures of Apple's programs, NECP's
+general blocks, the radio's power save, speeds and keys, rules the kernel does not know (it refuses none), and the rule
+of `terminusd` at order 5000. That one is for the link to an Apple Watch and refuses rightly, as none is paired.
 
 Not a cause, but easy to mistake for one: the access point sends what the phone says to all back to it. The driver
 drops these echoes. And many routers send their DHCP offers to all, so a count of frames for this phone alone is no
 sign of whether answers arrive.
-
-Where to look next:
-
-1. Which rule should let Apple's services through before the Local Network rules, and why it does not match. A skip
-   rule does match `configd` when its socket is bound (rule 25 in run 171), but not when a frame arrives. The missing
-   condition is probably one that this kernel answers differently: an entitlement, a signing identifier, "platform
-   binary", "system signed", or one that iOS 27.2 has and this kernel does not know. `necp_policy_dump` or a list of
-   all rules in the kernel log would show it.
-2. Then let that condition hold and take patch 0073 out. Local Network permissions per app work again after that.
-3. Whether iPadOS-nabu sees it too. Nothing in its code or notes speaks of it.
-
-When the cause is fixed, patch 0073 goes.
 
 ## The connection that ended after a minute
 
