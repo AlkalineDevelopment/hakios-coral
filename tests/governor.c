@@ -87,6 +87,7 @@ static int invoke(uint32_t fid,uint32_t info,uint64_t a,uint64_t b,uint64_t c,
 }
 static const struct coral_lmh_bus coral_lmh_transport={invoke,publish};
 uint64_t coral_frame_at,coral_touch_ms;
+uint32_t coral_ram_waiting=1;
 static unsigned rate_wakes;
 void coral_rate_wake(void);
 void coral_rate_wake(void) { rate_wakes++; }    // The panel, back to 90 Hz

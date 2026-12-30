@@ -61,6 +61,7 @@ extern uint32_t vm_page_diagnose_estimate(void);
 extern kern_return_t vm_page_diagnose(struct mach_memory_info *, unsigned int, uint64_t, bool);
 extern unsigned int inuse_user_ptepages_count, inuse_kernel_ptepages_count, vm_page_wire_count;
 extern void hakios_memory_line(char *, size_t);
+extern uint32_t coral_ram_state(void);
 
 #define LOG_BYTES       (2u << 20)
 #define DEPTH           32
@@ -593,10 +594,11 @@ h_record(uint64_t from, uint64_t to)
 	}
 	h_kept++;
 	lck_mtx_lock(h_lock);
-	h_put("H %u %u %u %u %u %u %u-%u %u-%u %u-%u %u-%u %llu\n", ++n, us(from) / 1000, gap, touches, sampled ? hs_samples : 0,
+	h_put("H %u %u %u %u %u %u %u-%u %u-%u %u-%u %u-%u %llu %u\n", ++n, us(from) / 1000, gap, touches, sampled ? hs_samples : 0,
 	    sampled ? hs_gpu : 0, sampled ? hs_mhz[0][0] : 0, sampled ? hs_mhz[0][1] : 0, sampled ? hs_mhz[1][0] : 0,
 	    sampled ? hs_mhz[1][1] : 0, sampled ? hs_mhz[2][0] : 0, sampled ? hs_mhz[2][1] : 0, sampled ? hs_mhz[3][0] : 0,
-	    sampled ? hs_mhz[3][1] : 0, idle * 100 / ((to - from) * HEV_CPUS));
+	    sampled ? hs_mhz[3][1] : 0, idle * 100 / ((to - from) * HEV_CPUS),
+	    (coral_ram_state() & 4095) - 1);
 	/* the watched processes' threads and the busiest others */
 	for (int k = 0; k < 16; k++) {
 		struct hthread *b = NULL;

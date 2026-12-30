@@ -3,6 +3,7 @@
 // writes OSM. The slower battery and skin sampler publishes one snapshot.
 #pragma once
 #include "coral_lmh_irq.h"
+#include "coral_ram.h"
 
 extern bool coral_cpu_map_ready(void);
 extern void coral_cores_say(void);
@@ -15,6 +16,7 @@ static unsigned coral_die_recovered,coral_die_missing,coral_limit_low_mhz[2];
 // Milliseconds since boot of the last touch report, and of the last frame.
 extern uint64_t coral_touch_ms;
 extern uint64_t coral_frame_at;
+extern uint32_t coral_ram_waiting;     // coral_ram_service.h
 static uint64_t coral_ms_now(void)
 {
     uint64_t ns;
@@ -237,7 +239,7 @@ static void coral_governor(void *arg,wait_result_t result)
         if (demand) for (unsigned i=0;i<8;i++)
             if (!coral_idle_ticks(i,&sample.idle[i])) valid=false;
         sample.at=mach_absolute_time();
-        unsigned util[3]={0};
+        unsigned util[3]={0},busy[3]={0};           // What to run at, and what was really done
         uint64_t ms;
         absolutetime_to_nanoseconds(sample.at,&ms);
         bool touched=coral_touch_active(ms/NSEC_PER_MSEC,__atomic_load_n(&coral_touch_ms,__ATOMIC_RELAXED),
@@ -253,9 +255,12 @@ static void coral_governor(void *arg,wait_result_t result)
                 unsigned recent[3];
                 coral_busy_domains(&history[(pos+CORAL_LOAD_SAMPLES-CORAL_TOUCH_SAMPLES)%CORAL_LOAD_SAMPLES],
                                    &sample,cooling.die.isolated,recent);
-                for (unsigned i=0;i<3;i++) util[i]=coral_touch_util(util[i],recent[i]);
+                for (unsigned i=0;i<3;i++) {
+                    busy[i]=util[i]>recent[i] ? util[i] : recent[i];
+                    util[i]=coral_touch_util(util[i],recent[i]);
+                }
             }
-            if (starting) for (unsigned i=0;i<3;i++) util[i]=CORAL_UTIL_MAX;
+            if (starting) for (unsigned i=0;i<3;i++) busy[i]=util[i]=CORAL_UTIL_MAX;
             history[pos]=sample;
             pos=(pos+1)%CORAL_LOAD_SAMPLES;
         }
@@ -296,13 +301,19 @@ static void coral_governor(void *arg,wait_result_t result)
             avoided=slow;
         }
         // The cache they share follows the fastest group that works.
-        unsigned shared=0;
+        unsigned shared=0,waiting=0;
+        bool lively=fresh && (touched || __atomic_load_n(&coral_app_live,__ATOMIC_RELAXED));
+        for (unsigned g=0;g<3 && lively;g++) {
+            unsigned mib=busy[g]>=CORAL_RAM_WORKS ? coral_ram_for_cpu(g,coral_rates[g][coral_clock_steps[g].level]) : 0;
+            if (mib>waiting) waiting=mib;
+        }
+        __atomic_store_n(&coral_ram_waiting,waiting,__ATOMIC_RELEASE);
         for (unsigned g=0;g<3 && fresh;g++) {
             unsigned mhz=!demand || util[g]>=CORAL_L3_IDLE ?
                 coral_l3_for(g,coral_rates[g][coral_clock_steps[g].level]) : 0;
             if (mhz>shared) shared=mhz;
         }
-        shared=coral_l3_floor(shared,fresh && (touched || __atomic_load_n(&coral_app_live,__ATOMIC_RELAXED)));
+        shared=coral_l3_floor(shared,lively);
         if (!fresh) coral_l3.raised=0;      // At once, as the processors without their sensors
         uint64_t sampled;
         absolutetime_to_nanoseconds(sample.at,&sampled);

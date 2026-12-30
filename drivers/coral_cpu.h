@@ -44,22 +44,25 @@ static unsigned coral_bypass_tenths(const uint32_t *far)
 static void coral_bypass_watch(__unused void *arg,__unused wait_result_t result)
 {
     uint32_t *far=kalloc_data(CORAL_L3_LINES*64,Z_WAITOK);
-    unsigned held=0,cpu=8,seen[4]={0},times=0;
+    uint64_t sum[3]={0};
+    unsigned times=0,worst=0;
     if (far) {
         coral_l3_chain(far);
         // The four big cores are the first four. Whichever this thread is on, for a minute and a half.
-        for (unsigned i=0;i<300;i++) {
+        for (unsigned i=0;i<200;i++) {
             bool allowed=ml_set_interrupts_enabled(false);
             unsigned here=(unsigned)cpu_number();
             if (here<4 && coral_core_says[here].bypass==BYPASS_RELEASED) {
-                if (!held) {
-                    (void)coral_ask_firmware(SMCCC_WORKAROUND_2,1);
-                    held=coral_bypass_tenths(far);
-                    (void)coral_ask_firmware(SMCCC_WORKAROUND_2,0);
-                    cpu=here;
-                }
-                unsigned now=coral_bypass_tenths(far);
-                if (now>seen[here]) seen[here]=now;
+                // As it is found, held back, released: right after one another, at one speed.
+                unsigned found=coral_bypass_tenths(far);
+                (void)coral_ask_firmware(SMCCC_WORKAROUND_2,1);
+                unsigned held=coral_bypass_tenths(far);
+                (void)coral_ask_firmware(SMCCC_WORKAROUND_2,0);
+                unsigned free=coral_bypass_tenths(far);
+                sum[0]+=found;
+                sum[1]+=held;
+                sum[2]+=free;
+                if (free && found*100/free>worst) worst=found*100/free;
                 times++;
             }
             (void)ml_set_interrupts_enabled(allowed);
@@ -67,8 +70,10 @@ static void coral_bypass_watch(__unused void *arg,__unused wait_result_t result)
             thread_block(THREAD_CONTINUE_NULL);
         }
         kfree_data(far,CORAL_L3_LINES*64);
-        printf("CORAL CORE loads before stores: %u.%u ns a round held back (core %u); released at most %u.%u %u.%u %u.%u %u.%u in %u looks\n",
-               held/10,held%10,cpu,seen[0]/10,seen[0]%10,seen[1]/10,seen[1]%10,seen[2]/10,seen[2]%10,seen[3]/10,seen[3]%10,times);
+        unsigned n=times ? times : 1,mean[3];
+        for (unsigned i=0;i<3;i++) mean[i]=(unsigned)(sum[i]/n);
+        printf("CORAL CORE loads before stores, %u looks: as found %u.%u ns a round, held back %u.%u, released %u.%u; found at worst %u%% of released\n",
+               times,mean[0]/10,mean[0]%10,mean[1]/10,mean[1]%10,mean[2]/10,mean[2]%10,worst);
     }
     thread_terminate(current_thread());
 }

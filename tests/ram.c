@@ -59,28 +59,42 @@ static void policy(void)
 {
     struct coral_ram r={0};
     // Boot, then a still picture falls once the wait is over and no sooner.
-    assert(coral_ram_step[coral_ram_decide(&r,true,100,0,false,true)].ram==6881);
-    for (unsigned i=0;i+1<CORAL_RAM_HOLD;i++) assert(r.step==coral_ram_decide(&r,true,100,0,false,false) && r.step==9);
-    assert(coral_ram_decide(&r,true,100,0,false,false)==0);
+    assert(coral_ram_step[coral_ram_decide(&r,true,100,0,false,true,0)].ram==6881);
+    for (unsigned i=0;i+1<CORAL_RAM_HOLD;i++) assert(r.step==coral_ram_decide(&r,true,100,0,false,false,0) && r.step==9);
+    assert(coral_ram_decide(&r,true,100,0,false,false,0)==0);
     // A frame, a touch, neither, and a clock read just before either.
     assert(!coral_ram_lively(1000,0,0) && !coral_ram_lively(1000,750,0) && !coral_ram_lively(1000,0,750));
     assert(coral_ram_lively(1000,751,0) && coral_ram_lively(1000,0,751) && coral_ram_lively(1000,1001,0) && coral_ram_lively(1000,5,1000));
     // Frames alone hold Google's INTERACTION step.
-    assert(coral_ram_step[coral_ram_decide(&r,true,300,0,true,false)].ram==2597);
+    assert(coral_ram_step[coral_ram_decide(&r,true,300,0,true,false,0)].ram==2597);
     // A burst runs ahead of what was measured, but not past the step for it.
     r=(struct coral_ram){0};
-    assert(coral_ram_step[coral_ram_decide(&r,true,2000,0,false,false)].ram==2597);
-    assert(coral_ram_step[coral_ram_decide(&r,true,3000,0,false,false)].ram==3879);
+    assert(coral_ram_step[coral_ram_decide(&r,true,2000,0,false,false,0)].ram==2597);
+    assert(coral_ram_step[coral_ram_decide(&r,true,3000,0,false,false,0)].ram==3879);
     // The processors stop at 6881, only the GPU may go beyond.
-    assert(coral_ram_step[coral_ram_decide(&r,true,30000,0,true,true)].ram==6881);
-    assert(coral_ram_step[coral_ram_decide(&r,true,100,7980,true,false)].ram==7980);
+    assert(coral_ram_step[coral_ram_decide(&r,true,30000,0,true,true,0)].ram==6881);
+    assert(coral_ram_step[coral_ram_decide(&r,true,100,7980,true,false,0)].ram==7980);
     // It falls to the highest step wanted during the wait.
-    for (unsigned i=0;i<CORAL_RAM_HOLD;i++) (void)coral_ram_decide(&r,true,i==5 ? 3500 : 100,0,false,false);
+    for (unsigned i=0;i<CORAL_RAM_HOLD;i++) (void)coral_ram_decide(&r,true,i==5 ? 3500 : 100,0,false,false,0);
     assert(coral_ram_step[r.step].ram==5161);
     // No meter: never slow, fast while something moves.
     r=(struct coral_ram){0};
-    assert(coral_ram_step[coral_ram_decide(&r,false,0,0,false,false)].ram==2597);
-    assert(coral_ram_step[coral_ram_decide(&r,false,0,0,true,false)].ram==6881);
+    assert(coral_ram_step[coral_ram_decide(&r,false,0,0,false,false,0)].ram==2597);
+    assert(coral_ram_step[coral_ram_decide(&r,false,0,0,true,false,0)].ram==6881);
+    // A program that waits for memory gets it fast although little of it moves, within the
+    // processors' limit and under the GPU's wish, and the hold is the same as for the rest.
+    r=(struct coral_ram){0};
+    assert(coral_ram_step[coral_ram_decide(&r,true,400,0,true,false,6881)].ram==6881);
+    assert(coral_ram_step[coral_ram_decide(&r,true,400,7980,true,false,6881)].ram==7980);
+    r=(struct coral_ram){0};
+    assert(coral_ram_step[coral_ram_decide(&r,true,400,0,true,false,7980)].ram==6881);
+    assert(coral_ram_step[coral_ram_decide(&r,true,400,0,true,false,762)].ram==6881);
+    for (unsigned i=0;i<CORAL_RAM_HOLD;i++) (void)coral_ram_decide(&r,true,400,0,true,false,762);
+    assert(coral_ram_step[r.step].ram==2597);
+    // The device tree's pairs, and a speed between two of them belongs to the upper one.
+    assert(coral_ram_for_cpu(0,576000)==1720 && coral_ram_for_cpu(0,1113600)==2086 && coral_ram_for_cpu(0,1785600)==3879);
+    assert(coral_ram_for_cpu(1,1286400)==3879 && coral_ram_for_cpu(1,1804800)==5931 && coral_ram_for_cpu(1,2419200)==6881);
+    assert(coral_ram_for_cpu(2,1401600)==5161 && coral_ram_for_cpu(2,2841600)==7980 && coral_ram_for_cpu(2,300000)==762);
     for (unsigned b=0;b<2;b++) for (unsigned l=1;l<6;l++) assert(coral_ram_for_gpu(l,b)>=coral_ram_for_gpu(l-1,b));
     assert(coral_ram_for_gpu(5,0)==7980 && coral_ram_for_gpu(5,1)==6881 && !coral_ram_for_gpu(6,0) && !coral_ram_for_gpu(0,1));
 }

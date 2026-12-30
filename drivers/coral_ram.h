@@ -50,12 +50,34 @@ static inline unsigned coral_ram_for_gpu(unsigned level,unsigned bin)
     return level<6 ? need[bin==1][level] : 0;
 }
 
+// What a program needs that waits for memory all the time and moves little of it, as an
+// app's drawing thread does: an answer soon. Traffic does not show that. Google's own rule
+// for it is the core-dev-table of qcom,cpu0/4-llcc-ddr-latmon in this phone's device tree,
+// a step for each processor speed, where counters show the waiting. Here it holds while a
+// finger is down, until the scroll ends and while an app starts, for processors that work.
+// Until run 256 the RAM had 2597 there: Settings needed 10.4 of 11.1 ms for every frame.
+enum { CORAL_RAM_WORKS=256 };       // Of 1024: a group of processors that is a quarter busy
+static const struct { uint32_t khz; uint16_t ram; } coral_ram_cpu[2][9]={
+    {{300000,762},{768000,1720},{1113600,2086},{1478400,2929},{1632000,3879}},
+    {{300000,762},{710400,1720},{825600,2086},{1056000,2929},{1286400,3879},{1612800,5161},{1804800,5931},{2649600,6881},
+     {3000000,7980}}
+};
+static inline unsigned coral_ram_for_cpu(unsigned group,unsigned khz)
+{
+    unsigned mib=0,g=group!=0;
+    for (unsigned i=0;i<9 && coral_ram_cpu[g][i].khz;i++) {
+        mib=coral_ram_cpu[g][i].ram;
+        if (khz<=coral_ram_cpu[g][i].khz) break;
+    }
+    return mib;
+}
+
 struct coral_ram { unsigned last,held,wait,step; };
 
 // One look. `peak` is the busiest window since the last one. A rise asks for
 // more than was seen, up to the step that would do. A fall waits.
 static inline unsigned coral_ram_decide(struct coral_ram *r,bool metered,unsigned peak,unsigned gpu,
-                                        bool moving,bool launch)
+                                        bool moving,bool launch,unsigned waiting)
 {
     unsigned want=peak;
     if (peak>r->last && peak>CORAL_RAM_IDLE) {
@@ -70,6 +92,7 @@ static inline unsigned coral_ram_decide(struct coral_ram *r,bool metered,unsigne
     // Without a meter the processors get their ceiling while anything moves.
     if (!metered && moving) floor=CORAL_RAM_CPU_MAX;
     if (!metered && !moving && floor<CORAL_RAM_MOVING) floor=CORAL_RAM_MOVING;
+    if (floor<waiting) floor=waiting;
     if (want<floor) want=floor;
     if (want>CORAL_RAM_CPU_MAX) want=CORAL_RAM_CPU_MAX;
     if (want<gpu) want=gpu;
