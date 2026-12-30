@@ -169,6 +169,13 @@ class ChipTest(unittest.TestCase):
                             "-fno-sanitize-recover=all", ROOT / "tests/torch.c", "-o", exe], check=True)
             self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "TORCH PASS\n")
 
+    def test_amplifiers(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "amps"
+            subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", ROOT / "tests/amps.c", "-o", exe], check=True)
+            self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "AMPS PASS\n")
+
     def test_what_phone_usb_may_ask(self):
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "ask.c"
