@@ -17,6 +17,10 @@ git -C "$common" show "$COMMON_SHA:components/brightness/inject_backlight.c" > "
 # This file is identical at the pinned Cepheus and HakiOS revisions.
 [[ $(shasum -a 256 "$src" | cut -d' ' -f1) == e7144c0fc952a892190fb5e2c30873404e71a8d218fc7c04e0f07e20f3930ef0 ]]
 (cd "$work/display" && git apply --no-index "$repo/user/display.patch")
+# Names of functions in iOS's own libraries that the SDK does not list.
+for tbd in CoreGPS libPCITransport libTelephonyUtilDynamic; do
+    git -C "$common" show "$COMMON_SHA:components/location/tbd/$tbd.tbd" > "$work/display/$tbd.tbd"
+done
 # The slider and the switch of Auto-Brightness, for the kernel's backlight.
 light="$work/display/inject_brightness.c"
 git -C "$common" show "$COMMON_SHA:components/brightness/inject_brightness.c" > "$light"
@@ -69,7 +73,9 @@ while read -r library; do
             if [[ ${CORAL_DATA:-0} == 1 ]]; then grep -F '_coral_launch_start' "$work/display/inits"; fi
             if [[ ${CORAL_LOCK:-0} == 1 ]]; then grep -F '_coral_lock_start' "$work/display/inits"; grep -F '_coral_motion_fix' "$work/display/inits"; grep -F '_coral_dictation_start' "$work/display/inits"; fi ;;
         libcoral-edr.dylib) component "$library" -framework CoreFoundation -framework IOKit -lobjc user/edr.c user/sensors.c "$light" ;;
-        libcoral-location.dylib) component "$library" -framework CoreFoundation user/location.c ;;
+        libcoral-location.dylib) component "$library" -framework CoreFoundation user/location.c "$work/display/CoreGPS.tbd" ;;
+        libcoral-gnss.dylib)
+            component "$library" -std=c++17 -lc++ user/gnss.cpp "$work/display/libPCITransport.tbd" "$work/display/libTelephonyUtilDynamic.tbd" ;;
         libcoral-network.dylib) component "$library" -framework CoreFoundation user/network.c ;;
         libcoral-bluetooth.dylib) component "$library" -framework CoreFoundation -framework IOKit user/bluetooth.c ;;
         libcoral-apps.dylib) component "$library" -framework CoreFoundation -lobjc user/apps.c user/dictation.m ;;

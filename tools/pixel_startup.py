@@ -49,12 +49,14 @@ CONTENTS = {
                               b"initialPosterConfigurationsWithModelCoordinatorProvider:role:"),
     "libcoral-wallpaper.dylib": (b"CollectionsPoster", b"renderInContext:", b"allContexts"),
     "libcoral-location.dylib": (b"locationd", b"kern.hakios.motion", b"fairplayd"),
+    "libcoral-gnss.dylib": (b"kern.hakios.gnss_run", b"kern.hakios.gnss_inject", b"/usr/lib/libolaf.dylib", b"newGnssDevice",
+                            b"kern.hakios.sensors_note"),
     "libcoral-network.dylib": (b"configd", b"SCNetworkSetEstablishDefaultInterfaceConfiguration", b"kern.hakios.sensors_note"),
     "libcoral-bluetooth.dylib": (b"com.apple.BlueTool", b"hakios-bt-firmware-loaded", b"kern.hakios.sensors_note"),
     "libcoral-apps.dylib": (b"/private/var/db/coral-compass", b"kern.hakios.sensors_note", *DICTATION),
 }
-# They report nothing to the kernel's display log. The last five have the sensors' own.
-SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-network.dylib",
+# They report nothing to the kernel's display log. The last six have the sensors' own.
+SILENT = {"libcoral-light.dylib", "libcoral-location.dylib", "libcoral-gnss.dylib", "libcoral-network.dylib",
           "libcoral-bluetooth.dylib", "libcoral-apps.dylib"}
 LOCK = (b"SBLockdownManager", b"_setupActivationState", b"SBSetupManager", b"_setSetupRequiredReason:",
         b"SBDisallowGlassTime", b"BSUIVibrancyEffectViewDisabled", b"kern.hakios.coral_metal",

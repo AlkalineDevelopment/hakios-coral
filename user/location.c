@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: APSL-2.0
 // Inserted into locationd alone. Apps get headings and steps from it.
 // Adapted from HakiOS inject_locationd_gnss.c, 2026-12-29, see NOTICE.md, with
-// that file's reasons in short. Its changes for satellite fixes are left out.
+// that file's reasons in short.
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
@@ -14,6 +14,9 @@
 static const struct coral_words words[]={
     // An empty bundle path is no location bundle. The original reads through NULL.
     {0x1000578cc,2,{0xeb1602bf,0x54000300},{0xb40003a0,0xd503201f}},
+    // A satellite position with fewer than two GPS or BeiDou satellites in its raw
+    // measurements counts as faked. The modem gives positions, not measurements.
+    {0x101746fc8,1,{0x37000128},{0x14000009}},
     // The compass and the fusion of the raw sensors, as on an iPhone without a
     // sensor processor. The others wait for its reports.
     {0x100ae9d1c,1,{0x34000160},{0x1400000b}},
@@ -178,6 +181,11 @@ static kern_return_t look_up(mach_port_t from,const char *name,mach_port_t *port
     if (port) *port=MACH_PORT_NULL;
     return 1102; // BOOTSTRAP_UNKNOWN_SERVICE
 }
+// How locationd speaks to gpsd. Left to itself it takes the older of two ways, which
+// this gpsd does not understand, and gpsd leaves.
+extern bool gps_way_theirs(void) __asm__("_$s7CoreGPS11isAvailableSbyF");
+static bool gps_way(void) { return true; }
 __attribute__((used,section("__DATA,__interpose"))) static const struct { const void *ours,*theirs; } interposed[]={
     {(const void *)look_up,(const void *)bootstrap_look_up},
+    {(const void *)gps_way,(const void *)gps_way_theirs},
 };

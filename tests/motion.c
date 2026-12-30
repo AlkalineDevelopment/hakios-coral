@@ -10,6 +10,8 @@
 #define COMPASS_FILE "coral-compass-test"
 #include "../user/sensors.c"
 #include "../user/location.c"
+// iOS's own, which the host does not have.
+bool gps_way_theirs(void) { return false; }
 
 static struct motion_ring ring={.version=MOTION_VERSION};
 static int wanted=-1;
