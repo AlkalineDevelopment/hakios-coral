@@ -331,6 +331,18 @@ static uint32_t tree(uint8_t *buffer, const struct plan *p, uint64_t clock, uint
     OS_ARTWORK(ARTWORK)
 #undef ARTWORK
 #endif
+#ifdef CORAL_CAMERA
+    // What MobileGestalt says of the cameras. Without this node iOS hides the Camera app.
+    // Only what this phone has: no ultra-wide lens, no depth camera, no 60 frames a second.
+    begin(w,"camera");
+    static const struct { const char *name; uint32_t value; } can[]={
+        {"flash",1},{"auto-focus",1},{"front-flash-capability",1},{"photo-capture-on-touch-down",1},{"panorama",1},{"video-stills",1},
+        {"camera-ui-version",2},{"video-cap",2},{"rear-max-video-zoom",3},{"front-max-video-zoom",1},{"rear-max-video-frame_rate",30},
+        {"rear-max-video-fps-720p",30},{"rear-max-video-fps-1080p",30},{"front-max-video-fps-720p",30},{"front-max-video-fps-1080p",30},
+    };
+    for (unsigned i=0;i<sizeof(can)/sizeof(can[0]);i++) u32(w,can[i].name,can[i].value);
+    end(w);
+#endif
 #endif
     end(w);
     begin(w, "buttons");

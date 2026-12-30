@@ -207,8 +207,8 @@ static bool cam_ready(void)
 }
 // ---- a picture ------------------------------------------------------------------
 // Which receiver each is on (csiphy-sd-index), four pixels in one where it can, how
-// its gain counts, and the receiver's settling, tried on the phone.
-static const struct { uint8_t phy,mode,settle; uint16_t gain; } cam_use[3]={{1,8,18,512},{0,6,14,1024},{2,3,14,1024}};
+// its gain counts. The receiver settles as the phone's own files say.
+static const struct { uint8_t phy,mode; uint16_t gain; } cam_use[3]={{1,8,512},{0,6,1024},{2,3,1024}};
 static uint32_t *cam_picture;
 static uint32_t cam_wide,cam_high;
 static LCK_GRP_DECLARE(cam_group,"coral camera");
@@ -336,7 +336,7 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     enum coral_cap_code e=cap_clocks_up(cap);
     if (e) return e;
     if (!coral_cam_writes(cam,t,t->init,t->init_count) || !coral_cam_writes(cam,t,m->writes,m->count)) return CAP_SENSOR;
-    cap_phy_up(cap,m->lanes,cam_use[n].settle);
+    cap_phy_up(cap,m->lanes,m->settle);
     if (!cap_csid_up(cap,m->lanes)) return CAP_CSID_RESET;
     if ((e=cap_ife_up(cap,FRAME_AT))) return e;
     lck_mtx_lock(&cam_lock);

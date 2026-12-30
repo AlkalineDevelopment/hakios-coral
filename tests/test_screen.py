@@ -65,7 +65,7 @@ class Screen(unittest.TestCase):
                 flags = ["-DCORAL_DSU", "-DCORAL_PRIME", "-DCORAL_CORES=8", "-DCORAL_UFS", "-DCORAL_RAM_STARTUP",
                          "-DCORAL_ACTIVE_CLOCKS", "-DCORAL_QUEUE_TEST", "-DCORAL_BAR_LOG", "-DCORAL_NATIVE"]
                 if native:
-                    flags += ["-DCORAL_NATIVE_SCREEN", "-DCORAL_USB", "-DCORAL_HZ=60"]
+                    flags += ["-DCORAL_NATIVE_SCREEN", "-DCORAL_USB", "-DCORAL_HZ=60", "-DCORAL_CAMERA"]
                 subprocess.run(["clang", *flags, "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror",
                                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", work,
                                 "-I", BOOT / "src", "tests/payload.c", "loader/payload.c", "loader/adt.c",
