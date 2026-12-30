@@ -369,6 +369,14 @@ static int hakios_scm_call(uint64_t f,uint64_t kinds,uint64_t a,uint64_t b,uint6
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
 #include "coral_audio.c"
+static uint32_t volume_said;                                // By iOS, how often
+bool hakios_audio_volume(uint32_t *below,bool *muted,uint32_t *generation)
+{
+    *below=0;
+    *muted=false;
+    *generation=__atomic_load_n(&volume_said,__ATOMIC_ACQUIRE);
+    return *generation!=0;
+}
 
 static void go(unsigned steps)
 {
@@ -400,7 +408,7 @@ int main(int argc,char **argv)
 
     NEED(!coral_audio_run(12) && !writes);
     if (fault==LOOKS) {
-        NEED(coral_audio_sound(2) && !coral_audio_sound(5));
+        NEED(coral_audio_sound(2) && !coral_audio_sound(7));
         UNTIL(!__atomic_load_n(&coral_audio_busy,__ATOMIC_ACQUIRE));
         NEED(!sound_level && !writes && said("CORAL SOUND 2 needs the audio DSP"));
         go(1);                                      // Only reads
@@ -412,6 +420,13 @@ int main(int argc,char **argv)
         go(7);                                      // Started, and off again in order
         NEED(pas_start==1 && pas_stop==1 && !running && on==1 && off==1 && said("THE AUDIO DSP SAYS IT IS UP"));
         NEED(said("ACKNOWLEDGES THE STOP"));
+    } else if (fault==GOOD) {                       // By itself, but not before iOS has a speaker
+        coral_audio_init();
+        usleep(300000);
+        NEED(!writes && !pas_header && !sound_level);
+        __atomic_store_n(&volume_said,1,__ATOMIC_RELEASE);
+        UNTIL(sound_level==4 && !__atomic_load_n(&coral_audio_busy,__ATOMIC_ACQUIRE));
+        NEED(said("CORAL SOUND 4 asked for"));
     } else go(11);
     switch (fault) {
     case LOOKS: break;

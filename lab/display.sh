@@ -114,3 +114,20 @@ while read -r library; do
         *) echo "No build rule for $library" >&2; exit 2 ;;
     esac
 done < "$work/display/list"
+# The audio server's plug-in: a bundle beside the libraries, not put into anybody.
+if [[ ${CORAL_AUDIO:-0} == 1 ]]; then
+    for file in components/audio/audio_plugin.{c,plist} userland/userland/src/board/audio.h; do
+        mkdir -p "$work/display/common/$(dirname "$file")"
+        git -C "$common" show "$COMMON_SHA:$file" > "$work/display/common/$file"
+    done
+    audio="$work/display/common/components/audio"
+    mkdir "$work/root/HakiosAudio.driver"
+    xcrun --sdk iphoneos clang "${flags[@]}" -DHAKIOS_IOS27 -Iuser "-I$audio" -target arm64e-apple-ios16.5 -bundle -Wl,-fixup_chains \
+        -framework CoreFoundation user/audio.c -o "$work/root/HakiosAudio.driver/HakiosAudio"
+    cp "$audio/audio_plugin.plist" "$work/root/HakiosAudio.driver/Info.plist"
+    codesign --sign - --timestamp=none --identifier com.hakios.audio "$work/root/HakiosAudio.driver/HakiosAudio"
+    codesign --verify --strict "$work/root/HakiosAudio.driver/HakiosAudio"
+    chmod 0755 "$work/root/HakiosAudio.driver"
+    chmod 0555 "$work/root/HakiosAudio.driver/HakiosAudio"
+    chmod 0444 "$work/root/HakiosAudio.driver/Info.plist"
+fi

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: APSL-2.0
 // The phone's audio DSP: board/adsp.c a second time, beside the first, which is
 // the sensor processor's (patches/0068, 0080). Its own numbers are in that file
-// under CORAL_AUDIO_DSP. Only builds with CORAL_AUDIO=1 have it, and there it
-// starts only when phone-usb asks for it. tests/adsp.c plays the DSP.
+// under CORAL_AUDIO_DSP. Only builds with CORAL_AUDIO=1 have it. There it starts by
+// itself when iOS has found its speaker (user/audio.c), and phone-usb can ask for
+// single steps. tests/adsp.c plays the DSP.
 #include "coral_ufs_profile.h"
 #if CORAL_AUDIO
 #include <mach/mach_types.h>
@@ -74,4 +75,24 @@ static bool coral_audio_ask(unsigned what)
 bool coral_audio_run(unsigned steps),coral_audio_sound(unsigned level);
 bool coral_audio_run(unsigned steps) { return steps<=STEPS && coral_audio_ask(steps); }
 bool coral_audio_sound(unsigned level) { return level<=6 && coral_audio_ask(AUDIO_SOUND|level); }
+
+// The audio server says how loud its speaker is to be as soon as it has one. Not before that:
+// a start has enough to do, and a phone without the plug-in needs no DSP.
+static void coral_audio_by_itself(__unused void *arg,__unused wait_result_t r)
+{
+    uint32_t below,generation=0;
+    bool muted;
+    while (!hakios_audio_volume(&below,&muted,&generation) || !generation) delay_for_interval(500,NSEC_PER_MSEC);
+    for (unsigned step=0;step<2;step++) {
+        while (!coral_audio_ask(step ? AUDIO_SOUND|4 : STEPS)) delay_for_interval(200,NSEC_PER_MSEC);
+        while (__atomic_load_n(&coral_audio_busy,__ATOMIC_ACQUIRE)) delay_for_interval(50,NSEC_PER_MSEC);
+    }
+    thread_terminate(current_thread());
+}
+void coral_audio_init(void);
+void coral_audio_init(void)
+{
+    thread_t t;
+    if (kernel_thread_start(coral_audio_by_itself,NULL,&t)==KERN_SUCCESS) thread_deallocate(t);
+}
 #endif

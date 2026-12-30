@@ -322,6 +322,9 @@ static void display_profile(void)
 #endif
 #include <stdbool.h>
 #include "metal_stage.h"
+#ifdef CORAL_AUDIO
+#include "audio_stage.h"
+#endif
 #endif
 
 // System and SystemOS are mounted separately. Supply the two trampoline
@@ -416,6 +419,9 @@ void start(void)
 #endif
 #ifdef CORAL_GPU
     metal_settle();
+#endif
+#ifdef CORAL_AUDIO
+    audio_show();
 #endif
     char *argv[]={"/sbin/launchd",NULL};
     char *env[]={"PATH=/usr/bin:/bin:/usr/sbin:/sbin",NULL};

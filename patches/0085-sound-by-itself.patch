@@ -1,0 +1,20 @@
+diff --git a/drivers/board/drivers.c b/drivers/board/drivers.c
+index 3bfbe03..fbb5531 100644
+--- a/drivers/board/drivers.c
++++ b/drivers/board/drivers.c
+@@ -44,4 +44,7 @@ extern void coral_camera_init(void);            /* bsd/dev/board/coral_camera.c
+ extern void hakios_venus_init(void);            /* bsd/dev/board/venus.c */
+ #endif
++#if CORAL_AUDIO
++extern void coral_audio_init(void);             /* bsd/dev/board/coral_audio.c */
++#endif
+ extern void coral_fts_init(void);               /* bsd/dev/board/coral_fts.c */
+ 
+@@ -99,4 +102,7 @@ hakios_drivers_init(void)
+ #if CORAL_VIDEO
+ 	hakios_venus_init();
++#endif
++#if CORAL_AUDIO
++	coral_audio_init();
+ #endif
+ 	if (CONFIG_QCOM_SCMI_PERF) {

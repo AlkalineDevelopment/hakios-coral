@@ -114,6 +114,7 @@ case "$mode" in
                        cp -Rp "$lab/artifacts/metal/HakiosMetal.bundle" "$work/root/" ;;
                     *) echo "CORAL_GPU must be 0 or 1" >&2; exit 2 ;;
                 esac
+                if [[ ${CORAL_AUDIO:-0} == 1 ]]; then flags+=(-DCORAL_AUDIO); fi
                 options=()
                 case ${CORAL_SETUP_DONE:-0} in
                     0) ;;
