@@ -1215,7 +1215,7 @@ index 33ccc01..1b7d1d1 100644
  };
  
 diff --git a/components/camera/src/inject_capture.c b/components/camera/src/inject_capture.c
-index f1baa66..a4976fb 100644
+index f1baa66..e47e5cf 100644
 --- a/components/camera/src/inject_capture.c
 +++ b/components/camera/src/inject_capture.c
 @@ -353,7 +353,9 @@ no_stabilization(__unused id self, __unused SEL selector)
@@ -1228,7 +1228,7 @@ index f1baa66..a4976fb 100644
  typedef BOOL (*start_fn)(id, SEL, id *);
  static start_fn original_audio_start;
  
-@@ -364,17 +366,30 @@ audio_source_start(id self, SEL selector, id *error)
+@@ -364,17 +366,52 @@ audio_source_start(id self, SEL selector, id *error)
  	id made = error != NULL ? *error : NULL;
  	static bool said;
  
@@ -1249,6 +1249,28 @@ index f1baa66..a4976fb 100644
  	return YES;
  }
  
++/*
++ * Coral: a film is told from which time on the microphone records, and leaves out every sound until it has been. The
++ * microphone's node says so once its hardware runs, which here is never; the silence is ready at once. Told later and not
++ * from within, as the node does: whoever asks holds the lock the answer takes.
++ */
++typedef void (^ready_block)(CMTime from, int64_t settings);
++typedef void (*prepare_fn)(id, SEL, int, int64_t, BOOL, ready_block);
++static prepare_fn original_prepare;
++
++static void
++audio_source_prepare(id self, SEL selector, int orientation, int64_t settings, BOOL quiet, ready_block ready)
++{
++	CMTime from;
++
++	if (ready == NULL || !coral_silence_next(self, &from)) {
++		original_prepare(self, selector, orientation, settings, quiet, ready);
++		return;
++	}
++	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ ready(from, settings); });
++	say("hakios: cameracaptured: a film begins, with silence for its sound\n");
++}
++
 +static start_fn original_audio_stop;
 +
 +static BOOL
@@ -1261,7 +1283,7 @@ index f1baa66..a4976fb 100644
  /* A photograph's quality prioritization, "speed" at the most: one frame, no SIS bracket nothing here fuses */
  typedef int (*int_getter)(id, SEL);
  static int_getter original_quality;
-@@ -449,6 +464,13 @@ no_hdr(__unused id self, __unused SEL selector)
+@@ -449,6 +486,13 @@ no_hdr(__unused id self, __unused SEL selector)
  	return NO;
  }
  
@@ -1275,17 +1297,31 @@ index f1baa66..a4976fb 100644
  /* A photograph's noise reduction (BWGNRNode) is the iPhone's and never hands the picture back: passed by */
  static void
  gnr_render(id self, __unused SEL selector, void *sample_buffer, __unused id input)
-@@ -542,6 +564,9 @@ camera_init(void)
+@@ -542,6 +586,23 @@ camera_init(void)
  	if (replace("BWAudioSourceNode", "start:", "B@:^@", (IMP)audio_source_start, &was)) {
  		original_audio_start = (start_fn)was;
  	}
 +	if (replace("BWAudioSourceNode", "stop:", "B@:^@", (IMP)audio_source_stop, &was)) {
 +		original_audio_stop = (start_fn)was;
 +	}
++	{
++		static const char name[] = "prepareToStartRecordingWithOrientation:recordingSettingsID:"
++		    "prefersNoInterruptionsByRingtonesAndAlerts:completionHandler:";
++		Class node = objc_getClass("BWAudioSourceNode");
++		Method m = node != NULL ? class_getInstanceMethod(node, sel_registerName(name)) : NULL;
++		const char *types = m != NULL ? method_getTypeEncoding(m) : NULL;
++
++		if (types != NULL && strcmp(types, "v40@0:8i16q20B28@?32") == 0) {
++			original_prepare = (prepare_fn)method_getImplementation(m);
++			method_setImplementation(m, (IMP)audio_source_prepare);
++		} else {
++			say("hakios: cameracaptured: a film's sound is not prepared for: %s\n", types != NULL ? types : "no such method");
++		}
++	}
  	if (replace("FigCaptureStillImageSettings", "qualityPrioritization", "i@:", (IMP)quality_prioritization, &was)) {
  		original_quality = (int_getter)was;
  	}
-@@ -551,6 +576,12 @@ camera_init(void)
+@@ -551,6 +612,12 @@ camera_init(void)
  	replace("FigCaptureSourceVideoFormat", "usesPacked10BitFirmwareStillImageOutputPixelFormat", "B@:",
  	    (IMP)no_packed_stills, NULL);
  	replace("FigCaptureSourceVideoFormat", "isHDRSupported", "B@:", (IMP)no_hdr, NULL);

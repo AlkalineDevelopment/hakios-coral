@@ -88,3 +88,11 @@ void coral_silence_start(id node)
     }
     pthread_mutex_unlock(&silence_lock);
 }
+bool coral_silence_next(id node,CMTime *at)
+{
+    pthread_mutex_lock(&silence_lock);
+    const bool on=silence.timer && node==silence.node;
+    if (on) *at=CMTimeAdd(silence.from,CMTimeMake(__atomic_load_n(&silence.frames,__ATOMIC_RELAXED),RATE));
+    pthread_mutex_unlock(&silence_lock);
+    return on;
+}
