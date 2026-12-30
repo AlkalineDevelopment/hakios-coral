@@ -5203,6 +5203,8 @@ steps_thread(__unused void *parameter, __unused wait_result_t result)
 	thread_terminate(current_thread());
 }
 
+#include "coral_gnss.h"
+
 bool coral_modem_run(unsigned steps);
 
 /*
@@ -5263,6 +5265,7 @@ hakios_mpss_init(void)
 		return;
 	}
 	thread_deallocate(thread);
+	gnss_start();
 }
 
 /*
@@ -5281,6 +5284,11 @@ coral_modem_run(unsigned steps)
 	if ((steps == 111 || steps == 112) && wcn3990_sta.published) {
 		coral_slow = steps == 112;
 		os_atomic_store(&coral_rejoin, true, release);
+		return true;
+	}
+	/* "modem 121" and "modem 120": the satellite receiver on for a quarter of an hour, and off. */
+	if (steps == 120 || steps == 121) {
+		gnss_lab(steps == 121);
 		return true;
 	}
 	if (steps == 0 || (steps > WCN3990_STEPS && lab == 0) || board == NULL || strcmp(board->name, "coral") != 0 ||

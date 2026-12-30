@@ -52,6 +52,14 @@ class RadioTests(unittest.TestCase):
             with self.subTest(name):
                 self.run_c(f"wcn3990_{name}_test")
 
+    @unittest.skipUnless((COMMON / "drivers/board/loc.c").exists(), "needs the pinned HakiOS checkout")
+    def test_location_service(self):
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "sys").mkdir()
+            (Path(td) / "sys/board").symlink_to(COMMON / "include/board")
+            (Path(td) / "sys/systm.h").touch()
+            self.assertIn("PASS the location service", self.run_c("coral_gnss_test", f"-I{td}", f"-I{COMMON / 'drivers/board'}"))
+
     @unittest.skipUnless((COMMON / "drivers/board/qmi.c").exists(), "needs the pinned HakiOS checkout")
     def test_firmware_service(self):
         with tempfile.TemporaryDirectory() as td:
