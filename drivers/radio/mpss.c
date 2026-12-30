@@ -81,6 +81,7 @@
 #include <sys/board/input.h>
 #include "board.h"
 #include "display_power.h"
+#include "coral_quiet.h"
 #include <sys/board/net.h>
 #include <sys/board/sta.h>
 #define HAKIOS_QMI_NO_KERNEL_CONNECT
@@ -677,6 +678,53 @@ static struct {
 	uint32_t glink, smp2p, said;
 	uint64_t since;
 } doorbell;
+
+/*
+ * Coral: the modem rings when it has written something (dt: qcom,glink's modem and qcom,smp2p-modem). The link's thread
+ * looked every millisecond instead, on a big core and before every app. While something goes on it still does.
+ */
+extern kern_return_t gic_v3_spi_attach(uint32_t intid, bool edge, void (*handler)(void *context, uint32_t intid), void *context);
+extern void gic_v3_spi_detach(uint32_t intid);
+#define CORAL_INTID_MODEM_GLINK (32 + 449)
+#define CORAL_INTID_MODEM_SMP2P (32 + 451)
+#define CORAL_LINK_BUSY_US      100000
+#define CORAL_LINK_REST_MS      20
+static volatile uint32_t link_rings;
+
+static void
+link_rang(__unused void *context, __unused uint32_t intid)
+{
+	__atomic_fetch_add(&link_rings, 1, __ATOMIC_RELEASE);
+	thread_wakeup((event_t)&link_rings);
+}
+
+static bool
+link_listen(void)
+{
+	if (gic_v3_spi_attach(CORAL_INTID_MODEM_GLINK, true, link_rang, NULL) != KERN_SUCCESS) {
+		return false;
+	}
+	if (gic_v3_spi_attach(CORAL_INTID_MODEM_SMP2P, true, link_rang, NULL) != KERN_SUCCESS) {
+		gic_v3_spi_detach(CORAL_INTID_MODEM_GLINK);
+		return false;
+	}
+	return true;
+}
+
+static void
+link_rest(uint32_t seen, bool rings, bool busy)
+{
+	if (!rings || busy) {
+		sleep_us(1000);
+		return;
+	}
+	assert_wait_timeout((event_t)&link_rings, THREAD_UNINT, CORAL_LINK_REST_MS, NSEC_PER_MSEC);
+	if (__atomic_load_n(&link_rings, __ATOMIC_ACQUIRE) != seen) {
+		clear_wait(current_thread(), THREAD_AWAKENED);
+	} else {
+		thread_block(THREAD_CONTINUE_NULL);
+	}
+}
 
 /*
  * The modem's rings, counted and cleared. Another's ring (the Wi-Fi DSP's, the always-on
@@ -3041,9 +3089,14 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
 {
 	struct smp2p words, last;
 	struct glink_packet *packet;
-	bool gave_up = false, active = true;
+	bool gave_up = false, active = true, rings;
+	uint32_t seen = link_rings;
+	uint64_t busy_at = now_us();
 
 	modem_gave_up = false;
+	coral_quiet("coral: link to the modem");
+	rings = link_listen();
+	printf("mpss: link: %s\n", rings ? "waits for the modem's rings" : "NO INTERRUPTS: looks every millisecond");
 
 	bzero(&last, sizeof(last));
 	dsp_words(&last);
@@ -3051,8 +3104,9 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
 		if (!active && hakios_display_dark()) {
 			hakios_display_sleep_ms(1000);
 		} else {
-			sleep_us(1000);
+			link_rest(seen, rings, now_us() - busy_at < CORAL_LINK_BUSY_US);
 		}
+		seen = __atomic_load_n(&link_rings, __ATOMIC_ACQUIRE);
 		active = false;
 		doorbells();
 		if (dsp_words(&words) && memcmp(&words, &last, sizeof(words)) != 0) {
@@ -3098,6 +3152,13 @@ link_thread(__unused void *parameter, __unused wait_result_t result)
 		wcn3990_pdr_poll();
 		tftp_poll();
 		lck_mtx_unlock(&qrtr_calling);
+		if (active) {
+			busy_at = now_us();
+		}
+	}
+	if (rings) {
+		gic_v3_spi_detach(CORAL_INTID_MODEM_GLINK);
+		gic_v3_spi_detach(CORAL_INTID_MODEM_SMP2P);
 	}
 	tftp_reset();
 	link_runs = false;

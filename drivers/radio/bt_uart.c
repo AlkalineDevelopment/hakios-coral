@@ -58,6 +58,7 @@ enum {
 };
 
 #include "display_power.h"
+#include "coral_quiet.h"
 static LCK_GRP_DECLARE(bt_uart_lck_grp, "board-bt-uart");
 static LCK_MTX_DECLARE(bt_uart_tx_lock, &bt_uart_lck_grp);
 static bool rf_added;
@@ -1652,6 +1653,7 @@ static int
 controller_receive(uint8_t *h4, unsigned room, unsigned wait_ms)
 {
 	static bool dark_said;
+	static uint64_t heard_at;               /* Coral: when the last packet came */
 	uint64_t deadline = now_us() + wait_ms * 1000ull;
 	unsigned have = 0, length = 0, header, poll_us = uart_baud == CHEROKEE_OPER_BAUD ? 200 : 100;
 
@@ -1662,9 +1664,16 @@ controller_receive(uint8_t *h4, unsigned room, unsigned wait_ms)
 			hakios_say("sleep_key: bt-uart idle RX poll %u us while dark (lit: 200 us)\n", poll_us);
 		}
 	}
+	/* Coral: it asked every 200 us for good, on a big core and before every app. A line that has been quiet for a
+	 * tenth of a second is asked every 2 ms. The controller waits meanwhile (flow control), and with sound the wait
+	 * is short again (receive_byte_poll()). */
+	if (poll_us == 200 && wait_ms > 1 && now_us() - heard_at > 100000) {
+		poll_us = 2000;
+	}
 	if (room < 5 || !receive_type_poll(&h4[0], deadline, poll_us)) {
 		return 0;
 	}
+	heard_at = now_us();
 	have = 1;
 
 	header = h4[0] == BT_H4_EVENT ? 3 : h4[0] == BT_H4_SCO ? 4 : h4[0] == BT_H4_ACL || h4[0] == BT_H4_ISO ? 5 : 0;
@@ -1769,6 +1778,7 @@ bt_thread(__unused void *arg, __unused wait_result_t result)
 
 	/* Before iOS's own programs, and before Wi-Fi asks for the same rails (mpss.c waits). */
 	sleep_ms(200);
+	coral_quiet("coral: Bluetooth");
 	if (!coral_buses_for_bluetooth()) {
 		hakios_say("bt-uart: no buses\n");
 		goto done;

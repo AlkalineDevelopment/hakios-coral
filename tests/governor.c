@@ -66,7 +66,10 @@ static void sched_perfcontrol_update_recommended_cores_reason(uint64_t mask,int 
 static uint64_t avoided[2];
 static void sched_perfcontrol_edge_cpu_rotation_bitmasks_set(uint32_t set,uint64_t preferred,uint64_t avoid)
 {
-    assert(set<2 && !preferred && avoid<=1 && avoid!=avoided[set]);     // Told once, not all the time
+    static bool told[2];
+    assert(set<2 && preferred+avoid==1);                    // The first processor is one or the other
+    assert(!told[set] || avoid!=avoided[set] || !step);     // Told once, not all the time
+    told[set]=true;
     avoided[set]=avoid;
 }
 static void hakios_barrier(void) {}
@@ -92,8 +95,11 @@ static unsigned rate_wakes;
 void coral_rate_wake(void);
 void coral_rate_wake(void) { rate_wakes++; }    // The panel, back to 90 Hz
 static void coral_quiet(const char *name) { assert(strlen(name)<64); }
+static unsigned touch_wakes;
+static void thread_wakeup(event_t e);
 #include "../drivers/coral_governor.h"
 
+static void thread_wakeup(event_t e) { assert(e==(event_t)&coral_governor_at); touch_wakes++; }
 bool coral_cpu_map_ready(void) { return fail_start!=CORAL_LMH_TOPOLOGY; }
 void coral_cores_say(void) {}
 unsigned coral_lmh_references(void) { return fail_ref; }
@@ -146,7 +152,8 @@ static void setup(void)
         assert(coral_steps_init(&coral_clock_steps[g],r,g));
     }
     // Of equal speed or more it stays the first choice.
-    assert(!coral_prime_slow(16,19) && !coral_prime_slow(16,16) && coral_prime_slow(16,14) && coral_prime_slow(16,5));
+    assert(!coral_prime_slow(16,19) && !coral_prime_slow(16,16) && !coral_prime_slow(16,12));      // 2131 MHz
+    assert(coral_prime_slow(16,9) && coral_prime_slow(16,5));                                      // 1805 and 1402
     assert(!coral_prime_slow(6,5) && !coral_prime_slow(0,0));
     // The shared cache with this phone's speeds, at the lowest
     static const unsigned shared[]={300000,403200,499200,614400,710400,806400,902400,998400,1075200,1171200,1267200,
@@ -346,8 +353,10 @@ static void thread_block(int action)
 int main(void)
 {
     uint64_t untouched=coral_touch_ms;
+    coral_touch_ms=0;
     coral_touched();
-    assert(rate_wakes==1);
+    coral_touched();                                // The next report of the same finger
+    assert(rate_wakes==2 && touch_wakes==1);
     coral_touch_ms=untouched;
     setup();
     check_fast_reads();

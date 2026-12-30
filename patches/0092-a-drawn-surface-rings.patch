@@ -1,0 +1,47 @@
+diff --git a/drivers/iokit/BoardGPU.cpp b/drivers/iokit/BoardGPU.cpp
+index b4aea46..a2aee05 100644
+--- a/drivers/iokit/BoardGPU.cpp
++++ b/drivers/iokit/BoardGPU.cpp
+@@ -58,4 +58,6 @@ extern "C" void flush_dcache64(addr64_t addr, unsigned count, int phys);
+ extern "C" bool coral_gpu_held(void);
+ extern "C" bool coral_gpu_hung(void);
++extern "C" uint32_t hakios_surface_drawn;            /* Coral: rung when a surface is named by a submission */
++uint32_t hakios_surface_drawn;
+ extern "C" bool coral_gpu_rest(uint32_t fence);        /* until the GPU rings; false: it does not */
+ #endif
+@@ -2762,4 +2764,7 @@ HakiosGPUUserClient::submit(struct msm_gem_submit * request)
+ 			    (flags & (MSM_SUBMIT_BO_READ | MSM_SUBMIT_BO_WRITE)) == 0)) {
+ 				b->surface->drawn = request->fence;
++#if CORAL_GPU
++				thread_wakeup((event_t)&hakios_surface_drawn);          /* (the presenter may be waiting for it) */
++#endif
+ 			}
+ 		}
+diff --git a/drivers/iokit/MiniIOMobileFramebuffer.cpp b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+index c549579..a459dee 100644
+--- a/drivers/iokit/MiniIOMobileFramebuffer.cpp
++++ b/drivers/iokit/MiniIOMobileFramebuffer.cpp
+@@ -53,4 +53,5 @@ void coral_present_drawing(void);       /* the GPU is done, the frame goes to th
+ /* bsd/dev/board/coral_scan_service.h: frames of the display's own size, swapped whole and enlarged by the panel's pipes */
+ bool coral_scan_begin(uint32_t width, uint32_t height, uint32_t * stride);
++extern uint32_t hakios_surface_drawn;    /* BoardGPU.cpp */
+ void * coral_scan_frame(void);
+ void coral_scan_present(void * pixels);
+@@ -2514,6 +2515,17 @@ IOMobileFramebuffer::show(const uint8_t * swap, MiniIOSurface ** surfaces)
+ 
+ 			while (s->drawn == fShown[slot].drawn && waitedUs < SWAP_NEW_MS * 1000) {
++#if CORAL_GPU
++				/* Coral: it is rung (BoardGPU.cpp) and was asked for every 200 us before, on a big core */
++				assert_wait_timeout((event_t)&hakios_surface_drawn, THREAD_UNINT, 1, NSEC_PER_MSEC);
++				if (*(volatile uint32_t *)&s->drawn != fShown[slot].drawn) {
++					clear_wait(current_thread(), THREAD_AWAKENED);
++				} else {
++					thread_block(THREAD_CONTINUE_NULL);
++				}
++				waitedUs = micros(mach_absolute_time() - began);
++#else
+ 				delay_for_interval(200, NSEC_PER_USEC);
+ 				waitedUs += 200;
++#endif
+ 			}
+ 			fStatStale++;

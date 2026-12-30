@@ -265,6 +265,7 @@ static void link_worker(__unused void *arg,__unused wait_result_t r)
 {
     // After the disks, touch and the first checks of the start.
     while (panel_now()<12000000000ull || (!coral_room() && panel_now()<60000000000ull)) delay_for_interval(200,NSEC_PER_MSEC);
+    coral_quiet("coral: the cable");
     unsigned code=link_begin();
     __atomic_store_n(&coral_usb_code,code,__ATOMIC_RELEASE);
     printf("CORAL USB %s, code %u\n",code ? "off" : "ready",code);

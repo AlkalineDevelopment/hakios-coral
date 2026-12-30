@@ -164,13 +164,14 @@ static inline unsigned coral_clock_ceiling(const struct coral_steps *s,unsigned 
     return row;
 }
 
-// The fastest processor is the first the scheduler takes. The heat steps for the skin
-// hold only that one down, from 40 degrees on, and it is then slower than the three
-// beside it: 1402 of 2842 MHz at 44 degrees, where they still have 2419 (run 248, an
-// app's drawing thread was on it in nine late frames of ten).
+// The heat steps for the skin hold only the largest processor down, from 40 degrees on:
+// 2131, 1805, 1402 MHz of 2842, while the three beside it still have 2419. Clock for clock
+// it does more, its own cache is twice theirs: 0.48 instructions a clock against 0.39 for
+// an app's drawing thread, 1.03 against 0.87 for the window server (run 262). So it is
+// slower than they are only below five sixths of their clock.
 static inline bool coral_prime_slow(unsigned big_ceiling,unsigned prime_ceiling)
 {
-    return coral_rates[2][prime_ceiling]<coral_rates[1][big_ceiling];
+    return 6*coral_rates[2][prime_ceiling]<5*coral_rates[1][big_ceiling];
 }
 
 // What Android's INTERACTION hint asks for while a finger is down and until

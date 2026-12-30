@@ -27,7 +27,8 @@ void coral_touched(void);
 void coral_rate_wake(void);     // coral_scan_service.h
 void coral_touched(void)
 {
-    __atomic_store_n(&coral_touch_ms,coral_ms_now(),__ATOMIC_RELAXED);
+    uint64_t now=coral_ms_now(),before=__atomic_exchange_n(&coral_touch_ms,now,__ATOMIC_RELAXED);
+    if (now-before>CORAL_TOUCH_MS) thread_wakeup((event_t)&coral_governor_at);      // It may be resting
     coral_rate_wake();
 }
 
@@ -46,7 +47,7 @@ void coral_app_front(void)
 bool coral_app_starting(void);
 bool coral_app_starting(void) { return __atomic_load_n(&coral_app_live,__ATOMIC_RELAXED); }
 
-enum { CORAL_INPUT_VALID=1u<<6, CORAL_LOAD_SAMPLES=20000/CORAL_UP_US };
+enum { CORAL_INPUT_VALID=1u<<6, CORAL_LOAD_SAMPLES=20000/CORAL_UP_US, CORAL_CALM=CORAL_UTIL_MAX/5 };
 
 static bool coral_controlled(void)
 {
@@ -223,7 +224,7 @@ static void coral_governor(void *arg,wait_result_t result)
     if (!demand) interval=thermal;
     unsigned pos=0;
     struct coral_app_boost app={0};
-    bool avoided=false;
+    bool avoided=false,told=false;
     while (!__atomic_load_n(&coral_finished,__ATOMIC_ACQUIRE)) {
         uint64_t start=mach_absolute_time();
         __atomic_store_n(&coral_governor_mark,1,__ATOMIC_RELEASE);
@@ -293,13 +294,16 @@ static void coral_governor(void *arg,wait_result_t result)
             if (changed) last[g]=mach_absolute_time();
         }
         // XNU's own way to rest a hot core: threads go to it only while none of the
-        // others is free, and leave it when one is. A set has no use for the bit of a
-        // processor that is not its own, so both sets are told.
+        // others is free, and leave it when one is. Otherwise it is the first choice.
+        // A set has no use for the bit of a processor that is not its own, so both
+        // sets are told.
         bool slow=coral_prime_slow(ceiling[1],ceiling[2]);
-        if (slow!=avoided) {
-            uint64_t mask=slow ? coral_logical_mask(1u<<7) : 0;
-            for (unsigned set=0;set<2;set++) sched_perfcontrol_edge_cpu_rotation_bitmasks_set(set,0,mask);
+        if (slow!=avoided || !told) {
+            uint64_t mask=coral_logical_mask(1u<<7);
+            for (unsigned set=0;set<2;set++)
+                sched_perfcontrol_edge_cpu_rotation_bitmasks_set(set,slow ? 0 : mask,slow ? mask : 0);
             avoided=slow;
+            told=true;
         }
         // The cache they share follows the fastest group that works.
         unsigned shared=0,waiting=0;
@@ -321,9 +325,14 @@ static void coral_governor(void *arg,wait_result_t result)
         (void)coral_l3_vote(&coral_l3,shared,sampled/NSEC_PER_USEC);
         if (cut) __atomic_add_fetch(fresh ? &coral_reductions : &coral_input_drops,1,__ATOMIC_RELAXED);
         if (fresh) __atomic_store_n(&coral_governor_at,sample.at,__ATOMIC_RELEASE);
-        // Never spin or try to catch up on missed deadlines.
-        uint64_t now=mach_absolute_time(),deadline=start+interval;
-        if (deadline<=now) deadline=now+interval;
+        // Never spin or try to catch up on missed deadlines. With nobody at the phone and
+        // little to do a look every four milliseconds will do, two thousand a second kept
+        // a core from its rest all day.
+        bool calm=demand && history[pos].at && !touched && fresh && !__atomic_load_n(&coral_app_live,__ATOMIC_RELAXED) &&
+            util[0]<CORAL_CALM && util[1]<CORAL_CALM && util[2]<CORAL_CALM;
+        uint64_t pace=calm ? interval*8 : interval;
+        uint64_t now=mach_absolute_time(),deadline=start+pace;
+        if (deadline<=now) deadline=now+pace;
         __atomic_store_n(&coral_governor_mark,5,__ATOMIC_RELEASE);
         (void)assert_wait_deadline((event_t)&coral_governor_at,THREAD_UNINT,deadline);
         thread_block(THREAD_CONTINUE_NULL);

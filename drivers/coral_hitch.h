@@ -72,8 +72,8 @@ extern unsigned int inuse_user_ptepages_count, inuse_kernel_ptepages_count, vm_p
 extern void hakios_memory_line(char *, size_t);
 extern uint32_t coral_ram_state(void);
 
-#define LOG_BYTES       (2u << 20)
-#define DEPTH           32
+#define LOG_BYTES       (4u << 20)
+#define DEPTH           72
 #define EVERY           10      /* ms: asked to record from less than this, every frame is sampled from its start */
 #define STACKS          640
 #define THREADS         128
@@ -339,7 +339,8 @@ h_waited(const struct hthread *t, uint64_t at, uint64_t len, uint32_t by)
 }
 
 /* Asked to record every frame: each stay of the busiest app's drawing thread on a processor and each time it is woken, in
- * the lines before its frame. "T" from, for so long, processor, priority, 1 if it went to sleep, on what; "V" when, by. */
+ * the lines before its frame. "T" from, for so long, processor, priority, 1 if it went to sleep, on what, who came after
+ * it there; "V" when, by. */
 static uint32_t h_follow;
 static bool h_tell;
 
@@ -407,7 +408,8 @@ h_replay(uint64_t from, uint64_t to)
 		/* a switch: the thread that was on this CPU is off it */
 		struct hthread *o = on[b];
 		if (o != NULL && h_tell && o->tid == h_follow) {
-			h_put("T %u %u %d %u %u %u\n", us(since[b] - from), us(ts - since[b]), b, o->pri, v.flag, v.hint);
+			h_put("T %u %u %d %u %u %u %u %d\n", us(since[b] - from), us(ts - since[b]), b, o->pri, v.flag, v.hint,
+			    v.tid, v.pid);
 		}
 		if (o != NULL) {
 			o->cpu += ts - since[b];
