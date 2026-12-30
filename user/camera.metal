@@ -180,3 +180,60 @@ kernel void coral_show(texture2d<float> light [[texture(0)]],texture2d<float> ti
     float2 cc=float2((sum.z-y)*0.564334f,(sum.x-y)*0.713267f)*(p.video ? 224.0f/255 : 1)+128.0f/255;
     chroma.write(float4(cc,0,0),at);
 }
+
+#if CORAL_BENCH
+// ---- what things cost on this GPU, measured once by a build with messages (camera_gpu.m) ----
+#define EACH uint2 at [[thread_position_in_grid]]
+kernel void b_fill(texture2d<float,access::write> to [[texture(1)]],EACH) { to.write(float4(0.5f),at); }
+kernel void b_copy(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH) { to.write(from.read(at),at); }
+kernel void b_copy_half(texture2d<half,access::read> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],EACH) { to.write(from.read(at),at); }
+kernel void b_read13(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
+{
+    float s=from.read(at).x;
+    for (uint i=0;i<12;i++) s+=from.read(uint2(int2(at)+around[i])).x;
+    to.write(float4(s),at);
+}
+kernel void b_read13_half(texture2d<half,access::read> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],EACH)
+{
+    half s=from.read(at).x;
+    for (uint i=0;i<12;i++) s+=from.read(uint2(int2(at)+around[i])).x;
+    to.write(half4(s),at);
+}
+kernel void b_gather4(texture2d<float,access::sample> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
+{
+    constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::nearest);
+    float2 uv=float2(at)/float2(2016,1512),t=1/float2(2016,1512);
+    float4 v=from.gather(s,uv)+from.gather(s,uv+float2(2*t.x,0))+from.gather(s,uv+float2(0,2*t.y))+from.gather(s,uv+2*t);
+    to.write(float4(v.x+v.y+v.z+v.w),at);
+}
+kernel void b_sample9(texture2d<float,access::sample> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
+{
+    constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::linear);
+    float2 uv=(float2(at)+0.3f)/float2(2016,1512),t=1.3f/float2(2016,1512);
+    float v=0;
+    for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) v+=from.sample(s,uv+float2(x,y)*t).x;
+    to.write(float4(v),at);
+}
+kernel void b_quad(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
+{
+    for (uint i=0;i<4;i++) { uint2 q=at*2+uint2(i&1,i>>1); to.write(from.read(q),q); }
+}
+kernel void b_multiply64(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
+{
+    float v=from.read(at).x,a=v*0.5f;
+    for (uint i=0;i<64;i++) v=fma(v,a,0.25f);
+    to.write(float4(v),at);
+}
+kernel void b_multiply64_half(texture2d<half,access::read> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],EACH)
+{
+    half v=from.read(at).x,a=v*0.5h;
+    for (uint i=0;i<64;i++) v=fma(v,a,0.25h);
+    to.write(half4(v),at);
+}
+kernel void b_exp12(texture2d<float,access::read> from [[texture(0)]],texture2d<float,access::write> to [[texture(1)]],EACH)
+{
+    float v=from.read(at).x,s=0;
+    for (uint i=0;i<12;i++) s+=exp(-v*float(i));
+    to.write(float4(s),at);
+}
+#endif

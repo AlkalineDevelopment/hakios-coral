@@ -83,7 +83,13 @@ static void end(struct writer *w)
 #ifdef CORAL_GPU
 // Without metal_gmem: drawing in tiles lost the picture under blended layers
 // on this GPU for single frames, black boxes around labels and widgets.
-#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS
+// A build with the camera's messages has every step of a slow picture timed on the GPU.
+#ifdef CORAL_CAMERA_LOG
+#define CORAL_FPS_ARGS " metal_fps=passes"
+#else
+#define CORAL_FPS_ARGS ""
+#endif
+#define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1 metal_procs=" CORAL_METAL_CLIENTS CORAL_FPS_ARGS
 #else
 #define CORAL_CA_ARGS " exec_env=backboardd:CA_DISABLE_ASYNCHRONOUS=1"
 #endif

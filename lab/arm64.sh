@@ -138,7 +138,8 @@ elif [[ $mode != probe ]]; then
             esac
             case ${CORAL_CAMERA:-0} in
                 0) if grep -aFq 'CORAL CAMERA' "$kernel"; then echo "Refusing camera code without CORAL_CAMERA=1" >&2; exit 1; fi ;;
-                1) grep -aFq 'CORAL CAMERA' "$kernel"; flags+=(-DCORAL_CAMERA) ;;
+                1) grep -aFq 'CORAL CAMERA' "$kernel"; flags+=(-DCORAL_CAMERA)
+                   if [[ ${CORAL_CAMERA_LOG:-0} == 1 ]]; then flags+=(-DCORAL_CAMERA_LOG); fi ;;
             esac
             case ${CORAL_CHIPS:-0} in
                 0) if grep -aFq 'CORAL CHIPS' "$kernel"; then echo "Refusing chip probes without CORAL_CHIPS=1" >&2; exit 1; fi ;;

@@ -61,10 +61,20 @@ static id made(id self,SEL sel,long host)
         Ivar v=class_getInstanceVariable(object_getClass(has),absent[i]);
         if (v) *((uint8_t *)has+ivar_getOffset(v))=0;
     }
+    // And it is one of those with a 2x that is no mere enlargement. The app then has both steps
+    // on its zoom button and everything between them on its dial.
+    Ivar two=has ? class_getInstanceVariable(object_getClass(has),"_backQuadraWideSupported") : NULL;
+    if (two) *((uint8_t *)has+ivar_getOffset(two))=1;
+    static const char *const times[]={"_quadraWideRelativeZoomFactor","_quadraWideDisplayZoomFactor"};
+    for (unsigned i=0;two && i<2;i++) {
+        Ivar v=class_getInstanceVariable(object_getClass(has),times[i]);
+        const char *kind=v ? ivar_getTypeEncoding(v) : NULL;
+        if (!kind || strcmp(kind,"d")) continue;
+        double *factor=(double *)((uint8_t *)has+ivar_getOffset(v));
+        if (!(*factor>1)) *factor=2;
+    }
     return has;
 }
-// Buttons for the zoom and not a slider, as on every iPhone with more than one step
-static BOOL yes(__unused id self,__unused SEL sel) { return 1; }
 __attribute__((constructor)) static void coral_viewfinder_start(void)
 {
     Class c=objc_getClass("CAMCaptureCapabilities");
@@ -80,8 +90,6 @@ __attribute__((constructor)) static void coral_viewfinder_start(void)
     bool one=ok && types && !strcmp(types,"@24@0:8q16") && class_getInstanceVariable(c,"_backSuperWideSupported") &&
              class_getInstanceVariable(c,"_backWideDualSupported");
     if (one) made_by_them=(made_fn)method_setImplementation(n,(IMP)made);
-    Method z=c ? class_getInstanceMethod(c,sel_registerName("zoomControlSupported")) : NULL;
-    types=z ? method_getTypeEncoding(z) : NULL;
-    if (one && types && !strcmp(types,"B16@0:8")) (void)method_setImplementation(z,(IMP)yes); else ok=false;
-    motion_note("camera: zoom buttons %s, %s",ok ? "1x and 2x" : "NOT THERE",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
+    const bool two=one && class_getInstanceVariable(c,"_backQuadraWideSupported");
+    motion_note("camera: zoom buttons %s, %s",two ? "1x and 2x" : "NOT THERE",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
 }

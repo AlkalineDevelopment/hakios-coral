@@ -25,7 +25,7 @@ static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_li
 extern void hakios_camera_say(const char *format,...) __attribute__((format(printf,1,2)));
 #define say hakios_camera_say
 
-enum { ROOMS=3 };                       // One is filled, one is drawn, one waits
+enum { ROOMS=2 };                       // One is drawn, one waits. More would only be older pictures
 static struct {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
@@ -128,6 +128,50 @@ static id<MTLTexture> plane(CVPixelBufferRef pb,size_t n,MTLPixelFormat format)
     return [gpu.device newTextureWithDescriptor:d iosurface:s plane:n];
 }
 
+#if CORAL_BENCH
+// Every step and some simple things, each by itself four times over, in milliseconds a time. The
+// textures hold the last frame. Nothing is shown of it.
+static void bench(struct picture p)
+{
+    static const char *const simple[]={"b_fill","b_copy","b_copy_half","b_quad","b_read13","b_read13_half","b_gather4","b_sample9","b_multiply64","b_multiply64_half","b_exp12"};
+    static const char *const steps[STEPS]={"unpack","colours","light","tint","show"};
+    enum { SIMPLE=sizeof(simple)/sizeof(simple[0]) };
+    dispatch_data_t data=dispatch_data_create(camera_metallib,camera_metallib_len,NULL,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+    id<MTLLibrary> library=[gpu.device newLibraryWithData:data error:NULL];
+    id<MTLTexture> narrow=made(MTLPixelFormatR8Unorm,p.width,p.height),two=made(MTLPixelFormatRG8Unorm,p.width/2,p.height/2);
+    float grid[3*17*13];
+    char line[200]="";
+    for (unsigned i=0;i<3*17*13;i++) grid[i]=1;
+    for (unsigned i=0;i<SIMPLE+STEPS+1;i++) {
+        const int step=(int)i-SIMPLE;
+        id<MTLFunction> f=i<SIMPLE ? [library newFunctionWithName:@(simple[i])] : nil;
+        id<MTLComputePipelineState> state=i<SIMPLE ? (f ? [gpu.device newComputePipelineStateWithFunction:f error:NULL] : nil) : step<STEPS ? gpu.step[step] : gpu.step[UNPACK];
+        if (!state) { say("bench: no %s",i<SIMPLE ? simple[i] : "step"); continue; }
+        id<MTLCommandBuffer> c=[gpu.queue commandBuffer];
+        id<MTLComputeCommandEncoder> e=[c computeCommandEncoder];
+        [e setComputePipelineState:state];
+        [e setBytes:&p length:sizeof(p) atIndex:1];
+        [e setBuffer:gpu.room[0].memory offset:0 atIndex:0];
+        [e setBytes:grid length:sizeof(grid) atIndex:2];
+        uint32_t w=p.width,h=p.height;
+        if (i<SIMPLE) {
+            [e setTexture:gpu.light atIndex:0];
+            [e setTexture:i ? gpu.smooth : narrow atIndex:1];
+            if (!strcmp(simple[i],"b_quad")) { w/=2; h/=2; }
+        } else if (step==UNPACK || step==STEPS) { [e setTexture:gpu.sensor atIndex:0]; w/=4; if (step==STEPS) w=h=8; }
+        else if (step==COLOURS) { [e setTexture:gpu.sensor atIndex:0]; [e setTexture:gpu.light atIndex:1]; [e setTexture:gpu.colour atIndex:2]; w=w/2+1; h=h/2+1; }
+        else if (step==LIGHT) { [e setTexture:gpu.light atIndex:0]; [e setTexture:gpu.smooth atIndex:1]; }
+        else if (step==TINT) { [e setTexture:gpu.colour atIndex:0]; [e setTexture:gpu.tint atIndex:1]; w=w/2+1; h=h/2+1; }
+        else { [e setTexture:gpu.smooth atIndex:0]; [e setTexture:gpu.tint atIndex:1]; [e setTexture:narrow atIndex:2]; [e setTexture:two atIndex:3]; p.out_width=w; p.out_height=h; p.crop[0]=p.crop[1]=0; p.crop[2]=w; p.crop[3]=h; [e setBytes:&p length:sizeof(p) atIndex:1]; w/=2; h/=2; }
+        for (unsigned k=0;k<4;k++) [e dispatchThreadgroups:MTLSizeMake((w+7)/8,(h+7)/8,1) threadsPerThreadgroup:MTLSizeMake(8,8,1)];
+        [e endEncoding];
+        [c commit];
+        [c waitUntilCompleted];
+        snprintf(line+strlen(line),sizeof(line)-strlen(line)," %s %.2f",i<SIMPLE ? simple[i]+2 : step<STEPS ? steps[step] : "nothing",(c.GPUEndTime-c.GPUStartTime)*250);
+        if (i%6==5 || i==SIMPLE+STEPS) { say("bench:%s",line); line[0]=0; }
+    }
+}
+#endif
 bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,const uint8_t *raw,CVPixelBufferRef const *pictures,unsigned count,
                      void (*done)(void *context,bool drawn),void *context)
 {
@@ -204,6 +248,10 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                 }];
                 [commands commit];
                 ok=true;
+#if CORAL_BENCH
+                static unsigned benched;
+                if (++benched==120) { struct picture q=p; dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{ @autoreleasepool { bench(q); } }); }
+#endif
             } else {
                 say("GPU: NO WAY INTO a picture of %zux%zu",CVPixelBufferGetWidth(pictures[0]),CVPixelBufferGetHeight(pictures[0]));
                 if (++gpu.failures==3) say("GPU: GIVEN UP after three failures, the processor draws the pictures");
@@ -220,6 +268,12 @@ static void there(void *context,bool drawn)
     struct waiting *w=context;
     w->drawn=drawn;
     dispatch_semaphore_signal(w->there);
+}
+void coral_gpu_wait(void)
+{
+    pthread_mutex_lock(&gpu_lock);
+    while (gpu.ready && gpu.room[0].busy && gpu.room[1].busy) pthread_cond_wait(&gpu_free,&gpu_lock);
+    pthread_mutex_unlock(&gpu_lock);
 }
 bool coral_gpu_draw(const struct isp *isp,const struct hakios_camera_frame *f,const uint8_t *raw,CVPixelBufferRef picture)
 {

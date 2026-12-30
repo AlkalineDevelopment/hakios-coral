@@ -346,6 +346,14 @@ void hakios_gpu_worked(uint64_t *microseconds,uint32_t *submissions,uint32_t by[
 // Who wants to know what each submission took, under the same lock
 void coral_gpu_note(void (*note)(uint32_t fence,uint64_t ticks));
 void coral_gpu_note(void (*note)(uint32_t fence,uint64_t ticks)) { core.note=note; }
+// The clock and the most the heat allows now, in MHz
+void coral_gpu_clock(uint32_t mhz[2]);
+void coral_gpu_clock(uint32_t mhz[2])
+{
+    unsigned most=heat_fresh() ? gpu_ceiling() : 1;
+    mhz[0]=coral_gpu_row[core.level<CORAL_GPU_ROWS ? core.level : 0].khz/1000;
+    mhz[1]=coral_gpu_row[most<CORAL_GPU_ROWS ? most : 0].khz/1000;
+}
 
 // Called with the clients' lock held. A full ring drains while the core
 // works, so wait for room as long as something still finishes.

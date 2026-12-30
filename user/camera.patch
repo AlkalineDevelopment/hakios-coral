@@ -1,5 +1,5 @@
 diff --git a/components/camera/src/camera_device.c b/components/camera/src/camera_device.c
-index 0224877..35eb7b5 100644
+index 0224877..a49a770 100644
 --- a/components/camera/src/camera_device.c
 +++ b/components/camera/src/camera_device.c
 @@ -49,6 +49,8 @@
@@ -919,7 +919,16 @@ index 0224877..35eb7b5 100644
  				/* another camera's frames (the kernel's last sensor): changed, and the next ones are this one's */
  				if (!switched) {
  					struct hakios_camera_command c = { .command = HAKIOS_CAMERA_SENSOR, .a = sensor_of(s->camera, &head), .b = ~0u };
-@@ -1695,6 +1807,14 @@ worker(void *context)
+@@ -1682,6 +1794,8 @@ worker(void *context)
+ 			say("frames of %ux%u from the kernel (the %s)", head.width, head.height, s->camera->name);
+ 			continue;
+ 		}
++		/* (the GPU first: the frame that is read then is the newest) */
++		coral_gpu_wait();
+ 		uint64_t r0 = mach_absolute_time();
+ 		n = read(device, buffer, bytes);
+ 		uint64_t r1 = mach_absolute_time();
+@@ -1695,6 +1809,14 @@ worker(void *context)
  		 * five of them in a row ended the frames for good)
  		 */
  		if (n >= (ssize_t)sizeof(head) && !same_shape(f, &head)) {
@@ -934,7 +943,7 @@ index 0224877..35eb7b5 100644
  			say("the kernel's frames changed shape (%ux%u, camera %u): sized again", f->width, f->height, f->sensor);
  			free(buffer);
  			buffer = NULL;
-@@ -1717,8 +1837,20 @@ worker(void *context)
+@@ -1717,8 +1839,20 @@ worker(void *context)
  		if (window_start == 0) window_start = r0;
  		t_wait += r0 - mark;
  		t_read += r1 - r0;
@@ -956,7 +965,7 @@ index 0224877..35eb7b5 100644
  		if (f->sensor != tuned_for) {
  			tuned_for = f->sensor;
  			load_tuning(&isp, f);
-@@ -1730,25 +1862,44 @@ worker(void *context)
+@@ -1730,25 +1864,44 @@ worker(void *context)
  		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
  		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
  		isp_tune(&isp, lux, cct);
@@ -1012,7 +1021,7 @@ index 0224877..35eb7b5 100644
  
  		/*
  		 * Only once the graph has started the stream. Its PixelBufferHandler blocks hand the buffer
-@@ -1767,6 +1918,13 @@ worker(void *context)
+@@ -1767,6 +1920,13 @@ worker(void *context)
  		}
  		pthread_mutex_lock(&s->lock);
  		uint64_t d_first = mach_absolute_time();
@@ -1026,7 +1035,7 @@ index 0224877..35eb7b5 100644
  		for (int i = 0; s->graph_running && i < OUTPUTS; i++) {
  			struct output *out = &s->out[i];
  
-@@ -1780,7 +1938,7 @@ worker(void *context)
+@@ -1780,7 +1940,7 @@ worker(void *context)
  			if (out->handler == NULL || out->config == NULL || !(out->enabled || i == 0)) {
  				continue;
  			}
@@ -1035,7 +1044,7 @@ index 0224877..35eb7b5 100644
  				continue;
  			}
  			uint64_t d0 = mach_absolute_time();
-@@ -1843,6 +2001,15 @@ worker(void *context)
+@@ -1843,6 +2003,15 @@ worker(void *context)
  			    (double)f->gain / f->gain_unity, isp.digital, st.mean[1], isp.wb[0], isp.wb[2], lux, cct);
  		}
  	}
@@ -1051,7 +1060,7 @@ index 0224877..35eb7b5 100644
  	free(buffer);
  	close(device);
  	if (isp.tuning != NULL) {
-@@ -2108,6 +2275,7 @@ stream_create(CFAllocatorRef allocator, const struct camera *camera, CFStringRef
+@@ -2108,6 +2277,7 @@ stream_create(CFAllocatorRef allocator, const struct camera *camera, CFStringRef
  	s->zoom = 1;
  	s->af_window[0] = s->af_window[1] = 0.3f;
  	s->af_window[2] = s->af_window[3] = 0.7f;

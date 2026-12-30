@@ -35,6 +35,7 @@ bool coral_gpu_draw(const struct isp *isp,const struct hakios_camera_frame *f,co
     (void)isp; (void)f; (void)raw; (void)pb; (void)video;
     return false;
 }
+void coral_gpu_wait(void) {}
 #endif
 
 static int from;

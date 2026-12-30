@@ -1,21 +1,20 @@
 Say every five seconds which program the graphics chip worked for, and how long.
 
 --- a/drivers/iokit/BoardGPU.cpp	2026-12-30 00:15:58
-+++ b/drivers/iokit/BoardGPU.cpp	2026-12-30 00:20:33
-@@ -81,6 +81,7 @@
++++ b/drivers/iokit/BoardGPU.cpp	2026-12-30 00:29:04
+@@ -81,6 +81,8 @@
  bool hakios_gpu_done(uint32_t fence);
  uint32_t hakios_gpu_last(void);
  void hakios_gpu_worked(uint64_t * microseconds, uint32_t * submissions, uint32_t by[7]);
 +void coral_gpu_note(void (*note)(uint32_t fence, uint64_t ticks));
++void coral_gpu_clock(uint32_t mhz[2]);
  void hakios_gpu_report(const char * why);
  void hakios_gpu_ib(uint64_t ib[2]);
  static void gpuSayWhose(void);
-@@ -319,9 +320,57 @@
- 	if (fence != 0) {
- 		gGPUOwners[fence % GPU_OWNERS].fence = fence;
+@@ -321,7 +323,60 @@
  		gGPUOwners[fence % GPU_OWNERS].pid = pid;
-+	}
-+}
+ 	}
+ }
 +
 +/* The core's time by program, for the line every five seconds. */
 +static struct {
@@ -23,7 +22,7 @@ Say every five seconds which program the graphics chip worked for, and how long.
 +	uint32_t count;
 +	uint64_t ticks;
 +} gGPUPrograms[10];                             /* (the last one: everybody there was no room for) */
-+
+ 
 +static void
 +gpuProgramNote(uint32_t fence, uint64_t ticks)
 +{
@@ -33,12 +32,12 @@ Say every five seconds which program the graphics chip worked for, and how long.
 +
 +	while (i < last && gGPUPrograms[i].count != 0 && gGPUPrograms[i].pid != pid) {
 +		i++;
- 	}
++	}
 +	gGPUPrograms[i].pid = i == last ? -1 : pid;
 +	gGPUPrograms[i].count++;
 +	gGPUPrograms[i].ticks += ticks;
- }
- 
++}
++
 +static void
 +gpuProgramSay(void)
 +{
@@ -60,7 +59,12 @@ Say every five seconds which program the graphics chip worked for, and how long.
 +		    gGPUPrograms[i].ticks * 10 / 192 / gGPUPrograms[i].count);
 +	}
 +	if (n != 0) {
-+		IOLog("HakiosGPU: by program:%s\n", line);
++		uint32_t mhz[2] = { 0, 0 };
++
++#if CORAL_GPU
++		coral_gpu_clock(mhz);
++#endif
++		IOLog("HakiosGPU: by program:%s; at %u MHz of %u\n", line, mhz[0], mhz[1]);
 +	}
 +	bzero(gGPUPrograms, sizeof(gGPUPrograms));
 +}
@@ -68,7 +72,7 @@ Say every five seconds which program the graphics chip worked for, and how long.
  static int
  gpuStuckOwner(uint32_t * stuck)
  {
-@@ -2655,6 +2704,9 @@
+@@ -2655,6 +2710,9 @@
  		}
  	}
  	gpuOwnerNote(request->fence, fPid);
@@ -78,7 +82,7 @@ Say every five seconds which program the graphics chip worked for, and how long.
  	/* (after the submission given again, too: clientClose() and gpu_fair_ms wait for this one) */
  	fLastFence = request->fence != 0 ? request->fence : fLastFence;
  	if (gpu_log && request->fence != 0) {
-@@ -2720,6 +2772,7 @@
+@@ -2720,6 +2778,7 @@
  		absolutetime_to_nanoseconds(gGPUStat.waiting, &waiting);
  		absolutetime_to_nanoseconds(gGPUStat.taking, &taking);
  		hakios_gpu_worked(&worked, &timed, by);

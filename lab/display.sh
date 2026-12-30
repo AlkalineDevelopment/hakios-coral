@@ -34,11 +34,13 @@ if [[ ${CORAL_CAMERA:-0} == 1 ]]; then
     mkdir "$work/display/private"
     python3 -B tools/camera_tuning.py "$lab/private/google/vendor-image/camera" "$work/display/private/coral_tuning.h"
     tuning+=(-DCORAL_TUNING "-I$work/display/private")
+    bench=()
+    if [[ ${CORAL_CAMERA_LOG:-0} == 1 ]]; then bench=(-DCORAL_BENCH=1); fi
     # The pictures on the GPU. Needs Xcode's Metal Toolchain: xcodebuild -downloadComponent MetalToolchain
-    xcrun -sdk iphoneos metal -std=ios-metal2.4 -target air64-apple-ios16.5 -O2 -Wall -Werror -c user/camera.metal -o "$work/display/private/camera.air"
+    xcrun -sdk iphoneos metal -std=ios-metal2.4 -target air64-apple-ios16.5 -O2 -Wall -Werror ${bench[@]+"${bench[@]}"} -c user/camera.metal -o "$work/display/private/camera.air"
     xcrun -sdk iphoneos metallib "$work/display/private/camera.air" -o "$work/display/private/camera.metallib"
     python3 -B tools/metallib_header.py "$work/display/private/camera.metallib" "$work/display/private/camera_metallib.h" camera_metallib
-    tuning+=(-DCORAL_CAMERA_GPU -fobjc-arc "-I$camera" -framework Metal -framework Foundation user/camera_gpu.m)
+    tuning+=(-DCORAL_CAMERA_GPU ${bench[@]+"${bench[@]}"} -fobjc-arc "-I$camera" -framework Metal -framework Foundation user/camera_gpu.m)
 fi
 # The slider and the switch of Auto-Brightness, for the kernel's backlight.
 light="$work/display/inject_brightness.c"
