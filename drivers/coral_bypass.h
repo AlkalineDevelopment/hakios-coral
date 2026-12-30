@@ -24,3 +24,25 @@ static inline enum coral_bypass coral_bypass_allow(uint64_t pfr1,coral_firmware 
     (void)ask(SMCCC_WORKAROUND_2,0);
     return BYPASS_RELEASED;
 }
+
+// What it is worth, and whether it is so. Every round a store goes to an address that has
+// to be fetched from the shared cache first, some 30 ns, and twelve loads follow that have
+// nothing to do with it, each needing the one before. Held back they start when the
+// address is there, otherwise they are done by then. `far` is coral_l3_chain()'s megabyte.
+enum { BYPASS_ROUNDS=4096, BYPASS_LOADS=12, BYPASS_NEAR=64 };
+static inline void coral_bypass_near(volatile uint32_t near[BYPASS_NEAR])
+{
+    for (unsigned i=0;i<BYPASS_NEAR;i++) near[i]=(i*5+1)%BYPASS_NEAR;
+}
+static inline unsigned coral_bypass_rounds(const volatile uint32_t *far,const volatile uint32_t near[BYPASS_NEAR],
+                                           volatile uint32_t sink[16],unsigned *at)
+{
+    unsigned n=0,from=*at;
+    for (unsigned i=0;i<BYPASS_ROUNDS;i++) {
+        from=far[from*16];
+        sink[from%16]=i;
+        for (unsigned k=0;k<BYPASS_LOADS;k++) n=near[n];
+    }
+    *at=from;
+    return n;
+}

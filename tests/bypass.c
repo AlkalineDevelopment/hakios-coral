@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include "../drivers/coral_bypass.h"
+#include "../drivers/coral_l3.h"
+#include <stdlib.h>
 
 static int32_t features,version,needed;
 static unsigned asked,released;
@@ -31,5 +33,17 @@ int main(void)
     needed=-2; assert(coral_bypass_allow(0,firmware)==BYPASS_NOT_SAID && !released);
     needed=1; assert(coral_bypass_allow(0,firmware)==BYPASS_SAFE && !released);
     needed=0; assert(coral_bypass_allow(0,firmware)==BYPASS_RELEASED && released==1);
+    // The measurement: the same way through both arrays every time, with every store inside its own.
+    uint32_t *far=calloc(CORAL_L3_LINES,64),near[BYPASS_NEAR],sink[18]={[16]=7,[17]=7};
+    unsigned at=0,again=0;
+    assert(far);
+    coral_l3_chain(far);
+    coral_bypass_near(near);
+    unsigned a=coral_bypass_rounds(far,near,sink,&at),b=coral_bypass_rounds(far,near,sink,&again);
+    assert(a==b && at==again && at && at<CORAL_L3_LINES && a<BYPASS_NEAR && sink[16]==7 && sink[17]==7);
+    unsigned step=0,all=0;
+    do { step=near[step]; all++; } while (step);
+    assert(all==BYPASS_NEAR);
+    free(far);
     puts("PASS Coral loads before stores: the bit, the firmware and neither");
 }
