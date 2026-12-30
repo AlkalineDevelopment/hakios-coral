@@ -32,4 +32,4 @@ Independent research project. Apple and Google do not sponsor it. Supply your ow
 
 [Build and test the standalone Pixel loader](docs/display.md). The test runs the same ARM64 code under QEMU with Coral and Flame device trees. Temporary device tests are supervised separately. No command in this guide unlocks or flashes a phone.
 
-[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md) · [Memory map](docs/memory.md) · [Wi-Fi and the open network rule question](docs/network.md) · [90 Hz target](docs/display.md#native-90-hz-target)
+[Browse the boot photos](docs/gallery.md) · [Hardware log](docs/hardware.md) · [Storage tests](docs/storage.md) · [Memory map](docs/memory.md) · [Wi-Fi and the open network rule question](docs/network.md) · [Bluetooth](docs/bluetooth.md) · [90 Hz target](docs/display.md#native-90-hz-target)
