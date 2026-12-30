@@ -27,6 +27,16 @@ const void *coral_tuning(const char *path,size_t *bytes)
     return NULL;
 }
 
+#ifndef CORAL_CAMERA_GPU
+#include <CoreVideo/CoreVideo.h>
+#include "camera_gpu.h"
+bool coral_gpu_draw(const struct isp *isp,const struct hakios_camera_frame *f,const uint8_t *raw,CVPixelBufferRef pb,bool video)
+{
+    (void)isp; (void)f; (void)raw; (void)pb; (void)video;
+    return false;
+}
+#endif
+
 static int from;
 static void *lines(void *ignored)
 {
@@ -42,7 +52,7 @@ static void *lines(void *ignored)
             size_t length=end ? (size_t)(end-line) : n,used=end ? length+1 : n;
             line[length]=0;
             const char *text=!strncmp(line,"hakios: ",8) ? line+8 : line;
-            if (*text) motion_note("%.180s",text);
+            if (*text) motion_note("%.225s",text);
             memmove(line,line+used,n-used);
             n-=used;
         }

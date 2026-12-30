@@ -106,6 +106,10 @@ static void colours(void)
         int r=p>>16&255,g=p>>8&255,b=p&255;
         assert(abs(r-g)<4 && abs(b-g)<4 && g>200 && !(k&0xffffff));
     }
+    static uint32_t pairs[W/2*H];
+    coral_cap_pairs(raw,W,H,pairs);
+    for (unsigned y=0;y<H;y++) for (unsigned x=0;x<W;x+=2)
+        assert(pairs[y*W/2+x/2]==(cap_pixel(raw+y*80,x)|cap_pixel(raw+y*80,x+1)<<10) && !(pairs[y*W/2+x/2]>>20));
     assert(cap_root(0)==0 && cap_root(65025)==255 && cap_root(65024)==254);
 }
 

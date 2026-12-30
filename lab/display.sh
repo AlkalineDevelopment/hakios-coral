@@ -34,6 +34,11 @@ if [[ ${CORAL_CAMERA:-0} == 1 ]]; then
     mkdir "$work/display/private"
     python3 -B tools/camera_tuning.py "$lab/private/google/vendor-image/camera" "$work/display/private/coral_tuning.h"
     tuning+=(-DCORAL_TUNING "-I$work/display/private")
+    # The pictures on the GPU. Needs Xcode's Metal Toolchain: xcodebuild -downloadComponent MetalToolchain
+    xcrun -sdk iphoneos metal -std=ios-metal2.4 -target air64-apple-ios16.5 -O2 -Wall -Werror -c user/camera.metal -o "$work/display/private/camera.air"
+    xcrun -sdk iphoneos metallib "$work/display/private/camera.air" -o "$work/display/private/camera.metallib"
+    python3 -B tools/camera_metallib.py "$work/display/private/camera.metallib" "$work/display/private/camera_metallib.h"
+    tuning+=(-DCORAL_CAMERA_GPU -fobjc-arc "-I$camera" -framework Metal -framework Foundation user/camera_gpu.m)
 fi
 # The slider and the switch of Auto-Brightness, for the kernel's backlight.
 light="$work/display/inject_brightness.c"
@@ -93,7 +98,7 @@ while read -r library; do
         libcoral-network.dylib) component "$library" -framework CoreFoundation user/network.c ;;
         libcoral-bluetooth.dylib) component "$library" -framework CoreFoundation -framework IOKit user/bluetooth.c ;;
         libcoral-capture.dylib)
-            component "$library" ${tuning[@]+"${tuning[@]}"} -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
+            component "$library" ${tuning[@]+"${tuning[@]}"} -Iuser -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
                 user/capture.c "$camera/inject_capture.c" "$camera/camera_device.c" "$camera/camera_isp.c" ;;
         libcoral-viewfinder.dylib)
             component "$library" "-DCORAL_CAMERA_LOG=${CORAL_CAMERA_LOG:-0}" -framework CoreFoundation -lobjc "$camera/inject_camera_app.c" user/viewfinder.c user/apps.c user/dictation.m ;;

@@ -13,7 +13,7 @@ static inline int coral_media_value(const char *part,int what)
     static const struct { const char *name; int part,most; } parts[]={
         {"audio",MEDIA_AUDIO,11},       // Steps of the audio DSP's start. 0 turns it off
         {"sound",MEDIA_SOUND,4},        // coral_sound.c. 4 is what iOS plays, 0 stops it
-        {"camera",MEDIA_CAMERA,8},      // coral_camera.c. 1 the regulator, 2 to 4 one camera's id, 6 to 8 its picture
+        {"camera",MEDIA_CAMERA,11},     // coral_camera.c. 1 the regulator, 2 to 4 one camera's id, 6 to 8 its picture, 9 to 11 raw
         {"chips",MEDIA_CHIPS,2},        // coral_chips.c. 1 the amplifiers' ids, 2 the microphones' chip
         {"port",MEDIA_PORT,255},        // The same. So many seconds of what is in the USB-C port
     };

@@ -183,7 +183,7 @@ class ChipTest(unittest.TestCase):
 #include "coral_media.h"
 int main(void) {
     assert(coral_media_value("audio", 11) == 11 && coral_media_value("audio", 12) == -1 && coral_media_value("audio", -1) == -1);
-    assert(coral_media_value("sound", 4) == 0x104 && coral_media_value("camera", 8) == 0x208 && coral_media_value("camera", 9) == -1);
+    assert(coral_media_value("sound", 4) == 0x104 && coral_media_value("camera", 11) == 0x20b && coral_media_value("camera", 12) == -1);
     assert(coral_media_value("chips", 2) == 0x302 && coral_media_value("port", 255) == 0x4ff && coral_media_value("port", 256) == -1);
     assert(coral_media_value("speaker", 1) == -1 && coral_media_value("", 0) == -1);
 }
@@ -314,6 +314,33 @@ class FirmwareTest(unittest.TestCase):
             (folder / "adsp.b03").write_bytes(b"short")
             with self.assertRaises(ValueError):
                 adsp_firmware.files(folder)
+
+
+COMMON = LAB / "hakios-dev"
+
+
+@unittest.skipUnless(sys.platform == "darwin" and (COMMON / ".git").exists() and
+                     not subprocess.run(["xcrun", "-sdk", "macosx", "metal", "--version"], capture_output=True).returncode,
+                     "needs a Mac's GPU, the Metal Toolchain and the pinned checkout")
+class PictureTest(unittest.TestCase):
+    def test_colours_on_the_gpu(self):
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            names = ["components/camera/src/" + n for n in ("camera_device.c", "camera_isp.c", "camera_isp.h", "inject_capture.c")]
+            for name in names + ["userland/userland/src/board/camera.h"]:
+                (work / name).parent.mkdir(parents=True, exist_ok=True)
+                (work / name).write_bytes(subprocess.check_output(["git", "-C", COMMON, "show", f"af2c28996adea7dabcc63fe323a8170e1e8b9dd3:{name}"]))
+            subprocess.run(["git", "apply", "--no-index", ROOT / "user/camera.patch"], cwd=work, check=True)
+            mac = ["xcrun", "-sdk", "macosx"]
+            subprocess.run([*mac, "metal", "-std=macos-metal2.4", "-O2", "-Wall", "-Werror", "-c", ROOT / "user/camera.metal", "-o", work / "c.air"], check=True)
+            subprocess.run([*mac, "metallib", work / "c.air", "-o", work / "c.metallib"], check=True)
+            subprocess.run([sys.executable, "-B", ROOT / "tools/camera_metallib.py", work / "c.metallib", work / "camera_metallib.h"], check=True)
+            src = work / "components/camera/src"
+            subprocess.run([*mac, "clang", "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations", "-O1", "-fobjc-arc", "-I", work, "-I", src,
+                            "-I", ROOT / "user", *(x for n in ("Foundation", "Metal", "CoreVideo", "IOSurface", "CoreGraphics", "ImageIO")
+                                                   for x in ("-framework", n)),
+                            ROOT / "tools/camera_try.m", ROOT / "user/camera_gpu.m", src / "camera_isp.c", "-o", work / "camera-try"], check=True)
+            self.assertEqual(subprocess.run([work / "camera-try", "test"], stdout=subprocess.PIPE, text=True).stdout, "CAMERA GPU PASS\n")
 
 
 if __name__ == "__main__":

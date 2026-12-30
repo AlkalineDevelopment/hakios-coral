@@ -1,8 +1,16 @@
 diff --git a/components/camera/src/camera_device.c b/components/camera/src/camera_device.c
-index 0224877..15740b0 100644
+index 0224877..79aa3bb 100644
 --- a/components/camera/src/camera_device.c
 +++ b/components/camera/src/camera_device.c
-@@ -489,7 +489,7 @@ static const struct camera {
+@@ -49,6 +49,7 @@
+ #include <time.h>
+ #include <unistd.h>
+ #include "camera_isp.h"
++#include "camera_gpu.h"
+ 
+ void hakios_camera_say(const char *format, ...) __attribute__((format(printf, 1, 2)));
+ 
+@@ -489,7 +490,7 @@ static const struct camera {
  	 */
  	{ false, "Back Camera", "com.apple.avfoundation.avcapturedevice.built-in_video:0", 4.25, 1.8, 1.4, 68.0,
  	  { { 4224, 3168, 60, true, 0, 0, 4032, 3024 }, { 4224, 3168, 30, true, 2304, 1728, 4224, 2376 },
@@ -11,7 +19,7 @@ index 0224877..15740b0 100644
  	{ true, "Front Camera", "com.apple.avfoundation.avcapturedevice.built-in_video:1", 2.71, 2.2, 1.0, 70.0,
  	  { { 4032, 3024, 30, true, 0, 0, 4032, 3024 }, { 4032, 3024, 30, true, 2112, 1584, 4032, 2268 },
  	    { 4032, 2272, 30, true, 0, 0, 4032, 2268 } }, 0x0514, 1.0 },
-@@ -508,6 +508,45 @@ sensor_of(const struct camera *camera, const struct hakios_camera_frame *head)
+@@ -508,6 +509,56 @@ sensor_of(const struct camera *camera, const struct hakios_camera_frame *head)
  	return camera->front && head->darwin_front != HAKIOS_CAMERA_NONE ? head->darwin_front : head->darwin_back;
  }
  
@@ -40,24 +48,35 @@ index 0224877..15740b0 100644
 +
 +	return z < 1 ? 1 : z;
 +}
-+/* the sensor for this zoom; in the dark the first one, whose lens gives twice the light */
++/*
++ * The sensor for this zoom; in the dark the first one, whose lens gives twice the light. LUX is the scene's as the lens
++ * in use sees it: through the second one it is a doubling of the exposure darker (46), and without that taken off each
++ * lens would send to the other for ever. The light has its say only some seconds after the last change.
++ */
++#define SECOND_IS_DARKER        46
 +static uint32_t
-+lens_for(const struct camera *camera, const struct hakios_camera_frame *f, float zoom, float lux)
++lens_for(const struct camera *camera, const struct hakios_camera_frame *f, float zoom, float lux, double seconds)
 +{
 +	float at = closer(f);
++	bool second = is_second(f), dark;
 +
 +	if (camera->front || at == 0) {
 +		return sensor_of(camera, f);
 +	}
-+	bool second = is_second(f) ? zoom > at * 0.95f && lux < 440 : zoom >= at * 1.02f && lux < 400;
-+
++	if (second) {
++		dark = seconds > 5 && lux - SECOND_IS_DARKER > 450;
++		second = zoom > at * 0.95f && !dark;
++	} else {
++		dark = lux > 400 || seconds < 1;
++		second = zoom >= at * 1.02f && !dark;
++	}
 +	return second ? (uint32_t)f->unused - 1 : f->darwin_back;
 +}
 +
  struct stream {
  	CFArrayRef      formats;
  	CFDictionaryRef supported;
-@@ -787,6 +826,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
+@@ -787,6 +838,9 @@ stream_set_property(CMBaseObjectRef o, CFStringRef key, CFTypeRef value)
  		 * NaN: 1, not a NaN crop) */
  		double base = s->camera->base_zoom > 0 ? s->camera->base_zoom : 1;
  
@@ -67,7 +86,7 @@ index 0224877..15740b0 100644
  		s->zoom_asked = (float)zoom;
  		zoom = zoom / base;
  		zoom = !(zoom >= 1) ? 1 : zoom > MAX_ZOOM ? MAX_ZOOM : zoom;
-@@ -1091,7 +1133,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
+@@ -1091,7 +1145,7 @@ frame_metadata(const struct isp *isp, const struct hakios_camera_frame *f, const
  	/* (in the units it asked in: the sensor's zoom times the camera's base, or what it asked when that was less) */
  	{
  		double base = st_of != NULL && st_of->camera->base_zoom > 0 ? st_of->camera->base_zoom : 1, asked = st_of != NULL ? st_of->zoom_asked : 0;
@@ -76,15 +95,42 @@ index 0224877..15740b0 100644
  
  		md_put(m, MD_ZOOM, number_f(asked > 0 && asked < applied ? asked : applied));
  	}
-@@ -1610,6 +1652,7 @@ worker(void *context)
+@@ -1168,7 +1222,13 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 	struct render_job job = { isp, f, raw, pb, pf, width, height, 8, strcmp(out->name, "StillImage") == 0 && pf != PF_BGRA };
+ 	uint64_t began = mach_absolute_time();
+ 
+-	dispatch_apply_f(job.pieces, dispatch_get_global_queue(qos, 0), &job, render_piece);
++	const bool drawn = pf != PF_BGRA && coral_gpu_draw(isp, f, raw, pb, pf == PF_420V);
++
++	if (drawn) {
++		__atomic_store_n(&job.done, job.pieces, __ATOMIC_RELEASE);
++	} else {
++		dispatch_apply_f(job.pieces, dispatch_get_global_queue(qos, 0), &job, render_piece);
++	}
+ 	/*
+ 	 * Under iOS 27 here the preview showed the picture in bands, the rest of each frame black, at 6.5 frames a second;
+ 	 * with one piece the whole picture, at 0.9. The pieces now count themselves, each with a release as it ends and
+@@ -1198,8 +1258,8 @@ deliver(struct stream *s, struct output *out, const struct isp *isp, const struc
+ 		if (tb.denom == 0) {
+ 			mach_timebase_info(&tb);
+ 		}
+-		say("%s: %ux%u made of every pixel in %.0f ms", out->name, width, height,
+-		    (double)(mach_absolute_time() - began) * tb.numer / tb.denom / 1e6);
++		say("%s: %ux%u made of every pixel in %.0f ms%s", out->name, width, height,
++		    (double)(mach_absolute_time() - began) * tb.numer / tb.denom / 1e6, drawn ? " by the GPU" : "");
+ 	}
+ 	CVPixelBufferUnlockBaseAddress(pb, 0);
+ 	CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVAttachmentMode_ShouldPropagate);
+@@ -1610,6 +1670,8 @@ worker(void *context)
  	size_t bytes = 0;
  	uint32_t tuned_for = ~0u;
  	bool switched = false;
 +	uint64_t lens_asked = 0;        /* (when another lens was asked for: 0, none) */
++	uint64_t lens_since = 0;        /* (the first picture through the one in use) */
  	float lux = -1, cct = -1;
  	struct af af = { 0 };
  	int device = open(HAKIOS_CAMERA_DEVICE, O_RDWR), failures = 0;
-@@ -1631,6 +1674,14 @@ worker(void *context)
+@@ -1631,6 +1693,14 @@ worker(void *context)
  		return NULL;
  	}
  	isp_init(&isp);
@@ -99,7 +145,7 @@ index 0224877..15740b0 100644
  	/* (where a frame's time goes, said every 60 frames: the read, the statistics and exposure, the focus, each output) */
  	mach_timebase_info_data_t tb;
  	mach_timebase_info(&tb);
-@@ -1652,7 +1703,7 @@ worker(void *context)
+@@ -1652,7 +1722,7 @@ worker(void *context)
  				}
  				continue;
  			}
@@ -108,7 +154,7 @@ index 0224877..15740b0 100644
  				/* another camera's frames (the kernel's last sensor): changed, and the next ones are this one's */
  				if (!switched) {
  					struct hakios_camera_command c = { .command = HAKIOS_CAMERA_SENSOR, .a = sensor_of(s->camera, &head), .b = ~0u };
-@@ -1695,6 +1746,13 @@ worker(void *context)
+@@ -1695,6 +1765,14 @@ worker(void *context)
  		 * five of them in a row ended the frames for good)
  		 */
  		if (n >= (ssize_t)sizeof(head) && !same_shape(f, &head)) {
@@ -116,33 +162,38 @@ index 0224877..15740b0 100644
 +				say("the other lens (camera %u) after %.0f ms", f->sensor, (double)(mach_absolute_time() - lens_asked) * tb.numer / tb.denom / 1e6);
 +			}
 +			lens_asked = 0;
++			lens_since = 0;
 +			/* (its exposure and its focus are its own: what was asked of the other says nothing here) */
 +			isp.asked = false;
 +			af = (struct af){ .now = true };
  			say("the kernel's frames changed shape (%ux%u, camera %u): sized again", f->width, f->height, f->sensor);
  			free(buffer);
  			buffer = NULL;
-@@ -1730,7 +1788,18 @@ worker(void *context)
+@@ -1730,7 +1808,22 @@ worker(void *context)
  		lux = lux < 0 ? lux_index(&isp, f) : lux * 0.9f + lux_index(&isp, f) * 0.1f;
  		cct = cct < 0 ? colour_temperature(&isp) : cct * 0.97f + colour_temperature(&isp) * 0.03f;
  		isp_tune(&isp, lux, cct);
 -		isp.zoom = s->zoom;
 +		isp.zoom = own_zoom(f, s->zoom);
 +		{
-+			uint32_t lens = lens_for(s->camera, f, s->zoom, lux);
++			if (lens_since == 0) {
++				lens_since = mach_absolute_time();
++			}
++			double seconds = (double)(mach_absolute_time() - lens_since) * tb.numer / tb.denom / 1e9;
++			uint32_t lens = lens_for(s->camera, f, s->zoom, lux, seconds);
 +
 +			if (lens != f->sensor && lens_asked == 0) {
 +				struct hakios_camera_command other = { .command = HAKIOS_CAMERA_SENSOR, .a = lens, .b = ~0u };
 +
 +				lens_asked = mach_absolute_time();
-+				say("zoom %.2f: to camera %u", s->zoom, lens);
++				say("zoom %.2f, lux index %.0f: to camera %u", s->zoom, lux, lens);
 +				(void)write(device, &other, sizeof(other));
 +			}
 +		}
  		isp.turned = f->upside_down;
  		if (isp_ae(&isp, f, &st, &c)) {
  			(void)write(device, &c, sizeof(c));
-@@ -1744,7 +1813,15 @@ worker(void *context)
+@@ -1744,7 +1837,24 @@ worker(void *context)
  		}
  		uint64_t a0 = mach_absolute_time();
  		t_stats += a0 - r1;
@@ -154,12 +205,21 @@ index 0224877..15740b0 100644
 +			for (int i = 0; i < 4; i++) {
 +				window[i] = 0.5f + (s->af_window[i] - 0.5f) / isp.zoom;
 +			}
++			/* (and never so small that its noise says more than its edges) */
++			for (int i = 0; i < 2; i++) {
++				float middle = (window[i] + window[i + 2]) / 2, half = (window[i + 2] - window[i]) / 2;
++
++				half = half < 0.1f ? 0.1f : half;
++				middle = middle < half ? half : middle > 1 - half ? 1 - half : middle;
++				window[i] = middle - half;
++				window[i + 2] = middle + half;
++			}
 +			af_frame(device, &af, f, raw, window, s->af_locked);
 +		}
  		t_af += mach_absolute_time() - a0;
  		s->frames++;
  
-@@ -1843,6 +1920,11 @@ worker(void *context)
+@@ -1843,6 +1953,11 @@ worker(void *context)
  			    (double)f->gain / f->gain_unity, isp.digital, st.mean[1], isp.wb[0], isp.wb[2], lux, cct);
  		}
  	}

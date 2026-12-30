@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+// The cameras' picture on a Mac: the same shader and the same code as on the phone, on a
+// sensor's raw frame. Two pictures come out, the GPU's and the processor's of before.
+//   camera-try PHOTO.png CHIP GAIN [ZOOM [WIDTH HEIGHT]]    a raw picture of phone-usb photo (camera 9 to 11)
+//   camera-try test                                         a made-up frame with known colours
+// Built by tests/test_media.py and by hand as it says there.
+#import <CoreGraphics/CoreGraphics.h>
+#import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
+#include <stdarg.h>
+#include "camera_isp.h"
+#include "camera_gpu.h"
+
+void hakios_camera_say(const char *format,...)
+{
+    va_list list;
+    va_start(list,format);
+    vfprintf(stderr,format,list);
+    va_end(list);
+    fputc('\n',stderr);
+}
+#ifdef CORAL_TUNING
+#include "coral_tuning.h"
+#endif
+const void *coral_tuning(const char *path,size_t *bytes);
+const void *coral_tuning(const char *path,size_t *bytes)
+{
+#ifdef CORAL_TUNING
+    if (strstr(path,"imx363")) { *bytes=sizeof(coral_tuning_imx363); return coral_tuning_imx363; }
+    if (strstr(path,"imx481")) { *bytes=sizeof(coral_tuning_imx481); return coral_tuning_imx481; }
+    if (strstr(path,"imx520")) { *bytes=sizeof(coral_tuning_imx520); return coral_tuning_imx520; }
+#endif
+    (void)path;
+    *bytes=0;
+    return NULL;
+}
+static uint8_t clip(float v) { return v<0 ? 0 : v>255 ? 255 : (uint8_t)(v+0.5f); }
+static uint8_t *rgb_of(CVPixelBufferRef pb)
+{
+    size_t w=CVPixelBufferGetWidth(pb),h=CVPixelBufferGetHeight(pb);
+    uint8_t *rgb=malloc(w*h*4);
+    CVPixelBufferLockBaseAddress(pb,kCVPixelBufferLock_ReadOnly);
+    const uint8_t *y=CVPixelBufferGetBaseAddressOfPlane(pb,0),*c=CVPixelBufferGetBaseAddressOfPlane(pb,1);
+    size_t ys=CVPixelBufferGetBytesPerRowOfPlane(pb,0),cs=CVPixelBufferGetBytesPerRowOfPlane(pb,1);
+    for (size_t j=0;j<h;j++) for (size_t i=0;i<w;i++) {
+        float Y=y[j*ys+i],b=c[j/2*cs+i/2*2]-128.0f,r=c[j/2*cs+i/2*2+1]-128.0f;
+        uint8_t *o=rgb+(j*w+i)*4;
+        o[0]=clip(Y+1.402f*r); o[1]=clip(Y-0.344136f*b-0.714136f*r); o[2]=clip(Y+1.772f*b); o[3]=255;
+    }
+    CVPixelBufferUnlockBaseAddress(pb,kCVPixelBufferLock_ReadOnly);
+    return rgb;
+}
+static void save(CVPixelBufferRef pb,NSString *path)
+{
+    size_t w=CVPixelBufferGetWidth(pb),h=CVPixelBufferGetHeight(pb);
+    uint8_t *rgb=rgb_of(pb);
+    CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef c=CGBitmapContextCreate(rgb,w,h,8,w*4,space,(uint32_t)kCGImageAlphaNoneSkipLast);
+    CGImageRef image=CGBitmapContextCreateImage(c);
+    CGImageDestinationRef d=CGImageDestinationCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path],CFSTR("public.png"),1,NULL);
+    CGImageDestinationAddImage(d,image,NULL);
+    CGImageDestinationFinalize(d);
+    CFRelease(d); CGImageRelease(image); CGContextRelease(c); CGColorSpaceRelease(space); free(rgb);
+}
+static CVPixelBufferRef room(size_t w,size_t h)
+{
+    CVPixelBufferRef pb=NULL;
+    CVPixelBufferCreate(NULL,w,h,kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,(__bridge CFDictionaryRef)@{(id)kCVPixelBufferIOSurfacePropertiesKey:@{}},&pb);
+    return pb;
+}
+static void by_processor(const struct isp *isp,const struct hakios_camera_frame *f,const uint8_t *raw,CVPixelBufferRef pb)
+{
+    CVPixelBufferLockBaseAddress(pb,0);
+    uint32_t w=(uint32_t)CVPixelBufferGetWidth(pb),h=(uint32_t)CVPixelBufferGetHeight(pb);
+    isp_render_nv12(isp,f,raw,CVPixelBufferGetBaseAddressOfPlane(pb,0),CVPixelBufferGetBytesPerRowOfPlane(pb,0),CVPixelBufferGetBaseAddressOfPlane(pb,1),
+                    CVPixelBufferGetBytesPerRowOfPlane(pb,1),w,h,0,h,false);
+    CVPixelBufferUnlockBaseAddress(pb,0);
+}
+static void put(uint8_t *raw,uint32_t stride,uint32_t x,uint32_t y,unsigned v)
+{
+    uint8_t *g=raw+(size_t)y*stride+x/4*5;
+    g[x%4]=(uint8_t)(v>>2);
+    g[4]=(uint8_t)((g[4]&~(3u<<x%4*2))|(v&3)<<x%4*2);
+}
+
+// Fields of known light through each sensor order, zoom and turn: the colours that come out
+// are the ones that went in, and nothing moves.
+static int test(void)
+{
+    enum { W=256,H=192,STRIDE=320 };
+    static const float light[4][3]={{0.18f,0.18f,0.18f},{0.4f,0.1f,0.08f},{0.08f,0.35f,0.12f},{0.06f,0.12f,0.45f}};
+    int bad=0;
+    for (unsigned bayer=0;bayer<4;bayer++) for (unsigned turned=0;turned<2;turned++) for (unsigned zoom=1;zoom<=2;zoom++) {
+        uint8_t *raw=calloc(1,STRIDE*H);
+        struct isp isp;
+        isp_init(&isp);
+        isp.wb[0]=1.8f; isp.wb[2]=1.5f;
+        isp.turned=turned;
+        isp.zoom=zoom;
+        for (uint32_t y=0;y<H;y++) for (uint32_t x=0;x<W;x++) {
+            const float *l=light[(y>=H/2)*2+(x>=W/2)];
+            unsigned site=(y&1)*2+(x&1),k=site==bayer ? 0 : site==3-bayer ? 2 : 1;
+            put(raw,STRIDE,x,y,(unsigned)(64+959*l[k]/isp.wb[k]+0.5f));
+        }
+        struct hakios_camera_frame f={.width=W,.height=H,.stride=STRIDE,.format=1,.bayer=bayer,.black=64,.gain=256,.gain_unity=256,
+            .sequence=1+bayer*8+turned*4+zoom,.time=1};
+        CVPixelBufferRef pb=room(W,H);
+        if (!coral_gpu_draw(&isp,&f,raw,pb,false)) return 2;
+        uint8_t *rgb=rgb_of(pb);
+        for (unsigned q=0;q<4;q++) {
+            unsigned seen=turned ? 3-q : q;
+            const uint8_t *o=rgb+(((seen>>1 ? H*3/4 : H/4)*W)+(seen&1 ? W*3/4 : W/4))*4;
+            for (unsigned k=0;k<3;k++) {
+                float v=light[q][k];
+                v=v<=0.0031308f ? 12.92f*v : 1.055f*powf(v,1/2.4f)-0.055f;
+                v+=0.18f*(v*v*(3-2*v)-v);
+                if (fabsf(v*255-o[k])>3) { printf("order %u turned %u zoom %u field %u colour %u: %u, expected %.0f\n",bayer,turned,zoom,q,k,o[k],v*255); bad++; }
+            }
+        }
+        free(rgb); free(raw); CVPixelBufferRelease(pb);
+    }
+    puts(bad ? "CAMERA GPU WRONG" : "CAMERA GPU PASS");
+    return bad!=0;
+}
+
+int main(int argc,char **argv)
+{
+    @autoreleasepool {
+        if (argc==2 && !strcmp(argv[1],"test")) return test();
+        if (argc<4) { fprintf(stderr,"Usage: camera-try PHOTO.png CHIP GAIN [ZOOM [WIDTH HEIGHT]] | test\n"); return 2; }
+        // Two sensor pixels in each pixel, twenty bits.
+        CGImageSourceRef s=CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:@(argv[1])],NULL);
+        CGImageRef image=s ? CGImageSourceCreateImageAtIndex(s,0,NULL) : NULL;
+        if (!image) { fprintf(stderr,"No picture there\n"); return 1; }
+        uint32_t w=(uint32_t)CGImageGetWidth(image)*2,h=(uint32_t)CGImageGetHeight(image),stride=(w*10/8+15)&~15u;
+        CFDataRef d=CGDataProviderCopyData(CGImageGetDataProvider(image));
+        const uint8_t *px=CFDataGetBytePtr(d);
+        size_t row=CGImageGetBytesPerRow(image),each=CGImageGetBitsPerPixel(image)/8;
+        uint8_t *raw=calloc(1,(size_t)stride*h);
+        for (uint32_t y=0;y<h;y++) for (uint32_t x=0;x<w;x+=2) {
+            const uint8_t *q=px+y*row+x/2*each;
+            unsigned v=(unsigned)q[0]<<16|(unsigned)q[1]<<8|q[2];
+            put(raw,stride,x,y,v&1023);
+            put(raw,stride,x+1,y,v>>10&1023);
+        }
+        struct hakios_camera_frame f={.width=w,.height=h,.stride=stride,.format=1,.bayer=0,.black=64,.gain=(uint32_t)(atof(argv[3])*256),.gain_unity=256,
+            .sequence=1,.time=1,.exposure_lines=3000,.line_ns=10000};
+        strlcpy(f.chip,argv[2],sizeof(f.chip));
+        struct isp isp;
+        struct isp_stats st;
+        isp_init(&isp);
+        char path[64];
+        snprintf(path,sizeof(path),"camera-%s.isp",argv[2]);
+        if (!isp_load_tuning(&isp,path)) fprintf(stderr,"No colours for the %s\n",argv[2]);
+        for (int i=0;i<60;i++) {
+            isp_measure(&isp,&f,raw,&st);
+            isp_awb(&isp,&st);
+            isp_tune(&isp,300,isp_cct(&isp)>0 ? isp_cct(&isp) : 5000);
+        }
+        // As the exposure would have it, if the phone's was short.
+        double want=0.15*959/(st.mean[1]>1 ? st.mean[1] : 1);
+        isp.digital=want<1 ? 1 : want>4 ? 4 : (float)want;
+        isp.zoom=argc>4 ? (float)atof(argv[4]) : 1;
+        size_t ow=argc>6 ? (size_t)atoi(argv[5]) : w,oh=argc>6 ? (size_t)atoi(argv[6]) : h;
+        fprintf(stderr,"%ux%u, green %.0f, white balance %.2f %.2f, %.0f K, digital %.2f\n",w,h,st.mean[1],isp.wb[0],isp.wb[2],isp_cct(&isp),isp.digital);
+        CVPixelBufferRef a=room(ow,oh),b=room(ow,oh);
+        NSString *base=[@(argv[1]) stringByDeletingPathExtension];
+        if (!coral_gpu_draw(&isp,&f,raw,a,false)) return 1;
+        save(a,[base stringByAppendingString:@"-gpu.png"]);
+        by_processor(&isp,&f,raw,b);
+        save(b,[base stringByAppendingString:@"-cpu.png"]);
+    }
+    return 0;
+}

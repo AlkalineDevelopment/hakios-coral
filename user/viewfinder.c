@@ -48,6 +48,21 @@ static CFArrayRef factors(id self,SEL sel,long mode,long device)
     }
     return both ? both : list;
 }
+// MobileGestalt says truly that there is no ultra-wide lens (loader/adt.c). The app then
+// takes one from its list of an iPhone 11's cameras after all, starts at its 2x and
+// arranges everything for two lenses. Put right as soon as the list is made.
+typedef id (*made_fn)(id,SEL,long host);
+static made_fn made_by_them;
+static id made(id self,SEL sel,long host)
+{
+    id has=made_by_them(self,sel,host);
+    static const char *const absent[]={"_backSuperWideSupported","_backWideDualSupported"};
+    for (unsigned i=0;has && i<2;i++) {
+        Ivar v=class_getInstanceVariable(object_getClass(has),absent[i]);
+        if (v) *((uint8_t *)has+ivar_getOffset(v))=0;
+    }
+    return has;
+}
 __attribute__((constructor)) static void coral_viewfinder_start(void)
 {
     Class c=objc_getClass("CAMCaptureCapabilities");
@@ -58,5 +73,10 @@ __attribute__((constructor)) static void coral_viewfinder_start(void)
 #endif
     bool ok=motion_wanted() && types && !strcmp(types,"@32@0:8q16q24");
     if (ok) theirs=(factors_fn)method_setImplementation(m,(IMP)factors);
-    motion_note("camera: zoom buttons %s",ok ? "1x and 2x" : "as they are");
+    Method n=c ? class_getInstanceMethod(c,sel_registerName("initWithHostProcess:")) : NULL;
+    types=n ? method_getTypeEncoding(n) : NULL;
+    bool one=ok && types && !strcmp(types,"@24@0:8q16") && class_getInstanceVariable(c,"_backSuperWideSupported") &&
+             class_getInstanceVariable(c,"_backWideDualSupported");
+    if (one) made_by_them=(made_fn)method_setImplementation(n,(IMP)made);
+    motion_note("camera: zoom buttons %s, %s",ok ? "1x and 2x" : "as they are",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
 }

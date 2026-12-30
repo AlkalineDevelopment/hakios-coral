@@ -246,6 +246,14 @@ static inline bool cap_stop(struct coral_cap *c)
 // ---- a picture to look at ------------------------------------------------------
 static inline unsigned cap_pixel(const uint8_t *line,uint32_t x) { return (unsigned)line[x/4*5+x%4]<<2|(line[x/4*5+4]>>x%4*2&3); }
 static inline unsigned cap_root(uint32_t v) { uint32_t r=0; for (uint32_t b=1u<<15;b;b>>=1) if ((r|b)*(r|b)<=v) r|=b; return r; }
+// The sensor's own numbers, two in each pixel of a picture that keeps every bit:
+// v = left | right<<10. tools/camera_raw.py on the Mac takes them apart.
+static inline void coral_cap_pairs(const uint8_t *raw,uint32_t width,uint32_t height,uint32_t *out)
+{
+    uint32_t stride=coral_cap_stride(width);
+    for (uint32_t y=0;y<height;y++) for (uint32_t x=0;x+1<width;x+=2)
+        *out++=cap_pixel(raw+(size_t)y*stride,x)|cap_pixel(raw+(size_t)y*stride,x+1)<<10;
+}
 // Four neighbours of the sensor, red, two green and blue, make one pixel. Black at
 // 64, colours evened out over the whole, brighter in the dark as eyes expect it.
 // The average of the green, 0 to 1023, comes back for the exposure.

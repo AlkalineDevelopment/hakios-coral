@@ -228,7 +228,7 @@ static bool cam_expose(struct coral_cam *cam,const struct coral_cam_table *t,uns
     return coral_cam_write(cam,t,0x340,(uint16_t)frame,2) && coral_cam_write(cam,t,0x104,1,1) && coral_cam_write(cam,t,0x202,(uint16_t)lines,2) &&
            coral_cam_write(cam,t,0x204,(uint16_t)gain,2) && coral_cam_write(cam,t,0x104,0,1);
 }
-static enum coral_cap_code cam_photo(struct coral_cam *cam,const struct coral_cam_table *t,unsigned phy,unsigned number)
+static enum coral_cap_code cam_photo(struct coral_cam *cam,const struct coral_cam_table *t,unsigned phy,unsigned number,uint32_t focus,bool raw)
 {
     static struct coral_cap cap;
     static const uint8_t tries[]={0,18,22,26,10,32};        // Of the receiver's settling. 0: the phone's own
@@ -240,6 +240,8 @@ static enum coral_cap_code cam_photo(struct coral_cam *cam,const struct coral_ca
     enum coral_cap_code e=cap_clocks_up(&cap);
     if (!e && !(coral_cam_writes(cam,t,t->init,t->init_count) && coral_cam_writes(cam,t,m->writes,m->count))) e=CAP_SENSOR;
     unsigned lines=m->frame>40 ? (m->frame-20)/2 : 500,gain=0x80;
+    static struct coral_lens lens;
+    if (!e) (void)coral_lens_on(&lens,cam,t,focus);         // Where the live picture had it
     for (unsigned n=0;!e && n<sizeof(tries);n++) {
         unsigned settle=tries[n] ? tries[n] : m->settle,got=0;
         memset((void *)frame_at,0xa5,bytes);
@@ -279,18 +281,21 @@ static enum coral_cap_code cam_photo(struct coral_cam *cam,const struct coral_ca
     if (e) printf("CORAL CAMERA %s stopped: %s at %#x\n",t->name,coral_cap_words[e],cap.detail);
     if (e==CAP_STUCK) return e;                             // Its clocks and memory stay for it
     if (!cap_stop(&cap)) return CAP_STUCK;
+    coral_lens_off(&lens);
     cap_clocks_down(&cap);
     if (e) return e;
     hakios_cache_invalidate(frame_at,frame_at+bytes);
     lck_mtx_lock(&cam_lock);
     if (cam_picture) kfree_data(cam_picture,(size_t)cam_wide*cam_high*4);
     cam_wide=m->width/2;
-    cam_high=m->height/2;
+    cam_high=raw ? m->height : m->height/2;
     cam_picture=kalloc_data((size_t)cam_wide*cam_high*4,Z_WAITOK);
-    unsigned light=cam_picture ? coral_cap_develop((const uint8_t *)frame_at,m->width,m->height,m->order,cam_picture) : 0;
+    unsigned light=0;
+    if (cam_picture && raw) coral_cap_pairs((const uint8_t *)frame_at,m->width,m->height,cam_picture);
+    else if (cam_picture) light=coral_cap_develop((const uint8_t *)frame_at,m->width,m->height,m->order,cam_picture);
     if (!cam_picture) cam_wide=cam_high=0;
     lck_mtx_unlock(&cam_lock);
-    printf("CORAL CAMERA %s PICTURE %u x %u, green %u of 959\n",t->name,m->width/2,m->height/2,light);
+    printf("CORAL CAMERA %s PICTURE %u x %u%s, green %u of 959, %u lines, gain %#x\n",t->name,cam_wide,cam_high,raw ? " raw" : "",light,lines,gain);
     return cam_wide ? CAP_OK : CAP_MEMORY;
 }
 // The last picture, for the cable. The caller copies it while it holds the lock.
@@ -651,11 +656,12 @@ static void cam_work(void *arg,__unused wait_result_t r)
                on[0],on[1],on[2],on[3],on[4],cam.detail);
         cam_stop=e==CAM_NOT_BACK;
     } else if (what>=6) {
-        const struct coral_cam_table *t=&coral_cam_tables[what-6];
+        const unsigned n=(what-6)%3;
+        const struct coral_cam_table *t=&coral_cam_tables[n];
         enum coral_cam_code e=coral_cam_on(&cam,&cam_io,t);
         enum coral_cap_code p=CAP_OK;
         if (e) printf("CORAL CAMERA %s: %s, detail %x\n",t->name,words[e],cam.detail);
-        else p=cam_photo(&cam,t,cam_use[what-6].phy,cam_use[what-6].mode);
+        else p=cam_photo(&cam,t,cam_use[n].phy,cam_use[n].mode,live.lens[n],what>=9);
         cam_stop=p==CAP_STUCK || (cam.wiring && cam_down(&cam,t)==CAM_NOT_BACK);
         if (cam_stop) printf("CORAL CAMERA does nothing more in this start\n");
         printf("CORAL CAMERA %s done\n",t->name);
@@ -671,12 +677,13 @@ static void cam_work(void *arg,__unused wait_result_t r)
 }
 
 // From coral_media.h: 1 the regulator alone, 2 the wide camera, 3 the tele, 4
-// the front one, 5 all three. 6 to 8 a picture from one of them.
+// the front one, 5 all three. 6 to 8 a picture from one of them, 9 to 11 as the
+// sensor gives it.
 bool coral_camera_run(unsigned what);
 bool coral_camera_run(unsigned what)
 {
     thread_t t;
-    if (!what || what>8 || cam_stop || __atomic_exchange_n(&cam_busy,true,__ATOMIC_ACQ_REL)) return false;
+    if (!what || what>11 || cam_stop || __atomic_exchange_n(&cam_busy,true,__ATOMIC_ACQ_REL)) return false;
     if (kernel_thread_start(cam_work,(void *)(uintptr_t)what,&t)!=KERN_SUCCESS) {
         __atomic_store_n(&cam_busy,false,__ATOMIC_RELEASE);
         return false;
