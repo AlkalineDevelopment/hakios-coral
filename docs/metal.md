@@ -72,7 +72,9 @@ Before launchd the stage mounts a RAM filesystem with `MNT_UNION` over `/System/
 | Program | Metal |
 | --- | --- |
 | `backboardd` | Always |
-| `PosterBoard`, `MercuryPosterExtension` | Yes. The default wallpaper has no other renderer, and the Mi 9 runs both with this plug-in on 24B156 |
+| `Maps` | Yes. It draws the map and the position with Metal alone. Without a device both stay empty (run 185) |
+| `iconservicesagent` | Yes. Without a device the icons of Wi-Fi, Bluetooth, Battery and others in Settings came out empty (run 185, and HakiOS's own notes) |
+| `PosterBoard`, `MercuryPosterExtension` | Not by default |
 | `SpringBoard`, `Setup` | Not yet. Their shaders compile, but the Mi 9's list does not include them |
 | Everything else | No |
 

@@ -123,7 +123,7 @@ case "$kind" in
             *) echo "CORAL_DISPLAY must be 0 or 1" >&2; exit 2 ;;
         esac
         grep -aFq 'coral_metal' "$lab/artifacts/xnu-dsu"
-        clients=${CORAL_METAL_CLIENTS-}
+        clients=${CORAL_METAL_CLIENTS-Maps,iconservicesagent}
         case ${CORAL_GPU:-0} in
             0) ;;
             1)

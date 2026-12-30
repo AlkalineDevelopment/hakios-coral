@@ -143,9 +143,9 @@ elif [[ $mode != probe ]]; then
                 1) grep -aFq 'IN LOW POWER, the cellular side' "$kernel" && grep -aFq 'wlanmdsp.mbn' "$kernel" ;;
             esac
             if [[ ${CORAL_GPU:-0} == 1 ]]; then
-                # Programs besides backboardd that get a Metal device. None yet. A space
-                # would end the boot argument.
-                clients=${CORAL_METAL_CLIENTS-}
+                # Programs besides backboardd that get a Metal device. A space would
+                # end the boot argument. lab/verify.sh has the same list.
+                clients=${CORAL_METAL_CLIENTS-Maps,iconservicesagent}
                 [[ $clients =~ ^[A-Za-z0-9_.,-]{0,128}$ ]] || { echo "Invalid CORAL_METAL_CLIENTS" >&2; exit 2; }
                 flags+=(-DCORAL_GPU "-DCORAL_METAL_CLIENTS=\"$clients\"")
                 grep -aFq 'CORAL METAL ON' "$ramdisk"
