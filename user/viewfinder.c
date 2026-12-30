@@ -61,11 +61,10 @@ static id made(id self,SEL sel,long host)
         Ivar v=class_getInstanceVariable(object_getClass(has),absent[i]);
         if (v) *((uint8_t *)has+ivar_getOffset(v))=0;
     }
-    // Buttons for the zoom and not a slider, as on every iPhone with more than one step
-    Ivar v=has ? class_getInstanceVariable(object_getClass(has),"_zoomControlSupported") : NULL;
-    if (v) *((uint8_t *)has+ivar_getOffset(v))=1;
     return has;
 }
+// Buttons for the zoom and not a slider, as on every iPhone with more than one step
+static BOOL yes(__unused id self,__unused SEL sel) { return 1; }
 __attribute__((constructor)) static void coral_viewfinder_start(void)
 {
     Class c=objc_getClass("CAMCaptureCapabilities");
@@ -81,5 +80,8 @@ __attribute__((constructor)) static void coral_viewfinder_start(void)
     bool one=ok && types && !strcmp(types,"@24@0:8q16") && class_getInstanceVariable(c,"_backSuperWideSupported") &&
              class_getInstanceVariable(c,"_backWideDualSupported");
     if (one) made_by_them=(made_fn)method_setImplementation(n,(IMP)made);
-    motion_note("camera: zoom buttons %s, %s",ok ? "1x and 2x" : "as they are",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
+    Method z=c ? class_getInstanceMethod(c,sel_registerName("zoomControlSupported")) : NULL;
+    types=z ? method_getTypeEncoding(z) : NULL;
+    if (one && types && !strcmp(types,"B16@0:8")) (void)method_setImplementation(z,(IMP)yes); else ok=false;
+    motion_note("camera: zoom buttons %s, %s",ok ? "1x and 2x" : "NOT THERE",one ? "no ultra-wide lens" : "THE ULTRA-WIDE LENS STAYS");
 }
