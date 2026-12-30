@@ -344,7 +344,7 @@ class PictureTest(unittest.TestCase):
             subprocess.run([sys.executable, "-B", ROOT / "tools/metallib_header.py", work / "c.metallib", work / "camera_metallib.h", "camera_metallib"], check=True)
             src = work / "components/camera/src"
             subprocess.run([*mac, "clang", "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations", "-O1", "-fobjc-arc", "-I", work, "-I", src,
-                            "-I", ROOT / "user", *(x for n in ("Foundation", "Metal", "CoreVideo", "IOSurface", "CoreGraphics", "ImageIO")
+                            "-I", ROOT / "user", *(x for n in ("Foundation", "Metal", "CoreVideo", "IOSurface", "CoreGraphics", "ImageIO", "VideoToolbox")
                                                    for x in ("-framework", n)),
                             ROOT / "tools/camera_try.m", ROOT / "user/camera_gpu.m", src / "camera_isp.c", "-o", work / "camera-try"], check=True)
             self.assertEqual(subprocess.run([work / "camera-try", "test"], stdout=subprocess.PIPE, text=True).stdout, "CAMERA GPU PASS\n")

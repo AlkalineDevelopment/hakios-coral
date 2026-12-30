@@ -233,13 +233,26 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
     return ok;
 }
 
-struct scale { float crop[4]; uint32_t width,height,out_width,out_height; float scale_y,add_y,scale_c; };
+struct scale { float from[2],across[2],down[2]; uint32_t width,height,out_width,out_height; float scale_y,add_y,scale_c; };
 static bool two_planes(OSType format,bool *video)
 {
     *video=format==kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
     return *video || format==kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
 }
-bool coral_gpu_scale(CVPixelBufferRef from,CVPixelBufferRef to,const float crop[4])
+// The corner and the sides of the new picture in the old one, for a part of it turned clockwise
+// by quarters and then mirrored
+static void sides(struct scale *s,const float c[4],unsigned quarters,bool across,bool down)
+{
+    const float x=c[0],y=c[1],w=c[2],h=c[3];
+    const float all[4][6]={{x,y,w,0,0,h},{x,y+h,0,-h,w,0},{x+w,y+h,-w,0,0,-h},{x+w,y,0,h,-w,0}};
+    memcpy(s->from,all[quarters&3],sizeof(all[0]));
+    for (unsigned i=0;i<2;i++) {
+        if (across) { s->from[i]+=s->across[i]; s->across[i]=-s->across[i]; }
+        if (down) { s->from[i]+=s->down[i]; s->down[i]=-s->down[i]; }
+    }
+}
+_Static_assert(offsetof(struct scale,width)==24,"six numbers on end");
+bool coral_gpu_scale(CVPixelBufferRef from,CVPixelBufferRef to,const float crop[4],unsigned quarters,bool across,bool down)
 {
     bool ok=false,from_video,to_video;
     if (!two_planes(CVPixelBufferGetPixelFormatType(from),&from_video) || !two_planes(CVPixelBufferGetPixelFormatType(to),&to_video)) return false;
@@ -249,7 +262,7 @@ bool coral_gpu_scale(CVPixelBufferRef from,CVPixelBufferRef to,const float crop[
         if (gpu.failures<3 && gpu_start()) {
             struct scale s={.width=(uint32_t)CVPixelBufferGetWidth(from),.height=(uint32_t)CVPixelBufferGetHeight(from),
                 .out_width=(uint32_t)CVPixelBufferGetWidth(to),.out_height=(uint32_t)CVPixelBufferGetHeight(to),.scale_y=1,.scale_c=1};
-            memcpy(s.crop,crop,sizeof(s.crop));
+            sides(&s,crop,quarters,across,down);
             if (from_video && !to_video) { s.scale_y=255.0f/219; s.add_y=-16.0f/219; s.scale_c=255.0f/224; }
             if (!from_video && to_video) { s.scale_y=219.0f/255; s.add_y=16.0f/255; s.scale_c=224.0f/255; }
             id<MTLTexture> t[4]={plane(from,0,MTLPixelFormatR8Unorm),plane(from,1,MTLPixelFormatRG8Unorm),plane(to,0,MTLPixelFormatR8Unorm),plane(to,1,MTLPixelFormatRG8Unorm)};

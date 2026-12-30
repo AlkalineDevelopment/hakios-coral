@@ -7,6 +7,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
+#import <VideoToolbox/VideoToolbox.h>
 #include <stdarg.h>
 #include "camera_isp.h"
 #include "camera_gpu.h"
@@ -129,7 +130,7 @@ static int test(void)
         for (int j=0;j<240;j++) for (int i=0;i<320;i++) { c[j*cs+i*2]=(uint8_t)(40+i/2); c[j*cs+i*2+1]=(uint8_t)(60+j/2); }
         CVPixelBufferUnlockBaseAddress(from,0);
         const float part[4]={way==2 ? 80 : 0,way==2 ? 60 : 0,way==2 ? 480 : 640,way==2 ? 360 : 480};
-        if (!coral_gpu_scale(from,to,part)) return 2;
+        if (!coral_gpu_scale(from,to,part,0,false,false)) return 2;
         CVPixelBufferLockBaseAddress(to,kCVPixelBufferLock_ReadOnly);
         const uint8_t *ty=CVPixelBufferGetBaseAddressOfPlane(to,0),*tc=CVPixelBufferGetBaseAddressOfPlane(to,1);
         size_t tys=CVPixelBufferGetBytesPerRowOfPlane(to,0),tcs=CVPixelBufferGetBytesPerRowOfPlane(to,1),w=CVPixelBufferGetWidth(to),h=CVPixelBufferGetHeight(to);
@@ -142,6 +143,39 @@ static int test(void)
         CVPixelBufferUnlockBaseAddress(to,kCVPixelBufferLock_ReadOnly);
         if (bad) printf("scaling way %u: %d wrong\n",way,bad);
         CVPixelBufferRelease(from); CVPixelBufferRelease(to);
+    }
+    // Every way to turn and mirror, beside what Apple's own makes of it
+    for (unsigned way=0;way<16;way++) {
+        const unsigned quarters=way&3;
+        const bool across=way&4,down=way&8;
+        CVPixelBufferRef from=room(640,480),to=room(quarters&1 ? 480 : 640,quarters&1 ? 640 : 480),theirs=room(quarters&1 ? 480 : 640,quarters&1 ? 640 : 480);
+        CVPixelBufferLockBaseAddress(from,0);
+        uint8_t *y=CVPixelBufferGetBaseAddressOfPlane(from,0),*c=CVPixelBufferGetBaseAddressOfPlane(from,1);
+        size_t ys=CVPixelBufferGetBytesPerRowOfPlane(from,0),cs=CVPixelBufferGetBytesPerRowOfPlane(from,1);
+        for (int j=0;j<480;j++) for (int i=0;i<640;i++) y[j*ys+i]=(uint8_t)(20+i/8+j/4);
+        for (int j=0;j<240;j++) for (int i=0;i<320;i++) { c[j*cs+i*2]=(uint8_t)(40+i/2); c[j*cs+i*2+1]=(uint8_t)(60+j/2); }
+        CVPixelBufferUnlockBaseAddress(from,0);
+        const float part[4]={0,0,640,480};
+        const CFStringRef ways[4]={kVTRotation_0,kVTRotation_CW90,kVTRotation_180,kVTRotation_CCW90};
+        VTPixelRotationSessionRef session=NULL;
+        VTPixelRotationSessionCreate(NULL,&session);
+        VTSessionSetProperty(session,kVTPixelRotationPropertyKey_Rotation,ways[quarters]);
+        VTSessionSetProperty(session,kVTPixelRotationPropertyKey_FlipHorizontalOrientation,across ? kCFBooleanTrue : kCFBooleanFalse);
+        VTSessionSetProperty(session,kVTPixelRotationPropertyKey_FlipVerticalOrientation,down ? kCFBooleanTrue : kCFBooleanFalse);
+        if (VTPixelRotationSessionRotateImage(session,from,theirs) || !coral_gpu_scale(from,to,part,quarters,across,down)) return 2;
+        int wrong=0;
+        for (unsigned p=0;p<2;p++) {
+            CVPixelBufferLockBaseAddress(to,kCVPixelBufferLock_ReadOnly);
+            CVPixelBufferLockBaseAddress(theirs,kCVPixelBufferLock_ReadOnly);
+            const uint8_t *a=CVPixelBufferGetBaseAddressOfPlane(to,p),*b=CVPixelBufferGetBaseAddressOfPlane(theirs,p);
+            size_t as=CVPixelBufferGetBytesPerRowOfPlane(to,p),bs=CVPixelBufferGetBytesPerRowOfPlane(theirs,p);
+            size_t w=CVPixelBufferGetWidthOfPlane(to,p)*(p+1),h=CVPixelBufferGetHeightOfPlane(to,p);
+            for (size_t j=0;j<h;j++) for (size_t i=0;i<w;i++) wrong+=abs(a[j*as+i]-b[j*bs+i])>2;
+            CVPixelBufferUnlockBaseAddress(theirs,kCVPixelBufferLock_ReadOnly);
+            CVPixelBufferUnlockBaseAddress(to,kCVPixelBufferLock_ReadOnly);
+        }
+        if (wrong) { printf("turned by %u, mirrored %d %d: %d unlike Apple's\n",quarters,across,down,wrong); bad++; }
+        CFRelease(session); CVPixelBufferRelease(from); CVPixelBufferRelease(to); CVPixelBufferRelease(theirs);
     }
     puts(bad ? "CAMERA GPU WRONG" : "CAMERA GPU PASS");
     return bad!=0;

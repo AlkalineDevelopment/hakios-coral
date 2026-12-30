@@ -170,9 +170,9 @@ kernel void coral_show(texture2d<float,access::sample> light [[texture(0)]],text
     chroma.write(float4(cc,0,0),at);
 }
 
-// ---- a picture in another size, for VideoToolbox (camera_gpu.m) ------------------------------------
+// ---- a picture in another size and turned, for VideoToolbox (camera_gpu.m) ------------------------
 struct Scale {
-    float crop[4];                      // x, y, width, height of what is taken, in pixels of the light
+    float from[2],across[2],down[2];    // Where the new picture's corner is in the old one, and its two sides
     uint width,height,out_width,out_height;
     float scale_y,add_y,scale_c;        // From one range of numbers to the other
 };
@@ -183,15 +183,16 @@ kernel void coral_scale(texture2d<float,access::sample> luma [[texture(0)]],text
     constexpr sampler smooth(coord::normalized,address::clamp_to_edge,filter::linear);
     uint2 size=uint2(s.out_width,s.out_height);
     if (any(at*2>=size)) return;
-    float2 from=float2(s.crop[0],s.crop[1]),step=float2(s.crop[2],s.crop[3])/float2(size),texel=1/float2(s.width,s.height);
+    float2 texel=1/float2(s.width,s.height),from=float2(s.from[0],s.from[1])*texel;
+    float2 across=float2(s.across[0],s.across[1])/float(size.x)*texel,down=float2(s.down[0],s.down[1])/float(size.y)*texel;
     // Made much smaller, each pixel is the mean of four samples, each of them of four pixels.
-    float2 q=step*0.25f*texel;
+    float2 q=(across+down)*0.25f,r=(across-down)*0.25f,step=(abs(across)+abs(down))/texel;
     for (uint i=0;i<4;i++) {
         uint2 to=at*2+uint2(i&1,i>>1);
-        float2 uv=(from+(float2(to)+0.5f)*step)*texel;
-        float y=max(step.x,step.y)<1.6f ? luma.sample(smooth,uv).x : (luma.sample(smooth,uv+q).x+luma.sample(smooth,uv-q).x+luma.sample(smooth,uv+float2(q.x,-q.y)).x+luma.sample(smooth,uv+float2(-q.x,q.y)).x)*0.25f;
+        float2 uv=from+(float(to.x)+0.5f)*across+(float(to.y)+0.5f)*down;
+        float y=max(step.x,step.y)<1.6f ? luma.sample(smooth,uv).x : (luma.sample(smooth,uv+q).x+luma.sample(smooth,uv-q).x+luma.sample(smooth,uv+r).x+luma.sample(smooth,uv-r).x)*0.25f;
         if (all(to<size)) to_luma.write(float4(y*s.scale_y+s.add_y),to);
     }
-    float2 c=chroma.sample(smooth,(from+(float2(at)*2+1)*step)*texel).xy;
+    float2 c=chroma.sample(smooth,from+float(at.x*2+1)*across+float(at.y*2+1)*down).xy;
     to_chroma.write(float4((c-128.0f/255)*s.scale_c+128.0f/255,0,0),at);
 }

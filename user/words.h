@@ -12,7 +12,7 @@
 struct coral_words { uint64_t at; unsigned count; uint32_t was[10],now[10]; };
 enum coral_words_result { CORAL_WORDS_PUT, CORAL_WORDS_OTHER, CORAL_WORDS_LOCKED };
 
-static enum coral_words_result coral_words_put(const struct coral_words *p,uintptr_t slide)
+__attribute__((unused)) static enum coral_words_result coral_words_put(const struct coral_words *p,uintptr_t slide)
 {
     void *at=(void *)((uintptr_t)p->at+slide);
     size_t bytes=p->count*sizeof(uint32_t);
