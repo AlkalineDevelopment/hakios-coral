@@ -48,6 +48,29 @@ static CFArrayRef factors(id self,SEL sel,long mode,long device)
     }
     return both ? both : list;
 }
+// An iPhone 11 films in 4K and with 60, 120 and 240 pictures a second. This phone's cameras are read
+// 30 times a second, at most 1080 lines go into a film, and asked for more the whole camera stops.
+// Until they can, the app does not offer it. Its switches for these are plain booleans.
+static void without(id has)
+{
+    static const char *const kinds[]={"4k","4K","60","120","240","lomo"};
+    unsigned count=0,off=0;
+    char names[200]="";
+    Ivar *all=class_copyIvarList(object_getClass(has),&count);
+    for (unsigned i=0;all && i<count;i++) {
+        const char *name=ivar_getName(all[i]),*type=ivar_getTypeEncoding(all[i]);
+        if (!name || !type || (strcmp(type,"B") && strcmp(type,"c"))) continue;
+        bool one=false;
+        for (unsigned k=0;k<sizeof(kinds)/sizeof(kinds[0]);k++) one|=strstr(name,kinds[k])!=NULL;
+        uint8_t *is=(uint8_t *)has+ivar_getOffset(all[i]);
+        if (!one || !*is) continue;
+        *is=0;
+        off++;
+        if (strlen(names)+strlen(name)+2<sizeof(names)) { strcat(names," "); strcat(names,name); }
+    }
+    free(all);
+    motion_note("camera: not offered, %u:%s",off,names);
+}
 // MobileGestalt says truly that there is no ultra-wide lens (loader/adt.c). The app then
 // takes one from its list of an iPhone 11's cameras after all, starts at its 2x and
 // arranges everything for two lenses. Put right as soon as the list is made.
@@ -61,6 +84,7 @@ static id made(id self,SEL sel,long host)
         Ivar v=class_getInstanceVariable(object_getClass(has),absent[i]);
         if (v) *((uint8_t *)has+ivar_getOffset(v))=0;
     }
+    if (has) without(has);
     // And it is one of those with a 2x that is no mere enlargement. The app then has both steps
     // on its zoom button and everything between them on its dial.
     Ivar two=has ? class_getInstanceVariable(object_getClass(has),"_backQuadraWideSupported") : NULL;

@@ -7,6 +7,9 @@
 #include <string.h>
 #include <unistd.h>
 #include "hear.h"
+#if CORAL_CAMERA_LOG
+#include "crash.h"
+#endif
 #ifdef CORAL_TUNING
 #include "coral_tuning.h"       // tools/camera_tuning.py, private
 #endif
@@ -76,5 +79,8 @@ __attribute__((constructor)) static void coral_capture_start(void)
     pthread_detach(thread);
     dup2(ends[1],STDERR_FILENO);
     hear(HEAR_ERRORS);
+#if CORAL_CAMERA_LOG
+    crash_watch();
+#endif
     close(ends[1]);
 }
