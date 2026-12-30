@@ -24,7 +24,7 @@ QEMU loads the **unpacked bytes recovered from our image** and passes a tree in 
 
 The test checks the first and last pixels, the surrounding guard pages and a sentinel at the start of the proposed kernel window. It repeats the run with a Pixel 4 overlay and requires a parked CPU and an untouched viewport. The screenshot below is guest memory captured by QEMU. The emulator's timer reports 625 in units of 100 kHz. SM8150 should report 192.
 
-<img src="marker.png" width="320" alt="QEMU framebuffer with the Coral FDT checked screen, two RAM banks, 26 fixed ranges, eight pools and zero reserve entries">
+<img src="images/marker.png" width="320" alt="QEMU framebuffer with the Coral FDT checked screen, two RAM banks, 26 fixed ranges, eight pools and zero reserve entries">
 
 ## Hardware review
 

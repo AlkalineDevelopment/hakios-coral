@@ -4,7 +4,7 @@
 
 | HakiOS open graphics test | iOS 27.2.1 early startup tasks |
 | :---: | :---: |
-| ![QEMU framebuffer with the upstream shell's color pattern](qemu-upstream-control.png) | ![QEMU console showing Apple launchd running early startup tasks](qemu-upstream-launchd.png) |
+| ![QEMU framebuffer with the upstream shell's color pattern](images/qemu-upstream-control.png) | ![QEMU console showing Apple launchd running early startup tasks](images/qemu-upstream-launchd.png) |
 
 These are original 800 × 600 QEMU captures from two different boots. The right frame shows the console before the fatal event. [Machine-readable results](evidence/qemu-reference.json) include the capture digests, the serial line numbers and the two repeat runs. No device identifiers, raw logs or restore files are included.
 

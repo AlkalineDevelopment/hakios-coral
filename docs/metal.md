@@ -1,6 +1,6 @@
 # The Metal plug-in
 
-The Metal image reached the [interactive Home Screen](gallery.md#interactive-home-screen--run-109) on the Pixel 4 XL. The [GPU driver](gpu-port.md) stopped at `GPU E5 COMMAND DB` before it could advertise the plug-in. **This boot used software rendering.**
+iOS draws with this plug-in on the Pixel 4 XL. The first image that carried it, in [run 109](gallery.md#interactive-home-screen--run-109), still used software rendering, because the [GPU driver](gpu-port.md) stopped at `GPU E5 COMMAND DB` before it could advertise the plug-in.
 
 iOS asks for a Metal plug-in by name. This port uses HakiosMetal from the Mi 9 Cepheus tree, which compiles Apple's shaders for the Adreno 640 itself.
 

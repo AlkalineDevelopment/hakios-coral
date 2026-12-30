@@ -2,9 +2,45 @@
 
 An experimental native XNU port for **Pixel 4 XL (coral)**, targeting **iOS 27.2.1 (24B156)** on the Snapdragon 855. XNU reads the iOS system volume from the phone’s UFS storage. All phone tests use temporary boots. **Do not flash the test images.**
 
-The Pixel 4 XL **boots all the way into iOS**. Swiping up on the Lock Screen opens [SpringBoard](docs/gallery.md#interactive-home-screen--run-109), where you can swipe between pages of app icons over the striped wallpaper. The interface uses software rendering while [Metal acceleration](docs/metal.md) is in development.
+The Pixel 4 XL **boots all the way into iOS** and is usable there: unlock it, open apps, browse in Safari, find yourself in Maps.
+
+| Lock Screen | Home Screen |
+| :---: | :---: |
+| <img src="docs/images/lock-screen-188.png" width="300" alt="The iOS Lock Screen at 8:59 with a striped yellow wallpaper, Wi-Fi and a charging battery"> | <img src="docs/images/home-screen-188.png" width="300" alt="The iOS Home Screen with app icons and the Dock over the same wallpaper"> |
+
+Both are screenshots taken from the running phone over USB. This is the phone itself, photographed during an [earlier start](docs/gallery.md#interactive-home-screen--run-109):
 
 <img src="docs/photos/springboard-109.jpg" width="320" alt="The Pixel 4 XL displaying the iOS Home Screen with app icons, the Dock and yellow striped wallpaper">
+
+## What works
+
+- **iOS itself**, on all eight CPU cores, with 5 GiB of the phone's 6 GB of RAM and another 330 MB set aside for graphics. Apps and settings are kept between starts.
+- **Graphics.** [Metal](docs/metal.md) on the Adreno 640 draws the iOS interface and Maps.
+- **Display.** 90 Hz while something moves and 60 Hz while nothing does. Brightness slider and Auto-Brightness.
+- **Touch and buttons.** Multi-touch, side button and volume keys.
+- **[Wi-Fi](docs/network.md)**, 2.4 and 5 GHz. The phone rejoins its network by itself, and Safari loads pages.
+- **[Bluetooth](docs/bluetooth.md)** finds nearby devices. Pairing and sound are not tested yet.
+- **[GPS](docs/gps.md).** The phone's own receiver puts the blue dot in Maps, to about 10 m.
+- **Sensors.** Rotation, motion, compass and heading, ambient light, proximity, step counting and Raise to Wake.
+- **Heat and speed.** Google's own [temperature limits](docs/cpu-thermal.md) and clock rules for this phone's CPU, GPU and memory, with its boost when an app opens. Charging follows its battery limits.
+
+Not working yet: speakers and microphones, cameras, face unlock, Apple Account and App Store. Cellular is left out on purpose. The modem runs in its low power mode, for Wi-Fi and GPS only.
+
+## See and control the phone over USB
+
+This is a development build, and it is made to be debugged. A Mac on the USB cable can read the live kernel log, take screenshots, tap, swipe, press buttons and restart the phone.
+
+```sh
+clang -O2 -framework IOKit -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
+    tools/phone_usb.c -o phone-usb
+./phone-usb log                       # the kernel log
+./phone-usb shot screen.png           # what the screen shows
+./phone-usb tap 414 900               # in pixels of the screenshot
+./phone-usb swipe 414 1780 414 700    # up from the bottom
+./phone-usb restart                   # back to Android
+```
+
+A small sign at the top of the screen shows who touched it last: `USER` for a person, `RC` for the Mac. [All commands and settings](docs/hands.md). It is only in builds with `CORAL_USB=1`, because whoever holds the cable controls the phone.
 
 ## Build the board into HakiOS
 
@@ -24,7 +60,7 @@ The smoke test uses QEMU with a Cortex-A76 CPU, 6 GiB of guest RAM and the open 
 
 ## Credits
 
-This project builds against [HakiOS common](https://github.com/oosexgang/hakios-xnu-kernel) and Apple's open-source XNU. Board work draws on [ios-coral](https://github.com/tutpyhoon/ios-coral/tree/coral-flame-port/coral), [ios-flame](https://github.com/NWylynko/ios-flame), [Flame diagnostics](https://github.com/dimasmds/ios-flame), [Mi 9 Cepheus](https://github.com/not-exyy/hackios-xnu-kernel-cepheus), [Project Relish](https://github.com/project-relish/ProjectRelish), [Guacamole](https://github.com/coreycusick/ios-guacamole), [Sunfish](https://github.com/lopro104/hakios_device_google_sunfish) and [Linux on Coral](https://github.com/HemangKumawat/omarchy-mobile-coral).
+This project builds against [HakiOS common](https://github.com/oosexgang/hakios-xnu-kernel) and Apple's open-source XNU. Board work draws on [ios-coral](https://github.com/tutpyhoon/ios-coral/tree/coral-flame-port/coral), [ios-flame](https://github.com/NWylynko/ios-flame), [Flame diagnostics](https://github.com/dimasmds/ios-flame), [Mi 9 Cepheus](https://github.com/not-exyy/hackios-xnu-kernel-cepheus), [Project Relish](https://github.com/project-relish/ProjectRelish), [Guacamole](https://github.com/coreycusick/ios-guacamole), [iPadOS-nabu](https://github.com/hxfuxyy/iPadOS-nabu) (modem, Wi-Fi and Bluetooth drivers), [Sunfish](https://github.com/lopro104/hakios_device_google_sunfish) and [Linux on Coral](https://github.com/HemangKumawat/omarchy-mobile-coral).
 
 Independent research project. Apple and Google do not sponsor it. Supply your own authorized software. Keep firmware, device dumps, personal logs, proprietary files and credentials out of Git.
 

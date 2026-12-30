@@ -1,12 +1,12 @@
 # Coral boot photographs
 
-The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. Current entries document significant results on the physical phone. Earlier paired entries show the Cortex-A76 guest on the left and the Pixel on the right. The [hardware log](hardware.md) records intermediate attempts, versions and checksums. Click an image for full resolution.
+The current target is **iOS 27.2.1 (24B156) on Pixel 4 XL**. Current entries document significant results on the physical phone, and the [last one](#ios-on-the-pixel--run-188) shows where it stands. Earlier paired entries show the Cortex-A76 guest on the left and the Pixel on the right. The [hardware log](hardware.md) records intermediate attempts, versions and checksums. Click an image for full resolution.
 
 ## 01 · Bootloader handoff
 
 | QEMU · fixture | Pixel 4 XL · run 01 |
 | :---: | :---: |
-| <img src="marker.png" width="240" alt="Emulated display probe"> | <img src="photos/display-01.png" width="240" alt="Pixel showing FDT checked and RAM map clear"> |
+| <img src="images/marker.png" width="240" alt="Emulated display probe"> | <img src="photos/display-01.png" width="240" alt="Pixel showing FDT checked and RAM map clear"> |
 
 The first [display test](display.md) drew inside the 36 MiB splash reservation and checked a 1 GiB window for XNU. The base address, pitch and map verdict agreed. Firmware reservations on a real phone can differ from the synthetic fixture.
 
@@ -20,7 +20,7 @@ The child exited successfully. The next sleep stalled, so this run needed a manu
 
 | QEMU · Cortex-A76 | Pixel 4 XL · run 08 |
 | :---: | :---: |
-| <img src="xnu-qemu.png" width="240" alt="QEMU IOSurface result"> | <img src="photos/xnu-08.png" width="240" alt="Pixel photographed in Photo Booth showing XNU OK with a child exit of zero"> |
+| <img src="images/xnu-qemu.png" width="240" alt="QEMU IOSurface result"> | <img src="photos/xnu-08.png" width="240" alt="Pixel photographed in Photo Booth showing XNU OK with a child exit of zero"> |
 
 The open test program presented an IOSurface after XNU started PID 1 on an APFS RAM root. The stage number on the screen identifies the graphics test. Runs 03–05, 07 and 08 used the same image. This test has no iOS home screen.
 
@@ -28,7 +28,7 @@ The open test program presented an IOSurface after XNU started PID 1 on an APFS 
 
 | QEMU · UFSHCI 4.0 | Pixel 4 XL · run 09 · UFSHCI 3.0 |
 | :---: | :---: |
-| <img src="registers-qemu.png" width="240" alt="Emulated controller and a synthetic list address"> | <img src="photos/registers-09.png" width="240" alt="Pixel controller reporting idle with both doorbells clear"> |
+| <img src="images/registers-qemu.png" width="240" alt="Emulated controller and a synthetic list address"> | <img src="photos/registers-09.png" width="240" alt="Pixel controller reporting idle with both doorbells clear"> |
 
 The [register probe](storage.md) shows the differences between an emulated controller and the one Google firmware left running. Each display reports two stable samples and no pending commands. The list addresses are observations specific to these boots.
 
@@ -36,7 +36,7 @@ The [register probe](storage.md) shows the differences between an emulated contr
 
 | QEMU · synthetic LUN 0 | Pixel 4 XL · run 10 |
 | :---: | :---: |
-| <img src="gpt-qemu.png" width="240" alt="QEMU with a four-block synthetic entry array"> | <img src="photos/gpt-10.png" width="240" alt="Pixel showing 15 of 15 GPT entries matched, CRCs passed and queue restored"> |
+| <img src="images/gpt-qemu.png" width="240" alt="QEMU with a four-block synthetic entry array"> | <img src="photos/gpt-10.png" width="240" alt="Pixel showing 15 of 15 GPT entries matched, CRCs passed and queue restored"> |
 
 Both runs matched all 15 entries against the Android and fastboot inventory. The device needed four commands, including only two disk reads. QEMU issued an extra readiness check and read a longer entry array. The different capacities and command counts are expected. [Read the test design and limits](storage.md).
 
@@ -44,7 +44,7 @@ Both runs matched all 15 entries against the Android and fastboot inventory. The
 
 | QEMU · synthetic tree | Pixel 4 XL · run 11 |
 | :---: | :---: |
-| <img src="board-qemu.png" width="240" alt="Board mapping checks in QEMU"> | <img src="photos/board-11.png" width="240" alt="Live Coral device tree matching a 4096 MiB span and the CPU, key and touchscreen descriptions"> |
+| <img src="images/board-qemu.png" width="240" alt="Board mapping checks in QEMU"> | <img src="photos/board-11.png" width="240" alt="Live Coral device tree matching a 4096 MiB span and the CPU, key and touchscreen descriptions"> |
 
 The [board probe](platform.md) calculated the contiguous span beginning at 4 GiB and identified the input devices from firmware descriptions. The scan times show the cost of parsing the tree on uncached hardware. The probe did not exercise the additional RAM, CPU cores or inputs.
 
@@ -52,7 +52,7 @@ The [board probe](platform.md) calculated the contiguous span beginning at 4 GiB
 
 | QEMU · indexed scan | Pixel 4 XL · run 12 |
 | :---: | :---: |
-| <img src="board-index-qemu.png" width="240" alt="QEMU measurement after indexing nodes"> | <img src="photos/board-12.png" width="240" alt="Same Pixel measurements after indexing, scan time 3452 ms"> |
+| <img src="images/board-index-qemu.png" width="240" alt="QEMU measurement after indexing nodes"> | <img src="photos/board-12.png" width="240" alt="Same Pixel measurements after indexing, scan time 3452 ms"> |
 
 The same board checks now save 17.2 seconds on this phone. Compare SCAN MS above and below the [indexing change](platform.md).
 
@@ -60,7 +60,7 @@ The same board checks now save 17.2 seconds on this phone. Compare SCAN MS above
 
 | QEMU · audited Image | Pixel 4 XL · run 13 |
 | :---: | :---: |
-| <img src="xnu-13-qemu.png" width="240" alt="QEMU with 2815 MiB reported to PID 1"> | <img src="photos/xnu-13.png" width="240" alt="Pixel 4 XL with 2815 MiB reported to PID 1"> |
+| <img src="images/xnu-13-qemu.png" width="240" alt="QEMU with 2815 MiB reported to PID 1"> | <img src="photos/xnu-13.png" width="240" alt="Pixel 4 XL with 2815 MiB reported to PID 1"> |
 
 The loader now checks a 2816 MiB window on every boot. The kernel sees 2815 MiB after the panic reservation. The camera captured the new number on the same IOSurface test as run 08. [Hardware record](hardware.md).
 
@@ -74,7 +74,7 @@ We used macOS sips for the crops and rotation, then Image I/O to omit personal m
 
 | QEMU · three simulated presses | Pixel 4 XL · live polling |
 | :---: | :---: |
-| <img src="keys-qemu.png" width="240" alt="QEMU reporting three tested keys and six delivered events"> | <img src="photos/keys-14-late.png" width="240" alt="Pixel with three idle keys, 5348 reads, zero events and one second before reboot"> |
+| <img src="images/keys-qemu.png" width="240" alt="QEMU reporting three tested keys and six delivered events"> | <img src="photos/keys-14-late.png" width="240" alt="Pixel with three idle keys, 5348 reads, zero events and one second before reboot"> |
 
 The camera caught the [earlier reading of 1,250](photos/keys-14.png) and the final second above. Each number on the right comes from a live XNU driver. [How the key test works](buttons.md) explains why emulated presses and a real idle phone have different results.
 
@@ -82,7 +82,7 @@ The camera caught the [earlier reading of 1,250](photos/keys-14.png) and the fin
 
 | QEMU · synthetic inputs | Pixel 4 XL · physical inputs |
 | :---: | :---: |
-| <img src="keys-qemu.png" height="455" alt="The emulator records six simulated edges"> | <img src="photos/keys-15.png" height="455" alt="The real Pixel records six edges and shows Power, Volume Up and Volume Down as seen"> |
+| <img src="images/keys-qemu.png" height="455" alt="The emulator records six simulated edges"> | <img src="photos/keys-15.png" height="455" alt="The real Pixel records six edges and shows Power, Volume Up and Volume Down as seen"> |
 
 Each key was pressed and released once. Both runs used the same ARM64 Image and delivered exactly six records to PID 1. The phone photo has a tighter crop to limit reflected light from the laptop. No screen content was redrawn.
 
@@ -90,7 +90,7 @@ Each key was pressed and released once. Both runs used the same ARM64 Image and 
 
 | QEMU · artificial values | Pixel 4 XL · after ABL |
 | :---: | :---: |
-| <img src="touch-map-qemu.png" width="240" alt="Virtual clock, GPIO and RPMh registers"> | <img src="photos/touch-map-16.png" width="240" alt="Pixel reporting live FTM5 clock and regulator data"> |
+| <img src="images/touch-map-qemu.png" width="240" alt="Virtual clock, GPIO and RPMh registers"> | <img src="photos/touch-map-16.png" width="240" alt="Pixel reporting live FTM5 clock and regulator data"> |
 
 The [register guide](touch.md) decodes the differences. Both command database checks returned zero. This screen precedes sending any SPI commands to the touchscreen.
 
@@ -98,7 +98,7 @@ The [register guide](touch.md) decodes the differences. Both command database ch
 
 | QEMU · simulated serial engine | Pixel 4 XL · camera details |
 | :---: | :---: |
-| <img src="se4-qemu.png" width="240" alt="XNU reports SE4 ready in QEMU"> | <img src="photos/se4-17-title.png" width="284" alt="GENI SPI, SE4 ready"><br><img src="photos/se4-17-info.png" width="284" alt="Stage 4, error 0, request 43C0"><br><img src="photos/se4-17-fw.png" width="284" alt="Clock branches 8200, source 1, firmware 100"><br><img src="photos/se4-17-fifos.png" width="284" alt="Status zero, TX 20102964, RX 20104900 and pin mask zero"> |
+| <img src="images/se4-qemu.png" width="240" alt="XNU reports SE4 ready in QEMU"> | <img src="photos/se4-17-title.png" width="284" alt="GENI SPI, SE4 ready"><br><img src="photos/se4-17-info.png" width="284" alt="Stage 4, error 0, request 43C0"><br><img src="photos/se4-17-fw.png" width="284" alt="Clock branches 8200, source 1, firmware 100"><br><img src="photos/se4-17-fifos.png" width="284" alt="Status zero, TX 20102964, RX 20104900 and pin mask zero"> |
 
 The right column shows four separate rectangular crops from one handheld photograph. The camera angle changes how wide each row is. These crops exclude the desk and preserve the pixels without perspective correction. See the [SE4 check](touch.md) for what the numbers measure.
 
@@ -106,7 +106,7 @@ The right column shows four separate rectangular crops from one handheld photogr
 
 | QEMU · simulated ST controller | Pixel 4 XL · Photo Booth |
 | :---: | :---: |
-| <img src="ftm5-qemu.png" width="240" alt="Emulator returns 3639 with synthetic data 1234 after three packets"> | <img src="photos/ftm5-18.png" width="240" alt="Physical FTM5 reports chip ID 3639, data 0300, four transfers and zero errors"> |
+| <img src="images/ftm5-qemu.png" width="240" alt="Emulator returns 3639 with synthetic data 1234 after three packets"> | <img src="photos/ftm5-18.png" width="240" alt="Physical FTM5 reports chip ID 3639, data 0300, four transfers and zero errors"> |
 
 On the right, the thin horizontal band is a screen reflection. The requested ID matches the emulator, but the remaining register bytes, transfer count and interrupt status differ. The phone answered the [SPI identity test](touch.md#chip-identity-in-xnu) before any scan request.
 
@@ -114,7 +114,7 @@ On the right, the thin horizontal band is a screen reflection. The requested ID 
 
 | QEMU · synthetic gesture | Pixel 4 XL · human gesture |
 | :---: | :---: |
-| <img src="swipe-qemu.png" height="484" alt="Synthetic tap and check mark in QEMU"> | <img src="photos/drawing-19.png" height="484" alt="Hand-drawn smiley on the real Pixel, 12 drags, 1039 moves and 12 releases"> |
+| <img src="images/swipe-qemu.png" height="484" alt="Synthetic tap and check mark in QEMU"> | <img src="photos/drawing-19.png" height="484" alt="Hand-drawn smiley on the real Pixel, 12 drags, 1039 moves and 12 releases"> |
 
 The same ARM64 Image displayed both screens. QEMU supplied a tap and a check mark as ST wire packets. On the Pixel the operator drew a smiley with a finger. [The touch client](touch.md#finger-tracking-on-the-ram-root) rendered the latest 512 samples and kept cumulative counts. The photographed drawing shows 1,063 events. All twelve strokes met the drag threshold, so the display still requested a stationary tap.
 
@@ -124,7 +124,7 @@ A final tap changed the live display to **TOUCH PASS** with three seconds left. 
 
 | QEMU · eight virtual cores | Pixel 4 XL · firmware queries |
 | :---: | :---: |
-| <img src="soc-qemu.png" width="228" alt="QEMU CPU masks and synthetic transfer timings"> | <img src="photos/soc-20.png" width="218" alt="Pixel PSCI 1.1 reports CPUs one through seven off and no transfer errors"> |
+| <img src="images/soc-qemu.png" width="228" alt="QEMU CPU masks and synthetic transfer timings"> | <img src="photos/soc-20.png" width="218" alt="Pixel PSCI 1.1 reports CPUs one through seven off and no transfer errors"> |
 
 The two machines agree on the boot CPU and seven offline cores. The [measured timings](platform.md#pixel-timings--run-20) differ. This probe only asked for core states.
 
@@ -132,13 +132,13 @@ The two machines agree on the boot CPU and seven offline cores. The [measured ti
 
 | QEMU · Pixel timer and CPU map | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="smp2-qemu.png" height="456" alt="Reference VM with 2 active cores"> | <img src="photos/smp2-21.png" height="456" alt="Pixel reporting 2 active cores, join mask 3 and child exit 0"> |
+| <img src="images/smp2-qemu.png" height="456" alt="Reference VM with 2 active cores"> | <img src="photos/smp2-21.png" height="456" alt="Pixel reporting 2 active cores, join mask 3 and child exit 0"> |
 
 ## 4 active CPUs · run 22
 
 | QEMU · Pixel timer and CPU map | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="smp4-qemu.png" height="456" alt="Reference VM with 4 active cores"> | <img src="photos/smp4-22.png" width="348" alt="Pixel reporting 4 active cores, join mask 15 and child exit 0"> |
+| <img src="images/smp4-qemu.png" height="456" alt="Reference VM with 4 active cores"> | <img src="photos/smp4-22.png" width="348" alt="Pixel reporting 4 active cores, join mask 15 and child exit 0"> |
 
 The camera view is cropped to the counters to omit a reflection above the CPU count.
 
@@ -146,7 +146,7 @@ The camera view is cropped to the counters to omit a reflection above the CPU co
 
 | QEMU · Pixel timer and CPU map | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="smp8-qemu.png" height="456" alt="Reference VM with 8 active cores"> | <img src="photos/smp8-23.png" height="456" alt="Pixel reporting 8 active cores, join mask 255 and child exit 0"> |
+| <img src="images/smp8-qemu.png" height="456" alt="Reference VM with 8 active cores"> | <img src="photos/smp8-23.png" height="456" alt="Pixel reporting 8 active cores, join mask 255 and child exit 0"> |
 
 The [CPU startup check](smp.md) ran on each core. XNU reported the same active count as the boot arguments requested, with no affinity errors.
 
@@ -154,7 +154,7 @@ The [CPU startup check](smp.md) ran on each core. XNU reported the same active c
 
 | QEMU · eight cores | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="upper-qemu.png" height="440" alt="QEMU reporting 4095 MiB"> | <img src="photos/upper-24.png" height="440" alt="The Pixel running XNU with 4095 MiB, eight cores, mask 255 and child exit zero"> |
+| <img src="images/upper-qemu.png" height="440" alt="QEMU reporting 4095 MiB"> | <img src="photos/upper-24.png" height="440" alt="The Pixel running XNU with 4095 MiB, eight cores, mask 255 and child exit zero"> |
 
 The memory count increased by 1,280 MiB over run 23. The difference between 4,096 and 4,095 MiB is the panic area.
 
@@ -162,7 +162,7 @@ The memory count increased by 1,280 MiB over run 23. The difference between 4,09
 
 | QEMU · synthetic map | Pixel 4 XL · live FDT |
 | :---: | :---: |
-| <img src="banks-qemu.png" height="440" alt="Synthetic RAM map, 972 and 5120 MiB"> | <img src="photos/banks-25.png" height="440" alt="Photograph of the live RAM map showing 6092 MiB across two banks and 228 MiB of DMA requests"> |
+| <img src="images/banks-qemu.png" height="440" alt="Synthetic RAM map, 972 and 5120 MiB"> | <img src="photos/banks-25.png" height="440" alt="Photograph of the live RAM map showing 6092 MiB across two banks and 228 MiB of DMA requests"> |
 
 The [bank checker](memory.md) found room for all eight dynamic requests in the lower bank. The display reports the high base as a physical address in MiB.
 
@@ -170,7 +170,7 @@ The [bank checker](memory.md) found room for all eight dynamic requests in the l
 
 | QEMU · 5,119 MiB | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="five-qemu.png" height="474" alt="Virtual Pixel map giving XNU 5119 MiB"> | <img src="photos/five-26.png" height="474" alt="Pixel showing 5119 MiB, eight active CPUs and SCHEDULER OK"> |
+| <img src="images/five-qemu.png" height="474" alt="Virtual Pixel map giving XNU 5119 MiB"> | <img src="photos/five-26.png" height="474" alt="Pixel showing 5119 MiB, eight active CPUs and SCHEDULER OK"> |
 
 The kernel and APFS RAM disk now start in the [5 GiB upper bank](memory.md). The lower bank stays outside XNU's general-purpose allocator.
 
@@ -178,7 +178,7 @@ The kernel and APFS RAM disk now start in the [5 GiB upper bank](memory.md). The
 
 | QEMU · synthetic 90 Hz | Pixel 4 XL · inherited 60 Hz |
 | :---: | :---: |
-| <img src="te-qemu.png" height="450" alt="QEMU generated 90 Hz pulses"> | <img src="photos/te-27.png" height="450" alt="The Pixel panel produced 48 stable periods at 60 Hz, median 16686 microseconds"> |
+| <img src="images/te-qemu.png" height="450" alt="QEMU generated 90 Hz pulses"> | <img src="photos/te-27.png" height="450" alt="The Pixel panel produced 48 stable periods at 60 Hz, median 16686 microseconds"> |
 
 The [measurement](display.md#read-only-te-measurement) distinguishes two pulse rates. The two columns intentionally show different inputs. The phone used the bootloader's existing mode.
 
@@ -186,7 +186,7 @@ The [measurement](display.md#read-only-te-measurement) distinguishes two pulse r
 
 | QEMU · workload | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="load-qemu.png" height="452" alt="QEMU verified 131072 pages"> | <img src="photos/load-28.png" height="452" alt="Real phone shows eight workers, CPU mask 255 and zero bad pages"> |
+| <img src="images/load-qemu.png" height="452" alt="QEMU verified 131072 pages"> | <img src="photos/load-28.png" height="452" alt="Real phone shows eight workers, CPU mask 255 and zero bad pages"> |
 
 The upper [mask](smp.md#worker-dispatch) counts the logical CPUs sampled in user mode. The lower mask records CPUs starting under XNU. Both read 255.
 
@@ -194,7 +194,7 @@ The upper [mask](smp.md#worker-dispatch) counts the logical CPUs sampled in user
 
 | QEMU · transferred startup | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="prime-qemu.png" height="470" alt="QEMU booted on core 7 and verified 2 GiB"> | <img src="photos/prime-29.png" height="470" alt="Pixel reporting BOOT CORE 7, all eight active, both masks 255 and zero bad pages"> |
+| <img src="images/prime-qemu.png" height="470" alt="QEMU booted on core 7 and verified 2 GiB"> | <img src="photos/prime-29.png" height="470" alt="Pixel reporting BOOT CORE 7, all eight active, both masks 255 and zero bad pages"> |
 
 The [direct handoff](smp.md#performance-first-boot) left all eight CPUs available to applications with the default Edge scheduler. The processor on which firmware started rejoined under XNU.
 
@@ -202,7 +202,7 @@ The [direct handoff](smp.md#performance-first-boot) left all eight CPUs availabl
 
 | QEMU · Coral firmware fixture | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="system-24B119-qemu.png" height="470" alt="QEMU checking three mounts and fifteen original iOS files"> | <img src="photos/system-30.png" height="470" alt="Pixel display showing APFS READ PASS for 24B119, 15 matches, core 7 and two zero PAC masks"> |
+| <img src="images/system-24B119-qemu.png" height="470" alt="QEMU checking three mounts and fifteen original iOS files"> | <img src="photos/system-30.png" height="470" alt="Pixel display showing APFS READ PASS for 24B119, 15 matches, core 7 and two zero PAC masks"> |
 
 The [open first process](../user/volumes.c) read the full contents of 15 files after changing the root mount. The camera photo shows the same results as the emulator, including both zero CPU feature masks. A faint horizontal reflection crosses the error line.
 
@@ -210,7 +210,7 @@ The [open first process](../user/volumes.c) read the full contents of 15 files a
 
 | QEMU · Coral firmware fixture | Pixel 4 XL · camera |
 | :---: | :---: |
-| <img src="system-24B156-qemu.png" height="470" alt="QEMU showing APFS READ PASS for iOS 27.2.1 build 24B156"> | <img src="photos/system-31.png" height="470" alt="Pixel 4 XL showing three read-only mounts, 15 matches and zero errors on 24B156"> |
+| <img src="images/system-24B156-qemu.png" height="470" alt="QEMU showing APFS READ PASS for iOS 27.2.1 build 24B156"> | <img src="photos/system-31.png" height="470" alt="Pixel 4 XL showing three read-only mounts, 15 matches and zero errors on 24B156"> |
 
 The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 15 file sizes and CRC32 values matched the Mac copies. Stock Android returned automatically after 90 seconds.
 
@@ -218,7 +218,7 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 
 | Local image check | Pixel 4 XL · Photo Booth |
 | :---: | :---: |
-| <img src="system-profile-qemu.png" height="450" alt="Emulated APFS and kernel profile checks"> | <img src="photos/profile-34.png" height="450" alt="The Pixel reports kernel mask 63, 15 matches, stage 7, error 0 and boot core 7"> |
+| <img src="images/system-profile-qemu.png" height="450" alt="Emulated APFS and kernel profile checks"> | <img src="photos/profile-34.png" height="450" alt="The Pixel reports kernel mask 63, 15 matches, stage 7, error 0 and boot core 7"> |
 
 [Run 34](hardware.md#2026-12-27--run-34--visual-check-of-the-kernel-profile) reused the 45-second image from run 33. The camera original was rotated 180 degrees and cropped to the screen with macOS sips. The faint reversed lettering is a reflection of the Photo Booth preview. All 15 file checks passed. No Apple executable was started by this test.
 
@@ -226,7 +226,7 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 
 | QEMU · Coral firmware fixture | Pixel 4 XL · Photo Booth |
 | :---: | :---: |
-| <img src="system-profile-qemu.png" height="450" alt="QEMU verified 15 file reads, kernel mask 63 and zero errors"> | <img src="photos/profile-35.png" height="450" alt="Physical Pixel reports APFS READ PASS, 15 matches, boot core 7 and CPU mask 255"> |
+| <img src="images/system-profile-qemu.png" height="450" alt="QEMU verified 15 file reads, kernel mask 63 and zero errors"> | <img src="photos/profile-35.png" height="450" alt="Physical Pixel reports APFS READ PASS, 15 matches, boot core 7 and CPU mask 255"> |
 
 [Run 35](hardware.md#2026-12-27--run-35--updated-ram-boot-profile) used the rebuilt image. Its QEMU capture was byte-for-byte identical to the one above. The phone photo was rotated 180 degrees and cropped. The first process still stopped after the file checks.
 
@@ -234,7 +234,7 @@ The [same test](userspace.md) read 9,160,110 bytes from the 27.2.1 release. All 
 
 | QEMU · audited phone image | Pixel 4 XL · Photo Booth |
 | :---: | :---: |
-| <img src="vmstat-qemu.png" height="450" alt="XNU ran the arm64e vm_stat child and received a 16 KiB page report"> | <img src="photos/vmstat-36.png" height="450" alt="Pixel shows child PID 2, wait status 0, page size 16384 and three VM fields"> |
+| <img src="images/vmstat-qemu.png" height="450" alt="XNU ran the arm64e vm_stat child and received a 16 KiB page report"> | <img src="photos/vmstat-36.png" height="450" alt="Pixel shows child PID 2, wait status 0, page size 16384 and three VM fields"> |
 
 For the first time in this series, the Pixel [ran an Apple program](hardware.md#2026-12-27--run-36--apple-vm_stat-on-the-pixel). The open first process launched the original iOS 27.2.1 `/usr/bin/vm_stat`, read its output and waited for it to exit. The number 3 counts the free, active and wired field labels. The camera image is rotated 180 degrees and cropped.
 
@@ -242,7 +242,7 @@ For the first time in this series, the Pixel [ran an Apple program](hardware.md#
 
 | Cortex-A76 QEMU · 347 MiB disk | Pixel 4 XL · same disk |
 | :---: | :---: |
-| <img src="vmstat-qemu.png" height="450" alt="A76 simulation of the resident disk reporting 16 matches and vm_stat exit status 0"> | <img src="photos/resident-48.png" height="450" alt="Pixel showing the same 16 matches and vm_stat exit status 0 after receiving 347 MiB over USB"> |
+| <img src="images/vmstat-qemu.png" height="450" alt="A76 simulation of the resident disk reporting 16 matches and vm_stat exit status 0"> | <img src="photos/resident-48.png" height="450" alt="Pixel showing the same 16 matches and vm_stat exit status 0 after receiving 347 MiB over USB"> |
 
 [Run 48](hardware.md#2026-12-27--run-48--347-mib-in-ram) transferred a 347 MiB iOS 27.2.1 disk after Linux started. That exceeds the 256 MiB maximum reported by the Pixel bootloader. Both tests ran Apple's `vm_stat` and saw 16 KiB pages. The QEMU capture for this disk matched the run 36 frame byte for byte. The Pixel photo is from run 48. The earlier [handoff](hardware.md#2026-12-27--run-46--linux-to-xnu-in-ram) and [USB test](hardware.md#2026-12-27--run-47--second-stage-over-usb) are in the hardware log.
 
@@ -250,7 +250,7 @@ For the first time in this series, the Pixel [ran an Apple program](hardware.md#
 
 | QEMU · eight Cortex-A76 CPUs | Pixel 4 XL · run 50 |
 | :---: | :---: |
-| <img src="early-boot-qemu.png" height="450" alt="A76 guest showing 15 of 15 files, launchd early boot complete, backboardd PID 65 and four missing reads"> | <img src="photos/early-boot-50.png" height="450" alt="Pixel showing 15 of 15 files, launchd early boot complete, backboardd PID 65 and nine missing reads"> |
+| <img src="images/early-boot-qemu.png" height="450" alt="A76 guest showing 15 of 15 files, launchd early boot complete, backboardd PID 65 and four missing reads"> | <img src="photos/early-boot-50.png" height="450" alt="Pixel showing 15 of 15 files, launchd early boot complete, backboardd PID 65 and nine missing reads"> |
 
 Both runs reached the end of early boot in iOS 27.2.1. Apple's launchd received its cache and backboardd was running as PID 65. The [XNU startup console](relay.md#reading-the-startup-console) reports those observations. SpringBoard appeared briefly on the [phone](hardware.md#2026-12-27--run-50--apple-launchd-on-the-pixel) before the photo. Its PID is absent in both frames. We did not see a home screen.
 
@@ -260,7 +260,7 @@ The Pixel photo shows 82 seconds. The A76 guest used the wider [run 51 disk](har
 
 | QEMU · eight Cortex-A76 CPUs | Pixel 4 XL · run 59 |
 | :---: | :---: |
-| <img src="startup-bar-qemu.png" height="450" alt="First backboardd frame in the A76 guest with a narrow gray startup bar on black"> | <img src="photos/startup-bar-59.png" height="450" alt="Photo of the Pixel 4 XL showing the startup bar after the XNU console disappeared"> |
+| <img src="images/startup-bar-qemu.png" height="450" alt="First backboardd frame in the A76 guest with a narrow gray startup bar on black"> | <img src="photos/startup-bar-59.png" height="450" alt="Photo of the Pixel 4 XL showing the startup bar after the XNU console disappeared"> |
 
 The Pixel displayed its first iOS 27.2.1 (24B156) startup frame in [run 59](hardware.md#2026-12-27--run-59--covering-the-later-a76-reads). The bar appeared about 138 seconds into startup and stayed visible for at least 39 seconds. The last console sample showed SpringBoard PID 32, backboardd PID 65 and zero failed reads. The phone returned to Android automatically. We have yet to see a home screen.
 
@@ -537,3 +537,20 @@ Run 108 took 276 seconds to show a Setup prompt that ignored swipes. This time t
 - **Graphics.** The image included the Adreno 640 driver and Metal plug-in. GPU startup stopped at [`GPU E5 COMMAND DB`](photos/gpu-109.jpg). Software rendering drew the clock, wallpaper and icons. [Metal acceleration](metal.md) remains in development.
 
 Several changes landed together, so these timings cannot isolate the gain from any one change.
+
+## iOS on the Pixel · run 188
+
+| Lock Screen | Home Screen |
+| :---: | :---: |
+| <img src="images/lock-screen-188.png" width="310" alt="The iOS Lock Screen at 8:59 with a striped yellow wallpaper, Wi-Fi and a charging battery."> | <img src="images/home-screen-188.png" width="310" alt="The iOS Home Screen with fifteen app icons, the search button and the Dock."> |
+
+These are no longer photographs. The phone sends its own screen [over the USB cable](hands.md), pixel for pixel at 828 × 1792.
+
+### What changed since run 109
+
+- **Graphics.** [Metal](metal.md) on the Adreno 640 replaced software rendering. The panel runs at 90 Hz while something moves and at 60 Hz while nothing does.
+- **Radios.** [Wi-Fi](network.md) joins by itself and Safari loads pages. [Bluetooth](bluetooth.md) finds devices. [GPS](gps.md) puts the phone in the right place in Maps.
+- **Sensors.** Rotation, compass, light, proximity, steps and Raise to Wake come from the phone's own sensor processor.
+- **Speed and heat.** Google's clock rules, heat limits and app launch boost for this phone.
+
+This is the last entry for now. Later work is described on the page of each part.

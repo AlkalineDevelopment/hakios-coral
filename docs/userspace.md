@@ -14,7 +14,7 @@ The two launchd profiles mount a writable RAM overlay on `/usr/lib` to expose th
 
 **Earlier startup experiment.** The initial Mac QEMU runs used an emulated CPU with pointer authentication. Both iOS 27.2 and 27.2.1 reached the Darwin Bootstrapper banner and stopped when `launchd_cache_loader` exited with `Unable to find AMFI`.
 
-![QEMU displaying Apple launchd boot tasks and an AMFI lookup error](launchd-24B119-qemu.png)
+![QEMU displaying Apple launchd boot tasks and an AMFI lookup error](images/launchd-24B119-qemu.png)
 
 [Fresh upstream builds on the Mac](qemu-reference.md) repeated the startup test with 10 GiB assigned to QEMU, the standard virtual input devices and no Pixel kernel changes. All six stopped at the same lookup. The [comparison](qemu-reference.md#what-matches-upstream) explains how the full-disk tests differ from the prepared RAM image upstream describes.
 
@@ -54,7 +54,7 @@ The [Coral defconfig](../coral/system_defconfig) uses the upstream HakiOS format
 | 16 | Sparse table starts at 4 MiB |
 | 32 | Built without UFS, virtio block, IOKit media and the APFS checker |
 
-<img src="system-profile-qemu.png" height="440" alt="QEMU simulation showing kernel mask 63, three volumes and 15 matches">
+<img src="images/system-profile-qemu.png" height="440" alt="QEMU simulation showing kernel mask 63, three volumes and 15 matches">
 
 This is a QEMU framebuffer. The [hardware record](hardware.md) distinguishes the USB timing measurements from the earlier camera observations.
 

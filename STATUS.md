@@ -2,6 +2,8 @@
 
 ## 2026-12-29 UTC
 
+[Run 188](docs/gallery.md#ios-on-the-pixel--run-188) is where the port stands. iOS starts to the Lock Screen by itself, draws with Metal on the Adreno 640 and runs the panel at 60 or 90 Hz. Wi-Fi, Bluetooth discovery, GPS and the motion, light and compass sensors work with iOS's own services. Speakers, microphones and cameras do not work yet. The entries below are older.
+
 [Run 109](docs/gallery.md#interactive-home-screen--run-109) reached the iOS 27.2.1 Lock Screen in about 50 seconds on the Pixel 4 XL. A manual swipe opened SpringBoard by 67 seconds. A second swipe changed pages. The phone reopened Data and used the temporary watchdog comparison. GPU initialization stopped at `GPU E5 COMMAND DB`, so the [Home Screen](docs/photos/springboard-109.jpg) used software rendering.
 
 [Run 108](docs/gallery.md#first-queued-touchscreen-contact--run-108) reached the iOS swipe prompt in 4 min 36 s. **The touchscreen did not control the interface.** The driver queued a physical contact, but the owner saw no response to taps or swipes after the [release correction](docs/touch.md#last-finger-release). The side button woke the screen in run 107. The owner restarted the Pixel manually and ended testing.
