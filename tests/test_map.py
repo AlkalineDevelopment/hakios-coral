@@ -174,7 +174,7 @@ class MapTests(unittest.TestCase):
             self.assertEqual(self.profile(change, mode="lmh"), (0,), change)
 
     def test_pixel_thermal_policy(self):
-        for name in ("lmh", "osm", "l3", "rails", "lmh_power", "governor"):
+        for name in ("lmh", "osm", "l3", "cache", "rails", "lmh_power", "governor"):
             exe = Path(self.tmp.name) / name
             subprocess.run([
                 "clang", "-std=c11", "-O1", "-Wall", "-Wextra", "-Werror",

@@ -1667,7 +1667,7 @@ controller_receive(uint8_t *h4, unsigned room, unsigned wait_ms)
 	/* Coral: it asked every 200 us for good, on a big core and before every app. A line that has been quiet for a
 	 * tenth of a second is asked every 2 ms. The controller waits meanwhile (flow control), and with sound the wait
 	 * is short again (receive_byte_poll()). */
-	if (poll_us == 200 && wait_ms > 1 && now_us() - heard_at > 100000) {
+	if (poll_us == 200 && now_us() - heard_at > 100000) {
 		poll_us = 2000;
 	}
 	if (room < 5 || !receive_type_poll(&h4[0], deadline, poll_us)) {

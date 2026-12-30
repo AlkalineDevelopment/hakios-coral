@@ -160,6 +160,8 @@ static int gesture(IOUSBDeviceInterface182 **d,int count,char **at)
 // chips 1 reads the amplifiers' ids, 2 the microphones' chip. port N writes down
 // for N seconds what is in the USB-C port. video 1 starts the video hardware and has
 // it decode one test picture, 2 leaves it on, 0 turns it off.
+// cache N, in any build with one of these: the processors' part of the cache before the RAM,
+// 1 on (so it starts), 0 off, 2 only looks. The log says how long a line takes with it.
 static int ask_media(int value)
 {
     IOUSBDeviceInterface182 **d=find();

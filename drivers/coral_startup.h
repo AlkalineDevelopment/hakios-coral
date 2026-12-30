@@ -321,6 +321,47 @@ static void coral_l3_begin(void)
            coral_l3.count,top,left,before/10,before%10,after/10,after%10,coral_l3_mhz(&coral_l3));
 }
 
+#include "coral_cache.h"
+static struct coral_cache coral_cache;
+static void coral_cache_pause(void) { delay(1); }
+// phone-usb cache N: 0 off, 1 on, 2 only looks. Each says how long a line of 4 MiB takes.
+bool coral_cache_run(unsigned what);
+bool coral_cache_run(unsigned what)
+{
+    static int busy;
+    if (what>2 || !coral_cache.base || __atomic_exchange_n(&busy,1,__ATOMIC_ACQUIRE)) return false;
+    bool ok=what==2 || coral_cache_turn(&coral_cache,what,coral_cache_pause);
+    uint64_t best=UINT64_MAX;
+    uint32_t *lines=kalloc_data(CORAL_CACHE_LINES*64,Z_WAITOK);
+    if (lines) {
+        unsigned at=0;
+        for (unsigned i=0;i<CORAL_CACHE_LINES;i++) lines[i*16]=coral_cache_next(i);
+        for (unsigned i=0;i<4;i++) {
+            uint64_t from=mach_absolute_time(),ns;
+            at=coral_cache_walk(lines,at,CORAL_CACHE_LINES);
+            absolutetime_to_nanoseconds(mach_absolute_time()-from,&ns);
+            if (ns<best) best=ns;
+        }
+        kfree_data(lines,CORAL_CACHE_LINES*64);
+        best=best*10/CORAL_CACHE_LINES;
+    }
+    printf("CORAL CACHE before the RAM: the processors' part is %s%s, %llu.%llu ns a line of 4 MiB\n",
+           coral_cache_is_on(&coral_cache) ? "on" : "off",ok ? "" : ", NOT AS ASKED",lines ? best/10 : 0,lines ? best%10 : 0);
+    __atomic_store_n(&busy,0,__ATOMIC_RELEASE);
+    return ok;
+}
+static void coral_cache_begin(void)
+{
+    volatile uint32_t *all=(volatile uint32_t *)ml_io_map_with_prot(CORAL_CACHE_FIRST,CORAL_CACHE_SPAN,VM_PROT_READ|VM_PROT_WRITE);
+    const volatile uint32_t *bank=(const volatile uint32_t *)ml_io_map_with_prot(CORAL_CACHE_BANK,CORAL_CACHE_SPAN,VM_PROT_READ);
+    bool known=coral_cache_init(&coral_cache,all,bank);
+    printf("CORAL CACHE version %#x, %u banks%s\n",coral_cache.version,bank ? bank[CORAL_CACHE_COUNT/4]>>28 : 0,
+           known ? "" : ": NOT THE ONE WE KNOW, left alone");
+    if (!known) return;
+    (void)coral_cache_run(2);
+    (void)coral_cache_run(1);
+}
+
 // Read one counter per CPU group, separately from any request changes.
 // A request is a table selection, not evidence of the achieved rate.
 static void coral_sample_clocks(void)
@@ -1670,7 +1711,7 @@ static void coral_sensors_init(void)
                 }
                 coral_clock_domains[i]=base+(domain-base);
             }
-            if (coral_clock_mode==survey) coral_l3_begin();
+            if (coral_clock_mode==survey) { coral_l3_begin(); coral_cache_begin(); }
         }
     }
 #endif

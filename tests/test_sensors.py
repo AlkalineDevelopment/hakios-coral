@@ -22,7 +22,7 @@ class SensorTest(unittest.TestCase):
         self.run_model("sensors")
 
     def test_thermal_policy(self):
-        for name in ("osm", "l3", "bypass", "lmh", "governor"):
+        for name in ("osm", "l3", "cache", "bypass", "lmh", "governor"):
             with self.subTest(name=name):
                 self.run_model(name)
 

@@ -960,6 +960,7 @@ nodes_make(void)
 static uint8_t to_controller[BT_H4_MOST], from_controller[BT_H4_MOST], answer[300];
 
 #include "coral_bt_scan.h"
+#include "coral_quiet.h"
 
 /* Coral: the search for Low Energy devices, asked for in a language that the part does not speak. */
 static LCK_MTX_DECLARE(coral_scan_lock, &bt_host_lck_grp);
@@ -1171,6 +1172,7 @@ carry(__unused void *parameter, __unused wait_result_t result)
 		}
 	}
 
+	coral_quiet("coral: Bluetooth, to iOS");
 	for (;;) {
 		int length;
 		unsigned received = 0;

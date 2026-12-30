@@ -186,6 +186,7 @@ int main(void) {
     assert(coral_media_value("sound", 4) == 0x104 && coral_media_value("sound", 6) == 0x106 && coral_media_value("sound", 7) == -1 && coral_media_value("camera", 11) == 0x20b && coral_media_value("camera", 12) == -1);
     assert(coral_media_value("loud", 30) == 0x61e && coral_media_value("loud", 103) == -1);
     assert(coral_media_value("chips", 2) == 0x302 && coral_media_value("port", 255) == 0x4ff && coral_media_value("port", 256) == -1);
+    assert(coral_media_value("cache", 1) == 0x701 && coral_media_value("cache", 3) == -1);
     assert(coral_media_value("speaker", 1) == -1 && coral_media_value("", 0) == -1);
 }
 """)
