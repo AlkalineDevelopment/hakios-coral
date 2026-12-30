@@ -36,6 +36,7 @@ bool coral_gpu_draw(const struct isp *isp,const struct hakios_camera_frame *f,co
     return false;
 }
 void coral_gpu_wait(void) {}
+bool coral_gpu_scale(CVPixelBufferRef from,CVPixelBufferRef to,const float crop[4]) { (void)from; (void)to; (void)crop; return false; }
 #endif
 
 static int from;

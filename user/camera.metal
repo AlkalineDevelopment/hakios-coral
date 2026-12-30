@@ -169,3 +169,29 @@ kernel void coral_show(texture2d<float,access::sample> light [[texture(0)]],text
     float2 cc=float2((sum.z-y)*0.564334f,(sum.x-y)*0.713267f)*(p.video ? 224.0f/255 : 1)+128.0f/255;
     chroma.write(float4(cc,0,0),at);
 }
+
+// ---- a picture in another size, for VideoToolbox (camera_gpu.m) ------------------------------------
+struct Scale {
+    float crop[4];                      // x, y, width, height of what is taken, in pixels of the light
+    uint width,height,out_width,out_height;
+    float scale_y,add_y,scale_c;        // From one range of numbers to the other
+};
+kernel void coral_scale(texture2d<float,access::sample> luma [[texture(0)]],texture2d<float,access::sample> chroma [[texture(1)]],
+                        texture2d<float,access::write> to_luma [[texture(2)]],texture2d<float,access::write> to_chroma [[texture(3)]],
+                        constant Scale &s [[buffer(1)]],uint2 at [[thread_position_in_grid]])
+{
+    constexpr sampler smooth(coord::normalized,address::clamp_to_edge,filter::linear);
+    uint2 size=uint2(s.out_width,s.out_height);
+    if (any(at*2>=size)) return;
+    float2 from=float2(s.crop[0],s.crop[1]),step=float2(s.crop[2],s.crop[3])/float2(size),texel=1/float2(s.width,s.height);
+    // Made much smaller, each pixel is the mean of four samples, each of them of four pixels.
+    float2 q=step*0.25f*texel;
+    for (uint i=0;i<4;i++) {
+        uint2 to=at*2+uint2(i&1,i>>1);
+        float2 uv=(from+(float2(to)+0.5f)*step)*texel;
+        float y=max(step.x,step.y)<1.6f ? luma.sample(smooth,uv).x : (luma.sample(smooth,uv+q).x+luma.sample(smooth,uv-q).x+luma.sample(smooth,uv+float2(q.x,-q.y)).x+luma.sample(smooth,uv+float2(-q.x,q.y)).x)*0.25f;
+        if (all(to<size)) to_luma.write(float4(y*s.scale_y+s.add_y),to);
+    }
+    float2 c=chroma.sample(smooth,(from+(float2(at)*2+1)*step)*texel).xy;
+    to_chroma.write(float4((c-128.0f/255)*s.scale_c+128.0f/255,0,0),at);
+}

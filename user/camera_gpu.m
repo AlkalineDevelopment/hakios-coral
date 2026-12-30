@@ -19,8 +19,8 @@ struct picture {
     uint32_t shading;
 };
 _Static_assert(sizeof(struct picture)==4*29,"as camera.metal has it");
-enum { UNPACK, COLOURS, LIGHT, TINT, SHOW, STEPS };
-static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_light",@"coral_tint",@"coral_show"};
+enum { UNPACK, COLOURS, LIGHT, TINT, SHOW, SCALE, STEPS };
+static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_light",@"coral_tint",@"coral_show",@"coral_scale"};
 
 extern void hakios_camera_say(const char *format,...) __attribute__((format(printf,1,2)));
 #define say hakios_camera_say
@@ -145,7 +145,7 @@ static id<MTLTexture> plane(CVPixelBufferRef pb,size_t n,MTLPixelFormat format)
     if (!s) return nil;
     MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format width:CVPixelBufferGetWidthOfPlane(pb,n)
                                                                               height:CVPixelBufferGetHeightOfPlane(pb,n) mipmapped:NO];
-    d.usage=MTLTextureUsageShaderWrite;
+    d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite;
     return [gpu.device newTextureWithDescriptor:d iosurface:s plane:n];
 }
 
@@ -230,6 +230,43 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
         }
     }
     pthread_mutex_unlock(&gpu_lock);
+    return ok;
+}
+
+struct scale { float crop[4]; uint32_t width,height,out_width,out_height; float scale_y,add_y,scale_c; };
+static bool two_planes(OSType format,bool *video)
+{
+    *video=format==kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    return *video || format==kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+}
+bool coral_gpu_scale(CVPixelBufferRef from,CVPixelBufferRef to,const float crop[4])
+{
+    bool ok=false,from_video,to_video;
+    if (!two_planes(CVPixelBufferGetPixelFormatType(from),&from_video) || !two_planes(CVPixelBufferGetPixelFormatType(to),&to_video)) return false;
+    @autoreleasepool {
+        id<MTLCommandBuffer> commands=nil;
+        pthread_mutex_lock(&gpu_lock);
+        if (gpu.failures<3 && gpu_start()) {
+            struct scale s={.width=(uint32_t)CVPixelBufferGetWidth(from),.height=(uint32_t)CVPixelBufferGetHeight(from),
+                .out_width=(uint32_t)CVPixelBufferGetWidth(to),.out_height=(uint32_t)CVPixelBufferGetHeight(to),.scale_y=1,.scale_c=1};
+            memcpy(s.crop,crop,sizeof(s.crop));
+            if (from_video && !to_video) { s.scale_y=255.0f/219; s.add_y=-16.0f/219; s.scale_c=255.0f/224; }
+            if (!from_video && to_video) { s.scale_y=219.0f/255; s.add_y=16.0f/255; s.scale_c=224.0f/255; }
+            id<MTLTexture> t[4]={plane(from,0,MTLPixelFormatR8Unorm),plane(from,1,MTLPixelFormatRG8Unorm),plane(to,0,MTLPixelFormatR8Unorm),plane(to,1,MTLPixelFormatRG8Unorm)};
+            if (t[0] && t[1] && t[2] && t[3]) {
+                commands=[gpu.queue commandBuffer];
+                id<MTLComputeCommandEncoder> e=[commands computeCommandEncoder];
+                [e setBytes:&s length:sizeof(s) atIndex:1];
+                for (unsigned i=0;i<4;i++) [e setTexture:t[i] atIndex:i];
+                go(e,SCALE,(s.out_width+1)/2,(s.out_height+1)/2);
+                [e endEncoding];
+                [commands commit];
+            }
+        }
+        pthread_mutex_unlock(&gpu_lock);
+        [commands waitUntilCompleted];
+        ok=commands && commands.status==MTLCommandBufferStatusCompleted;
+    }
     return ok;
 }
 

@@ -119,6 +119,30 @@ static int test(void)
         }
         free(rgb); free(raw); CVPixelBufferRelease(pb);
     }
+    // Another size, and from a part of it: a slope of light stays where it is, to within a number.
+    for (unsigned way=0;way<3;way++) {
+        CVPixelBufferRef from=room(640,480),to=room(way==1 ? 200 : 414,way==1 ? 150 : 310);
+        CVPixelBufferLockBaseAddress(from,0);
+        uint8_t *y=CVPixelBufferGetBaseAddressOfPlane(from,0),*c=CVPixelBufferGetBaseAddressOfPlane(from,1);
+        size_t ys=CVPixelBufferGetBytesPerRowOfPlane(from,0),cs=CVPixelBufferGetBytesPerRowOfPlane(from,1);
+        for (int j=0;j<480;j++) for (int i=0;i<640;i++) y[j*ys+i]=(uint8_t)(20+i/8+j/4);
+        for (int j=0;j<240;j++) for (int i=0;i<320;i++) { c[j*cs+i*2]=(uint8_t)(40+i/2); c[j*cs+i*2+1]=(uint8_t)(60+j/2); }
+        CVPixelBufferUnlockBaseAddress(from,0);
+        const float part[4]={way==2 ? 80 : 0,way==2 ? 60 : 0,way==2 ? 480 : 640,way==2 ? 360 : 480};
+        if (!coral_gpu_scale(from,to,part)) return 2;
+        CVPixelBufferLockBaseAddress(to,kCVPixelBufferLock_ReadOnly);
+        const uint8_t *ty=CVPixelBufferGetBaseAddressOfPlane(to,0),*tc=CVPixelBufferGetBaseAddressOfPlane(to,1);
+        size_t tys=CVPixelBufferGetBytesPerRowOfPlane(to,0),tcs=CVPixelBufferGetBytesPerRowOfPlane(to,1),w=CVPixelBufferGetWidth(to),h=CVPixelBufferGetHeight(to);
+        for (size_t j=2;j+2<h;j+=7) for (size_t i=2;i+2<w;i+=5) {
+            float x=part[0]+(i+0.5f)*part[2]/w-0.5f,v=part[1]+(j+0.5f)*part[3]/h-0.5f;
+            if (fabsf(ty[j*tys+i]-(20+x/8+v/4-0.8f))>1.6f) bad++;
+            x=part[0]+(i/2*2+1)*part[2]/w; v=part[1]+(j/2*2+1)*part[3]/h;
+            if (fabsf(tc[j/2*tcs+i/2*2]-(40+x/4-0.5f))>1.6f || fabsf(tc[j/2*tcs+i/2*2+1]-(60+v/4-0.5f))>1.6f) bad++;
+        }
+        CVPixelBufferUnlockBaseAddress(to,kCVPixelBufferLock_ReadOnly);
+        if (bad) printf("scaling way %u: %d wrong\n",way,bad);
+        CVPixelBufferRelease(from); CVPixelBufferRelease(to);
+    }
     puts(bad ? "CAMERA GPU WRONG" : "CAMERA GPU PASS");
     return bad!=0;
 }

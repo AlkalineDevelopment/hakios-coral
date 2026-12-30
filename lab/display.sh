@@ -38,7 +38,7 @@ if [[ ${CORAL_CAMERA:-0} == 1 ]]; then
     xcrun -sdk iphoneos metal -std=ios-metal2.4 -target air64-apple-ios16.5 -O2 -Wall -Werror -c user/camera.metal -o "$work/display/private/camera.air"
     xcrun -sdk iphoneos metallib "$work/display/private/camera.air" -o "$work/display/private/camera.metallib"
     python3 -B tools/metallib_header.py "$work/display/private/camera.metallib" "$work/display/private/camera_metallib.h" camera_metallib
-    tuning+=(-DCORAL_CAMERA_GPU -fobjc-arc "-I$camera" -framework Metal -framework Foundation user/camera_gpu.m)
+    tuning+=(-DCORAL_CAMERA_GPU -fobjc-arc "-I$camera" -framework Metal -framework Foundation -framework VideoToolbox user/camera_gpu.m user/transfer.c)
 fi
 # The slider and the switch of Auto-Brightness, for the kernel's backlight.
 light="$work/display/inject_brightness.c"
