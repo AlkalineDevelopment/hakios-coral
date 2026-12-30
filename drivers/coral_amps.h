@@ -150,13 +150,19 @@ static inline enum coral_amp_code coral_amp_start(struct coral_amp_unit *u)
     if (!e && (!amp_set(u,AMP_SOURCE,0x7f,8) || !amp_set(u,AMP_MUTE,0x10,0))) { coral_amp_cut(u); e=AMP_NOT_TAKEN; }
     return e;
 }
+// Quieter, muted, powered down, and ready for the next sound.
+static inline void coral_amp_rest(struct coral_amp_unit *u)
+{
+    if (!u->on) return;
+    bool ok=coral_amp_volume(u,AMP_LOWEST);
+    u->io->pause(80000);                                    // 4 ms for every 6 dB
+    ok=ok && amp_set(u,AMP_SOURCE,0x7f,0) && amp_set(u,AMP_MUTE,0x10,0x10) && amp_set(u,AMP_REG_POWER1,1,0);
+    u->io->pause(2100);
+    u->on=false;
+    if (!ok) coral_amp_cut(u);
+}
 static inline void coral_amp_stop(struct coral_amp_unit *u)
 {
-    if (u->on) {
-        (void)coral_amp_volume(u,AMP_LOWEST);
-        u->io->pause(80000);                                // 4 ms for every 6 dB
-        (void)(amp_set(u,AMP_SOURCE,0x7f,0) && amp_set(u,AMP_MUTE,0x10,0x10) && amp_set(u,AMP_REG_POWER1,1,0));
-        u->io->pause(2100);
-    }
+    coral_amp_rest(u);
     coral_amp_cut(u);
 }

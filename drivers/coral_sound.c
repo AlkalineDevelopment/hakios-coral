@@ -4,9 +4,9 @@
 // TERT_TDM_RX_0. The numbers are the factory device tree's (qcom,msm-dai-tdm-
 // tert-rx, tert_tdm*) and the vendor partition's mixer paths.
 //
-// The amplifiers are not here. Nothing in this file has a way to them: they stay
-// as the start of the phone left them, and what is played ends at the pins. So
-// the whole way from iOS can be measured without a sound. tests/sound.c.
+// The amplifiers are coral_speaker.h's. They stay powered down until somebody at the
+// cable allows more, and in a build without CORAL_CHIPS nothing here has a way to them.
+// So the whole way from iOS can be measured without a sound. tests/sound.c.
 #include "coral_ufs_profile.h"
 #if CORAL_AUDIO
 #include <kern/clock.h>
@@ -39,6 +39,7 @@ static bool coral_sound_argument(const char *name,void *to,int bytes)
 {
     static const struct { const char *name; uint32_t value; } fixed[]={
         {"sound_secs",3},{"sound_pause",0},{"sound_gain",0},
+        {"sound_below",320},                            // 40 dB under Android's level, until it has been heard
     };
     uint32_t v=coral_sound_level;
     bool found=!strcmp(name,"sound");
@@ -48,14 +49,28 @@ static bool coral_sound_argument(const char *name,void *to,int bytes)
     return found;
 }
 
+#if CORAL_CHIPS
+#include "coral_speaker.h"
+extern const struct coral_io *coral_chip_pins(void);    // coral_chips.c
+static struct coral_speakers speakers;
+static bool speakers_prepare(__unused const uint8_t *file,__unused uint64_t size) { return coral_speakers_prepare(&speakers,coral_chip_pins()); }
+static bool speakers_start(void) { return coral_speakers_start(&speakers); }
+static bool speakers_volume(uint32_t below,__unused uint32_t ms) { return coral_speakers_volume(&speakers,below); }
+static bool speakers_healthy(void) { return coral_speakers_healthy(&speakers); }
+static void speakers_stop(void) { coral_speakers_rest(&speakers); }
+static void speakers_quiesce(void) { coral_speakers_cut(&speakers); }
+#else
 // In the place of the amplifiers' driver: always well, never touched.
-static bool absent_prepare(__unused const uint8_t *file,__unused uint64_t size) { return true; }
-static bool absent_start(void) { return true; }
-static bool absent_volume(__unused uint32_t below,__unused uint32_t ms) { return true; }
-static bool absent_healthy(void) { return true; }
-static void absent_stop(void) {}
-static uint32_t absent_monitor(__unused bool tell) { return 0; }
-static const uint8_t *absent_file(__unused const char *name,uint64_t *size)
+static bool speakers_prepare(__unused const uint8_t *file,__unused uint64_t size) { return true; }
+static bool speakers_start(void) { return true; }
+static bool speakers_volume(__unused uint32_t below,__unused uint32_t ms) { return true; }
+static bool speakers_healthy(void) { return true; }
+static void speakers_stop(void) {}
+static void speakers_quiesce(void) {}
+#endif
+static uint32_t speakers_monitor(__unused bool tell) { return 0; }
+// Android's file of settings for them. Ours are in coral_amps.h
+static const uint8_t *no_file(__unused const char *name,uint64_t *size)
 {
     static const uint8_t none[1];
     *size=sizeof(none);
@@ -73,15 +88,15 @@ static const uint8_t *absent_file(__unused const char *name,uint64_t *size)
 #define PE_parse_boot_argn coral_sound_argument
 #define hakios_adsp_apr coral_dsp_apr
 #define hakios_adsp_apr_events coral_dsp_apr_events
-#define hakios_adsp_fw_file absent_file
+#define hakios_adsp_fw_file no_file
 #define hakios_adsp_fw_free(data,size) ((void)(data))
-#define hakios_speaker_prepare absent_prepare
-#define hakios_speaker_start absent_start
-#define hakios_speaker_volume absent_volume
-#define hakios_speaker_healthy absent_healthy
-#define hakios_speaker_stop absent_stop
-#define hakios_speaker_monitor absent_monitor
-#define hakios_speaker_quiesce absent_stop
+#define hakios_speaker_prepare speakers_prepare
+#define hakios_speaker_start speakers_start
+#define hakios_speaker_volume speakers_volume
+#define hakios_speaker_healthy speakers_healthy
+#define hakios_speaker_stop speakers_stop
+#define hakios_speaker_monitor speakers_monitor
+#define hakios_speaker_quiesce speakers_quiesce
 #define hakios_sound_dsp_up coral_sound_up
 #define hakios_sound_dsp_down coral_sound_down
 #define hakios_sound_quiesce coral_sound_quiesce
@@ -90,12 +105,26 @@ static const uint8_t *absent_file(__unused const char *name,uint64_t *size)
 #include "sound.c"
 
 // From coral_audio.c's thread, with the DSP on. 1 runs the port's clocks for
-// three seconds, 2 has the DSP take a tone, 4 is what iOS plays, 0 stops that.
+// three seconds, 2 has the DSP take a tone, 4 is what iOS plays, 0 stops that. 3 is the
+// tone through the speakers. 5 allows the amplifiers to be powered up from now on, 6 not.
 bool coral_sound_run(unsigned what);
 bool coral_sound_run(unsigned what)
 {
     if (!what) { coral_sound_down(); return true; }
-    if (what!=1 && what!=2 && what!=4) return false;
+#if CORAL_CHIPS
+    if (what==5 || what==6) {
+        lck_mtx_lock(&sound_lock);
+        speakers.aloud=what==5;
+        if (!speakers.aloud) speakers_stop();
+        lck_mtx_unlock(&sound_lock);
+        printf("CORAL SPEAKER %s\n",speakers.aloud ? "SOUND MAY BE HEARD FROM NOW ON" : "nothing can be heard");
+        return true;
+    }
+    if (what==3 && !speakers.aloud) { printf("CORAL SPEAKER sound 5 first: nobody has allowed a sound to be heard\n"); return false; }
+#else
+    if (what==3) return false;
+#endif
+    if (what>4) return false;
     lck_mtx_lock(&sound_lock);
     bool busy=running && !taken_down;
     if (!busy) {

@@ -153,7 +153,8 @@ static int gesture(IOUSBDeviceInterface182 **d,int count,char **at)
 // sound or the cameras, where it is built in. phone-usb log shows what came of it.
 // audio N starts the audio DSP as far as step N of drivers/coral_audio.c: 1 reads,
 // 7 starts it, 11 leaves it on, 0 turns it off. sound N with that DSP on: 1 clocks,
-// 2 a tone nobody hears, 4 what iOS plays, 0 stops it. The amplifiers stay off.
+// 2 a tone nobody hears, 4 what iOS plays, 0 stops it. The amplifiers stay powered down
+// until sound 5 allows more, for this run. 3 is a tone of three seconds then, 6 takes it back.
 // camera 1 looks for the cameras' regulator, 2 to 4 read one camera's id, 5 all.
 // chips 1 reads the amplifiers' ids, 2 the microphones' chip. port N writes down
 // for N seconds what is in the USB-C port. video 1 starts the video hardware and has

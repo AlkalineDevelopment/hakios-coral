@@ -5,7 +5,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include "../drivers/coral_amps.h"
+#define printf(...) ((void)snprintf(NULL,0,__VA_ARGS__))     // What the driver has to say belongs in the kernel's log
+#include "../drivers/coral_speaker.h"
+#undef printf
 
 static struct { uint32_t at,value; } pins[16];
 static unsigned pinned;
@@ -37,6 +39,7 @@ static bool sounds(struct chip *c)
 {
     return c->awake && *reg(c,AMP_REG_POWER1)&1 && !(*reg(c,AMP_MUTE)&0x10) && (*reg(c,AMP_SOURCE)&0x7f)==8;
 }
+static bool powered(struct chip *c) { return c->awake && *reg(c,AMP_REG_POWER1)&1; }
 static int eighths(struct chip *c) { int v=(int)(*reg(c,AMP_VOLUME)>>3&0x7ff); return v&0x400 ? v-0x800 : v; }
 static void check(struct chip *c)
 {
@@ -183,5 +186,44 @@ int main(void)
     // Nothing but its own registers.
     fresh();
     assert(play(320) && !amp_put(&u[0],0x3800,1) && !amp_put(&u[0],0,0x5a000000) && !amp_put(&u[0],0x500,1));
+    // Both together, as the sound asks for them. Nobody has allowed a sound: found and set up, never powered up.
+    fresh();
+    struct coral_speakers both={0};
+    assert(coral_speakers_prepare(&both,&io));
+    for (unsigned song=0;song<3;song++) {
+        assert(coral_speakers_start(&both) && coral_speakers_volume(&both,320) && coral_speakers_healthy(&both));
+        for (unsigned i=0;i<2;i++) assert(!powered(&chips[i]) && !sounds(&chips[i]) && eighths(&chips[i])==-816 && *reg(&chips[i],AMP_MUTE)&0x10);
+        coral_speakers_rest(&both);
+    }
+    // Allowed: heard, at rest between two songs without a new start from nothing, and off at the end.
+    both.aloud=true;
+    for (unsigned song=0;song<3;song++) {
+        assert(coral_speakers_start(&both) && coral_speakers_volume(&both,320) && coral_speakers_healthy(&both));
+        for (unsigned i=0;i<2;i++) assert(sounds(&chips[i]) && eighths(&chips[i])==-320);
+        coral_speakers_rest(&both);
+        for (unsigned i=0;i<2;i++) assert(!powered(&chips[i]) && !sounds(&chips[i]) && both.unit[i].ready);
+    }
+    // One of them in trouble takes both down, for good until they are set up again.
+    assert(coral_speakers_start(&both) && coral_speakers_volume(&both,320));
+    status=AMP_BAD&-AMP_BAD;
+    assert(!coral_speakers_healthy(&both) && !chips[0].awake && !chips[1].awake && !coral_speakers_start(&both) && !coral_speakers_volume(&both,320));
+    status=0;
+    assert(coral_speakers_prepare(&both,&io) && coral_speakers_start(&both));
+    coral_speakers_cut(&both);
+    assert(!chips[0].awake && !chips[1].awake && !coral_speakers_prepare(&both,NULL) && !coral_speakers_start(&both));
+    // Whatever transfer is the last one that is answered: nothing goes on sounding once it has been noticed.
+    fresh();
+    both=(struct coral_speakers){.aloud=true};
+    assert(coral_speakers_prepare(&both,&io) && coral_speakers_start(&both) && coral_speakers_volume(&both,320) && coral_speakers_healthy(&both));
+    coral_speakers_rest(&both);
+    all=transfers;
+    for (unsigned at=1;at<=all;at++) {
+        fresh();
+        both=(struct coral_speakers){.aloud=true};
+        fail_at=at;
+        bool ok=coral_speakers_prepare(&both,&io) && coral_speakers_start(&both) && coral_speakers_volume(&both,320) && coral_speakers_healthy(&both);
+        if (ok) coral_speakers_rest(&both);
+        assert(both.broken && !sounds(&chips[0]) && !sounds(&chips[1]));
+    }
     puts("AMPS PASS");
 }

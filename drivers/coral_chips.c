@@ -41,6 +41,13 @@ static void chip_nap(unsigned us)
     else delay_for_interval(us,NSEC_PER_USEC);
 }
 static const struct coral_io chip_io={chip_get,chip_put,chip_nap};
+// The pins, for whoever drives the amplifiers (coral_sound.c). NULL if they cannot be reached
+const struct coral_io *coral_chip_pins(void);
+const struct coral_io *coral_chip_pins(void)
+{
+    for (unsigned i=0;i<3;i++) if (!chip_tiles[i].to && !(chip_tiles[i].to=ml_io_map(chip_tiles[i].at,0x100000))) return NULL;
+    return &chip_io;
+}
 
 static void chip_amps(void)
 {
@@ -91,8 +98,7 @@ static bool chip_busy;
 static void chip_work(void *arg,__unused wait_result_t r)
 {
     unsigned what=(unsigned)(uintptr_t)arg;
-    bool ready=true;
-    for (unsigned i=0;i<3;i++) if (!chip_tiles[i].to) ready&=(chip_tiles[i].to=ml_io_map(chip_tiles[i].at,0x100000))!=0;
+    const bool ready=coral_chip_pins()!=NULL;
     if (what>>8) chip_port(what>>8);
     else if (!ready) printf("CORAL CHIPS cannot reach the pins\n");
     else if (what==1) chip_amps();

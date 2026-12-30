@@ -44,7 +44,7 @@ static void coral_audio_work(void *arg,__unused wait_result_t r)
     // After the clocks' own calls to the firmware, as the sensors' start waits.
     for (unsigned i=0;i<300 && !coral_lmh_ready();i++) delay_for_interval(200,NSEC_PER_MSEC);
     if (what&AUDIO_SOUND) {
-        bool on=dsp_started && audio_up;
+        bool on=(dsp_started && audio_up) || n>4;
         printf("CORAL SOUND %u %s\n",n,!on ? "needs the audio DSP, audio 11 first" : coral_sound_run(n) ? "asked for" : "refused");
     } else if (!n) coral_dsp_stop();
     else if (dsp_started) printf("CORAL AUDIO the DSP is on already\n");
@@ -73,5 +73,5 @@ static bool coral_audio_ask(unsigned what)
 // DSP, 11 has its audio services answer and leaves it on.
 bool coral_audio_run(unsigned steps),coral_audio_sound(unsigned level);
 bool coral_audio_run(unsigned steps) { return steps<=STEPS && coral_audio_ask(steps); }
-bool coral_audio_sound(unsigned level) { return level<=4 && coral_audio_ask(AUDIO_SOUND|level); }
+bool coral_audio_sound(unsigned level) { return level<=6 && coral_audio_ask(AUDIO_SOUND|level); }
 #endif

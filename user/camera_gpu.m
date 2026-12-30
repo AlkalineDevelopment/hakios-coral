@@ -17,8 +17,10 @@ struct picture {
     uint32_t out_width,out_height,turned,video;
     float sharp;
     uint32_t shading;
+    int32_t first;
+    uint32_t rows,ring;
 };
-_Static_assert(sizeof(struct picture)==4*27,"as camera.metal has it");
+_Static_assert(sizeof(struct picture)==4*30,"as camera.metal has it");
 enum { UNPACK, COLOURS, LIGHT, TINT, SHOW, SHOW_FOUR, SCALE, STEPS };
 static NSString *const names[STEPS]={@"coral_unpack",@"coral_colours",@"coral_light",@"coral_tint",@"coral_show",@"coral_show_four",@"coral_scale"};
 
@@ -27,17 +29,22 @@ extern void hakios_camera_say(const char *format,...) __attribute__((format(prin
 
 enum { MOVING, WHOLE, WIDE=2400 };      // WIDE: no moving picture has more across
 enum { PAD=4 };                         // As camera.metal has it
+// Lines of a band, and of the rings between the steps. Each step is some lines behind the one before,
+// since it looks at lines below its own, and the last one needs some above. All rings together are to
+// stay in the GPU's 2.5 MB of the system cache, with what comes and goes: 20 KB a line at 2016 across.
+enum { BAND=64, WHOLE_BAND=32, BEGIN=-16 };
 enum { ROOMS=2 };                       // One is drawn, one waits. More would only be older pictures
 static struct {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     dispatch_queue_t give;
     id<MTLComputePipelineState> step[STEPS];
+    id<MTLTexture> curve;
     // What is worked on: for the moving picture, and for a photograph of every pixel, four times as large
     struct canvas {
         id<MTLTexture> sensor,light,smooth,colour,tint;
         id<MTLTexture> sensor_four,light_four,smooth_four;      // The same memory, four pixels as one: for writing
-        uint32_t width,height;
+        uint32_t width,height,ring;
         struct { id<MTLBuffer> memory; id<MTLTexture> words,grid; bool busy; } room[ROOMS];
         uint32_t room_stride,room_height;
     } canvas[2];
@@ -65,8 +72,21 @@ static bool gpu_start(void)
         if (!gpu.step[i]) { say("GPU: NO %s: %s",names[i].UTF8String,error ? error.localizedDescription.UTF8String : "not in the library"); return false; }
     }
     gpu.queue=[gpu.device newCommandQueue];
+    // From light to what a screen is given: sRGB, with a touch of contrast around the middle and nothing at the ends
+    enum { CURVE=1024 };
+    __fp16 bent[CURVE];
+    for (unsigned i=0;i<CURVE;i++) {
+        float v=i/(CURVE-1.0f);
+        v=v<=0.0031308f ? 12.92f*v : 1.055f*powf(v,1/2.4f)-0.055f;
+        bent[i]=(__fp16)(v+0.18f*(v*v*(3-2*v)-v));
+    }
+    MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR16Float width:CURVE height:1 mipmapped:NO];
+    d.usage=MTLTextureUsageShaderRead;
+    d.storageMode=MTLStorageModeShared;
+    gpu.curve=[gpu.device newTextureWithDescriptor:d];
+    [gpu.curve replaceRegion:MTLRegionMake2D(0,0,CURVE,1) mipmapLevel:0 withBytes:bent bytesPerRow:sizeof(bent)];
     gpu.give=dispatch_queue_create("coral.camera.give",dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_USER_INTERACTIVE,0));
-    gpu.ready=gpu.queue && gpu.give;
+    gpu.ready=gpu.queue && gpu.give && gpu.curve;
     say("GPU: %s draws the pictures",gpu.device.name.UTF8String);
     return gpu.ready;
 }
@@ -91,18 +111,19 @@ static id<MTLTexture> made_twice(uint32_t width,uint32_t height,id<MTLTexture> _
     d.usage=MTLTextureUsageShaderRead;
     return *four ? [memory newTextureWithDescriptor:d offset:0 bytesPerRow:row] : nil;
 }
-static bool gpu_textures(struct canvas *c,const struct hakios_camera_frame *f)
+static bool gpu_textures(struct canvas *c,const struct hakios_camera_frame *f,uint32_t ring)
 {
-    if (c->width==f->width && c->height==f->height) return true;
+    if (c->width==f->width && c->height==f->height && c->ring>=ring) return true;
     c->width=0;
-    c->sensor=made_twice(f->width+2*PAD,f->height+2*PAD,&c->sensor_four);
-    c->light=made_twice(f->width,f->height,&c->light_four);
-    c->smooth=made_twice(f->width,f->height,&c->smooth_four);
-    c->colour=made(MTLPixelFormatRGBA16Float,f->width/2,f->height/2);
-    c->tint=made(MTLPixelFormatRGBA16Float,f->width/2,f->height/2);
+    c->sensor=made_twice(f->width+2*PAD,ring,&c->sensor_four);
+    c->light=made_twice(f->width,ring,&c->light_four);
+    c->smooth=made_twice(f->width,ring,&c->smooth_four);
+    c->colour=made(MTLPixelFormatRGBA16Float,f->width/2,ring/2);
+    c->tint=made(MTLPixelFormatRGBA16Float,f->width/2,ring/2);
     if (!c->sensor || !c->light || !c->smooth || !c->colour || !c->tint) { say("GPU: NO MEMORY for %ux%u",f->width,f->height); return false; }
     c->width=f->width;
     c->height=f->height;
+    c->ring=ring;
     return true;
 }
 // Room for a frame, or -1. The memory is the GPU's: quick to write, very slow to read.
@@ -159,6 +180,17 @@ static void crop(const struct isp *isp,const struct hakios_camera_frame *f,uint3
     c[0]=(f->width-c[2])/2;
     c[1]=(f->height-c[3])/2;
 }
+// The pairs of a picture's lines whose middle comes from the sensor's lines FROM to TO
+static void pairs(struct picture *p,float from,float to)
+{
+    const float step=p->crop[3]/p->out_height;
+    p->rows=0;
+    for (uint32_t n=0;n<(p->out_height+1)/2;n++) {
+        const float y=p->crop[1]+(p->turned ? p->out_height-1.0f-2*n : 2*n+1.0f)*step;
+        if (y<from || y>=to) continue;
+        if (!p->rows++) p->first=(int32_t)n;
+    }
+}
 static id<MTLTexture> plane(CVPixelBufferRef pb,size_t n,MTLPixelFormat format)
 {
     IOSurfaceRef s=CVPixelBufferGetIOSurface(pb);
@@ -179,7 +211,16 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
     struct canvas *on=&gpu.canvas[f->width>WIDE ? WHOLE : MOVING];
     pthread_mutex_lock(&gpu_lock);
     @autoreleasepool {
-        if (gpu.failures<3 && gpu_start() && gpu_textures(on,f)) {
+        // What each picture shows, and how many of the sensor's lines one of its lines is at most
+        float crops[4][4],span=0;
+        for (unsigned i=0;i<count && i<4;i++) {
+            const uint32_t high=(uint32_t)CVPixelBufferGetHeight(pictures[i]);
+            crop(isp,f,(uint32_t)CVPixelBufferGetWidth(pictures[i]),high,crops[i]);
+            span=fmaxf(span,ceilf(crops[i][3]/high));
+        }
+        const int band=on==&gpu.canvas[WHOLE] ? WHOLE_BAND : BAND,behind=15+(int)span;
+        const uint32_t ring=(uint32_t)(band+behind+(int)span+8+15)&~15u;
+        if (gpu.failures<3 && gpu_start() && gpu_textures(on,f,ring)) {
             const CFAbsoluteTime began=CFAbsoluteTimeGetCurrent();
             // Four frames made into one have the noise of a quarter of the gain
             const float gain=(f->gain_unity ? (float)f->gain/f->gain_unity*isp->digital : 1)/(isp->merged>1 ? isp->merged : 1);
@@ -201,31 +242,38 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
             id<MTLCommandBuffer> commands=all ? [gpu.queue commandBuffer] : nil;
             id<MTLComputeCommandEncoder> e=[commands computeCommandEncoder];
             if (e) {
-                [e setBytes:&p length:sizeof(p) atIndex:1];
-                [e setTexture:on->sensor_four atIndex:0];
-                [e setTexture:on->room[room].words atIndex:1];
-                [e setTexture:on->room[room].grid atIndex:2];
-                go(e,UNPACK,p.width/4+2,p.height+2*PAD);
-                [e setTexture:on->sensor atIndex:0];
-                [e setTexture:on->light_four atIndex:1];
-                [e setTexture:on->colour atIndex:2];
-                go(e,COLOURS,p.width/4,p.height/2);
-                [e setTexture:on->light atIndex:0];
-                [e setTexture:on->smooth_four atIndex:1];
-                go(e,LIGHT,p.width/4,p.height/2);
-                [e setTexture:on->colour atIndex:0];
-                [e setTexture:on->tint atIndex:1];
-                go(e,TINT,p.width/2,p.height/2);
-                [e setTexture:on->smooth atIndex:0];
+                p.ring=on->ring;
+                struct picture shown[4];
                 for (unsigned i=0;i<count;i++) {
-                    p.out_width=(uint32_t)CVPixelBufferGetWidth(pictures[i]);
-                    p.out_height=(uint32_t)CVPixelBufferGetHeight(pictures[i]);
-                    p.video=CVPixelBufferGetPixelFormatType(pictures[i])==kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-                    crop(isp,f,p.out_width,p.out_height,p.crop);
-                    [e setBytes:&p length:sizeof(p) atIndex:1];
-                    [e setTexture:planes[i*2] atIndex:2];
-                    [e setTexture:planes[i*2+1] atIndex:3];
-                    go(e,four[i] ? SHOW_FOUR : SHOW,four[i] ? p.out_width/4 : (p.out_width+1)/2,(p.out_height+1)/2);
+                    shown[i]=p;
+                    shown[i].out_width=(uint32_t)CVPixelBufferGetWidth(pictures[i]);
+                    shown[i].out_height=(uint32_t)CVPixelBufferGetHeight(pictures[i]);
+                    shown[i].video=CVPixelBufferGetPixelFormatType(pictures[i])==kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+                    memcpy(shown[i].crop,crops[i],sizeof(crops[i]));
+                }
+                id<MTLTexture> const from[4][3]={
+                    {on->sensor_four,on->room[room].words,on->room[room].grid},{on->sensor,on->light_four,on->colour},
+                    {on->light,on->smooth_four,nil},{on->colour,on->tint,nil}};
+                // How far each step is behind the first one, whose lines end at END
+                static const int late[4]={0,2,4,10};
+                for (int end=BEGIN+band,last=INT32_MIN;last<(int)f->height;end+=band) {
+                    for (unsigned step=UNPACK;step<=TINT;step++) {
+                        p.first=end-band-late[step];
+                        [e setBytes:&p length:sizeof(p) atIndex:1];
+                        for (unsigned i=0;i<3;i++) if (from[step][i]) [e setTexture:from[step][i] atIndex:i];
+                        if (step==UNPACK) go(e,step,p.width/4+2,(uint32_t)band); else go(e,step,p.width/(step==TINT ? 2 : 4),(uint32_t)band/2);
+                    }
+                    [e setTexture:on->smooth atIndex:0];
+                    [e setTexture:gpu.curve atIndex:4];
+                    for (unsigned i=0;i<count;i++) {
+                        pairs(&shown[i],last,end-behind);
+                        if (!shown[i].rows) continue;
+                        [e setBytes:&shown[i] length:sizeof(p) atIndex:1];
+                        [e setTexture:planes[i*2] atIndex:2];
+                        [e setTexture:planes[i*2+1] atIndex:3];
+                        go(e,four[i] ? SHOW_FOUR : SHOW,four[i] ? shown[i].out_width/4 : (shown[i].out_width+1)/2,shown[i].rows);
+                    }
+                    last=end-behind;
                 }
                 [e endEncoding];
                 on->room[room].busy=true;
@@ -234,7 +282,7 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
                     if (!drawn) say("GPU: A PICTURE FAILED: %s",c.error ? c.error.localizedDescription.UTF8String : "no reason given");
                     pthread_mutex_lock(&gpu_lock);
                     on->room[room].busy=false;
-                    // The large one is a hundred megabytes and needed once in a while.
+                    // The large one is needed once in a while.
                     if (on==&gpu.canvas[WHOLE] && !on->room[0].busy && !on->room[1].busy) *on=(struct canvas){0};
                     pthread_cond_broadcast(&gpu_free);
                     gpu.failures=drawn ? 0 : gpu.failures+1;

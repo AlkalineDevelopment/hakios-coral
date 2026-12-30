@@ -5,10 +5,12 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// Half precision is twice as quick here and enough: the sensor has ten bits. This GPU does some
-// two and a half writes in a clock, whatever is written. So four pixels side by side go out as
-// one: the pictures lie in buffers, and a kernel writes to one through a texture a quarter as
-// wide. Reading is by four as well where a whole neighbourhood is needed.
+// What slows this GPU down is the way to the RAM and hardly ever the sums. So a frame is made in
+// bands: all steps for some lines, then for the next. What lies between two steps is a ring of
+// RING lines that is used again and again and never leaves the system cache: line y of the sensor
+// is at y modulo RING, above and below the picture too, where it is mirrored. A sampler that
+// repeats finds it there by itself. Four pixels side by side are read and written as one.
+// Half precision is twice as quick here and enough: the sensor has ten bits.
 
 // Only words of four bytes, laid out the same in C.
 struct Picture {
@@ -20,9 +22,13 @@ struct Picture {
     uint out_width,out_height,turned,video;
     float sharp;
     uint shading;
+    int first;                          // The first line that a step makes, of the sensor or, in pairs, of the picture
+    uint rows,ring;
 };
 constant float GRID_W=17,GRID_H=13;
-constant int PAD=4;                     // Around the sensor's picture, so that nobody looks past its edge
+constant int PAD=4;                     // Beside the sensor's picture, so that nobody looks past its edge
+// Where line N after a step's first one goes
+static uint place(constant Picture &p,uint n) { int r=int(p.ring),y=p.first%r; y=(y<0 ? y+r : y)+int(n); return uint(y<r ? y : y-r); }
 
 // ---- 1: ten bits a pixel, four in five bytes. Black, white balance, lens shading ---------
 // The numbers come as a texture of words: this GPU keeps those near, and buffers it does not.
@@ -39,8 +45,8 @@ static float4 four(texture2d<uint,access::read> raw,constant Picture &p,int x,in
 kernel void coral_unpack(texture2d<half,access::write> to [[texture(0)]],texture2d<uint,access::read> raw [[texture(1)]],
                          texture2d<float,access::sample> grid [[texture(2)]],constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
-    int x=int(at.x)-1,y=int(at.y)-PAD;
-    if (x>int(p.width/4) || y>=int(p.height)+PAD) return;
+    int x=int(at.x)-1,y=p.first+int(at.y);
+    if (x>int(p.width/4)) return;
     float4 v=four(raw,p,x,y),before=four(raw,p,x-1,y),after=four(raw,p,x+1,y),above=four(raw,p,x,y-2),below=four(raw,p,x,y+2);
     // A pixel far brighter or darker than the four next to it in its colour is a bad one.
     float4 left=float4(before.zw,v.xy),right=float4(v.zw,after.xy);
@@ -55,15 +61,15 @@ kernel void coral_unpack(texture2d<half,access::write> to [[texture(0)]],texture
     uint even=y&1,odd=even+1;
     float4 balance=float2(p.wb[even],p.wb[odd]).xyxy,shade=float2(light[even],light[odd]).xyxy;
     // What is white for the sensor is white in every colour. Below black stays, or noise would tint the dark.
-    to.write(half4(min(v/p.white*balance,1.0f)*shade),at);
+    to.write(half4(min(v/p.white*balance,1.0f)*shade),uint2(at.x,place(p,at.y)));
 }
 
 // ---- 2: all three colours for each pixel (Malvar, He, Cutler 2004) ----------------------------
 static half bright(half3 v) { return dot(v,half3(0.25h,0.5h,0.25h)); }
-constexpr sampler near(coord::normalized,address::clamp_to_edge,filter::linear);
+constexpr sampler near(coord::normalized,s_address::clamp_to_edge,t_address::repeat,filter::linear);
 // Four by two pixels at a time, and from two more on every side: twelve times four.
 struct Around { half4 g[12]; };
-static inline __attribute__((always_inline)) Around around(texture2d<half,access::sample> from,uint2 here,float2 texel)
+static inline __attribute__((always_inline)) Around around(texture2d<half,access::sample> from,int2 here,float2 texel)
 {
     Around s;
     // Not a loop: the numbers of one stay in memory, and that is six times as slow on this GPU.
@@ -87,46 +93,46 @@ static inline __attribute__((always_inline)) Around around(texture2d<half,access
     half3 second##N=half3((5*h##N+4*(r##N+AT(N,2))-corners##N-down##N+0.5h*across##N)/8,h##N,(5*h##N+4*(AT(N-1,1)+b##N)-corners##N-across##N+0.5h*down##N)/8); \
     half4 v##N=half4(bright(red##N),bright(first##N),bright(second##N),bright(blue##N)); \
     half mean##N=dot(v##N,half4(0.25h)); \
-    tint.write(half4((red##N+first##N+second##N+blue##N)*0.25h-mean##N,mean##N),uint2(at.x*2+N/2,at.y))
+    tint.write(half4((red##N+first##N+second##N+blue##N)*0.25h-mean##N,mean##N),uint2(at.x*2+N/2,to/2))
 kernel void coral_colours(texture2d<half,access::sample> raw [[texture(0)]],texture2d<half,access::write> light [[texture(1)]],
                           texture2d<half,access::write> tint [[texture(2)]],constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
-    uint2 here=at*uint2(4,2);
-    if (here.x>=p.width || here.y>=p.height) return;
-    Around s=around(raw,here+PAD,1/float2(p.width+2*PAD,p.height+2*PAD));
+    if (at.x*4>=p.width) return;
+    Around s=around(raw,int2(at.x*4+PAD,p.first+int(at.y)*2),1/float2(p.width+2*PAD,p.ring));
+    uint to=place(p,at.y*2);
     CELL(0);
     CELL(2);
-    light.write(half4(v0.xy,v2.xy),uint2(at.x,here.y));
-    light.write(half4(v0.zw,v2.zw),uint2(at.x,here.y+1));
+    light.write(half4(v0.xy,v2.xy),uint2(at.x,to));
+    light.write(half4(v0.zw,v2.zw),uint2(at.x,to+1));
 }
 
 // ---- 3: less noise. Light keeps its edges, colour is smoothed further out --------------------
 // One over how far two pixels may differ by noise alone at this light. More in brighter parts and at more gain.
 static half4 strict(half4 light,float noise) { return rsqrt(max(light,0.0h)*half(0.0016f*(0.05f+noise))+half(0.00002f+0.0012f*noise*noise)); }
-// Near enough to exp(-d*d)
-static half4 fall(half4 d) { d=saturate(1-0.23h*d*d); d*=d; return d*d; }
-static half fall(half d) { d=saturate(1-0.23h*d*d); d*=d; return d*d; }
+// What another pixel counts, from 1 for the same light down to nothing
+static half4 like(half4 d) { return saturate(1-0.3h*d*d); }
+static half like(half d) { return saturate(1-0.3h*d*d); }
 
 kernel void coral_light(texture2d<half,access::sample> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],
                         constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
-    uint2 first=at*uint2(4,2);
-    if (first.x>=p.width || first.y>=p.height) return;
-    Around s=around(from,first,1/float2(p.width,p.height));
+    if (at.x*4>=p.width) return;
+    Around s=around(from,int2(at.x*4,p.first+int(at.y)*2),1/float2(p.width,p.ring));
+    uint line=place(p,at.y*2);
     // In daylight nearly nothing is taken away.
     half much=saturate(half(0.25f+2.5f*p.noise));
 #define LINE(dx,dy) half4(AT(dx,dy),AT(1+dx,dy),AT(2+dx,dy),AT(3+dx,dy))
-#define SIDE(sum,dx,dy) v=LINE(dx,dy); w=fall((v-here)*k); sum+=v*w; sum##_weight+=w
+    // Twelve pixels around each one in four groups. A group's mean has less noise of its own, which
+    // makes the comparison surer, and costs little more than one pixel.
+#define SIDE(a,b,c,d,e,f) v=(LINE(a,b)+LINE(c,d)+LINE(e,f))*(1/3.0h); w=3*like((v-here)*k); sum+=v*w; weight+=w; all+=v
 #define ROW(Y) { \
-        half4 here=LINE(0,Y),side=0,corner=0,far=0,side_weight=0,corner_weight=0,far_weight=0,near8=0,k=strict(here,p.noise)*0.4h,v,w; \
-        SIDE(side,-1,Y); near8+=v; SIDE(side,1,Y); near8+=v; SIDE(side,0,Y-1); near8+=v; SIDE(side,0,Y+1); near8+=v; \
-        SIDE(corner,-1,Y-1); near8+=v; SIDE(corner,1,Y-1); near8+=v; SIDE(corner,-1,Y+1); near8+=v; SIDE(corner,1,Y+1); near8+=v; \
-        SIDE(far,-2,Y); SIDE(far,2,Y); SIDE(far,0,Y-2); SIDE(far,0,Y+2); \
-        half4 calm=(here+0.8h*side+0.6h*corner+0.35h*far)/(1+0.8h*side_weight+0.6h*corner_weight+0.35h*far_weight); \
+        half4 here=LINE(0,Y),sum=here,weight=1,all=0,k=strict(here,p.noise)*0.8h,v,w; \
+        SIDE(-1,Y,-2,Y,-1,Y-1); SIDE(0,Y-1,0,Y-2,1,Y-1); SIDE(1,Y,2,Y,1,Y+1); SIDE(0,Y+1,0,Y+2,-1,Y+1); \
+        half4 calm=sum/weight; \
         v=mix(here,calm,much); \
         /* A little more of what stands out from around it, as the lens has softened it, within limits */ \
         half4 limit=0.25h*max(v,0.02h); \
-        to.write(v+clamp((v-near8*0.125h)*half(p.sharp),-limit,limit),uint2(at.x,first.y+Y)); \
+        to.write(v+clamp((v-all*0.25h)*half(p.sharp),-limit,limit),uint2(at.x,line+Y)); \
     }
     ROW(0)
     ROW(1)
@@ -135,8 +141,8 @@ kernel void coral_light(texture2d<half,access::sample> from [[texture(0)]],textu
 kernel void coral_tint(texture2d<half,access::sample> from [[texture(0)]],texture2d<half,access::write> to [[texture(1)]],
                        constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
-    float2 texel=1/float2(p.width/2,p.height/2),uv=(float2(at)+0.5f)*texel;
-    if (any(uv>1)) return;
+    if (at.x*2>=p.width) return;
+    float2 texel=2/float2(p.width,p.ring),uv=(float2(at.x,p.first/2+int(at.y))+0.5f)*texel;
     half4 centre=from.sample(near,uv);
     half k=strict(centre.wwww,p.noise).x*half(1/3.5f),weight=1;
     half3 sum=centre.xyz;
@@ -145,22 +151,16 @@ kernel void coral_tint(texture2d<half,access::sample> from [[texture(0)]],textur
     for (int y=-1;y<=1;y++) for (int x=-1;x<=1;x++) {
         if (!x && !y) continue;
         half4 v=from.sample(near,uv+float2(x,y)*far);
-        half w=fall((v.w-centre.w)*k)*(x && y ? 1.4h : 2.0h);
+        half w=like((v.w-centre.w)*k)*(x && y ? 1.4h : 2.0h);
         sum+=v.xyz*w;
         weight+=w;
     }
-    to.write(half4(sum/weight,1),at);
+    to.write(half4(sum/weight,1),uint2(at.x,place(p,at.y*2)/2));
 }
 
 // ---- 4: the size iOS wants, its colours, its two planes ------------------------------------------
-static half3 curve(half3 v)
-{
-    v=saturate(v);
-    v=select(1.055h*pow(v,1/2.4h)-0.055h,12.92h*v,v<=0.0031308h);
-    // A touch of contrast around the middle, nothing at the ends.
-    return mix(v,v*v*(3-2*v),0.18h);
-}
 // The part of the sensor's picture that is shown, for one size
+constant float CURVE=1024;
 struct Part { float2 step,from,texel; half3 row0,row1,row2,grey; uint2 size; };
 static inline Part part(constant Picture &p)
 {
@@ -168,7 +168,7 @@ static inline Part part(constant Picture &p)
     q.size=uint2(p.out_width,p.out_height);
     q.step=float2(p.crop[2],p.crop[3])/float2(q.size);
     q.from=float2(p.crop[0],p.crop[1]);
-    q.texel=1/float2(p.width,p.height);
+    q.texel=1/float2(p.width,p.ring);
     q.row0=half3(p.ccm[0],p.ccm[1],p.ccm[2]);
     q.row1=half3(p.ccm[3],p.ccm[4],p.ccm[5]);
     q.row2=half3(p.ccm[6],p.ccm[7],p.ccm[8]);
@@ -179,24 +179,27 @@ static inline Part part(constant Picture &p)
 // Four pixels, two by two from AT on: the brightness of each, and in the last two numbers their colour
 struct Quad { half4 luma; half2 chroma; };
 static inline __attribute__((always_inline)) Quad drawn(texture2d<half,access::sample> light,texture2d<half,access::sample> tint,
-                                                       constant Picture &p,thread const Part &q,uint2 at)
+                                                       texture2d<half,access::sample> curve,constant Picture &p,thread const Part &q,uint2 at)
 {
     Quad out;
     // One colour for four pixels, their own light for each
     float2 middle=q.from+(float2(p.turned ? q.size-2-at : at)+1)*q.step;
     half3 colour=tint.sample(near,middle*q.texel).xyz,sum=0;
     colour=half3(dot(q.row0,colour),dot(q.row1,colour),dot(q.row2,colour));
+#define BENT(v) curve.sample(near,float2(float(v)*((CURVE-1)/CURVE)+0.5f/CURVE,0.5f)).x
 #define ONE(i) { \
         uint2 to=at+uint2(i&1,i>>1),of=p.turned ? q.size-1-to : to; \
         half3 c=colour+q.grey*light.sample(near,(q.from+(float2(of)+0.5f)*q.step)*q.texel).x; \
         /* A colour too bright for the screen goes to white and does not turn into another one. */ \
         half top=max(max3(c.x,c.y,c.z),1.0h); \
-        c=curve(mix(c/top,half3(1),saturate((top-1)*0.7h))); \
+        c=mix(c*(1/top),half3(1),saturate((top-1)*0.7h)); \
+        c=half3(BENT(c.x),BENT(c.y),BENT(c.z)); \
         sum+=c; \
         out.luma[i]=dot(c,half3(0.299h,0.587h,0.114h)); \
     }
     ONE(0) ONE(1) ONE(2) ONE(3)
 #undef ONE
+#undef BENT
     sum*=0.25h;
     half y=dot(sum,half3(0.299h,0.587h,0.114h));
     out.chroma=half2((sum.z-y)*0.564334h,(sum.x-y)*0.713267h)*(p.video ? half(224.0f/255) : 1.0h)+half(128.0f/255);
@@ -205,30 +208,30 @@ static inline __attribute__((always_inline)) Quad drawn(texture2d<half,access::s
 }
 kernel void coral_show(texture2d<half,access::sample> light [[texture(0)]],texture2d<half,access::sample> tint [[texture(1)]],
                        texture2d<half,access::write> luma [[texture(2)]],texture2d<half,access::write> chroma [[texture(3)]],
-                       constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
+                       texture2d<half,access::sample> curve [[texture(4)]],constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
     Part q=part(p);
-    uint2 here=at*2;
-    if (any(here>=q.size)) return;
-    Quad a=drawn(light,tint,p,q,here);
+    uint2 pair=uint2(at.x,uint(p.first)+at.y),here=pair*2;
+    if (at.y>=p.rows || any(here>=q.size)) return;
+    Quad a=drawn(light,tint,curve,p,q,here);
     if (all(here<q.size)) luma.write(half4(a.luma.x),here);
     if (here.x+1<q.size.x) luma.write(half4(a.luma.y),here+uint2(1,0));
     if (here.y+1<q.size.y) luma.write(half4(a.luma.z),here+uint2(0,1));
     if (all(here+1<q.size)) luma.write(half4(a.luma.w),here+1);
-    chroma.write(half4(a.chroma,0,0),at);
+    chroma.write(half4(a.chroma,0,0),pair);
 }
 // The same through textures a quarter and half as wide, for a width of whole fours
 kernel void coral_show_four(texture2d<half,access::sample> light [[texture(0)]],texture2d<half,access::sample> tint [[texture(1)]],
                             texture2d<half,access::write> luma [[texture(2)]],texture2d<half,access::write> chroma [[texture(3)]],
-                            constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
+                            texture2d<half,access::sample> curve [[texture(4)]],constant Picture &p [[buffer(1)]],uint2 at [[thread_position_in_grid]])
 {
     Part q=part(p);
-    uint2 here=at*uint2(4,2);
-    if (any(here>=q.size)) return;
-    Quad a=drawn(light,tint,p,q,here),b=drawn(light,tint,p,q,here+uint2(2,0));
+    uint2 pair=uint2(at.x,uint(p.first)+at.y),here=pair*uint2(4,2);
+    if (at.y>=p.rows || any(here>=q.size)) return;
+    Quad a=drawn(light,tint,curve,p,q,here),b=drawn(light,tint,curve,p,q,here+uint2(2,0));
     luma.write(half4(a.luma.xy,b.luma.xy),uint2(at.x,here.y));
     if (here.y+1<q.size.y) luma.write(half4(a.luma.zw,b.luma.zw),uint2(at.x,here.y+1));
-    chroma.write(half4(a.chroma,b.chroma),at);
+    chroma.write(half4(a.chroma,b.chroma),pair);
 }
 
 // ---- a picture in another size and turned, for VideoToolbox (camera_gpu.m) ------------------------
