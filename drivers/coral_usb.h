@@ -24,6 +24,11 @@ enum { CORAL_USB_TEXT=1, CORAL_USB_LOG=2, CORAL_USB_RESTART=3, CORAL_USB_FRAMES=
        CORAL_USB_SHOT=8, CORAL_USB_PICTURE=9, CORAL_USB_FROM=10, CORAL_USB_TO=11, CORAL_USB_GESTURE=12, CORAL_USB_KEY=13,
        CORAL_USB_WORD1=0x4f43, CORAL_USB_WORD2=0x4c41 };
 
+// Sound and cameras (coral_media.h). NULL: not in this build.
+enum { CORAL_USB_MEDIA=14 };
+_Static_assert(CORAL_USB_MEDIA>CORAL_USB_KEY,"each request has a number of its own");
+static bool (*coral_usb_media)(unsigned what);
+
 struct coral_usb_io {
     uint32_t (*read)(uint32_t off);
     void (*write)(uint32_t off,uint32_t value);     // Complete before the next access
@@ -108,7 +113,8 @@ static inline void usb_request(struct coral_usb *u)
     u->requests++;
     if ((type&0x7f)==0x40) {
         unsigned room=length<USB_LOG_MOST ? length : USB_LOG_MOST;
-        if (in && what==CORAL_USB_TEXT) n=u->io->text((char *)(uintptr_t)d,room);
+        if (what==CORAL_USB_MEDIA) ok=!in && !length && !index && coral_usb_media && coral_usb_media(value);
+        else if (in && what==CORAL_USB_TEXT) n=u->io->text((char *)(uintptr_t)d,room);
         else if (in && what==CORAL_USB_LOG) n=u->io->log((char *)(uintptr_t)d,room,(uint32_t)index<<16|value);
         else if (in && what==CORAL_USB_FRAMES) n=u->io->frames((char *)(uintptr_t)d,room,(uint32_t)index<<16|value);
         else if (!in && what==CORAL_USB_RECORD && !length && !index) ok=u->io->record(value);

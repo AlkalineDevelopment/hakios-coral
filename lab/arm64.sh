@@ -132,6 +132,18 @@ elif [[ $mode != probe ]]; then
                 native) flags+=(-DCORAL_NATIVE_SCREEN) ;;
                 *) echo "CORAL_SCREEN must be iphone or native" >&2; exit 2 ;;
             esac
+            case ${CORAL_AUDIO:-0} in
+                0) if grep -aFq 'CORAL AUDIO' "$kernel"; then echo "Refusing an audio DSP without CORAL_AUDIO=1" >&2; exit 1; fi ;;
+                1) grep -aFq 'CORAL AUDIO' "$kernel" ;;
+            esac
+            case ${CORAL_CAMERA:-0} in
+                0) if grep -aFq 'CORAL CAMERA' "$kernel"; then echo "Refusing camera code without CORAL_CAMERA=1" >&2; exit 1; fi ;;
+                1) grep -aFq 'CORAL CAMERA' "$kernel" ;;
+            esac
+            case ${CORAL_CHIPS:-0} in
+                0) if grep -aFq 'CORAL CHIPS' "$kernel"; then echo "Refusing chip probes without CORAL_CHIPS=1" >&2; exit 1; fi ;;
+                1) grep -aFq 'CORAL CHIPS' "$kernel" ;;
+            esac
             grep -aFq 'coral_metal' "$kernel"
             flags+=("-DCORAL_HZ=${CORAL_HZ:-90}")
             case ${CORAL_USB:-0} in

@@ -61,6 +61,8 @@ static bool hands(unsigned what,unsigned value,unsigned index) { hand[0]=what; h
 static const struct coral_usb_io io={rd,wr,nap,text,logs,frames,record,stacks,modem,picture,hands};
 static const struct coral_usb_io plain={rd,wr,nap,text,logs,frames,record,stacks,NULL,NULL,NULL};
 static struct coral_usb u;
+static unsigned asked;
+static bool media(unsigned n) { if (n>11) return false; asked=n; return true; }
 
 // One finished transfer of the kind the host's next step needs.
 static uint32_t *finish(unsigned ep,uint32_t kind)
@@ -161,6 +163,11 @@ int main(void)
     tell(1);
     coral_usb_poll(&u);
     assert(!u.configured);
+    // Sound and cameras: without data, only what is allowed, and only where they are built in.
+    assert(ask(0x40,CORAL_USB_MEDIA,2,0,0,NULL)==-1);
+    coral_usb_media=media;
+    assert(ask(0x40,CORAL_USB_MEDIA,12,0,0,NULL)==-1 && ask(0x40,CORAL_USB_MEDIA,2,1,0,NULL)==-1);
+    assert(ask(0xc0,CORAL_USB_MEDIA,2,0,8,b)==-1 && !asked && ask(0x40,CORAL_USB_MEDIA,2,0,0,NULL)==0 && asked==2);
     // Many events wrap round the buffer.
     for (unsigned i=0;i<3000;i++) assert(ask(0x80,0,0,0,2,b)==2);
     // A host port, and a controller that stops answering.

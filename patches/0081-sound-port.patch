@@ -1,0 +1,65 @@
+diff --git a/drivers/board/sound.c b/drivers/board/sound.c
+index 6db2d56f..73d87520 100644
+--- a/drivers/board/sound.c
++++ b/drivers/board/sound.c
+@@ -319,9 +319,14 @@ command(const char *what, uint8_t service, uint16_t port, uint32_t opcode, const
+ #define GROUP_OTHER_PORT        (PORT + 2u)                     /* *_TDM_RX_1 */
+ #define PORT_INVALID            0xffff
+ #define CLOCK_TDM_IBIT          (0x200u + 2u * TDM)             /* Q6AFE_LPASS_CLK_ID_*_TDM_IBIT */
+-#define CLOCK_INVERT_COUPLE_NO  4
+-#define RATE                    48000
++/* Coral: drivers/coral_sound.c, which includes this file, has its board's numbers of these. */
++#ifndef CORAL_SOUND
++#define CLOCK_ATTRIBUTE         4               /* invert, couple no */
+ #define SLOTS                   2
++#define INVERT_SYNC             1
++#endif
++#define SLOT_MASK               ((1u << SLOTS) - 1)
++#define RATE                    48000
+ #define SLOT_BITS               32
+ #define PORT_BITS               32              /* the mixer path's S32_LE */
+ 
+@@ -401,9 +406,9 @@ static bool clock_on, group_on, port_on;
+ static bool
+ afe_clock(bool on)
+ {
+-	struct afe_clock_set clock = { 1, CLOCK_TDM_IBIT, RATE * SLOT_BITS * SLOTS, CLOCK_INVERT_COUPLE_NO, 0, on };
++	struct afe_clock_set clock = { 1, CLOCK_TDM_IBIT, RATE * SLOT_BITS * SLOTS, CLOCK_ATTRIBUTE, 0, on };
+ 
+-	return afe_service_param(on ? "the TDM bit clock at 3.072 MHz, on" : "the TDM bit clock, off", AFE_MODULE_CLOCK_SET,
++	return afe_service_param(on ? "the TDM bit clock, on" : "the TDM bit clock, off", AFE_MODULE_CLOCK_SET,
+ 	           AFE_PARAM_ID_CLOCK_SET, &clock, sizeof(clock));
+ }
+ 
+@@ -413,12 +418,12 @@ afe_on(void)
+ 	struct afe_group_tdm group = {
+ 		.version = 1, .group = GROUP, .ports = { PORT, GROUP_OTHER_PORT, PORT_INVALID, PORT_INVALID, PORT_INVALID,
+ 		                                         PORT_INVALID, PORT_INVALID, PORT_INVALID },
+-		.channels = SLOTS, .rate = RATE, .bits = SLOT_BITS, .slots = SLOTS, .slot_bits = SLOT_BITS, .slot_mask = 3,
++		.channels = SLOTS, .rate = RATE, .bits = SLOT_BITS, .slots = SLOTS, .slot_bits = SLOT_BITS, .slot_mask = SLOT_MASK,
+ 	};
+ 	struct afe_group_enable enable = { GROUP, 1 };
+ 	struct afe_tdm tdm = {
+ 		.version = 1, .channels = 2, .rate = RATE, .bits = PORT_BITS, .data_format = 0, .sync_mode = 0, .sync_source = 1,
+-		.slots = SLOTS, .data_out = 0, .invert_sync = 1, .data_delay = 1, .slot_bits = SLOT_BITS, .slot_mask = 3,
++		.slots = SLOTS, .data_out = 0, .invert_sync = INVERT_SYNC, .data_delay = 1, .slot_bits = SLOT_BITS, .slot_mask = SLOT_MASK,
+ 	};
+ 	struct afe_slot_mapping mapping = { .version = 1, .channels = 2, .bits = PORT_BITS, .align = 0,
+ 		                            .offsets = { 0, 4, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff } };
+@@ -431,14 +436,14 @@ afe_on(void)
+ 	if (!clock_on) {
+ 		return false;
+ 	}
+-	group_on = afe_service_param("the group: its two ports, 2 slots of 32 bits, 48 kHz", AFE_MODULE_GROUP_DEVICE,
++	group_on = afe_service_param("the group: its two ports, slots of 32 bits, 48 kHz", AFE_MODULE_GROUP_DEVICE,
+ 	    AFE_PARAM_ID_GROUP_DEVICE_TDM_CONFIG, &group, sizeof(group)) &&
+ 	    afe_service_param("the group, on", AFE_MODULE_GROUP_DEVICE, AFE_PARAM_ID_GROUP_DEVICE_ENABLE, &enable,
+ 	    sizeof(enable));
+ 	if (!group_on) {
+ 		return false;
+ 	}
+-	if (!afe_port_param("the port: 2 channels of 32 bits at 48 kHz in 2 slots, sync 0 1, inverted, delay 1",
++	if (!afe_port_param("the port: 2 channels of 32 bits at 48 kHz, sync 0 1, delay 1",
+ 	    AFE_MODULE_AUDIO_DEV_INTERFACE, AFE_PARAM_ID_TDM_CONFIG, &tdm, sizeof(tdm)) ||
+ 	    !afe_port_param("the port's slots: channels at bytes 0 and 4", AFE_MODULE_TDM, AFE_PARAM_ID_PORT_SLOT_MAPPING_CONFIG,
+ 	    &mapping, sizeof(mapping))) {

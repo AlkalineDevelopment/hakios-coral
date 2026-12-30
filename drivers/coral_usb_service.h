@@ -9,6 +9,7 @@
 #include "coral_usb.h"
 #include "coral_hitch.h"
 #include "coral_hands.h"
+#include "coral_media.h"
 
 static vm_offset_t coral_usb_regs,coral_usb_smmu;
 static unsigned coral_usb_code=1;       // 0 runs, else the step that stopped
@@ -216,6 +217,10 @@ static unsigned link_begin(void)
     // The cable is there: say so in place of the sensing Android would do.
     link_put(wrapper+0x10,link_get(wrapper+0x10)|1u<<20|1u<<28);
     link_put(wrapper+0x30,link_get(wrapper+0x30)|1u<<24);
+    // Nothing of the sound or the cameras runs before it is asked for here.
+#if CORAL_AUDIO || CORAL_CAMERA || CORAL_CHIPS
+    coral_usb_media=coral_media_run;
+#endif
     coral_usb_run(&coral_link);
     return 0;
 }

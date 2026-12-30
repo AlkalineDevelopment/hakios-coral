@@ -139,6 +139,25 @@ echo "#define CORAL_METER ${CORAL_METER:-0}" >> "$stage/coral_ufs_profile.h"
 [[ ${CORAL_USB:-0} == 0 || (${CORAL_USB} == 1 && ${1:-ram} == dsu && ${CORAL_DATA:-0} == 1) ]] ||
     { echo "CORAL_USB must be 0, or 1 with a data profile" >&2; exit 2; }
 echo "#define CORAL_USB ${CORAL_USB:-0}" >> "$stage/coral_ufs_profile.h"
+# The audio DSP, its firmware packed. It starts only when phone-usb asks for it.
+[[ ${CORAL_AUDIO:-0} == 0 || (${CORAL_AUDIO} == 1 && ${CORAL_USB:-0} == 1) ]] ||
+    { echo "CORAL_AUDIO must be 0, or 1 with the USB device" >&2; exit 2; }
+echo "#define CORAL_AUDIO ${CORAL_AUDIO:-0}" >> "$stage/coral_ufs_profile.h"
+if [[ ${CORAL_AUDIO:-0} == 1 ]]; then
+    python3 -B "$repo/tools/adsp_firmware.py" "$lab/private/google/vendor-image/audio" \
+        "$lab/artifacts/coral-adsp.bin" "$stage/coral_adsp_image.h"
+fi
+# The cameras' names, with the settings of the phone's own vendor partition.
+[[ ${CORAL_CAMERA:-0} == 0 || (${CORAL_CAMERA} == 1 && ${CORAL_USB:-0} == 1) ]] ||
+    { echo "CORAL_CAMERA must be 0, or 1 with the USB device" >&2; exit 2; }
+echo "#define CORAL_CAMERA ${CORAL_CAMERA:-0}" >> "$stage/coral_ufs_profile.h"
+if [[ ${CORAL_CAMERA:-0} == 1 ]]; then
+    python3 -B "$repo/tools/camera_sensors.py" "$lab/private/google/vendor-image/camera" "$stage/coral_camera_tables.h"
+fi
+# The amplifiers', the microphones' and the port's names. Reads only.
+[[ ${CORAL_CHIPS:-0} == 0 || (${CORAL_CHIPS} == 1 && ${CORAL_USB:-0} == 1) ]] ||
+    { echo "CORAL_CHIPS must be 0, or 1 with the USB device" >&2; exit 2; }
+echo "#define CORAL_CHIPS ${CORAL_CHIPS:-0}" >> "$stage/coral_ufs_profile.h"
 if [[ ${CORAL_GPU:-0} == 1 ]]; then
     [[ ${1:-ram} == dsu && ${CORAL_NATIVE:-0} == 1 && ${CORAL_DATA:-0} == 1 &&
        ${CORAL_ACTIVE_CLOCKS:-0} == 1 && ${CORAL_BENCH:-0} == 0 ]] ||

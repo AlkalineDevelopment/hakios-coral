@@ -188,6 +188,18 @@ case "$kind" in
                python3 -B tools/gpu_kernel.py "$kernel" "$lab/private/google/gpu-fw" ;;
             *) echo "CORAL_GPU must be 0 or 1" >&2; exit 2 ;;
         esac
+        case ${CORAL_AUDIO:-0} in
+            0) if grep -aFq 'CORAL AUDIO' "$kernel"; then echo "Refusing an audio DSP without CORAL_AUDIO=1" >&2; exit 1; fi ;;
+            1) grep -aFq 'CORAL AUDIO' "$kernel" ;;
+        esac
+        case ${CORAL_CAMERA:-0} in
+            0) if grep -aFq 'CORAL CAMERA' "$kernel"; then echo "Refusing camera code without CORAL_CAMERA=1" >&2; exit 1; fi ;;
+            1) grep -aFq 'CORAL CAMERA' "$kernel" ;;
+        esac
+        case ${CORAL_CHIPS:-0} in
+            0) if grep -aFq 'CORAL CHIPS' "$kernel"; then echo "Refusing chip probes without CORAL_CHIPS=1" >&2; exit 1; fi ;;
+            1) grep -aFq 'CORAL CHIPS' "$kernel" ;;
+        esac
         case ${CORAL_BAR_LOG:-0} in
             0) ;;
             1) flags+=(-DCORAL_BAR_LOG) ;;

@@ -29,6 +29,7 @@
 #include "../drivers/coral_hands.h"
 #include "../drivers/coral_usb.h"
 #include "phone_picture.h"
+#include "../drivers/coral_media.h"
 
 static IOUSBDeviceInterface182 **find(void)
 {
@@ -147,9 +148,31 @@ static int gesture(IOUSBDeviceInterface182 **d,int count,char **at)
     usleep((useconds_t)(ms+hold+40)*1000);
     return 0;
 }
+// phone-usb audio N | sound N | camera N | chips N | port N ask for a part of the
+// sound or the cameras, where it is built in. phone-usb log shows what came of it.
+// audio N starts the audio DSP as far as step N of drivers/coral_audio.c: 1 reads,
+// 7 starts it, 11 leaves it on, 0 turns it off. sound N with that DSP on: 1 clocks,
+// 2 a tone nobody hears, 4 what iOS plays, 0 stops it. The amplifiers stay off.
+// camera 1 looks for the cameras' regulator, 2 to 4 read one camera's id, 5 all.
+// chips 1 reads the amplifiers' ids, 2 the microphones' chip. port N writes down
+// for N seconds what is in the USB-C port.
+static int ask_media(int value)
+{
+    IOUSBDeviceInterface182 **d=find();
+    if (!d) { fprintf(stderr,"The phone is not on USB\n"); return 1; }
+    IOReturn e=(*d)->USBDeviceOpenSeize(d);
+    if (e) { fprintf(stderr,"open: %#x\n",e); return 1; }
+    int n=ask(d,0x40,CORAL_USB_MEDIA,(uint16_t)value,0,NULL,0);
+    if (n<0) fprintf(stderr,"Refused: not in this build, or the last one still runs\n");
+    (void)(*d)->USBDeviceClose(d);
+    (*d)->Release(d);
+    return n<0;
+}
 
 int main(int argc,char **argv)
 {
+    int part=argc==3 ? coral_media_value(argv[1],atoi(argv[2])) : -1;
+    if (part>=0) return ask_media(part);
     static char data[USB_LOG_MOST];
     const char *what=argc>=2 ? argv[1] : "";
     bool record=argc==3 && !strcmp(what,"record"),modem=argc==3 && !strcmp(what,"modem");

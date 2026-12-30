@@ -82,6 +82,18 @@ export CORAL_RADIO=${CORAL_RADIO:-0}
 # The panel's refresh, 90 or 60.
 export CORAL_HZ=${CORAL_HZ:-90}
 [[ $CORAL_HZ == 60 || $CORAL_HZ == 90 ]] || { echo "CORAL_HZ must be 60 or 90" >&2; exit 2; }
+# 1 builds in the audio DSP's driver and firmware. It starts only when phone-usb asks for it.
+export CORAL_AUDIO=${CORAL_AUDIO:-0}
+[[ $CORAL_AUDIO == 0 || ($CORAL_AUDIO == 1 && $CORAL_USB == 1) ]] ||
+    { echo "CORAL_AUDIO must be 0, or 1 with CORAL_USB=1" >&2; exit 2; }
+# 1 builds in what turns the cameras on for their names. The same: only when asked.
+export CORAL_CAMERA=${CORAL_CAMERA:-0}
+[[ $CORAL_CAMERA == 0 || ($CORAL_CAMERA == 1 && $CORAL_USB == 1) ]] ||
+    { echo "CORAL_CAMERA must be 0, or 1 with CORAL_USB=1" >&2; exit 2; }
+# 1 builds in what asks the amplifiers, the microphones' chip and the USB-C port who is there.
+export CORAL_CHIPS=${CORAL_CHIPS:-0}
+[[ $CORAL_CHIPS == 0 || ($CORAL_CHIPS == 1 && $CORAL_USB == 1) ]] ||
+    { echo "CORAL_CHIPS must be 0, or 1 with CORAL_USB=1" >&2; exit 2; }
 [[ $CORAL_UFS_LINK == [012] ]] || { echo "CORAL_UFS_LINK must be 0, 1 or 2" >&2; exit 2; }
 if [[ $(uname -s) == Darwin ]]; then
     PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
@@ -91,6 +103,7 @@ tests=$(mktemp -d "$lab/tests.XXXXXX")
 trap 'rm -rf "$tests"' EXIT
 suites=(storage dsu sensors ram)
 if [[ $kind == dsu-startup ]]; then suites+=(pixel_startup screen); fi
+if [[ $CORAL_AUDIO == 1 || $CORAL_CAMERA == 1 || $CORAL_CHIPS == 1 ]]; then suites+=(media); fi
 if [[ $CORAL_GPU == 1 ]]; then suites+=(gpu metal); fi
 if [[ $CORAL_DATA == 1 ]]; then
     clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
