@@ -46,3 +46,64 @@ brings them back:
 | 1 | `F86 MAX42 G5.0 C1.2` | frames in the last second, the longest wait between two in ms, ms a frame for the GPU, ms a frame for our own drawing |
 | 2 | `257 0% R762 T16 S44` | GPU clock in MHz, how busy the GPU is, memory clock in MHz, memory traffic, temperature of the case in °C |
 | 3 | `60HZ 0MA FULL U0` | the panel's rate, current into the battery, the charger, the cable's own state |
+
+## An AI agent at the other end
+
+The cable was built so that an AI coding agent can work on this port by itself. An agent can write a driver without it.
+But then a person has to start the phone, try the change, describe what they saw and copy the log, for every single
+attempt. With the cable the agent sees the result of its own work on the real device.
+
+```
+change the code -> build -> phone-usb fastboot, start the new image from RAM -> wait until iOS is up
+      ^                                                                              |
+      |                                                                              v
+decide what to try next <- read the log, the recording, the picture <- tap, swipe, open apps
+```
+
+One round takes about ten minutes, four of them for the build. Between the versions of 2026-12-29 and 2026-12-30 the
+phone was started 76 times in 17 hours, many of them at night.
+
+### What it was used for
+
+| Task | How the agent went about it |
+|---|---|
+| **Hitches while scrolling** | Recorded late frames during the same swipes again and again, read which threads ran in them, and changed one thing at a time. That turned up a Bluetooth thread that woke 4,000 times a second, and a 3 MB cache that had never been switched on for the processors |
+| **Does a change really help?** | Switched that cache on and off by turns, 14 times within one start, and compared. The phone's temperature could not blur the result that way |
+| **Display faults** | Took pictures while pages moved and searched them for the black boxes that drawing in tiles used to leave |
+| **Cameras** | Opened iOS's Camera app, took photos with each lens, looked at them, and went back to the code for focus, colour, noise and zoom |
+| **Programs that crash** | Read the names of crashing programs in the live log. Two system services had ended every ten seconds, because nothing told them how the system is signed |
+| **Trying out apps** | Opened one app after the other, scrolled, closed it, and looked for slow frames and crashes |
+| **Before and after** | Started the published version and the new one and put both through the same round of gestures, for the numbers in the [gallery](gallery.md#a-day-of-making-it-smoother--runs-266-to-269) |
+
+### What went wrong, and what it taught
+
+- **Look after every step.** A test that swiped by the clock met a slow App Library, opened the Calendar by mistake and
+  went on scrolling in it. Now each step ends with a picture, the next one waits for the right page, and a step that ended
+  elsewhere is thrown away.
+- **Try a test on every version it is meant for** before a long run. The new version had one more app, its App Library
+  looked different, and part of a long comparison had to be done again.
+- **Doubt the instrument.** For hours the recorder read call chains while the program ran on, so most came out cut off
+  and pointed at the wrong suspects.
+- **Time the tool itself.** Each picture took six seconds until someone asked why. One missing request from the Mac was
+  the reason, and now it takes 0.3.
+- **Change one thing at a time.** Two changes in one build, on a phone that happened to be cooler, looked like a success
+  that was mostly the temperature.
+
+### What still needs a person
+
+How smooth something feels, how it sounds and how the panel really looks. The slow Apps page in Settings and the lag of
+the keyboard were both noticed by a person first. The agent's own test had missed them, because it only swiped fast.
+
+### The same idea elsewhere
+
+Any project whose result runs on a device can do this. It takes five things:
+
+1. **See**: a picture of the real screen, in under a second.
+2. **Act**: taps, swipes and buttons that take the same way through the system as a finger.
+3. **Read**: the live log and a recording made for the question at hand, not only a pass or fail.
+4. **Recover**: restart into the next build without a hand on the device. Here nothing is ever flashed, so the worst a
+   bad build can do is end in Android.
+5. **Give way**: a person always comes first. The sign at the top says who is touching, and the agent waits for its turn.
+
+Limits belong in the tools and not only in the agent's instructions. A phone with a warm battery is not started, the
+speakers can be locked for tests at night, and a release build leaves the cable out.

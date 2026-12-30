@@ -38,6 +38,8 @@ Not working yet:
 
 This is a development build, and it is made to be debugged. A Mac on the USB cable can read the live kernel log, take screenshots, tap, swipe, press buttons and restart the phone.
 
+**The point of it is to close the loop for an AI coding agent.** The agent changes the kernel, builds it, starts it on the real phone, uses iOS with its own taps and swipes, looks at the screen, measures, and goes round again. It can do that for hours without anyone at the phone. Between the version of 2026-12-29 and the one of the next day lie 76 starts in 17 hours, and much of what the [gallery](docs/gallery.md#a-day-of-making-it-smoother--runs-266-to-269) shows for that day was found this way. Nothing about the idea is special to this phone. [How it works, with examples](docs/hands.md#an-ai-agent-at-the-other-end).
+
 ```sh
 clang -O2 -framework IOKit -framework CoreFoundation -framework CoreGraphics -framework ImageIO \
     tools/phone_usb.c -o phone-usb
