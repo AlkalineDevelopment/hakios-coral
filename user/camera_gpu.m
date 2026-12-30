@@ -159,7 +159,8 @@ bool coral_gpu_begin(const struct isp *isp,const struct hakios_camera_frame *f,c
     @autoreleasepool {
         if (gpu.failures<3 && gpu_start() && gpu_textures(f)) {
             const CFAbsoluteTime began=CFAbsoluteTimeGetCurrent();
-            const float gain=f->gain_unity ? (float)f->gain/f->gain_unity*isp->digital : 1;
+            // Four frames made into one have the noise of a quarter of the gain
+            const float gain=(f->gain_unity ? (float)f->gain/f->gain_unity*isp->digital : 1)/(isp->merged>1 ? isp->merged : 1);
             struct picture p={.width=f->width,.height=f->height,.bayer=f->bayer,.black=f->black,.white=1023-f->black,
                 .digital=isp->digital,.noise=gain<=1 ? 0 : gain>=32 ? 1 : log2f(gain)/5,.turned=isp->turned,.shading=isp->lsc.on};
             p.sharp=0.7f-0.5f*p.noise;

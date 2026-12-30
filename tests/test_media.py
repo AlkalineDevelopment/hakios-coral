@@ -323,6 +323,14 @@ class FocusTest(unittest.TestCase):
             self.assertIn("FOCUS PASS", subprocess.run([f"{td}/focus"], stdout=subprocess.PIPE, text=True).stdout)
 
 
+class MergeTest(unittest.TestCase):
+    def test_frames_of_a_known_picture(self):
+        for flags in (["-O2"], ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]):
+            with tempfile.TemporaryDirectory() as td:
+                subprocess.run(["clang", "-Wall", "-Wextra", "-Werror", *flags, ROOT / "tests/merge.c", "-lm", "-o", f"{td}/merge"], check=True)
+                self.assertIn("MERGE PASS", subprocess.run([f"{td}/merge"], stdout=subprocess.PIPE, check=True, text=True).stdout)
+
+
 COMMON = LAB / "hakios-dev"
 
 
