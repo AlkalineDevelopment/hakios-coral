@@ -29,6 +29,7 @@
 #include "coral_camera.h"
 #include "coral_capture.h"
 #include "coral_live.h"
+#include "coral_lens.h"
 #include <sys/board/camera.h>
 #include <sys/conf.h>
 #include <sys/errno.h>
@@ -307,10 +308,11 @@ bool coral_camera_picture(bool (*take)(const uint32_t *pixels,uint32_t wide,uint
 enum { LIVE_REST_MS=3000, LIVE_FRAME_MS=1500, LIVE_FAR=FRAME_ROOM/RING };
 static struct {
     struct coral_ring ring;
-    struct { uint64_t time; struct coral_exposure as; } frame[RING];
+    struct { uint64_t time; struct coral_exposure as; uint32_t focus; } frame[RING];
     struct coral_exposure ask;
+    uint32_t focus,lens[3];                     // Asked for, and where each camera was left
     unsigned camera,opens,failures;             // Of the three, open files, starts gone wrong in a row
-    bool wanted,streaming,asked,thread;
+    bool wanted,streaming,asked,thread,move;
     uint64_t read_at,seen;
     unsigned readers;
 } live;
@@ -322,7 +324,7 @@ static uint64_t live_ms(void)
 }
 static const struct coral_cam_mode *live_mode(unsigned n) { return &coral_cam_tables[n].modes[cam_use[n].mode]; }
 
-static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,unsigned n)
+static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,struct coral_lens *lens,unsigned n)
 {
     const struct coral_cam_table *t=&coral_cam_tables[n];
     const struct coral_cam_mode *m=live_mode(n);
@@ -346,10 +348,13 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
     lck_mtx_unlock(&cam_lock);
     uint64_t last=live_ms(),begun=last,next_at=0;
     if (!cam_expose(cam,t,now.lines,coral_gain_code(now.gain,cam_use[n].gain),now.frame) || !coral_cam_writes(cam,t,t->on,t->on_count)) return CAP_SENSOR;
-    printf("CORAL CAMERA %s live, %u x %u\n",t->name,m->width,m->height);
+    // The chip starts by itself with the supply and may take longer than the first frame.
+    bool lit=coral_lens_on(lens,cam,t,live.lens[n]);
+    printf("CORAL CAMERA %s live, %u x %u, lens %s%s\n",t->name,m->width,m->height,lit ? "moves" : "stays",lens->steady ? ", steadied" : "");
+    last=live_ms();
     for (;;) {
         cam_nap(1000);
-        bool ended=cam_get(CAP_IFE+0x2060)&1,began=!(cam_get(CAP_IFE+0x4ac)&2),ask=false;
+        bool ended=cam_get(CAP_IFE+0x2060)&1,began=!(cam_get(CAP_IFE+0x4ac)&2),ask=false,move=false;
         uint64_t ms=live_ms();
         lck_mtx_lock(&cam_lock);
         if (ended) {
@@ -361,10 +366,13 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
             if (at>=0) {
                 live.frame[at].time=mach_absolute_time();
                 live.frame[at].as=now;
+                live.frame[at].focus=lens->at;
                 wakeup(&live.ring);
             }
             ask=live.asked && !next_at;
             if (ask) { next=coral_exposure(live.ask,least); live.asked=false; }
+            move=live.move && lens->on;
+            live.move=false;
         }
         if (began) coral_ring_began(&live.ring);
         int give=coral_ring_promise(&live.ring);
@@ -374,6 +382,7 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
         }
         bool more=live.opens && live.camera==n && ms-live.read_at<LIVE_REST_MS;
         uint64_t done=live.ring.done,lost=live.ring.lost;
+        uint32_t to=live.focus;
         lck_mtx_unlock(&cam_lock);
         if (!more) {
             printf("CORAL CAMERA %s rests after %llu frames in %llu ms, %llu lost\n",t->name,done,ms-begun,lost);
@@ -383,14 +392,16 @@ static enum coral_cap_code live_run(struct coral_cam *cam,struct coral_cap *cap,
         if (ended && done%30==0 && cam_faults()) return CAP_MEMORY;
         if (ask && (next.lines!=now.lines || next.gain!=now.gain || next.frame!=now.frame)) {
             if (!cam_expose(cam,t,next.lines,coral_gain_code(next.gain,cam_use[n].gain),next.frame)) return CAP_SENSOR;
-            next_at=done+3;                                 // The frame that runs is read out, the one after exposes
+            next_at=done+3;                                // The frame that runs is read out, the one after exposes
         }
+        if (move) (void)coral_lens_focus(lens,to);
     }
 }
 static void live_thread(__unused void *arg,__unused wait_result_t r)
 {
     static struct coral_cam cam;
     static struct coral_cap cap;
+    static struct coral_lens lens;
     for (;;) {
         lck_mtx_lock(&cam_lock);
         while (!live.wanted) (void)msleep(&live.wanted,&cam_lock,PZERO,"coral camera",NULL);
@@ -399,11 +410,14 @@ static void live_thread(__unused void *arg,__unused wait_result_t r)
         lck_mtx_unlock(&cam_lock);
         if (cam_stop || !cam_ready() || __atomic_exchange_n(&cam_busy,true,__ATOMIC_ACQ_REL)) { cam_nap(100000); continue; }
         const struct coral_cam_table *t=&coral_cam_tables[n];
+        lens=(struct coral_lens){.at=LENS_NONE};
         enum coral_cam_code c=coral_cam_on(&cam,&cam_io,t);
-        enum coral_cap_code e=c ? CAP_SENSOR : live_run(&cam,&cap,n);
+        enum coral_cap_code e=c ? CAP_SENSOR : live_run(&cam,&cap,&lens,n);
         // The camera first, then what listens to it, and the memory only when nothing can write there.
         if (!c) {
             (void)coral_cam_writes(&cam,t,t->off,t->off_count);
+            if (lens.on) live.lens[n]=lens.at;
+            coral_lens_off(&lens);
             cam_nap(80000);
             if (!cap_stop(&cap)) e=CAP_STUCK;
         }
@@ -469,7 +483,7 @@ static int live_read(__unused dev_t dev,struct uio *uio,__unused int flags)
         .format=1, .bayer=3u-m->order, .black=64, .sequence=live.ring.place[at].sequence, .time=live.frame[at].time,
         .exposure_lines=live.frame[at].as.lines, .line_ns=coral_line_ns(m->frame,m->fps1000), .gain=live.frame[at].as.gain, .gain_unity=GAIN_ONE,
         .gain_max=GAIN_MOST, .frame_lines=live.frame[at].as.frame, .frame_lines_min=least, .frame_lines_max=least*4,
-        .margin=EXPOSE_MARGIN, .sensor=live.camera, .focus=HAKIOS_CAMERA_NO_FOCUS, .darwin_back=0, .darwin_front=2,
+        .margin=EXPOSE_MARGIN, .sensor=live.camera, .focus=live.frame[at].focus, .darwin_back=0, .darwin_front=2,
     };
     strlcpy(f.chip,t->name,sizeof(f.chip));
     if (whole) live.seen=f.sequence;
@@ -495,15 +509,17 @@ static int live_write(__unused dev_t dev,struct uio *uio,__unused int flags)
     if (uio_resid(uio)<(user_ssize_t)sizeof(c)) return EINVAL;
     int error=uiomove((caddr_t)&c,sizeof(c),uio);
     if (error) return error;
-    if (c.command==HAKIOS_CAMERA_FOCUS) return ENOTSUP;     // No lens is moved yet
-    if (c.command!=HAKIOS_CAMERA_EXPOSURE && (c.command!=HAKIOS_CAMERA_SENSOR || c.a>=3)) return EINVAL;
+    if (c.command!=HAKIOS_CAMERA_EXPOSURE && c.command!=HAKIOS_CAMERA_FOCUS && (c.command!=HAKIOS_CAMERA_SENSOR || c.a>=3)) return EINVAL;
     lck_mtx_lock(&cam_lock);
     if (c.command==HAKIOS_CAMERA_EXPOSURE) {
         live.ask=(struct coral_exposure){.lines=c.a,.gain=c.b,.frame=c.c};
         live.asked=true;
+    } else if (c.command==HAKIOS_CAMERA_FOCUS) {
+        live.focus=c.a;
+        live.move=true;
     } else if (live.camera!=c.a) {
         live.camera=c.a;
-        live.asked=false;
+        live.asked=live.move=false;
         live.streaming=false;                               // Nobody takes the old one's frames for the new one's
         live.failures=0;
     }

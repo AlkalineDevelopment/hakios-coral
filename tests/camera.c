@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../drivers/coral_camera.h"
+#include "../drivers/coral_lens.h"
 #include "coral_camera_tables.h"
 
 enum { GOOD, PMIC_GONE, PMIC_NO_WRITE, RAIL_TAKEN, SENSOR_GONE, OTHER_ID, BUS_LOW, CLOCK_STRETCHED, CLOCK_HELD, RESET_OF_OTHERS,
@@ -72,8 +72,33 @@ static struct bus {
 } buses[2];
 static bool line(unsigned pin) { uint32_t c=*word(coral_pin(pin)); return !(c&PIN_OUT && !(*word(coral_pin(pin)+4)&2)); }
 static void ack(struct bus *b,bool yes) { b->pull=yes; }
+// The lens chip: busy for a while after every command, and what it was told.
+static struct { uint32_t servo,steady,kind,focus,mix,rest,word; unsigned busy,told; bool dead; } lens;
+static uint8_t lens_address(void) { return table->id==0x363 ? 0x3b : table->id==0x481 ? 0x3c : 0; }
+static void lens_told(uint16_t reg)
+{
+    // A command while it is busy with the last one would be lost.
+    assert(!lens.busy);
+    uint32_t v=lens.word;
+    switch (reg) {
+    case 0xf010: lens.servo=v; break;
+    case 0xf012: assert(lens.servo==7); lens.steady=v; break;
+    case 0xf013: lens.kind=v; break;
+    case 0xf01a: assert(lens.servo==7 && v>>16==(table->id==0x363 ? 2 : 3) && !(v&0xf000)); lens.focus=v&0xfff; break;
+    case 0xf01c: lens.mix=v; break;
+    case 0xf01f: lens.rest=v; break;
+    default: assert(!"a register of the lens that is not ours");
+    }
+    lens.busy=3;
+    lens.told++;
+}
 static uint8_t given(struct bus *b)
 {
+    if (b==&buses[1] && b->address==lens_address()) {
+        assert((b->pointer[0]<<8|b->pointer[1])==0xf100);
+        uint8_t at=b->answer[0]++;
+        return at==3 && lens.busy ? lens.busy--,1 : 0;
+    }
     if (b->address==CAM_PMIC) return b->pointer[0]==CAM_PMIC_ID ? 0x26 : pmic[b->pointer[0]];
     uint16_t id=fault==OTHER_ID ? 0x258 : table->id;
     assert((b->pointer[0]<<8|b->pointer[1])==table->id_at);
@@ -86,11 +111,16 @@ static void byte_in(struct bus *b)
         b->reading=b->shift&1;
         laser+=b->address==0x64 || b->address==0x65;
         b->mine=b==&buses[0] ? b->address==CAM_PMIC && fault!=PMIC_GONE && *word(coral_pin(CAM_PMIC_ENABLE)+4)==2 :
-                               b->address==table->address && alive();
+                               (b->address==table->address && alive()) ||
+                               (b->address==lens_address() && b->address && powered() && !lens.dead);
         b->answer[0]=0;
     } else if (b->mine && !b->reading) {
         if (b->byte<=(b==&buses[0] ? 1u : 2u)) b->pointer[b->byte-1]=b->shift;
-        else {
+        else if (b==&buses[1] && b->address==lens_address()) {
+            lens.word=lens.word<<8|b->shift;
+            if (b->byte==6) lens_told((uint16_t)(b->pointer[0]<<8|b->pointer[1]));
+            assert(b->byte<=6);
+        } else {
             assert(b==&buses[0]);           // A camera is only ever read here
             uint8_t at=b->pointer[0];
             assert((at>=0x10 && at<=0x14) || (at>=0x20 && at<=0x2e) || at==0x31 || at==0x33);
@@ -227,6 +257,29 @@ int main(void)
         if (fault==RAIL_STAYS) { assert(c.detail==coral_cam_enable(1)); continue; }
         as_found();
         assert(!c.rails_on && (e!=CAM_OK || (c.id==t->id && c.pmic_id==0x26)));
+    }
+    // The lens: on and steady, moved, held at its ends, let go. The front camera has none.
+    fault=GOOD;
+    for (unsigned s=0;s<3;s++) for (unsigned dead=0;dead<2;dead++) {
+        struct coral_lens l;
+        memset(&lens,0,sizeof(lens));
+        lens.dead=dead;
+        lens.busy=20;                                       // Its firmware starts
+        fresh(&coral_cam_tables[s]);
+        assert(!coral_cam_on(&c,&io,table));
+        bool on=coral_lens_on(&l,&c,table,100);
+        assert(on==(s<2 && !dead));
+        if (on) {
+            assert(l.steady && lens.servo==7 && lens.steady==1 && lens.mix==1 && !lens.rest && lens.kind==2 && lens.focus==400 && l.at==100);
+            assert(coral_lens_focus(&l,5000) && lens.focus==4092 && l.at==1023);
+            assert(coral_lens_focus(&l,0) && !lens.focus);
+            coral_lens_off(&l);
+            assert(!lens.steady && !lens.mix && lens.servo==0x70000 && lens.rest==2);
+        } else assert(!lens.told && !coral_lens_focus(&l,5));
+        assert(!lens_words(&l,0xf100,1) && !lens_words(&l,0x8514,1));
+        coral_lens_off(&l);
+        assert(!cam_down(&c,table));
+        as_found();
     }
     // The regulator alone: no supply is written.
     uint8_t on[5];

@@ -86,7 +86,7 @@ while read -r library; do
         libcoral-bluetooth.dylib) component "$library" -framework CoreFoundation -framework IOKit user/bluetooth.c ;;
         libcoral-capture.dylib)
             component "$library" -DHAKIOS_IOS27 -Wno-missing-field-initializers -Wno-deprecated-declarations -framework CoreFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface -lobjc \
-                "$camera/inject_capture.c" "$camera/camera_device.c" "$camera/camera_isp.c" ;;
+                user/capture.c "$camera/inject_capture.c" "$camera/camera_device.c" "$camera/camera_isp.c" ;;
         libcoral-viewfinder.dylib)
             component "$library" -framework CoreFoundation -lobjc "$camera/inject_camera_app.c" user/apps.c user/dictation.m ;;
         libcoral-apps.dylib) component "$library" -framework CoreFoundation -lobjc user/apps.c user/dictation.m ;;
