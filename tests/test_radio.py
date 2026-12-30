@@ -39,6 +39,9 @@ class RadioTests(unittest.TestCase):
     def test_bluetooth_answers(self):
         self.assertIn("PASS answers to bluetoothd", self.run_c("coral_bt_test", "-Wextra", "-Werror"))
 
+    def test_bluetooth_search(self):
+        self.assertIn("PASS the search", self.run_c("coral_bt_scan_test", "-Wextra", "-Werror"))
+
     def test_bluetooth_queues(self):
         """iPadOS-nabu's own test of the packets between bluetoothd and the controller."""
         self.run_c("bt_queue_test")

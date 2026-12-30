@@ -959,6 +959,120 @@ nodes_make(void)
 
 static uint8_t to_controller[BT_H4_MOST], from_controller[BT_H4_MOST], answer[300];
 
+#include "coral_bt_scan.h"
+
+/* Coral: the search for Low Energy devices, asked for in a language that the part does not speak. */
+static LCK_MTX_DECLARE(coral_scan_lock, &bt_host_lck_grp);
+static struct coral_scan coral_scan;
+
+/* Send what comes next of it. With the lock held. False: nothing left, or not sent. */
+static bool
+coral_scan_send(void)
+{
+	uint8_t command[CORAL_SCAN_COMMAND];
+	const unsigned length = coral_scan_next(&coral_scan, command);
+
+	return length != 0 && controller->send(command, length) == 0;
+}
+
+static bool
+coral_scan_from_darwin(const uint8_t *c, unsigned n)
+{
+	static unsigned said;
+	bool taken;
+
+	lck_mtx_lock(&coral_scan_lock);
+	taken = coral_scan_asked(&coral_scan, c, n);
+	if (taken && said < 16) {
+		char bytes[24 * 3 + 1] = "";
+
+		said++;
+		for (unsigned i = 4; i < n && i < 28; i++) {
+			snprintf(bytes + 3 * (i - 4), 4, "%02x ", c[i]);
+		}
+		say("bt-darwin: search %s: %s\n", coral_scan.asked == CORAL_SCAN_PARAMS ? "is to be like" : coral_scan.wanted ?
+		    "begins" : "ends", bytes);
+	}
+	if (taken && !coral_scan_send()) {
+		coral_scan.asked = coral_scan.sent = 0;
+		taken = false;
+	}
+	lck_mtx_unlock(&coral_scan_lock);
+	return taken;
+}
+
+/* False: the packet is not for bluetoothd. */
+static bool
+coral_scan_from_controller(uint8_t *p, unsigned n)
+{
+	int what;
+
+	lck_mtx_lock(&coral_scan_lock);
+	what = coral_scan_answer(&coral_scan, p, n);
+	if (what == 1 && !coral_scan_send()) {
+		p[2] = 4;
+		p[4] = (uint8_t)coral_scan.asked;
+		p[5] = (uint8_t)(coral_scan.asked >> 8);
+		p[6] = 0x1f;
+		coral_scan.asked = coral_scan.sent = 0;
+		what = 2;
+	}
+	lck_mtx_unlock(&coral_scan_lock);
+	if (what == 2) {
+		static unsigned said;
+
+		if (p[6] != 0 && said++ < 8) {
+			say("bt-darwin: the part refuses the search, status %u\n", p[6]);
+		}
+	}
+	return what != 1;
+}
+
+/* How much is heard, for the lab: numbers only. Devices are told apart by a hash that is not said. */
+static void
+coral_scan_heard(const uint8_t *p, unsigned n)
+{
+	static uint32_t known[256];
+	static unsigned devices, low_energy, classic;
+	static uint64_t next;
+	const uint8_t *address = NULL;
+	uint32_t hash = 2166136261u;
+
+	if (n < 3 || p[0] != BT_H4_EVENT) {
+		return;
+	}
+	if (p[1] == 0x3e && n >= 5 + 24 && p[3] == 0x0d) {
+		address = p + 5 + 3;
+		low_energy++;
+	} else if (p[1] == 0x3e && n >= 5 + 8 && p[3] == 0x02) {
+		address = p + 5 + 2;
+		low_energy++;
+	} else if ((p[1] == 0x02 || p[1] == 0x22 || p[1] == 0x2f) && n >= 4 + 6) {
+		address = p + 4;
+		classic++;
+	}
+	if (address == NULL) {
+		return;
+	}
+	for (unsigned i = 0; i < 6; i++) {
+		hash = (hash ^ address[i]) * 16777619u;
+	}
+	for (unsigned i = 0; i < sizeof(known) / sizeof(known[0]); i++) {
+		if (known[i] == hash) {
+			break;
+		}
+		if (known[i] == 0) {
+			known[i] = hash;
+			devices++;
+			break;
+		}
+	}
+	if (mach_absolute_time() >= next) {
+		clock_interval_to_deadline(10, NSEC_PER_SEC, &next);
+		say("bt-darwin: heard so far: %u devices, %u words of Low Energy, %u of classic\n", devices, low_energy, classic);
+	}
+}
+
 /* Coral: a line for each kind of command that the kernel answers, or that the part refuses. Numbers only. */
 struct coral_said {
 	uint16_t opcode[96];
@@ -1009,6 +1123,9 @@ carry_tx(bool wait)
 			return;
 		}
 
+		if (coral_scan_from_darwin(to_controller, (unsigned)n)) {
+			continue;
+		}
 		unsigned length = bt_answer_here(to_controller, (unsigned)n, quirks, answer, sizeof(answer));
 		if (length > 0) {
 			trace_h4(BT_TRACE_LOCAL_TX, to_controller, (unsigned)n, "local reply", 0);
@@ -1071,6 +1188,10 @@ carry(__unused void *parameter, __unused wait_result_t result)
 			if (length >= 7 && from_controller[0] == BT_H4_EVENT && from_controller[1] == 0x0e && from_controller[6] != 0) {
 				coral_said_once(&coral_refused, (uint16_t)(from_controller[4] | from_controller[5] << 8),
 				    "refused by the part, status", from_controller[6]);
+			}
+			coral_scan_heard(from_controller, (unsigned)length);
+			if (!coral_scan_from_controller(from_controller, (unsigned)length)) {
+				continue;
 			}
 			unsigned rewritten = bt_rewrite(from_controller, (unsigned)length, quirks);
 			bool queued = rewritten != 0 && deliver(from_controller, rewritten);
