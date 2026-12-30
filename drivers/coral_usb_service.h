@@ -139,6 +139,15 @@ static bool link_shoot(void)
     link_shot.flags=whole ? 0 : HANDS_TORN;
     return link_pack(pixels,wide,high);
 }
+#if CORAL_CAMERA
+// The camera's last picture goes the way of the screen's (coral_camera.c).
+extern bool coral_camera_picture(bool (*take)(const uint32_t *pixels,uint32_t wide,uint32_t high));
+static bool link_developed(const uint32_t *pixels,uint32_t wide,uint32_t high)
+{
+    link_shot=(struct coral_shot){.magic=HANDS_MAGIC,.wide=wide,.high=high};
+    return link_pack(pixels,wide,high);
+}
+#endif
 static unsigned link_picture(char *out,unsigned room,uint32_t from)
 {
     if (!link_hands_allowed()) return 0;
@@ -160,7 +169,11 @@ static bool link_hand(unsigned what,unsigned value,unsigned index)
 {
     struct coral_hand *h=&coral_lab_hand;
     switch (what) {
-    case CORAL_USB_SHOT: return !value && !index && link_shoot();
+    case CORAL_USB_SHOT:
+#if CORAL_CAMERA
+        if (value==1 && !index) return coral_camera_picture(link_developed);
+#endif
+        return !value && !index && link_shoot();
     case CORAL_USB_FROM: case CORAL_USB_TO: {
         if (hands_busy(h)) return false;
         uint16_t *end=what==CORAL_USB_FROM ? h->from : h->to;

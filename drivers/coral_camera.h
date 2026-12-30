@@ -295,8 +295,8 @@ static inline enum coral_cam_code coral_cam_pmic(struct coral_cam *c,const struc
     return e ? e : back;
 }
 
-// One camera from the first supply to its id and back.
-static inline enum coral_cam_code coral_cam_identify(struct coral_cam *c,const struct coral_cam_io *io,const struct coral_cam_table *t)
+// One camera from the first supply to its id. It stays on.
+static inline enum coral_cam_code coral_cam_on(struct coral_cam *c,const struct coral_cam_io *io,const struct coral_cam_table *t)
 {
     *c=(struct coral_cam){.io=io};
     for (unsigned i=0;i<sizeof(coral_cams)/sizeof(coral_cams[0]);i++) if (coral_cams[i].id==t->id) c->wiring=&coral_cams[i];
@@ -310,7 +310,7 @@ static inline enum coral_cam_code coral_cam_identify(struct coral_cam *c,const s
         }
         if (!known) return CAM_UNKNOWN;
     }
-    enum coral_cam_code e=cam_pmic_up(c),back;
+    enum coral_cam_code e=cam_pmic_up(c);
     if (!e) e=cam_reset_take(c);
     if (!e) e=cam_domain(c,true);
     for (unsigned i=0;!e && i<t->ups;i++) e=cam_step(c,&t->up[i],true);
@@ -329,6 +329,33 @@ static inline enum coral_cam_code coral_cam_identify(struct coral_cam *c,const s
         c->id=(uint16_t)(in[0]<<8|in[1]);
         e=w ? CAM_SENSOR_SILENT : c->id!=t->id ? CAM_WRONG_ID : CAM_OK;
     }
+    return e;
+}
+// Write to the camera that is on, one or two bytes.
+static inline bool coral_cam_write(struct coral_cam *c,const struct coral_cam_table *t,uint16_t at,uint16_t value,unsigned bytes)
+{
+    const uint8_t out[4]={(uint8_t)(at>>8),(uint8_t)at,(uint8_t)(bytes==2 ? value>>8 : value),(uint8_t)value};
+    c->wire.allowed=&t->address;
+    c->wire.count=t->address==0x10 || t->address==0x1a;
+    for (unsigned i=0;i<3;i++) {
+        if (coral_wire(&c->wire,&c->io->io,c->wiring->sda,c->wiring->scl,t->address,out,2+bytes,NULL,0)==WIRE_OK) return true;
+        c->io->io.pause(1000);
+    }
+    return false;
+}
+static inline bool coral_cam_writes(struct coral_cam *c,const struct coral_cam_table *t,const struct coral_cam_write *w,unsigned count)
+{
+    for (unsigned i=0;i<count;i++) {
+        if (!coral_cam_write(c,t,w[i].at,w[i].value,w[i].bytes==2 ? 2 : 1)) return false;
+        if (w[i].us) c->io->io.pause(w[i].us);
+    }
+    return true;
+}
+// To its id and back.
+static inline enum coral_cam_code coral_cam_identify(struct coral_cam *c,const struct coral_cam_io *io,const struct coral_cam_table *t)
+{
+    enum coral_cam_code e=coral_cam_on(c,io,t),back;
+    if (!c->wiring || e==CAM_UNKNOWN || (e==CAM_VOLTAGE && !c->pmic_on)) return e;
     uint8_t detail=c->detail;
     back=cam_down(c,t);
     if (!back) c->detail=detail;

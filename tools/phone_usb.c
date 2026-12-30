@@ -11,6 +11,7 @@
 // every speed or the old ones. 121 turns the satellite receiver on, 120 off.
 // The screen, places in the pixels of its picture:
 //   shot FILE.png            what the panel shows
+//   photo FILE.png           the last picture of camera 6 (wide), 7 (tele) or 8 (front)
 //   tap X Y [MS]             MS from 500 is a long press
 //   swipe X Y X2 Y2 [MS]     lifts while it moves, so a page flies on
 //   drag X Y X2 Y2 [MS]      rests before it lifts
@@ -93,10 +94,10 @@ static int head(IOUSBDeviceInterface182 **d,struct coral_shot *s)
     fprintf(stderr,"This start of the phone does not show its screen\n");
     return -1;
 }
-static int shot(IOUSBDeviceInterface182 **d,const char *file)
+static int shot(IOUSBDeviceInterface182 **d,const char *file,uint16_t what)
 {
     struct coral_shot s;
-    if (ask(d,0x40,CORAL_USB_SHOT,0,0,NULL,0)<0 || head(d,&s)) return -1;
+    if (ask(d,0x40,CORAL_USB_SHOT,what,0,NULL,0)<0 || head(d,&s)) return -1;
     if (!s.bytes || s.bytes>hands_room(s.wide,s.high)) return -1;
     uint8_t *packed=malloc(s.bytes);
     uint32_t *pixels=malloc((size_t)s.wide*s.high*4);
@@ -177,11 +178,11 @@ int main(int argc,char **argv)
     const char *what=argc>=2 ? argv[1] : "";
     bool record=argc==3 && !strcmp(what,"record"),modem=argc==3 && !strcmp(what,"modem");
     bool memory=argc==2 && !strcmp(what,"memory"),stacks=memory || (argc==3 && !strcmp(what,"stacks"));
-    bool look=argc==3 && !strcmp(what,"shot"),key=argc==3 && !strcmp(what,"key");
+    bool look=argc==3 && (!strcmp(what,"shot") || !strcmp(what,"photo")),key=argc==3 && !strcmp(what,"key");
     bool hand=((argc==4 || argc==5) && !strcmp(what,"tap")) || ((argc==6 || argc==7) && (!strcmp(what,"swipe") || !strcmp(what,"drag")));
     unsigned button=!key ? 0 : !strcmp(argv[2],"power") ? 1 : !strcmp(argv[2],"up") ? 2 : !strcmp(argv[2],"down") ? 3 : 0;
     if ((key && !button) || (!record && !stacks && !modem && !look && !key && !hand && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames"))))) {
-        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS|stacks PID|memory|modem N|shot FILE.png|"
+        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS|stacks PID|memory|modem N|shot FILE.png|photo FILE.png|"
             "tap X Y [MS]|swipe X Y X2 Y2 [MS]|drag X Y X2 Y2 [MS]|key power|up|down\n");
         return 2;
     }
@@ -206,7 +207,7 @@ int main(int argc,char **argv)
         for (uint32_t at=1;n>0 && (n=ask(d,0xc0,CORAL_USB_FRAMES,(uint16_t)at,(uint16_t)(at>>16),data,sizeof(data)))>0;at+=(uint32_t)n)
             fwrite(data,1,(size_t)n,stdout);
     } else if (look) {
-        n=shot(d,argv[2]);
+        n=shot(d,argv[2],!strcmp(what,"photo"));
     } else if (hand) {
         n=gesture(d,argc-1,argv+1);
     } else if (key) {

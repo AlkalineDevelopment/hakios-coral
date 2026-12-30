@@ -114,6 +114,13 @@ class ChipTest(unittest.TestCase):
                             "-fno-sanitize-recover=all", ROOT / "tests/chips.c", "-o", exe], check=True)
             self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "CHIPS PASS\n")
 
+    def test_picture(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "capture"
+            subprocess.run(["clang", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", ROOT / "tests/capture.c", "-o", exe], check=True)
+            self.assertEqual(subprocess.run([exe], stdout=subprocess.PIPE, check=True, text=True).stdout, "CAPTURE PASS\n")
+
     def test_what_phone_usb_may_ask(self):
         with tempfile.TemporaryDirectory() as td:
             source = Path(td) / "ask.c"
@@ -121,7 +128,7 @@ class ChipTest(unittest.TestCase):
 #include "coral_media.h"
 int main(void) {
     assert(coral_media_value("audio", 11) == 11 && coral_media_value("audio", 12) == -1 && coral_media_value("audio", -1) == -1);
-    assert(coral_media_value("sound", 4) == 0x104 && coral_media_value("camera", 5) == 0x205 && coral_media_value("camera", 6) == -1);
+    assert(coral_media_value("sound", 4) == 0x104 && coral_media_value("camera", 8) == 0x208 && coral_media_value("camera", 9) == -1);
     assert(coral_media_value("chips", 2) == 0x302 && coral_media_value("port", 255) == 0x4ff && coral_media_value("port", 256) == -1);
     assert(coral_media_value("speaker", 1) == -1 && coral_media_value("", 0) == -1);
 }
