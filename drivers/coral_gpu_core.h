@@ -100,6 +100,7 @@ struct coral_gpu {
     unsigned step,failed,level;
     uint32_t detail,sequence,at,fence,timed,resets;
     uint32_t ran,ran_by[7];
+    void (*note)(uint32_t fence,uint64_t ticks);        // Told of each one's time (gpu_times)
     uint64_t ticks,busy;
     bool cx,streams,gmu,gx,core,zapped;
 };
@@ -765,6 +766,7 @@ static inline void gpu_times(struct coral_gpu *g)
         g->ran++;
         g->ticks+=took;
         g->busy+=took;
+        if (g->note) g->note(f,took);
     }
 }
 
