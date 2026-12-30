@@ -9,6 +9,8 @@
 #define METAL_CACHE  "/private/var/db/hakios-metal-cache"
 #define METAL_TRIAL  METAL_CACHE "/trial"
 #define METAL_STATE  "kern.hakios.coral_metal"
+#define METAL_ICONS  METAL_CACHE "/icons"
+#define ICON_STORE   "/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache"
 
 // Metal calls stat() on this name and wants a directory, so a link will do.
 // The union leaves the stock directory below it readable.
@@ -38,6 +40,20 @@ static bool metal_cache(void)
     if (err && err!=-17) return false;
     if (syscall6(340,(long)METAL_CACHE,(long)&st,0,0,0,0) || (st.mode&0170000)!=0040000) return false;
     return !syscall6(16,(long)METAL_CACHE,0,0,0,0,0) && !syscall6(15,(long)METAL_CACHE,01777,0,0,0,0);
+}
+
+// iOS keeps every icon that it has drawn. Those of the first starts, when the icon
+// service had no Metal device, are empty for half of Settings, and it goes on showing
+// them. Put that store aside once, so that all are drawn again. It is only a cache.
+static void metal_icons(void)
+{
+    struct stat64_head st={0};
+    if (syscall6(340 /* lstat64 */,(long)METAL_ICONS,(long)&st,0,0,0,0)!=-2) return;
+    long err=syscall6(128 /* rename */,(long)ICON_STORE,(long)(ICON_STORE ".software"),0,0,0,0);
+    if (err && err!=-2) { say("CORAL ICONS LEFT AS THEY ARE\n"); return; }
+    long fd=syscall6(SYS_open,(long)METAL_ICONS,0xb01 /* O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY */,0600,0,0,0);
+    if (fd>=0) syscall6(SYS_close,fd,0,0,0,0,0);
+    say(err ? "CORAL ICONS NOT DRAWN YET\n" : "CORAL ICONS TO BE DRAWN AGAIN\n");
 }
 
 #ifdef CORAL_METAL_FALLBACK
@@ -88,6 +104,7 @@ static void metal_settle(void)
     if (!metal_cache()) stop("Metal shader cache",-5);
     // A trial file of a build that still had the fallback means nothing here.
     syscall6(10 /* unlink */,(long)METAL_TRIAL,0,0,0,0,0);
+    metal_icons();
     say("CORAL METAL ON\n");
     say("CORAL METAL REQUIRED\n");
 }
@@ -106,6 +123,7 @@ static void metal_settle(void)
         problem="CORAL METAL HELD BACK\n";
         syscall6(10 /* unlink */,(long)METAL_TRIAL,0,0,0,0,0);
     } else if (!metal_trial_begin()) problem="CORAL METAL TRIAL UNAVAILABLE\n";
+    if (!problem) metal_icons();
     say(problem ? problem : "CORAL METAL ON\n");
     long err=problem ? metal_withdraw() : 0;
     // A named plug-in without a bundle has no device either. Only the

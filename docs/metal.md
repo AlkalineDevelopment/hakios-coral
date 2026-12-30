@@ -73,7 +73,7 @@ Before launchd the stage mounts a RAM filesystem with `MNT_UNION` over `/System/
 | --- | --- |
 | `backboardd` | Always |
 | `Maps` | Yes. It draws the map and the position with Metal alone. Without a device both stay empty (run 185) |
-| `iconservicesagent` | Yes, after HakiOS's notes. The icons of Wi-Fi, Bluetooth, Battery and others in Settings are still empty with it (run 186). Perhaps they come from its cache |
+| `iconservicesagent` | Yes. Drawn in software, half of the icons in Settings came out empty. iOS keeps what it has drawn, so the [first stage](../user/metal_stage.h) puts the store of the old ones aside once |
 | `PosterBoard`, `MercuryPosterExtension` | Not by default |
 | `SpringBoard`, `Setup` | Not yet. Their shaders compile, but the Mi 9's list does not include them |
 | Everything else | No |

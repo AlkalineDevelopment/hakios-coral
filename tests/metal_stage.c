@@ -22,6 +22,7 @@ struct world {
     int trial;                          // 0 absent, 1 present
     unsigned trial_uid;
     bool written,synced;
+    bool icons,store,aside;             // looked after once, the store, the store put aside
     unsigned calls,fail;                // number of the call that fails
     char said[400];
 };
@@ -32,6 +33,7 @@ static __attribute__((unused)) void say_error(long e) { char b[24]; snprintf(b,s
 
 #define FOLDER "/System/Library/Extensions"
 #define CACHE "/private/var/db/hakios-metal-cache"
+#define ICONS "/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.lsd.iconscache/Library/Caches/com.apple.IconsCache"
 static long syscall6(long number,long a,long b,long c,long d,long e,long f)
 {
     const char *path=(const char *)a;
@@ -51,13 +53,22 @@ static long syscall6(long number,long a,long b,long c,long d,long e,long f)
         struct stat64_head *st=(struct stat64_head *)b;
         if (!strcmp(path,FOLDER "/AGXMetalA13.bundle")) { st->mode=0040755; return w.stock ? 0 : -2; }
         if (!strcmp(path,CACHE)) { st->mode=w.cache==1 ? 0041777 : 0120755; return w.cache ? 0 : -2; }
+        if (!strcmp(path,CACHE "/icons")) return w.icons ? 0 : -2;
         assert(!strcmp(path,CACHE "/trial"));
         st->mode=0100600;
         return w.trial ? 0 : -2;
     }
     case 10: assert(!strcmp(path,CACHE "/trial")); w.trial=0; return 0;
+    case 128:
+        assert(!strcmp(path,ICONS) && !strcmp((char *)b,ICONS ".software") && !w.icons);
+        if (!w.store) return -2;
+        if (w.aside) return -66;
+        w.store=false;
+        w.aside=true;
+        return 0;
     case SYS_open:
         if (!strcmp(path,FOLDER "/HakiosMetal.bundle/HakiosMetal")) return w.linked ? 7 : -2;
+        if (!strcmp(path,CACHE "/icons")) { assert(b==0xb01 && c==0600 && !w.icons); w.icons=true; return 9; }
         assert(!strcmp(path,CACHE "/trial") && b==0xb01 && c==0600);
         if (w.trial) return -17;
         w.trial=1; w.trial_uid=0;
@@ -87,8 +98,24 @@ static __attribute__((noreturn)) void stop(const char *what,long error) { assert
 static void reset(void)
 {
     static const unsigned char head[16]={0xcf,0xfa,0xed,0xfe,0x0c,0,0,1,2,0,0,0x80,8};
-    w=(struct world){.named=1,.stock=true};
+    w=(struct world){.named=1,.stock=true,.icons=true};
     memcpy(w.head,head,16);
+}
+// The icons drawn without Metal go aside once, whatever the outcome of the rest.
+static void icons(void)
+{
+    reset(); w.icons=false; w.store=true;
+    metal_icons();
+    assert(w.aside && !w.store && w.icons && !strcmp(w.said,"CORAL ICONS TO BE DRAWN AGAIN\n"));
+    w.store=true; w.said[0]=0;                  // iOS has drawn new ones. They stay
+    metal_icons();
+    assert(w.store && !*w.said);
+    reset(); w.icons=false;                     // A new phone has none yet
+    metal_icons();
+    assert(w.icons && !w.aside && !strcmp(w.said,"CORAL ICONS NOT DRAWN YET\n"));
+    reset(); w.icons=false; w.store=w.aside=true;
+    metal_icons();
+    assert(w.store && !w.icons && !strcmp(w.said,"CORAL ICONS LEFT AS THEY ARE\n"));
 }
 
 #ifndef CORAL_METAL_FALLBACK
@@ -115,13 +142,14 @@ int main(void)
     assert(!strcmp(settle(),"Metal bundle"));
     reset(); w.cache=2;
     assert(!strcmp(settle(),"Metal shader cache"));
-    // No failed call but the removal of an old trial file may go unnoticed.
+    // No failed call but the removal of an old trial file and the icons may go unnoticed.
     unsigned quiet=0;
     for (unsigned i=1;i<=calls;i++) {
         reset(); w.fail=i;
         if (!settle()) { quiet++; assert(w.linked && w.cache_mode==01777 && w.named==1); }
     }
-    assert(quiet==1);
+    assert(quiet==2);                           // and the look at the icons
+    icons();
     puts("PASS a boot without Metal stops and names the part");
 }
 #else
@@ -134,6 +162,7 @@ static void run(const char *said,int named)
 
 int main(void)
 {
+    icons();
     // The GPU driver failed or is not in this kernel: touch nothing
     reset(); w.named=0;
     run("CORAL METAL NOT NAMED\n",0);
