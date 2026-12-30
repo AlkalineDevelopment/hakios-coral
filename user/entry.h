@@ -6,7 +6,12 @@
 #pragma once
 #include "words.h"
 
-#define ENTRY_ORIGINAL(name) __asm__(".text\n.p2align 4\n.globl _" #name "\n_" #name ":\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n")
+// These have pages of their own, between ENTRY_PAGE and ENTRY_PAGE_END: while one is written
+// nothing on it can run, and the code that writes it must.
+#define ENTRY_SECTION ".section __TEXT,__entries,regular,pure_instructions\n"
+#define ENTRY_PAGE __asm__(ENTRY_SECTION ".p2align 14\n.text\n")
+#define ENTRY_ORIGINAL(name) __asm__(ENTRY_SECTION ".globl _" #name "\n_" #name ":\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n.text\n")
+#define ENTRY_PAGE_END __asm__(ENTRY_SECTION ".p2align 14\n.text\n")
 struct entry { uint64_t at; uint32_t was[4]; const void *ours,*original; };
 
 static bool entry_words(uintptr_t at,const uint32_t *words,unsigned count)
@@ -28,11 +33,14 @@ static void entry_jump(uint32_t to[4],uintptr_t target)
     memcpy(to+2,&target,8);
 }
 static uintptr_t entry_plain(const void *f) { return (uintptr_t)f&0x7fffffffffUL; }    // No signature in the upper bits
+static bool entry_apart(uintptr_t a,uintptr_t b) { return (a^b)&~(uintptr_t)(vm_page_size-1); }
 static enum coral_words_result entry_put(const struct entry *e,uintptr_t slide)
 {
     const uintptr_t at=(uintptr_t)e->at+slide;
     uint32_t back[8],jump[4];
     if (memcmp((void *)at,e->was,16)) return CORAL_WORDS_OTHER;
+    if (!entry_apart(entry_plain(e->original),entry_plain((const void *)entry_words)) || !entry_apart(entry_plain(e->original)+31,entry_plain((const void *)entry_put)) ||
+        entry_apart(entry_plain(e->original),entry_plain(e->original)+31)) return CORAL_WORDS_LOCKED;
     memcpy(back,e->was,16);
     entry_jump(back+4,at+16);
     entry_jump(jump,entry_plain(e->ours));

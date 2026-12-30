@@ -98,9 +98,11 @@ static OSStatus drawn(CVPixelBufferRef from,CVPixelBufferRef to)
     return noErr;
 }
 
+ENTRY_PAGE;
 ENTRY_ORIGINAL(transfer_theirs);
 ENTRY_ORIGINAL(rotate_theirs);
 ENTRY_ORIGINAL(rotate_part_theirs);
+ENTRY_PAGE_END;
 extern OSStatus transfer_theirs(VTPixelTransferSessionRef session,CVPixelBufferRef from,CVPixelBufferRef to);
 extern OSStatus rotate_theirs(VTPixelRotationSessionRef session,CVPixelBufferRef from,CVPixelBufferRef to);
 extern OSStatus rotate_part_theirs(VTPixelRotationSessionRef session,CVPixelBufferRef from,CVPixelBufferRef to,CGRect part,CGRect into);
