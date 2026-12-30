@@ -13,7 +13,7 @@ typedef void (*render_fn)(id,SEL,CMSampleBufferRef,id);
 typedef void (*state_fn)(id,SEL,int);
 static render_fn join_theirs,compress_theirs;
 static state_fn state_theirs;
-static struct { unsigned long seen; unsigned told; } inputs[2][8];
+static struct { unsigned long seen; unsigned told; } inputs[3][8];
 
 static void what(const char *node,unsigned which,CMSampleBufferRef b,id input)
 {
@@ -46,6 +46,28 @@ static void state(id self,SEL sel,int to)
     for (unsigned i=0;i<8;i++) inputs[0][i].told=inputs[1][i].told=0;
     state_theirs(self,sel,to);
 }
+// The node that keeps the last seconds for a Live Photo. It lets go of every picture while one of
+// these is not as it wants it.
+static render_fn stage_theirs;
+static int flag(id self,const char *name)
+{
+    Ivar v=class_getInstanceVariable(object_getClass(self),name);
+    return v ? *((const uint8_t *)self+ivar_getOffset(v)) : -1;
+}
+static void stage(id self,SEL sel,CMSampleBufferRef b,id input)
+{
+    static unsigned long seen[4];
+    const unsigned long n=((unsigned long (*)(id,SEL))objc_msgSend)(input,sel_registerName("index")),times=n<4 ? __atomic_add_fetch(&seen[n],1,__ATOMIC_RELAXED) : 0;
+    what("staged",2,b,input);
+    stage_theirs(self,sel,b,input);
+    if (n>=4 || (times!=1 && times%100)) return;
+    Ivar v=class_getInstanceVariable(object_getClass(self),"_stagingQueues");
+    id queues=v ? object_getIvar(self,v) : NULL;
+    unsigned long count=queues ? ((unsigned long (*)(id,SEL))objc_msgSend)(queues,sel_registerName("count")) : 0,held[3]={0};
+    for (unsigned long i=0;i<count && i<3;i++) held[i]=((unsigned long (*)(id,SEL))objc_msgSend)(((id (*)(id,SEL,unsigned long))objc_msgSend)(queues,sel_registerName("objectAtIndexedSubscript:"),i),sel_registerName("count"));
+    hakios_camera_say("film: staged %lu on input %lu; suspended %d, first sound %d, first picture %d, ready %d, open %d; kept %lu %lu %lu",times,n,flag(self,"_stagingSuspended"),
+        flag(self,"_haveSeenFirstAudioSampleBuffer"),flag(self,"_haveSeenFirstVideoSampleBuffer"),flag(self,"_readyToReceiveRequests"),flag(self,"_valveOpen"),held[0],held[1],held[2]);
+}
 static IMP put(const char *name,const char *method,const char *types,IMP ours)
 {
     Class c=objc_getClass(name);
@@ -77,6 +99,10 @@ static void film_image(__unused const struct mach_header *header,__unused intptr
     if (join_theirs) (void)put("BWFileCoordinatorNode","renderSampleBuffer:forInput:",render,(IMP)join);
     if (compress_theirs) (void)put("BWVideoCompressorNode","renderSampleBuffer:forInput:",render,(IMP)compress);
     if (state_theirs) (void)put("BWFileCoordinatorNode","_setRecordingState:","v20@0:8i16",(IMP)state);
+    c=objc_getClass("BWIrisStagingNode");
+    m=c ? class_getInstanceMethod(c,sel_registerName("renderSampleBuffer:forInput:")) : NULL;
+    if (m) stage_theirs=(render_fn)method_getImplementation(m);
+    if (stage_theirs) (void)put("BWIrisStagingNode","renderSampleBuffer:forInput:",render,(IMP)stage);
     hakios_camera_say("film: what reaches it is said, %d %d %d",join_theirs!=NULL,compress_theirs!=NULL,state_theirs!=NULL);
 }
 __attribute__((constructor)) static void coral_film_start(void)

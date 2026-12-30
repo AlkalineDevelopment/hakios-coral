@@ -16,19 +16,44 @@
 #ifdef __ARM_NEON
 #include <arm_neon.h>
 #endif
+#if defined(__APPLE__) && !defined(MERGE_ALONE)
+#include <dispatch/dispatch.h>
+#define MERGE_TOGETHER 1
+#else
+#define MERGE_TOGETHER 0
+#endif
 
-enum { MERGE_LAYERS=4, MERGE_TILE=32 /* quads */, MERGE_FAR=6 /* steps of the coarsest layer, 16 pixels each */ };
+enum { MERGE_BANDS=6, MERGE_LAYERS=4, MERGE_TILE=32 /* quads */, MERGE_FAR=6 /* steps of the coarsest layer, 16 pixels each */ };
 struct merge_layer { int w,h; int16_t *v; };
 struct merge_frame { uint16_t *pixel; struct merge_layer layer[MERGE_LAYERS]; };        // Layer 0: the sum of each quad
 struct coral_merge {
     int width,height,stride,bayer,black;
     struct merge_frame first,next;
-    float *sum,*weight,*far,*row;       // Per pixel, per quad, per quad, and room for lines
+    float *sum,*weight,*far,*row;       // Per pixel, per quad, per quad, and room for lines, for each band
     int16_t *shift;                     // Two numbers a tile
     float calm,shot;                    // A pixel's variance at the light v: calm+shot*v
     unsigned frames;
     bool ready;
 };
+
+// Work that goes line by line, in a few bands at a time. Each line is written by one of them alone,
+// so what comes out does not depend on how many there are.
+struct merge_band { struct coral_merge *m; void *with; void (*work)(struct coral_merge *m,void *with,int from,int to,int band); int lines,step,bands; };
+static inline void merge_one_band(void *context,size_t i)
+{
+    const struct merge_band *b=context;
+    const int parts=(b->lines+b->step-1)/b->step,from=parts*(int)i/b->bands*b->step,to=parts*((int)i+1)/b->bands*b->step;
+    if (from<to) b->work(b->m,b->with,from,to<b->lines ? to : b->lines,(int)i);
+}
+static inline void merge_all(struct coral_merge *m,void *with,int lines,int step,void (*work)(struct coral_merge *m,void *with,int from,int to,int band))
+{
+    struct merge_band b={m,with,work,lines,step,MERGE_BANDS};
+#if MERGE_TOGETHER
+    dispatch_apply_f(MERGE_BANDS,DISPATCH_APPLY_AUTO,&b,merge_one_band);
+#else
+    for (size_t i=0;i<MERGE_BANDS;i++) merge_one_band(&b,i);
+#endif
+}
 
 static inline void merge_frame_free(struct merge_frame *f)
 {
@@ -53,10 +78,16 @@ static inline bool merge_frame_room(struct merge_frame *f,int width,int height)
     return ok;
 }
 // Ten bits a pixel, four in five bytes. SCALE: as if it had been exposed as the first one was
-static inline void merge_unpack(const struct coral_merge *m,struct merge_frame *f,const uint8_t *raw,float scale)
+struct merge_source { struct merge_frame *f; const uint8_t *raw; float scale; int layer; };
+static inline void merge_unpack_lines(struct coral_merge *m,void *with,int from,int to,int band)
 {
-    const int w=m->width,h=m->height,black=m->black;
-    for (int y=0;y<h;y++) {
+    const struct merge_source *source=with;
+    struct merge_frame *f=source->f;
+    const uint8_t *raw=source->raw;
+    const float scale=source->scale;
+    const int w=m->width,black=m->black;
+    (void)band;
+    for (int y=from;y<to;y++) {
         const uint8_t *in=raw+(size_t)y*(size_t)m->stride;
         uint16_t *out=f->pixel+(size_t)y*(size_t)w;
         int x=0;
@@ -88,46 +119,68 @@ static inline void merge_unpack(const struct coral_merge *m,struct merge_frame *
         }
     }
     struct merge_layer *l=f->layer;
-    for (int y=0;y<l->h;y++) {
+    for (int y=from/2;y<to/2;y++) {
         const uint16_t *a=f->pixel+(size_t)(2*y)*(size_t)w,*b=a+w;
         int16_t *out=l->v+(size_t)y*(size_t)l->w;
         for (int x=0;x<l->w;x++) out[x]=(int16_t)(a[2*x]+a[2*x+1]+b[2*x]+b[2*x+1]-4*black);
     }
-    for (int i=1;i<MERGE_LAYERS;i++) {
-        const struct merge_layer *from=l+i-1;
-        for (int y=0;y<l[i].h;y++) {
-            const int16_t *a=from->v+(size_t)(2*y)*(size_t)from->w,*b=a+from->w;
-            int16_t *out=l[i].v+(size_t)y*(size_t)l[i].w;
-            for (int x=0;x<l[i].w;x++) out[x]=(int16_t)((a[2*x]+a[2*x+1]+b[2*x]+b[2*x+1]+2)>>2);
-        }
+}
+static inline void merge_halve_lines(struct coral_merge *m,void *with,int from,int to,int band)
+{
+    const struct merge_source *source=with;
+    const struct merge_layer *big=source->f->layer+source->layer-1,*l=big+1;
+    (void)m;
+    (void)band;
+    for (int y=from;y<to;y++) {
+        const int16_t *a=big->v+(size_t)(2*y)*(size_t)big->w,*b=a+big->w;
+        int16_t *out=l->v+(size_t)y*(size_t)l->w;
+        for (int x=0;x<l->w;x++) out[x]=(int16_t)((a[2*x]+a[2*x+1]+b[2*x]+b[2*x+1]+2)>>2);
     }
+}
+static inline void merge_unpack(struct coral_merge *m,struct merge_frame *f,const uint8_t *raw,float scale)
+{
+    struct merge_source source={f,raw,scale,1};
+    merge_all(m,&source,m->height,2,merge_unpack_lines);
+    for (;source.layer<MERGE_LAYERS;source.layer++) merge_all(m,&source,f->layer[source.layer].h,1,merge_halve_lines);
 }
 
 // The two greens of a quad see the same light. What they differ by is noise and, where there
 // are edges, a little of those: at each light the calmer tiles of the picture tell.
-static inline void merge_noise(struct coral_merge *m)
+enum { MERGE_NOISE_TILE=16 };           // Quads
+static inline void merge_noise_lines(struct coral_merge *m,void *with,int from,int to,int band)
 {
-    enum { TILE=16, STEPS=24 };         // Quads, and ranges of light
-    static const float edge[STEPS+1]={0,4,8,12,16,24,32,40,48,64,80,96,112,128,160,192,224,256,320,384,448,512,640,768,960};
-    const int across=m->width/2/TILE,down=m->height/2/TILE,diagonal=m->bayer==0 || m->bayer==3;
-    float *all=malloc(sizeof(float)*(size_t)(across*down)*2);
-    double n=0,sx=0,sy=0,sxx=0,sxy=0;
-    m->calm=4;
-    m->shot=0.1f;
-    if (!all) return;
-    for (int j=0;j<down;j++) for (int i=0;i<across;i++) {
-        long light=0,d=0,d2=0;
+    enum { TILE=MERGE_NOISE_TILE };
+    const int across=m->width/2/TILE,diagonal=m->bayer==0 || m->bayer==3;
+    float *all=with;
+    (void)band;
+    for (int j=from;j<to;j++) for (int i=0;i<across;i++) {
+        int light=0,d=0;
+        int64_t d2=0;
         for (int y=0;y<TILE;y++) {
             const uint16_t *a=m->first.pixel+(size_t)((j*TILE+y)*2)*(size_t)m->width+i*TILE*2,*b=a+m->width;
+            int line=0;
             for (int x=0;x<TILE;x++) {
                 const int p=a[2*x+diagonal],q=b[2*x+!diagonal];
-                light+=p+q; d+=p-q; d2+=(p-q)*(p-q);
+                light+=p+q; d+=p-q; line+=(p-q)*(p-q);
             }
+            d2+=line;
         }
         const float k=1.0f/(TILE*TILE);
         all[(j*across+i)*2]=(float)light*k/2-(float)m->black;
         all[(j*across+i)*2+1]=((float)d2*k-(float)d*k*(float)d*k)/2;
     }
+}
+static inline void merge_noise(struct coral_merge *m)
+{
+    enum { TILE=MERGE_NOISE_TILE, STEPS=24 };   // And ranges of light
+    static const float edge[STEPS+1]={0,4,8,12,16,24,32,40,48,64,80,96,112,128,160,192,224,256,320,384,448,512,640,768,960};
+    const int across=m->width/2/TILE,down=m->height/2/TILE;
+    float *all=malloc(sizeof(float)*(size_t)(across*down)*2);
+    double n=0,sx=0,sy=0,sxx=0,sxy=0;
+    m->calm=4;
+    m->shot=0.1f;
+    if (!all) return;
+    merge_all(m,all,down,1,merge_noise_lines);
     for (int s=0;s<STEPS;s++) {
         // The value a fifth of the tiles stay below, found by halving
         int count=0;
@@ -157,6 +210,14 @@ static inline void merge_noise(struct coral_merge *m)
     m->shot=(float)shot;
 }
 
+static inline void merge_first_lines(struct coral_merge *m,void *with,int from,int to,int band)
+{
+    const size_t w=(size_t)m->width;
+    (void)with;
+    (void)band;
+    for (size_t i=(size_t)from*w;i<(size_t)to*w;i++) m->sum[i]=(float)m->first.pixel[i]-(float)m->black;
+    for (size_t i=(size_t)from/2*(w/2);i<(size_t)to/2*(w/2);i++) m->weight[i]=1;
+}
 static inline bool coral_merge_begin(struct coral_merge *m,const uint8_t *raw,uint32_t width,uint32_t height,uint32_t stride,uint32_t bayer,uint32_t black)
 {
     memset(m,0,sizeof(*m));
@@ -166,7 +227,7 @@ static inline bool coral_merge_begin(struct coral_merge *m,const uint8_t *raw,ui
     m->sum=malloc(pixels*sizeof(float));
     m->weight=malloc(quads*sizeof(float));
     m->far=malloc(quads*sizeof(float));
-    m->row=malloc((width+2)*sizeof(float));
+    m->row=malloc((width+2)*sizeof(float)*MERGE_BANDS);
     m->shift=malloc(tiles*4);
     if (!merge_frame_room(&m->first,m->width,m->height) || !merge_frame_room(&m->next,m->width,m->height) || !m->sum || !m->weight || !m->far || !m->row || !m->shift) {
         coral_merge_free(m);
@@ -174,8 +235,7 @@ static inline bool coral_merge_begin(struct coral_merge *m,const uint8_t *raw,ui
     }
     merge_unpack(m,&m->first,raw,1);
     merge_noise(m);
-    for (size_t i=0;i<pixels;i++) m->sum[i]=(float)m->first.pixel[i]-(float)black;
-    for (size_t i=0;i<quads;i++) m->weight[i]=1;
+    merge_all(m,NULL,m->height,2,merge_first_lines);
     m->frames=1;
     return m->ready=true;
 }
@@ -237,40 +297,41 @@ static inline void merge_sum(float *restrict sum,const uint16_t *restrict from,c
     }
 }
 
-// False if the frame was of no use. LIGHT: this one's exposure over the first one's
-static inline bool coral_merge_add(struct coral_merge *m,const uint8_t *raw,float light)
+// Where each tile of the first frame is in the next one
+struct merge_way { int gx,gy,across,down; float noise; };
+static inline void merge_seek_lines(struct coral_merge *m,void *with,int from,int to,int band)
 {
-    if (!m->ready || !(light>0.5f && light<2)) return false;
-    merge_unpack(m,&m->next,raw,fabsf(light-1)<0.004f ? 1 : 1/light);
+    const struct merge_way *way=with;
     const struct merge_layer *a=m->first.layer,*b=m->next.layer;
-    const int W=a[0].w,H=a[0].h,across=(W+MERGE_TILE-1)/MERGE_TILE,down=(H+MERGE_TILE-1)/MERGE_TILE;
-    // Noise of one pixel at a middling light, and of a difference in each layer
-    float mean=0;
-    for (int i=0;i<a[3].w*a[3].h;i++) mean+=a[3].v[i];
-    mean=mean/(float)(a[3].w*a[3].h)/4;
-    const float noise=sqrtf(m->calm+m->shot*(mean>0 ? mean : 0));
-    int gx=0,gy=0;
-    merge_seek(&a[3],&b[3],MERGE_FAR,MERGE_FAR,a[3].w-MERGE_FAR,a[3].h-MERGE_FAR,MERGE_FAR,noise*0.002f,&gx,&gy);
-    for (int j=0;j<down;j+=2) for (int i=0;i<across;i+=2) {
-        int dx=gx*2,dy=gy*2;
+    const float noise=way->noise;
+    (void)band;
+    for (int j=from;j<to;j+=2) for (int i=0;i<way->across;i+=2) {
+        int dx=way->gx*2,dy=way->gy*2;
         const int s=MERGE_TILE/2;       // Two tiles, in quarter size
         merge_seek(&a[2],&b[2],i*s/2-2,j*s/2-2,i*s/2+s+2,j*s/2+s+2,2,noise*0.05f,&dx,&dy);
         for (int q=0;q<4;q++) {
             const int ti=i+(q&1),tj=j+(q>>1);
-            if (ti>=across || tj>=down) continue;
+            if (ti>=way->across || tj>=way->down) continue;
             int x=dx*2,y=dy*2;
             merge_seek(&a[1],&b[1],ti*s-2,tj*s-2,ti*s+s+2,tj*s+s+2,1,noise*0.08f,&x,&y);
             x*=2; y*=2;
             merge_seek(&a[0],&b[0],ti*MERGE_TILE,tj*MERGE_TILE,(ti+1)*MERGE_TILE,(tj+1)*MERGE_TILE,1,noise*0.08f,&x,&y);
-            m->shift[(tj*across+ti)*2]=(int16_t)x;
-            m->shift[(tj*across+ti)*2+1]=(int16_t)y;
+            m->shift[(tj*way->across+ti)*2]=(int16_t)x;
+            m->shift[(tj*way->across+ti)*2+1]=(int16_t)y;
         }
     }
-    // By how much more than noise each quad differs: 1 is noise alone
-    for (int y=0;y<H;y++) {
-        const int16_t *p=a[0].v+(size_t)y*(size_t)W,*shift=m->shift+(size_t)(y/MERGE_TILE*across)*2;
+}
+// By how much more than noise each quad differs: 1 is noise alone
+static inline void merge_far_lines(struct coral_merge *m,void *with,int first,int last,int band)
+{
+    const struct merge_way *way=with;
+    const struct merge_layer *a=m->first.layer,*b=m->next.layer;
+    const int W=a[0].w,H=a[0].h;
+    (void)band;
+    for (int y=first;y<last;y++) {
+        const int16_t *p=a[0].v+(size_t)y*(size_t)W,*shift=m->shift+(size_t)(y/MERGE_TILE*way->across)*2;
         float *far=m->far+(size_t)y*(size_t)W;
-        for (int t=0;t<across;t++) {
+        for (int t=0;t<way->across;t++) {
             const int dx=shift[2*t],dy=shift[2*t+1],x0=t*MERGE_TILE,x1=x0+MERGE_TILE<W ? x0+MERGE_TILE : W;
             // The part of this line that is there in the other frame
             const bool there=y+dy>=0 && y+dy<H;
@@ -281,17 +342,22 @@ static inline bool coral_merge_add(struct coral_merge *m,const uint8_t *raw,floa
             if (from<to) merge_far(far+from,p+from,b[0].v+((ptrdiff_t)(y+dy)*W+dx+from),to-from,m->calm*8,m->shot);
         }
     }
-    for (int y=0;y<H;y++) {
-        const int16_t *shift=m->shift+(size_t)(y/MERGE_TILE*across)*2;
+}
+static inline void merge_sum_lines(struct coral_merge *m,void *with,int first,int last,int band)
+{
+    const struct merge_way *way=with;
+    const int W=m->first.layer[0].w,H=m->first.layer[0].h;
+    float *w=m->row+(size_t)band*((size_t)m->width+2),*three=w+W;
+    for (int y=first;y<last;y++) {
+        const int16_t *shift=m->shift+(size_t)(y/MERGE_TILE*way->across)*2;
         const float *here=m->far+(size_t)y*(size_t)W,*above=y ? here-W : here,*below=y+1<H ? here+W : here;
-        float *w=m->row,*three=m->row+W;
         for (int x=0;x<W;x++) three[x+1]=above[x]+here[x]+below[x];
         three[0]=three[1];
         three[W+1]=three[W];
         merge_trust(w,three,here,W);
         float *weight=m->weight+(size_t)y*(size_t)W,*s0=m->sum+(size_t)(2*y)*(size_t)m->width,*s1=s0+m->width;
         for (int x=0;x<W;x++) weight[x]+=w[x];
-        for (int t=0;t<across;t++) {
+        for (int t=0;t<way->across;t++) {
             const int dx=shift[2*t],dy=shift[2*t+1],x0=t*MERGE_TILE,x1=x0+MERGE_TILE<W ? x0+MERGE_TILE : W;
             const int from=x0+dx<0 ? -dx : x0,to=x1+dx>W ? W-dx : x1;
             if (y+dy<0 || y+dy>=H || from>=to) continue;
@@ -300,19 +366,38 @@ static inline bool coral_merge_add(struct coral_merge *m,const uint8_t *raw,floa
             merge_sum(s1+2*from,q+m->width,w+from,to-from,(float)m->black);
         }
     }
+}
+
+// False if the frame was of no use. LIGHT: this one's exposure over the first one's
+static inline bool coral_merge_add(struct coral_merge *m,const uint8_t *raw,float light)
+{
+    if (!m->ready || !(light>0.5f && light<2)) return false;
+    merge_unpack(m,&m->next,raw,fabsf(light-1)<0.004f ? 1 : 1/light);
+    const struct merge_layer *a=m->first.layer,*b=m->next.layer;
+    struct merge_way way={.across=(a[0].w+MERGE_TILE-1)/MERGE_TILE,.down=(a[0].h+MERGE_TILE-1)/MERGE_TILE};
+    // Noise of one pixel at a middling light
+    float mean=0;
+    for (int i=0;i<a[3].w*a[3].h;i++) mean+=a[3].v[i];
+    mean=mean/(float)(a[3].w*a[3].h)/4;
+    way.noise=sqrtf(m->calm+m->shot*(mean>0 ? mean : 0));
+    merge_seek(&a[3],&b[3],MERGE_FAR,MERGE_FAR,a[3].w-MERGE_FAR,a[3].h-MERGE_FAR,MERGE_FAR,way.noise*0.002f,&way.gx,&way.gy);
+    merge_all(m,&way,way.down,2,merge_seek_lines);
+    merge_all(m,&way,a[0].h,1,merge_far_lines);
+    merge_all(m,&way,a[0].h,1,merge_sum_lines);
     m->frames++;
     return true;
 }
 
 // A pixel that shines by itself is in the same place in every frame, and stands out all the more
 // without the noise: no light through a lens falls on one pixel and none of the eight around it.
-static inline void merge_dots(struct coral_merge *m,const float *mean)
+static inline void merge_dots_lines(struct coral_merge *m,void *with,int from,int to,int band)
 {
+    const float *mean=with;
     const int W=m->width;
-    for (int y=2;y<m->height-2;y++) {
+    for (int y=from<2 ? 2 : from;y<(to>m->height-2 ? m->height-2 : to);y++) {
         const float *v=mean+(size_t)y*(size_t)W;
         const float *up=v-2*W,*down=v+2*W;
-        float *most=m->row;
+        float *most=m->row+(size_t)band*((size_t)W+2);
         for (int x=2;x<W-2;x++) {
             const float a=v[x-2]>v[x+2] ? v[x-2] : v[x+2],b=up[x-2]>up[x+2] ? up[x-2] : up[x+2],c=down[x-2]>down[x+2] ? down[x-2] : down[x+2];
             const float d=up[x]>down[x] ? up[x] : down[x],e=a>b ? a : b,f=c>d ? c : d;
@@ -325,12 +410,12 @@ static inline void merge_dots(struct coral_merge *m,const float *mean)
         }
     }
 }
-// Packed as it came. Gives how many frames it is worth over the whole picture
-static inline float coral_merge_end(struct coral_merge *m,uint8_t *raw)
+static inline void merge_mean_lines(struct coral_merge *m,void *with,int from,int to,int band)
 {
     const int W=m->width/2;
-    double worth=0;
-    if (m->frames>1) for (int y=0;y<m->height;y++) {
+    float *copy=with;
+    (void)band;
+    for (int y=from;y<to;y++) {
         float *sum=m->sum+(size_t)y*(size_t)m->width;
         const float *weight=m->weight+(size_t)(y/2)*(size_t)W;
         for (int x=0;x<W;x++) {
@@ -338,16 +423,18 @@ static inline float coral_merge_end(struct coral_merge *m,uint8_t *raw)
             sum[2*x]*=k;
             sum[2*x+1]*=k;
         }
+        if (copy) memcpy(copy+(size_t)y*(size_t)m->width,sum,(size_t)m->width*sizeof(float));
     }
-    float *copy=m->frames>1 ? malloc((size_t)m->width*(size_t)m->height*sizeof(float)) : NULL;
-    if (copy) {
-        memcpy(copy,m->sum,(size_t)m->width*(size_t)m->height*sizeof(float));
-        merge_dots(m,copy);
-        free(copy);
-    }
-    for (int y=0;y<m->height;y++) {
+}
+struct merge_out { uint8_t *raw; double worth[MERGE_BANDS]; };
+static inline void merge_pack_lines(struct coral_merge *m,void *with,int from,int to,int band)
+{
+    struct merge_out *o=with;
+    const int W=m->width/2;
+    double worth=0;
+    for (int y=from;y<to;y++) {
         const float *sum=m->sum+(size_t)y*(size_t)m->width,*weight=m->weight+(size_t)(y/2)*(size_t)W;
-        uint8_t *out=raw+(size_t)y*(size_t)m->stride;
+        uint8_t *out=o->raw+(size_t)y*(size_t)m->stride;
         for (int x=0;x<m->width;x+=4,out+=5) {
             unsigned v[4];
             for (int i=0;i<4;i++) {
@@ -359,5 +446,20 @@ static inline float coral_merge_end(struct coral_merge *m,uint8_t *raw)
         }
         if (!(y&1)) for (int x=0;x<W;x++) worth+=weight[x];
     }
-    return (float)(worth/((double)W*(m->height/2)));
+    o->worth[band]=worth;
+}
+// Packed as it came. Gives how many frames it is worth over the whole picture
+static inline float coral_merge_end(struct coral_merge *m,uint8_t *raw)
+{
+    struct merge_out o={.raw=raw};
+    if (m->frames>1) {
+        float *copy=malloc((size_t)m->width*(size_t)m->height*sizeof(float));
+        merge_all(m,copy,m->height,2,merge_mean_lines);
+        if (copy) merge_all(m,copy,m->height,1,merge_dots_lines);
+        free(copy);
+    }
+    merge_all(m,&o,m->height,2,merge_pack_lines);
+    double worth=0;
+    for (int i=0;i<MERGE_BANDS;i++) worth+=o.worth[i];
+    return (float)(worth/((double)(m->width/2)*(m->height/2)));
 }
