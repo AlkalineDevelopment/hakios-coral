@@ -158,7 +158,9 @@ int main(void)
     assert(ask(0xc0,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,8,b)==-1 && !u.leaving && !u.restart);
     assert(ask(0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,4,b)==-1 && !u.restart);
     assert(!ask(0x80,6,0,0,0,NULL) || !u.restart);
-    assert(ask(0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,0,NULL)==0 && u.restart);
+    assert(ask(0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,0,NULL)==0 && u.restart && !u.fastboot);
+    u.restart=u.leaving=false;
+    assert(ask(0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD3,0,NULL)==0 && u.restart && u.fastboot);
     plug();
     tell(1);
     coral_usb_poll(&u);

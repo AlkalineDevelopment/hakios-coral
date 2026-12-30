@@ -10,6 +10,8 @@
 #include "coral_hitch.h"
 #include "coral_hands.h"
 #include "coral_media.h"
+#include "coral_reason.h"
+#include "spmi.h"
 
 static vm_offset_t coral_usb_regs,coral_usb_smmu;
 static unsigned coral_usb_code=1;       // 0 runs, else the step that stopped
@@ -66,14 +68,35 @@ static void link_sync(__unused void *arg,__unused wait_result_t r)
     __atomic_store_n((bool *)arg,true,__ATOMIC_RELEASE);
     thread_terminate(current_thread());
 }
-static void link_restart(void)
+// The note for the bootloader, see coral_reason.h.
+static vm_offset_t reason_from,reason_to;
+static bool reason_get(uint8_t reg,uint8_t *v) { return !hakios_spmi_read(reason_from,reg,v,1); }
+static bool reason_put(uint8_t reg,uint8_t v) { return !hakios_spmi_write(reason_to,reg,v); }
+static bool link_reason(uint8_t reason)
+{
+    static const struct coral_reason_io io={reason_get,reason_put};
+    struct hakios_spmi arb={0};
+    bool ours=false;
+    if (!hakios_spmi_map(&arb) || arb.version>>28!=5 || arb.system) return false;
+    int n=hakios_spmi_find(&arb,BOOTNOTE_BLOCK,&ours);
+    if (n<0 || !ours || hakios_spmi_channel_owner(&arb,(uint32_t)n)) return false;
+    reason_from=hakios_spmi_observer(&arb,(uint32_t)n);
+    reason_to=ml_io_map(0x0c600000UL+ARB_WRITE_CHANNEL*(unsigned)n,ARB_WRITE_SIZE);
+    hakios_spmi_lock();
+    bool ok=reason_from && reason_to && coral_reason_set(&io,reason);
+    hakios_spmi_unlock();
+    return ok;
+}
+static void link_restart(bool fastboot)
 {
     static bool synced;
     thread_t t;
     printf("CORAL USB restart asked for\n");
     if (kernel_thread_start(link_sync,&synced,&t)==KERN_SUCCESS) thread_deallocate(t);
     for (unsigned i=0;i<50 && !__atomic_load_n(&synced,__ATOMIC_ACQUIRE);i++) delay_for_interval(100,NSEC_PER_MSEC);
-    coral_guard_reset("USB RESTART");
+    // The last thing before it, so that nothing else can use the note.
+    if (fastboot) printf("CORAL USB %s\n",link_reason(BOOTNOTE_FASTBOOT) ? "the bootloader will stay" : "the bootloader takes no note, Android as always");
+    coral_guard_reset(fastboot ? "TO FASTBOOT" : "USB RESTART");
 }
 
 // ---- the screen and a finger, coral_hands.h ----------------------------------
@@ -249,7 +272,7 @@ static void link_worker(__unused void *arg,__unused wait_result_t r)
     uint64_t soon=0,looked=0;
     while (!code && !coral_link.broken) {
         coral_usb_poll(&coral_link);
-        if (coral_link.restart) link_restart();
+        if (coral_link.restart) link_restart(coral_link.fastboot);
         // One request seldom comes alone. The next is there within moments.
         if (coral_link.configured && asked!=coral_link.requests) soon=panel_now()+4000000;
         asked=coral_link.requests;

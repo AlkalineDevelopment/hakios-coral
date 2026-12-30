@@ -22,7 +22,8 @@ enum { CORAL_USB_TEXT=1, CORAL_USB_LOG=2, CORAL_USB_RESTART=3, CORAL_USB_FRAMES=
        CORAL_USB_MODEM=7,
        // coral_hands.h: take a picture, read it, the two ends of a gesture, the gesture, a button
        CORAL_USB_SHOT=8, CORAL_USB_PICTURE=9, CORAL_USB_FROM=10, CORAL_USB_TO=11, CORAL_USB_GESTURE=12, CORAL_USB_KEY=13,
-       CORAL_USB_WORD1=0x4f43, CORAL_USB_WORD2=0x4c41 };
+       CORAL_USB_WORD1=0x4f43, CORAL_USB_WORD2=0x4c41,
+       CORAL_USB_WORD3=0x4246 /* instead of the second: and then stay in fastboot */ };
 
 // Sound and cameras (coral_media.h). NULL: not in this build.
 enum { CORAL_USB_MEDIA=14 };
@@ -47,7 +48,7 @@ struct coral_usb {
     volatile uint8_t *mem;      // One uncached area, below 4 GiB
     uint32_t physical,at;
     enum { USB_IS_SETUP, USB_IS_DATA, USB_WANTS_STATUS2, USB_WANTS_STATUS3, USB_IS_STATUS } state;
-    bool configured,leaving,restart,broken;
+    bool configured,leaving,restart,broken,fastboot;
     unsigned requests,resets;
 };
 
@@ -123,7 +124,10 @@ static inline void usb_request(struct coral_usb *u)
         else if (in && what==CORAL_USB_PICTURE && u->io->picture) n=u->io->picture((char *)(uintptr_t)d,room,(uint32_t)index<<16|value);
         else if (!in && !length && u->io->hands && what>=CORAL_USB_SHOT && what<=CORAL_USB_KEY && what!=CORAL_USB_PICTURE)
             ok=u->io->hands(what,value,index);
-        else if (!in && what==CORAL_USB_RESTART && !length && value==CORAL_USB_WORD1 && index==CORAL_USB_WORD2) u->leaving=true;
+        else if (!in && what==CORAL_USB_RESTART && !length && value==CORAL_USB_WORD1 && (index==CORAL_USB_WORD2 || index==CORAL_USB_WORD3)) {
+            u->fastboot=index==CORAL_USB_WORD3;
+            u->leaving=true;
+        }
         else ok=false;
     } else if (type&0x60) ok=false;
     else switch (what) {

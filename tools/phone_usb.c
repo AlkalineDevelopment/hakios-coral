@@ -181,8 +181,8 @@ int main(int argc,char **argv)
     bool look=argc==3 && (!strcmp(what,"shot") || !strcmp(what,"photo")),key=argc==3 && !strcmp(what,"key");
     bool hand=((argc==4 || argc==5) && !strcmp(what,"tap")) || ((argc==6 || argc==7) && (!strcmp(what,"swipe") || !strcmp(what,"drag")));
     unsigned button=!key ? 0 : !strcmp(argv[2],"power") ? 1 : !strcmp(argv[2],"up") ? 2 : !strcmp(argv[2],"down") ? 3 : 0;
-    if ((key && !button) || (!record && !stacks && !modem && !look && !key && !hand && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"frames"))))) {
-        fprintf(stderr,"Usage: phone-usb status|log|restart|frames|record MS|stacks PID|memory|modem N|shot FILE.png|photo FILE.png|"
+    if ((key && !button) || (!record && !stacks && !modem && !look && !key && !hand && (argc!=2 || (strcmp(what,"status") && strcmp(what,"log") && strcmp(what,"restart") && strcmp(what,"fastboot") && strcmp(what,"frames"))))) {
+        fprintf(stderr,"Usage: phone-usb status|log|restart|fastboot|frames|record MS|stacks PID|memory|modem N|shot FILE.png|photo FILE.png|"
             "tap X Y [MS]|swipe X Y X2 Y2 [MS]|drag X Y X2 Y2 [MS]|key power|up|down\n");
         return 2;
     }
@@ -218,8 +218,10 @@ int main(int argc,char **argv)
     } else if (record) {
         n=ask(d,0x40,CORAL_USB_RECORD,(uint16_t)atoi(argv[2]),0,NULL,0);
     } else {
-        n=ask(d,0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,CORAL_USB_WORD2,NULL,0);
-        if (!n) puts("Restarting. Android follows in about half a minute");
+        // fastboot: the bootloader is asked to stay, for the next image. Nothing is flashed.
+        bool stay=!strcmp(what,"fastboot");
+        n=ask(d,0x40,CORAL_USB_RESTART,CORAL_USB_WORD1,stay ? CORAL_USB_WORD3 : CORAL_USB_WORD2,NULL,0);
+        if (!n) puts(stay ? "Restarting into fastboot" : "Restarting. Android follows in about half a minute");
     }
     (void)(*d)->USBDeviceClose(d);
     (*d)->Release(d);

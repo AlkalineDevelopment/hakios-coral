@@ -27,6 +27,7 @@ class RamTest(unittest.TestCase):
 
     def test_usb(self):
         self.assertEqual(self.run_c("usb"), "USB PASS\n")
+        self.assertEqual(self.run_c("reason"), "REASON PASS\n")
 
     def test_hands(self):
         self.assertEqual(self.run_c("hands"), "HANDS PASS\n")
